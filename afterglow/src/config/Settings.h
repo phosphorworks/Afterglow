@@ -468,9 +468,9 @@ struct Settings
     /// or empty when they can: a name of 1 to 32 of a-z, 0-9 and -, not
     /// starting with -, and an https or file URL.
     static QString packageIndexProblem(const QString& name, const QString& url);
-    /// The index of phosphor-works/afterglow-packages.
+    /// The index of phosphorworks/afterglow-packages.
     static inline const QString OfficialPackageIndexUrl =
-        QStringLiteral("https://raw.githubusercontent.com/phosphor-works/afterglow-packages/main/index.json");
+        QStringLiteral("https://raw.githubusercontent.com/phosphorworks/afterglow-packages/main/index.json");
     /// Scripts.packageIndexes: the package indexes, in the user's order, for
     /// afterglow pkg add ID, pkg search and short-form dependencies.
     QList<PackageIndex> scriptPackageIndexes{{QStringLiteral("official"), OfficialPackageIndexUrl}};

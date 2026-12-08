@@ -12,7 +12,7 @@
 # read-only: the activation then changes nothing and says so.
 #
 # Usage:
-#   inputs.afterglow.url = "github:phosphor-works/Afterglow";
+#   inputs.afterglow.url = "github:phosphorworks/Afterglow";
 #   { inputs, ... }: {
 #     imports = [ inputs.afterglow.homeManagerModules.default ];
 #     programs.afterglow.enable = true;

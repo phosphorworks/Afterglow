@@ -12,7 +12,7 @@ mkdir -p "$DIR"
 DIR=$(cd "$DIR" && pwd)
 if [ ! -d "$DIR/src" ]; then
     git init -q "$DIR/src"
-    git -C "$DIR/src" fetch -q --depth 1 https://github.com/phosphor-works/doomfire.git "$COMMIT"
+    git -C "$DIR/src" fetch -q --depth 1 https://github.com/phosphorworks/doomfire.git "$COMMIT"
     git -C "$DIR/src" checkout -q FETCH_HEAD
 fi
 make -s -C "$DIR/src" doomfire >&2

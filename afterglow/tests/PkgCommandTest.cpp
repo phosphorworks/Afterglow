@@ -438,7 +438,7 @@ TEST_F(PkgCommandTest, RefusesWhatItDoesNotKnow)
 TEST_F(PkgCommandTest, IndexCommandsChangeOnlyTheIndexList)
 {
     const QString official =
-        QStringLiteral("https://raw.githubusercontent.com/phosphor-works/afterglow-packages/main/index.json");
+        QStringLiteral("https://raw.githubusercontent.com/phosphorworks/afterglow-packages/main/index.json");
     const QJsonObject typo{{QStringLiteral("name"), QStringLiteral("typo")},
                            {QStringLiteral("url"), QStringLiteral("http://example.org/index.json")}};
     ASSERT_NO_FATAL_FAILURE(put(

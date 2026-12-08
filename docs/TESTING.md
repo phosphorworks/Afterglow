@@ -766,7 +766,7 @@ tools/bench/doomfire/build.sh ~/doomfire
 python3 tools/bench/terminal_compare.py build-relwithdebinfo ~/afterglow-compare --doomfire ~/doomfire/doomfire
 ```
 
-`build.sh` fetches [doomfire](https://github.com/phosphor-works/doomfire) at commit `e2d693e` and builds it with `make`.
+`build.sh` fetches [doomfire](https://github.com/phosphorworks/doomfire) at commit `e2d693e` and builds it with `make`.
 doomfire is a C port of [DOOM-fire-zig](https://github.com/const-void/DOOM-fire-zig). It needs only the C library and the math library.
 With `DOOMFIRE_SECONDS`, the program draws its fire for that many seconds, writes its frame count to `DOOMFIRE_RESULT`, and ends.
 doomfire is GPL-3.0-or-later, by const-void and the Phosphor Works Team.

@@ -18,7 +18,7 @@
   "zig": "0.17.1",
   "afterglow_rows": {
    "commit": "853ffa050a85637160e07b57abcb58081563bd04",
-   "doomfire": "phosphor-works/doomfire e2d693e9bfd0f747bc3f9b4cb9aa9004a4f2d472",
+   "doomfire": "phosphorworks/doomfire e2d693e9bfd0f747bc3f9b4cb9aa9004a4f2d472",
    "note": "The Afterglow and Afterglow session pane results come from a later build, on the same machine and in the same conditions. They use doomfire, the C port of DOOM-fire-zig, which writes the same frame bytes. The other terminals keep their runs."
   }
  },
