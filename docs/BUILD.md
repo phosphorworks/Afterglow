@@ -123,7 +123,7 @@ Do not run an existing binary against a different Qt private-module build.
 1. Get the Afterglow source:
 
 ```sh
-git clone https://github.com/phosphor-works/Afterglow
+git clone https://github.com/phosphorworks/Afterglow
 cd Afterglow
 ```
 
@@ -239,7 +239,7 @@ Then add `-DPHOSPHOR_DEPS_ARCHIVES=/path/to/archives` to the configuration comma
 1. Get the Afterglow source:
 
 ```sh
-git clone https://github.com/phosphor-works/Afterglow
+git clone https://github.com/phosphorworks/Afterglow
 cd Afterglow
 ```
 

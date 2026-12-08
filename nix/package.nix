@@ -66,7 +66,7 @@ let
   phosphorLibsArchive = {
     name = "phosphor-libs-515b4be0e0dd92d3610e2d1b8d9961c6ee4742d3.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphor-works/phosphor-libs/archive/515b4be0e0dd92d3610e2d1b8d9961c6ee4742d3.tar.gz";
+      url = "https://github.com/phosphorworks/phosphor-libs/archive/515b4be0e0dd92d3610e2d1b8d9961c6ee4742d3.tar.gz";
       # sha256 7c03751bab7a0636a40ff24e16c288bb8735089b8cac92d25a7b110b10544141
       hash = "sha256-fAN1G6t6BjakD/JOFsKIu4c1CJuMrJLSWnsRCxBUQUE=";
     };
@@ -124,7 +124,7 @@ let
     {
       name = "phosphor-branding-0.3.1.tar.gz";
       path = fetchurl {
-        url = "https://github.com/phosphor-works/branding/releases/download/v0.3.1/phosphor-branding-0.3.1.tar.gz";
+        url = "https://github.com/phosphorworks/branding/releases/download/v0.3.1/phosphor-branding-0.3.1.tar.gz";
         # sha256 d6ec9261d4391148f5c21dfb02be410214d42ea675f1558a826042d63f495094
         hash = "sha256-1uySYdQ5EUj1wh37Ar5BAhTULqZ18VWKgmBC1j9JUJQ=";
       };
@@ -269,7 +269,7 @@ stdenv.mkDerivation {
 
   meta = {
     description = "A terminal for Wayland with shader packs, splits, shell integration and Luau scripts";
-    homepage = "https://github.com/phosphor-works/Afterglow";
+    homepage = "https://github.com/phosphorworks/Afterglow";
     mainProgram = "afterglow";
     license = with lib.licenses; [
       gpl3Plus

@@ -39,7 +39,7 @@ sudo cmake --install build
 1. Get the source:
 
    ```sh
-   git clone https://github.com/phosphor-works/Afterglow
+   git clone https://github.com/phosphorworks/Afterglow
    cd Afterglow
    ```
 
@@ -75,7 +75,7 @@ The [release notes](CHANGELOG.md) list the supported features.
 
 ## Contributing
 
-Report a bug in the [Afterglow issues](https://github.com/phosphor-works/Afterglow/issues).
+Report a bug in the [Afterglow issues](https://github.com/phosphorworks/Afterglow/issues).
 [CONTRIBUTING.md](CONTRIBUTING.md) tells how to propose a change, which licenses apply, and how to sign off your
 commits.
 
@@ -89,7 +89,7 @@ commits.
 | The libraries in `libs/` | LGPL-2.1-or-later |
 | Most bundled shader packs | LGPL-2.1-or-later |
 | Third-party themes | MIT |
-| The icon, from the [branding release](https://github.com/phosphor-works/branding) | CC-BY-SA-4.0 |
+| The icon, from the [branding release](https://github.com/phosphorworks/branding) | CC-BY-SA-4.0 |
 
 Each file, or `REUSE.toml` for a file without a header, identifies its license.
 The [LICENSES directory](LICENSES) contains the license texts of the files in this repository.

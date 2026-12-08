@@ -12,7 +12,7 @@ https://sourceware.org/glibc/ and in the source package of your distribution.
 
 Section 6 of that license lets you change glibc and link aglow again with your
 changed copy. The source of aglow is in the Afterglow source tree, at
-https://github.com/phosphor-works/Afterglow, in tools/aglow. To link aglow
+https://github.com/phosphorworks/Afterglow, in tools/aglow. To link aglow
 again with another C library:
 
 1. Get the Afterglow source of the same version as this aglow.

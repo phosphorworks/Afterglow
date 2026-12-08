@@ -455,11 +455,11 @@ A package index is a reviewed list of packages. For each package, it names the s
 The index holds no package files.
 `Scripts.packageIndexes` in `config.json` lists the indexes, in order. Each one has a short name and the `https` or `file` URL of its `index.json`.
 Each index needs its own name and its own URL. An entry that repeats a name or a URL is left out, and the settings report it.
-The default list holds the official index, [afterglow-packages](https://github.com/phosphor-works/afterglow-packages):
+The default list holds the official index, [afterglow-packages](https://github.com/phosphorworks/afterglow-packages):
 
 ```json
 {"Scripts": {"packageIndexes": [
-  {"name": "official", "url": "https://raw.githubusercontent.com/phosphor-works/afterglow-packages/main/index.json"},
+  {"name": "official", "url": "https://raw.githubusercontent.com/phosphorworks/afterglow-packages/main/index.json"},
   {"name": "mine", "url": "https://example.org/packages/index.json"}]}}
 ```
 
