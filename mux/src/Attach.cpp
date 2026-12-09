@@ -856,11 +856,17 @@ bool Attachment::handle(short revents, Session* session)
         else if (m_finish)
             readLate(nullptr);
     }
-    if (m_failed || !m_stream->open())
+    if (!m_failed && m_stream->open())
+        pump(m_finish ? nullptr : session);
+    if (m_failed || !m_stream->open()) {
+        // A write fails when the window closed after the read above: what
+        // it sent before it closed is still in the socket, and counts. Its
+        // answers to calls are among it. The caller passes them on when the
+        // attachment ends. A window that broke the protocol is read no more.
+        if (m_failed && !m_stream->error().empty())
+            readAfterFailure(session);
         return false;
-    pump(m_finish ? nullptr : session);
-    if (m_failed || !m_stream->open())
-        return false;
+    }
     if (!m_finish)
         return true;
     if (finished() && !m_outputEnded) {
