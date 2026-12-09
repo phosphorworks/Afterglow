@@ -7346,6 +7346,47 @@ TEST(MuxControl, AnAnswerThatComesWithTheWindowsEndReachesItsClient)
     EXPECT_TRUE(ran) << ctl.error.message;
 }
 
+// A window that answers and ends at once, while its pane prints without a
+// pause: the daemon wakes for the output and writes the window a frame. When
+// the window ends after the poll, that write fails before the daemon reads the
+// answer. The answer must still reach the client. Each round has the race.
+TEST(MuxControl, AnAnswerThatComesWithTheEndOfABusyWindowReachesItsClient)
+{
+    TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+    SessionOptions o = daemon.options({"/bin/sh", "-c", "while :; do echo x; done"}, "s");
+    ASSERT_TRUE(daemon.newSession(o)) << daemon.lastError();
+    ControlClient ctl(daemon);
+    ASSERT_EQ(ctl.select("s"), "");
+    for (int round = 0; round < 40; ++round) {
+        Window w;
+        ASSERT_EQ(w.attach(daemon, "s"), "");
+        ASSERT_TRUE(w.until([&] {
+            return w.pane != 0;
+        }));
+        std::optional<Json::Value> ran;
+        std::atomic<bool> answered{false};
+        std::jthread caller([&] {
+            ran = ctl.call("runAction", Json::Array{std::int64_t(w.pane), "x"});
+            answered = true;
+        });
+        ASSERT_TRUE(w.until([&] {
+            return w.controls().size() == 1;
+        }));
+        Attach::Input reply;
+        reply.type = Attach::InputType::ControlReply;
+        reply.bytes = Json::write(Json::Object{{"id", w.controls().back()["id"]}, {"result", nullptr}});
+        ASSERT_TRUE(w.send(reply));
+        ASSERT_TRUE(w.stream->flush(2000));
+        w.stream.reset();
+        EXPECT_TRUE(waitFor([&] {
+            return answered.load();
+        }));
+        caller.join();
+        ASSERT_TRUE(ran) << "round " << round << ": " << ctl.error.message;
+    }
+}
+
 // A client that ends its side after its calls still gets the answer that a
 // window gives, and the events of its subscriptions until they end.
 TEST(MuxControl, AHalfClosedClientGetsItsForwardedAnswerAndItsEvents)
