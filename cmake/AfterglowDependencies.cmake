@@ -44,6 +44,15 @@
 
 include_guard(GLOBAL)
 
+# The address that serves the phosphor-works repositories. Each pin of one of
+# them names its archive under this address. With -DPHOSPHOR_FORGE=<url>, a
+# build fetches from another address that serves the same archives, such as
+# the organization under a new name. The pin files of the pinned libraries
+# read the same variable. workspace/tools/sync writes the default.
+if(NOT PHOSPHOR_FORGE)
+    set(PHOSPHOR_FORGE "https://github.com/phosphorworks")
+endif()
+
 # ─── Pins ────────────────────────────────────────────────────────────────────
 set(AFTERGLOW_DEPS phosphor-libs zlib-ng xxhash libpng libjpeg-turbo libwebp lcms2 branding)
 
@@ -51,7 +60,7 @@ set(AFTERGLOW_DEPS phosphor-libs zlib-ng xxhash libpng libjpeg-turbo libwebp lcm
 # that the Phosphor libraries are built from (cmake/AfterglowPhosphor.cmake).
 # A commit, not a release, so VERSION is the commit hash.
 set(AFTERGLOW_DEP_phosphor-libs_VERSION "515b4be0e0dd92d3610e2d1b8d9961c6ee4742d3")
-set(AFTERGLOW_DEP_phosphor-libs_URL "https://github.com/phosphorworks/phosphor-libs/archive/515b4be0e0dd92d3610e2d1b8d9961c6ee4742d3.tar.gz")
+set(AFTERGLOW_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/515b4be0e0dd92d3610e2d1b8d9961c6ee4742d3.tar.gz")
 set(AFTERGLOW_DEP_phosphor-libs_FILE "phosphor-libs-515b4be0e0dd92d3610e2d1b8d9961c6ee4742d3.tar.gz")
 set(AFTERGLOW_DEP_phosphor-libs_SHA256 "7c03751bab7a0636a40ff24e16c288bb8735089b8cac92d25a7b110b10544141")
 
@@ -107,7 +116,7 @@ set(AFTERGLOW_DEP_lcms2_SHA256 "18ff5504fa9cc8a2b1f3591180d90ead16c8a2ea78e53052
 # archive's cmake/PhosphorBranding.cmake. The hash matches the pins of
 # PlasmaZones and Lambent.
 set(AFTERGLOW_DEP_branding_VERSION "0.3.1")
-set(AFTERGLOW_DEP_branding_URL "https://github.com/phosphorworks/branding/releases/download/v0.3.1/phosphor-branding-0.3.1.tar.gz")
+set(AFTERGLOW_DEP_branding_URL "${PHOSPHOR_FORGE}/branding/releases/download/v0.3.1/phosphor-branding-0.3.1.tar.gz")
 set(AFTERGLOW_DEP_branding_FILE "phosphor-branding-0.3.1.tar.gz")
 set(AFTERGLOW_DEP_branding_SHA256 "d6ec9261d4391148f5c21dfb02be410214d42ea675f1558a826042d63f495094")
 
@@ -186,6 +195,7 @@ if(CMAKE_SCRIPT_MODE_FILE)
     file(ARCHIVE_EXTRACT INPUT "${dir}/${AFTERGLOW_DEP_phosphor-libs_FILE}" DESTINATION "${libs}")
     file(GLOB top LIST_DIRECTORIES true "${libs}/*")
     execute_process(COMMAND "${CMAKE_COMMAND}" "-DPHOSPHOR_DEPS_FETCH=${dir}"
+                            "-DPHOSPHOR_FORGE=${PHOSPHOR_FORGE}"
                             -P "${top}/cmake/PhosphorDependencies.cmake"
                     RESULT_VARIABLE rc)
     file(REMOVE_RECURSE "${libs}")
@@ -370,7 +380,7 @@ macro(afterglow_add_phosphor_libs)
         add_subdirectory("${phosphor-libs_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/_deps/phosphor-libs-build")
     elseif(PHOSPHOR_LIBS_GIT_REF)
         CPMAddPackage(NAME phosphor-libs
-                      GIT_REPOSITORY "https://github.com/phosphorworks/phosphor-libs.git"
+                      GIT_REPOSITORY "${PHOSPHOR_FORGE}/phosphor-libs.git"
                       GIT_TAG "${PHOSPHOR_LIBS_GIT_REF}"
                       GIT_SHALLOW NO)
     else()
