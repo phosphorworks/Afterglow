@@ -888,7 +888,7 @@ TEST(MuxAttach, ASecondWindowTakesTheSessionOver)
     // A line typed before the shell shows its prompt is echoed before the
     // prompt, and its output then follows the prompt on one line ("$ after"):
     // BusyBox ash, the sh of the Nix runner, does so when it is slow
-    // (phosphor-works/workspace#91). The quotes keep the typed line from
+    // (phosphor-works-archive/workspace#91). The quotes keep the typed line from
     // matching: only the output of the command shows the word.
     ASSERT_TRUE(second.type("echo af''ter\n"));
     ASSERT_TRUE(second.until([&] {
