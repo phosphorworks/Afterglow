@@ -22,7 +22,7 @@ Rgb parsed(const std::string& spec)
 {
     std::uint8_t r = 1, g = 2, b = 3;
     if (!AfterglowProto::parseWideGamutColor(spec, r, g, b)) {
-        EXPECT_EQ(Rgb({r, g, b}), Rgb({1, 2, 3})) << spec << ": a refused colour changes nothing";
+        EXPECT_EQ(Rgb({r, g, b}), Rgb({1, 2, 3})) << spec << ": a refused color changes nothing";
         return {-1, -1, -1};
     }
     return {r, g, b};
@@ -181,7 +181,7 @@ TEST(WideGamutColor, RefusesWhatIsNoColor)
                              "(0.7 0.25 25)"}) {
         EXPECT_EQ(parsed(spec), Refused) << spec;
     }
-    EXPECT_EQ(parsed("oklch(" + std::string(300, ' ') + "0.5 0.1 100)"), Refused) << "longer than any colour";
+    EXPECT_EQ(parsed("oklch(" + std::string(300, ' ') + "0.5 0.1 100)"), Refused) << "longer than any color";
 }
 
 TEST(WideGamutColor, ParseColorSpecTakesThem)
@@ -206,7 +206,7 @@ TEST(SettingColor, ReadsHexAsCssAndTheRestAsColorSpecs)
     const auto setting = [](const std::string& spec) {
         std::uint8_t r = 1, g = 2, b = 3;
         if (!AfterglowProto::parseSettingColor(spec, r, g, b)) {
-            EXPECT_EQ(Rgb({r, g, b}), Rgb({1, 2, 3})) << spec << ": a refused colour changes nothing";
+            EXPECT_EQ(Rgb({r, g, b}), Rgb({1, 2, 3})) << spec << ": a refused color changes nothing";
             return Refused;
         }
         return Rgb({r, g, b});

@@ -249,7 +249,7 @@ void GraphCompiler::cancel(const QString& script, std::optional<std::uint64_t> g
     const auto matches = [&](std::uint64_t id) {
         return !graph || *graph == id;
     };
-    const QString why = QStringLiteral("The compile was cancelled");
+    const QString why = QStringLiteral("The compile was canceled");
     if (const auto waiting = state.waiting.find(script); waiting != state.waiting.end()) {
         std::erase_if(waiting->second, [&](Request& request) {
             if (!matches(request.graph))

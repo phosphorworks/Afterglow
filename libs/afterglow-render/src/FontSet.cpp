@@ -136,7 +136,7 @@ FontSet::FontSet(const FontSpec& spec, double devicePixelRatio)
     , m_pixelSize(float(spec.sizePoints * 96.0 / 72.0 * devicePixelRatio))
 {
     if (FT_Init_FreeType(&m_ft) != 0) {
-        throw std::runtime_error("FreeType initialisation failed");
+        throw std::runtime_error("FreeType initialization failed");
     }
     try {
         // ClearType builds need filtering; Harmony builds use their own geometry

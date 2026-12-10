@@ -2222,7 +2222,7 @@ TEST(Terminal, TheHostSetsAndResetsColoursByName)
         for (const auto& color : t.t.namedColors())
             if (color.name == name)
                 return color.rgb;
-        ADD_FAILURE() << "no colour " << name;
+        ADD_FAILURE() << "no color " << name;
         return std::nullopt;
     };
     const auto color1 = named("color1");

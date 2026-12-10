@@ -69,7 +69,7 @@ TEST(ShellMarks, ContentGenerationCountsTheText)
         {"a mode", "\x1b[?2004h", false},
         {"a hidden cursor", "\x1b[?25l", false},
         {"a cursor shape", "\x1b[5 q", false},
-        {"a colour", "\x1b]4;1;#ff0000\x07\x1b]11;#101010\x07", false},
+        {"a color", "\x1b]4;1;#ff0000\x07\x1b]11;#101010\x07", false},
         {"a prompt mark", osc133("A"), false},
         {"an input mark", osc133("A") + osc133("B"), false},
         {"a command", osc133("C") + osc133("D;0"), false},

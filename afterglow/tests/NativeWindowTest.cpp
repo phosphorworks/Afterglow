@@ -15763,7 +15763,7 @@ TEST_F(NativeWindow, ADownloadsSaveDialogMovesWithItsPaneWhenItsWindowCloses)
     ASSERT_TRUE(
         source->movePaneTo(pane, destination, destination->focusedPane(), SplitTree::Direction::Right).isEmpty());
     ASSERT_TRUE(closeAndWait(source));
-    ASSERT_TRUE(dialog) << "the dialog was cancelled";
+    ASSERT_TRUE(dialog) << "the dialog was canceled";
     EXPECT_TRUE(dialog->isVisible());
     ASSERT_TRUE(shown) << "the native dialog went";
     EXPECT_EQ(shownDialog(dialog), shown.data());
@@ -15813,14 +15813,14 @@ TEST_F(NativeWindow, ADownloadsSaveDialogMovesWithItsPaneTwice)
     ASSERT_TRUE(pane);
     ASSERT_TRUE(source->movePaneTo(pane, middle, middle->focusedPane(), SplitTree::Direction::Right).isEmpty());
     ASSERT_TRUE(closeAndWait(source));
-    ASSERT_TRUE(dialog) << "the dialog was cancelled at the first move";
+    ASSERT_TRUE(dialog) << "the dialog was canceled at the first move";
     ASSERT_NE(shownDialog(dialog), nullptr);
     EXPECT_EQ(shownDialog(dialog)->windowHandle()->transientParent(), middle.data());
     ASSERT_TRUE(pane);
     ASSERT_TRUE(
         middle->movePaneTo(pane, destination, destination->focusedPane(), SplitTree::Direction::Right).isEmpty());
     ASSERT_TRUE(closeAndWait(middle));
-    ASSERT_TRUE(dialog) << "the dialog was cancelled at the second move";
+    ASSERT_TRUE(dialog) << "the dialog was canceled at the second move";
     ASSERT_NE(shownDialog(dialog), nullptr);
     EXPECT_TRUE(shownDialog(dialog)->isVisible());
     EXPECT_EQ(shownDialog(dialog)->windowHandle()->transientParent(), destination);
@@ -15910,7 +15910,7 @@ TEST_F(NativeWindow, ADownloadsSaveDialogStaysWhileItsWindowHides)
         // else sends it.
         ASSERT_TRUE(settleQueued());
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        ASSERT_TRUE(dialog) << "the dialog was cancelled";
+        ASSERT_TRUE(dialog) << "the dialog was canceled";
         ASSERT_TRUE(shown);
         EXPECT_TRUE(shown->isVisible());
         if (!quick) {
@@ -15921,7 +15921,7 @@ TEST_F(NativeWindow, ADownloadsSaveDialogStaysWhileItsWindowHides)
                 },
                 5000));
         }
-        ASSERT_TRUE(dialog) << "the dialog was cancelled when its window showed";
+        ASSERT_TRUE(dialog) << "the dialog was canceled when its window showed";
         EXPECT_EQ(shownDialog(dialog), shown.data());
         EXPECT_EQ(shown->windowHandle()->transientParent(), quick ? nullptr : source.data());
         const QString saved = directory.filePath(quick ? QStringLiteral("quick.txt") : QStringLiteral("window.txt"));
@@ -16267,7 +16267,7 @@ TEST_F(NativeWindow, ANativeGtkSaveDialogKeepsItsNameWhenItsWindowCloses)
     // after it: outside an event loop nothing else sends it.
     drain(200);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    ASSERT_TRUE(dialog) << "the dialog was cancelled";
+    ASSERT_TRUE(dialog) << "the dialog was canceled";
     EXPECT_EQ(dialog->windowHandle()->transientParent(), destination);
     ASSERT_EQ(gtk.shown(), std::vector<void*>{chooser});
     EXPECT_EQ(gtk.name(chooser).toStdString(), "typed.txt") << "the typed name is lost";
@@ -22820,7 +22820,7 @@ TEST_F(NativeWindow, ASessionsWindowChecksItsOwnControlSettings)
             return cancelled->has_value();
         },
         10000));
-    EXPECT_EQ(outcomeOf(*cancelled), QStringLiteral("cancelled: Control.enabled is off"));
+    EXPECT_EQ(outcomeOf(*cancelled), QStringLiteral("canceled: Control.enabled is off"));
 
     // Control off: the window answers no call of a client, as its control
     // target would not.

@@ -1696,7 +1696,7 @@ TEST_F(RemoteCommandsTest, AForwardThatAfterglowConfirmsTooLateIsCancelledWithTh
     EXPECT_EQ(finish(*process), 7);
     EXPECT_TRUE(m_stderr.contains(
         QLatin1String("no remote commands in this session: Afterglow did not answer, and the forward is "
-                      "cancelled")))
+                      "canceled")))
         << qPrintable(m_stderr);
     // Afterglow cancels nothing more as the session ends.
     ASSERT_TRUE(pumpUntil([&] {

@@ -202,7 +202,7 @@ with tempfile.TemporaryDirectory(prefix='afterglow-desktop-') as tmp:
             answered('CANCELLED')
             check(not written(), written())
             check(not list(root.rglob('*.part')), list(root.rglob('*.part')))
-            print('PASS: OSC 1337 question, refusal, explicit save, and a cancelled Save dialog')
+            print('PASS: OSC 1337 question, refusal, explicit save, and a canceled Save dialog')
         finally:
             if (root / 'kwin.log').exists():
                 shutil.copyfile(root / 'kwin.log', logs / 'kwin.log')
