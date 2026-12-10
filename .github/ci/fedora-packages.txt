@@ -1,0 +1,53 @@
+# SPDX-FileCopyrightText: 2026 Phosphor Works Team
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The Fedora packages CI installs to configure, build and test Afterglow and the
+# phosphor-libs tree it builds, against Fedora's Qt, which is older than
+# Arch's. One package per line. A comment after `#` is ignored. docs/BUILD.md
+# lists what each one is for.
+gcc
+gcc-c++
+pkgconf-pkg-config
+# The libc.a and libstdc++.a of the static aglow.
+glibc-static
+libstdc++-static
+git
+# phosphor-packages unpacks package archives with it.
+libarchive-devel
+ccache
+cmake
+ninja-build
+# phosphor-libs configures with KDE's CMake modules.
+extra-cmake-modules
+# The SIMD code of libjpeg-turbo.
+nasm
+qt6-qtbase-devel
+qt6-qtbase-private-devel
+qt6-qtdeclarative-devel
+qt6-qtshadertools-devel
+qt6-qtsvg-devel
+qt6-qtwayland-devel
+# QRhi declares its Vulkan backend only with the Vulkan headers present.
+vulkan-headers
+kf6-kwindowsystem-devel
+wayland-devel
+libxkbcommon-devel
+freetype-devel
+harfbuzz-devel
+fribidi-devel
+fontconfig-devel
+pcre2-devel
+# The systemd scope of each pane.
+systemd-devel
+# tic, which compiles the afterglow terminfo entry.
+ncurses
+gtest-devel
+# dbus-run-session, which PhosphorTestIsolation runs each test under.
+dbus-daemon
+# The Python tests in CTest.
+python3
+# The offscreen tests' runtime.
+mesa-dri-drivers
+mesa-libEGL
+# The fonts of the renderer tests, for a run that has a Vulkan device.
+dejavu-sans-fonts
