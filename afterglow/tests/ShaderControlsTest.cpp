@@ -1170,7 +1170,7 @@ TEST_F(ShaderControlsTest, ConfiguredValuesThatApplyNowhereAreProblems)
     refs.background = {QStringLiteral("types")};
     const QVariantMap wrong{{QStringLiteral("cuont"), 3},
                             {QStringLiteral("count"), 99},
-                            {QStringLiteral("tint"), QStringLiteral("not a colour")},
+                            {QStringLiteral("tint"), QStringLiteral("not a color")},
                             {QStringLiteral("enabled"), true}};
     // The pack still draws, with its defaults where the values were wrong.
     ASSERT_EQ(library.build(refs, {{QStringLiteral("types"), wrong}}).background.size(), 1u);

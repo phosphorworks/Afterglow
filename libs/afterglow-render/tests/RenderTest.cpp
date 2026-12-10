@@ -6673,7 +6673,7 @@ TEST_F(PopupRender, ATitleThatDoesNotFitIsCutAndAZeroWidthCharacterTakesNoCell)
     const QImage image = frame(cut);
     EXPECT_TRUE(cellIs(image, cell(6, 0), blue));
     EXPECT_TRUE(shows(image, cell(7, 0), yellow));
-    EXPECT_FALSE(cellIs(image, cell(8, 0), blue)) << "the ellipsis, small dots in the title's colour";
+    EXPECT_FALSE(cellIs(image, cell(8, 0), blue)) << "the ellipsis, small dots in the title's color";
     EXPECT_TRUE(cellIs(image, cell(9, 0), blue));
     // A zero-width space with nothing to join takes no cell.
     WindowRenderer::Pane joined = withPopup(true);

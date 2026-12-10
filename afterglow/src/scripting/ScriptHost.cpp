@@ -1088,7 +1088,7 @@ ScriptHost::EffectResult ScriptHost::startGraph(const ScriptPtr& script, ScriptG
                 case Status::Cancelled:
                     return done({run && !script->runs.contains(run)
                                      ? QStringLiteral("The run of the graph ended while it compiled")
-                                     : QStringLiteral("The compile of the graph was cancelled"),
+                                     : QStringLiteral("The compile of the graph was canceled"),
                                  {},
                                  QStringLiteral("cancelled")});
                 case Status::TimedOut:

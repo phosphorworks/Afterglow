@@ -4710,7 +4710,7 @@ bool TerminalWindow::performAction(Action action)
         // The user's way out of an overlay whose program ignores its keys.
         if (!m_focused || !m_focused->overlay())
             return false;
-        m_focused->overlay()->cancel(QStringLiteral("The user cancelled the overlay"));
+        m_focused->overlay()->cancel(QStringLiteral("The user canceled the overlay"));
         return true;
     case Action::CloseTab:
         requestCloseTabs({m_currentTab});

@@ -293,7 +293,7 @@ bool ChromeLayer::initialize()
     m_window->setVulkanInstance(m_device.vulkanInstance());
     m_window->setGraphicsDevice(QQuickGraphicsDevice::fromRhi(rhi));
     if (!m_control->initialize()) {
-        qCWarning(lcChrome) << "Qt Quick could not initialise on the shared device; running without chrome";
+        qCWarning(lcChrome) << "Qt Quick could not initialize on the shared device; running without chrome";
         // Nothing will draw the scene: drop it, so that the pointer and clicks
         // over where the chrome would be go to the panes.
         m_root.reset();

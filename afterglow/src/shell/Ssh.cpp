@@ -868,7 +868,7 @@ RemoteResult forwardRemote(const QByteArrayList& args, const Arguments& parsed, 
         const bool late = error.timedOut;
         if (late)
             ipc.send("control", "remoteSocketFailed", {token, "forward"}, &error);
-        return skip(late ? "Afterglow did not answer, and the forward is cancelled"
+        return skip(late ? "Afterglow did not answer, and the forward is canceled"
                          : "the socket closed before its forward came");
     }
     return {};

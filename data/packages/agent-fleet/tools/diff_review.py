@@ -1010,7 +1010,7 @@ class DiffReviewApp:
     def do_commit(self, msg):
         msg = msg.strip()
         if not msg:
-            self.set_status("Commit cancelled (empty message)", "warn")
+            self.set_status("Commit canceled (empty message)", "warn")
             return
         code, out, err = run_git(self.wt_root, ["commit", "-m", msg], timeout=15.0)
         if code == 0:

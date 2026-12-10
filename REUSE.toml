@@ -95,7 +95,7 @@ path = [
     "data/themes/tokyonight-night.json",
     "data/themes/tokyonight-storm.json",
 ]
-SPDX-FileCopyrightText = ["2011 to Present Mark Badolato and contributors", "The authors of each colour scheme"]
+SPDX-FileCopyrightText = ["2011 to Present Mark Badolato and contributors", "The authors of each color scheme"]
 SPDX-License-Identifier = "MIT"
 # Converted from mbadolato/iTerm2-Color-Schemes (ghostty/), which collects
 # each scheme from its upstream project.
