@@ -38,8 +38,8 @@ struct PlaceholderCell
 };
 
 /// Decodes kitty's Unicode placeholder cells (AfterglowProto/Placeholder.h)
-/// of a row, left to right. The foreground colour carries the image id, the
-/// underline colour the placement id, and up to three diacritics the grid
+/// of a row, left to right. The foreground color carries the image id, the
+/// underline color the placement id, and up to three diacritics the grid
 /// row, the grid column and the id's high byte. A cell continues the
 /// placeholder just before it when the ids match and each diacritic it has
 /// agrees (the same row, the next column, the same high byte); it then takes
@@ -74,8 +74,8 @@ private:
 };
 
 /// How a frame holds its pixels. Indexed frames (kitty f=8 and f=16) hold
-/// palette indices, so an image follows the colour scheme: a renderer gives
-/// each index the pane's colour before it draws the frame.
+/// palette indices, so an image follows the color scheme: a renderer gives
+/// each index the pane's color before it draws the frame.
 enum class PixelFormat : std::uint8_t {
     Rgba,
     Indexed, ///< one index for each pixel, opaque
@@ -199,7 +199,7 @@ struct Placement
 /// What a renderer needs to draw one placement.
 struct VisiblePlacement
 {
-    FramePtr frame; ///< can be indexed: give it colours before an RGBA upload
+    FramePtr frame; ///< can be indexed: give it colors before an RGBA upload
     std::uint32_t imageId = 0;
     /// Destination in pixels relative to cell (0, 0) of the viewport.
     int x = 0;

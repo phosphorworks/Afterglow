@@ -2017,7 +2017,7 @@ void SettingsStore::watch()
     // a closer one counts.
     QStringList paths{m_path};
     if (m_plasmaTheme) {
-        // A new desktop colour scheme rewrites kdeglobals.
+        // A new desktop color scheme rewrites kdeglobals.
         paths << Themes::plasmaSources();
     }
     // A new palette reaches the application as QEvent::ApplicationPaletteChange
@@ -2057,7 +2057,7 @@ bool SettingsStore::eventFilter(QObject* watched, QEvent* event)
 void SettingsStore::queueApply()
 {
     // One desktop change sends ThemeChange to every window, and can add a
-    // colour scheme, a palette and a font change: one read after Qt has
+    // color scheme, a palette and a font change: one read after Qt has
     // delivered them all. The flag drops before the read, so an event during
     // it queues another.
     if (m_applyQueued)
@@ -2226,7 +2226,7 @@ Settings SettingsStore::read()
     f.cellWidthScale = float(st.read<double>(Font, QStringLiteral("cellWidth")));
     s.fontSizeStep = st.read<double>(Font, QStringLiteral("sizeStep"));
 
-    // Colours
+    // Colors
     auto& t = s.terminal;
     t.defaultForeground = toRgb(st.read<QString>(Colors, QStringLiteral("foreground")), t.defaultForeground);
     t.defaultBackground = toRgb(st.read<QString>(Colors, QStringLiteral("background")), t.defaultBackground);
@@ -2259,9 +2259,9 @@ Settings SettingsStore::read()
     hl.visualBell = toRgb(st.read<QString>(Colors, QStringLiteral("visualBell")), hl.visualBell);
     hl.visualBellIntensity = st.read<double>(Colors, QStringLiteral("visualBellIntensity"));
 
-    // A theme's colours replace the ones above.
+    // A theme's colors replace the ones above.
     std::shared_ptr<const Theme> theme;
-    // "plasma[:NAME]": the desktop's colours over theme NAME.
+    // "plasma[:NAME]": the desktop's colors over theme NAME.
     std::optional<Theme> desktop;
     m_themeName.clear();
     m_plasmaTheme = false;
@@ -2315,7 +2315,7 @@ Settings SettingsStore::read()
                     }
                 }
             } else if (path == m_themeFile && m_theme) {
-                // Mid-save: keep its colours rather than flash the config's.
+                // Mid-save: keep its colors rather than flash the config's.
                 theme = m_theme;
                 problem(QStringLiteral("Theme %1: %2. Keeping its last colors").arg(name, error));
             } else {
@@ -2324,7 +2324,7 @@ Settings SettingsStore::read()
         }
     }
     if (desktop) {
-        // Each colour that the desktop gives; one that it does not (no GUI
+        // Each color that the desktop gives; one that it does not (no GUI
         // application, see Themes::plasmaColors) stays the theme's.
         Theme over = theme ? *theme : Theme{};
         const auto lay = [](std::optional<AfterglowVt::Rgb>& to, const std::optional<AfterglowVt::Rgb>& from) {

@@ -222,7 +222,7 @@ protected:
         QString out;
         QString err;
         std::optional<int> status;
-        bool gone = false; ///< the client left: writes are dropped, and the run is cancelled
+        bool gone = false; ///< the client left: writes are dropped, and the run is canceled
         bool hold = false; ///< the client reads nothing: writes wait in held
         QList<std::function<void(bool)>> held;
     };
@@ -1219,7 +1219,7 @@ return {
     ASSERT_EQ(updates.size(), 4);
     EXPECT_EQ(gate.count(), started + 2);
 
-    // The graph ends while an update compiles: the update is cancelled.
+    // The graph ends while an update compiles: the update is canceled.
     gate.close();
     Client& late = newClient();
     start(QStringLiteral("rewire"), QStringLiteral("update"), late, {id});

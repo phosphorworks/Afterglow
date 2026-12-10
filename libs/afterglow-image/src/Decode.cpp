@@ -45,7 +45,7 @@ std::string libraryMessage(std::string_view text)
 
 namespace {
 
-/// A format's probe, colour space (nullptr: its pixels are sRGB) and
+/// A format's probe, color space (nullptr: its pixels are sRGB) and
 /// decoder: the one place where a format is picked.
 struct Codec
 {
@@ -106,7 +106,7 @@ bool decode(std::string_view bytes, const FrameSink& sink, std::string& error, s
     if (!converter.active())
         return codec->decode(bytes, sink, options, error, warning);
     // A copy: the decoder of an animation draws the next frame over the
-    // last one, in the colours of the file.
+    // last one, in the colors of the file.
     std::vector<unsigned char> converted;
     const FrameSink colored = [&](const unsigned char* rgba, int frameWidth, int frameHeight, int delayMs) {
         const std::size_t pixels = std::size_t(frameWidth) * std::size_t(frameHeight);

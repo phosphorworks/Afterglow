@@ -68,11 +68,11 @@ void drawBox(Canvas& c, const char* arms, int t)
         return a == 'h' ? t * 2 : a == '.' ? 0 : t;
     };
 
-    // Centre lines. Odd cell sizes centre exactly; even ones bias up/left.
+    // Center lines. Odd cell sizes center exactly; even ones bias up/left.
     const int cx = c.w / 2;
     const int cy = c.h / 2;
 
-    // Double strokes sit one stroke width either side of the centre.
+    // Double strokes sit one stroke width either side of the center.
     const int vl = cx - t - t / 2; // left vertical stroke x
     const int vr = cx + t - t / 2; // right vertical stroke x
     const int ht = cy - t - t / 2; // top horizontal stroke y
@@ -168,12 +168,12 @@ QPainter& prepare(QPainter& p)
 
 void drawArc(Canvas& c, char32_t cp, int t)
 {
-    // Quarter circle between the centres of two cell edges.
+    // Quarter circle between the centers of two cell edges.
     QPainter p(&c.img);
     prepare(p);
     p.setPen(QPen(Qt::black, t, Qt::SolidLine, Qt::FlatCap));
-    // Centre of the pixel-snapped straight strokes drawBox() uses, so arcs
-    // meet straight lines in the neighbouring cells without a step.
+    // Center of the pixel-snapped straight strokes drawBox() uses, so arcs
+    // meet straight lines in the neighboring cells without a step.
     const int strokeX = c.w / 2 - t / 2;
     const int strokeY = c.h / 2 - t / 2;
     const qreal cx = strokeX + t / 2.0;
@@ -424,7 +424,7 @@ void drawBraille(Canvas& c, char32_t cp)
 
 // --- Symbols for Legacy Computing (U+1FB00) and its Supplement (U+1CC00) ---
 
-// Pixel edge @p k of @p n equal parts of @p size. Neighbouring parts share
+// Pixel edge @p k of @p n equal parts of @p size. Neighboring parts share
 // their edge, so a mosaic has no gaps or overlaps.
 int edge(int size, int k, int n)
 {
@@ -487,55 +487,55 @@ unsigned octantMask(char32_t cp)
 
 // The smooth mosaics U+1FB3C-1FB67: the part of the cell on the side of a
 // line that holds a corner. Points are in halves across (0-2) and sixths
-// down (0-6): the line ends sit on the edges, the centre and the thirds.
+// down (0-6): the line ends sit on the edges, the center and the thirds.
 struct Wedge
 {
     std::int8_t cornerX, cornerY, ax, ay, bx, by;
 };
 constexpr Wedge Wedges[] = {
-    {0, 6, 0, 4, 1, 6}, // 1FB3C lower left, lower middle left to lower centre
+    {0, 6, 0, 4, 1, 6}, // 1FB3C lower left, lower middle left to lower center
     {0, 6, 0, 4, 2, 6}, // 1FB3D lower left, lower middle left to lower right
-    {0, 6, 0, 2, 1, 6}, // 1FB3E lower left, upper middle left to lower centre
+    {0, 6, 0, 2, 1, 6}, // 1FB3E lower left, upper middle left to lower center
     {0, 6, 0, 2, 2, 6}, // 1FB3F lower left, upper middle left to lower right
-    {0, 6, 0, 0, 1, 6}, // 1FB40 lower left, upper left to lower centre
-    {2, 6, 0, 2, 1, 0}, // 1FB41 lower right, upper middle left to upper centre
+    {0, 6, 0, 0, 1, 6}, // 1FB40 lower left, upper left to lower center
+    {2, 6, 0, 2, 1, 0}, // 1FB41 lower right, upper middle left to upper center
     {2, 6, 0, 2, 2, 0}, // 1FB42 lower right, upper middle left to upper right
-    {2, 6, 0, 4, 1, 0}, // 1FB43 lower right, lower middle left to upper centre
+    {2, 6, 0, 4, 1, 0}, // 1FB43 lower right, lower middle left to upper center
     {2, 6, 0, 4, 2, 0}, // 1FB44 lower right, lower middle left to upper right
-    {2, 6, 0, 6, 1, 0}, // 1FB45 lower right, lower left to upper centre
+    {2, 6, 0, 6, 1, 0}, // 1FB45 lower right, lower left to upper center
     {2, 6, 0, 4, 2, 2}, // 1FB46 lower right, lower middle left to upper middle right
-    {2, 6, 1, 6, 2, 4}, // 1FB47 lower right, lower centre to lower middle right
+    {2, 6, 1, 6, 2, 4}, // 1FB47 lower right, lower center to lower middle right
     {2, 6, 0, 6, 2, 4}, // 1FB48 lower right, lower left to lower middle right
-    {2, 6, 1, 6, 2, 2}, // 1FB49 lower right, lower centre to upper middle right
+    {2, 6, 1, 6, 2, 2}, // 1FB49 lower right, lower center to upper middle right
     {2, 6, 0, 6, 2, 2}, // 1FB4A lower right, lower left to upper middle right
-    {2, 6, 1, 6, 2, 0}, // 1FB4B lower right, lower centre to upper right
-    {0, 6, 1, 0, 2, 2}, // 1FB4C lower left, upper centre to upper middle right
+    {2, 6, 1, 6, 2, 0}, // 1FB4B lower right, lower center to upper right
+    {0, 6, 1, 0, 2, 2}, // 1FB4C lower left, upper center to upper middle right
     {0, 6, 0, 0, 2, 2}, // 1FB4D lower left, upper left to upper middle right
-    {0, 6, 1, 0, 2, 4}, // 1FB4E lower left, upper centre to lower middle right
+    {0, 6, 1, 0, 2, 4}, // 1FB4E lower left, upper center to lower middle right
     {0, 6, 0, 0, 2, 4}, // 1FB4F lower left, upper left to lower middle right
-    {0, 6, 1, 0, 2, 6}, // 1FB50 lower left, upper centre to lower right
+    {0, 6, 1, 0, 2, 6}, // 1FB50 lower left, upper center to lower right
     {0, 6, 0, 2, 2, 4}, // 1FB51 lower left, upper middle left to lower middle right
-    {2, 0, 0, 4, 1, 6}, // 1FB52 upper right, lower middle left to lower centre
+    {2, 0, 0, 4, 1, 6}, // 1FB52 upper right, lower middle left to lower center
     {2, 0, 0, 4, 2, 6}, // 1FB53 upper right, lower middle left to lower right
-    {2, 0, 0, 2, 1, 6}, // 1FB54 upper right, upper middle left to lower centre
+    {2, 0, 0, 2, 1, 6}, // 1FB54 upper right, upper middle left to lower center
     {2, 0, 0, 2, 2, 6}, // 1FB55 upper right, upper middle left to lower right
-    {2, 0, 0, 0, 1, 6}, // 1FB56 upper right, upper left to lower centre
-    {0, 0, 0, 2, 1, 0}, // 1FB57 upper left, upper middle left to upper centre
+    {2, 0, 0, 0, 1, 6}, // 1FB56 upper right, upper left to lower center
+    {0, 0, 0, 2, 1, 0}, // 1FB57 upper left, upper middle left to upper center
     {0, 0, 0, 2, 2, 0}, // 1FB58 upper left, upper middle left to upper right
-    {0, 0, 0, 4, 1, 0}, // 1FB59 upper left, lower middle left to upper centre
+    {0, 0, 0, 4, 1, 0}, // 1FB59 upper left, lower middle left to upper center
     {0, 0, 0, 4, 2, 0}, // 1FB5A upper left, lower middle left to upper right
-    {0, 0, 0, 6, 1, 0}, // 1FB5B upper left, lower left to upper centre
+    {0, 0, 0, 6, 1, 0}, // 1FB5B upper left, lower left to upper center
     {0, 0, 0, 4, 2, 2}, // 1FB5C upper left, lower middle left to upper middle right
-    {0, 0, 1, 6, 2, 4}, // 1FB5D upper left, lower centre to lower middle right
+    {0, 0, 1, 6, 2, 4}, // 1FB5D upper left, lower center to lower middle right
     {0, 0, 0, 6, 2, 4}, // 1FB5E upper left, lower left to lower middle right
-    {0, 0, 1, 6, 2, 2}, // 1FB5F upper left, lower centre to upper middle right
+    {0, 0, 1, 6, 2, 2}, // 1FB5F upper left, lower center to upper middle right
     {0, 0, 0, 6, 2, 2}, // 1FB60 upper left, lower left to upper middle right
-    {0, 0, 1, 6, 2, 0}, // 1FB61 upper left, lower centre to upper right
-    {2, 0, 1, 0, 2, 2}, // 1FB62 upper right, upper centre to upper middle right
+    {0, 0, 1, 6, 2, 0}, // 1FB61 upper left, lower center to upper right
+    {2, 0, 1, 0, 2, 2}, // 1FB62 upper right, upper center to upper middle right
     {2, 0, 0, 0, 2, 2}, // 1FB63 upper right, upper left to upper middle right
-    {2, 0, 1, 0, 2, 4}, // 1FB64 upper right, upper centre to lower middle right
+    {2, 0, 1, 0, 2, 4}, // 1FB64 upper right, upper center to lower middle right
     {2, 0, 0, 0, 2, 4}, // 1FB65 upper right, upper left to lower middle right
-    {2, 0, 1, 0, 2, 6}, // 1FB66 upper right, upper centre to lower right
+    {2, 0, 1, 0, 2, 6}, // 1FB66 upper right, upper center to lower right
     {2, 0, 0, 2, 2, 4}, // 1FB67 upper right, upper middle left to lower middle right
 };
 
@@ -579,7 +579,7 @@ void drawWedge(Canvas& c, const Wedge& wedge)
     fillPolygon(c, out);
 }
 
-// Triangles from the centre to one edge: left, upper, right, lower.
+// Triangles from the center to one edge: left, upper, right, lower.
 enum : unsigned {
     TriLeft = 1,
     TriUpper = 2,
@@ -608,7 +608,7 @@ void drawTriangles(Canvas& c, unsigned edges, int alpha = 255)
 }
 
 // The diagonal box drawings U+1FBA0-1FBAE and U+1FBD0-1FBDF: lines through
-// the corners, the centres of the edges and the middle of the cell.
+// the corners, the centers of the edges and the middle of the cell.
 //   a b c
 //   d e f
 //   g h i
@@ -625,9 +625,9 @@ void drawDiagonalLines(Canvas& c, const char* lines, int t)
     QPainter p(&c.img);
     prepare(p);
     // Square caps run past the cell edge and are cut there, so a line meets
-    // its neighbour in the next cell without a notch.
+    // its neighbor in the next cell without a notch.
     p.setPen(QPen(Qt::black, t, Qt::SolidLine, Qt::SquareCap, Qt::RoundJoin));
-    // The centre of the straight strokes of drawBox(), as drawArc() uses.
+    // The center of the straight strokes of drawBox(), as drawArc() uses.
     const int strokeX = c.w / 2 - t / 2;
     const int strokeY = c.h / 2 - t / 2;
     const qreal cx = strokeX + t / 2.0;
@@ -664,7 +664,7 @@ constexpr Quarters EdgeQuarters[] = {
     {0, 0, 2, 1}, {0, 0, 3, 1}, {1, 0, 4, 1}, {2, 0, 4, 1}, // upper: left half, left 3/4, right 3/4, right half
     {3, 0, 4, 2}, {3, 0, 4, 3}, {3, 1, 4, 4}, {3, 2, 4, 4}, // right: upper half, upper 3/4, lower 3/4, lower half
 };
-// U+1FBE4-1FBE7: upper centre, lower centre, middle left, middle right.
+// U+1FBE4-1FBE7: upper center, lower center, middle left, middle right.
 constexpr Quarters CentreQuarters[] = {{1, 0, 3, 2}, {1, 2, 3, 4}, {0, 1, 2, 3}, {2, 1, 4, 3}};
 
 enum class Legacy : std::uint8_t {

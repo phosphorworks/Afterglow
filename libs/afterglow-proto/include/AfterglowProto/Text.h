@@ -78,7 +78,7 @@ inline constexpr bool isBidiControl(char32_t cp)
 /// @p text, safe to print on a terminal: each byte that is not UTF-8, each
 /// C0, DEL and C1 control, each control of bidirectional text and U+2028 and
 /// U+2029 become '?'. Text from a program, a script or a file name then
-/// cannot move the cursor, change colours, break the line or reorder the
+/// cannot move the cursor, change colors, break the line or reorder the
 /// text around it.
 inline std::string printable(std::string_view text)
 {

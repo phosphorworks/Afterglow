@@ -123,9 +123,9 @@ struct Intermediates
     }
 };
 
-/// DEC/ANSI escape sequence parser, modelled on Paul Williams' state machine,
+/// DEC/ANSI escape sequence parser, modeled on Paul Williams' state machine,
 /// with UTF-8 decoding in the ground state and payload collection for OSC,
-/// DCS and APC strings. C1 controls are not recognised as 8-bit bytes because
+/// DCS and APC strings. C1 controls are not recognized as 8-bit bytes because
 /// the stream is UTF-8.
 ///
 /// Handler requirements:

@@ -45,7 +45,7 @@ local function trim(text, max)
     if #text <= max then return text end
     return string.sub(text, 1, utf8.offset(text, 0, max + 1) - 1)
 end
--- The data of an awaited selector, nil when it is cancelled, or nil and a message
+-- The data of an awaited selector, nil when it is canceled, or nil and a message
 -- when it could not open (another dialog in the window is "busy").
 local function choose(pane, title, items)
     local choice, err = afterglow.await(afterglow.select(pane, title, items))
@@ -177,7 +177,7 @@ local function candidates(terminal)
     for i = rootCount + 1, #resolved do add("directory", resolved[i]) end
     return entries, projects, failed
 end
--- The chosen entry, nil when the picker is cancelled, or nil and a message.
+-- The chosen entry, nil when the picker is canceled, or nil and a message.
 local function pick(pane, entries, failed)
     local sorted = {}
     for _, item in pairs(entries) do
@@ -210,11 +210,11 @@ local function pick(pane, entries, failed)
     if not choices[choice.id] then return nil, "Selection expired" end
     return choices[choice.id]
 end
--- The layout to open the entry with, nil when the picker is cancelled, or nil and a message.
+-- The layout to open the entry with, nil when the picker is canceled, or nil and a message.
 local function layoutFor(pane, item, projects)
     -- A project opens its own layout, and a running directory is reused, so
     -- neither asks. Without a stored template this is "", because nil means
-    -- that the picker was cancelled.
+    -- that the picker was canceled.
     if item.kind == "project" or item.running then return saved.templates[item.value] or "" end
     local layouts, names = {{id="shell", title="Start a shell"}}, {shell=""}
     local previous = saved.templates[item.value]

@@ -128,7 +128,7 @@ struct OverlaySpec
     static std::optional<OverlaySpec> read(const QStringList& argv, const QVariantMap& options, QString* error);
 };
 
-/// The answer to an overlay: an error and its code (cancelled), or the
+/// The answer to an overlay: an error and its code (canceled), or the
 /// result {exit_code, stdout, truncated}. Called once.
 using OverlayReply = std::function<void(const QString& error, const QString& code, const QVariantMap& result)>;
 

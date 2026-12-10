@@ -382,13 +382,13 @@ struct AnimationSettings
     bool operator==(const AnimationSettings&) const = default;
 };
 
-/// Colours of afterglow's own highlights. A theme may set each one.
+/// Colors of afterglow's own highlights. A theme may set each one.
 struct HighlightColors
 {
     AfterglowVt::Rgb searchMatch{0xe5, 0xc0, 0x7b}; ///< background of search matches
     AfterglowVt::Rgb searchCurrentMatch{0xff, 0x8c, 0x42}; ///< background of the current match
     AfterglowVt::Rgb searchMatchText{0x10, 0x10, 0x10}; ///< text of every match
-    /// The visual bell's flash. A colour a program sets with OSC 21
+    /// The visual bell's flash. A color a program sets with OSC 21
     /// (visual_bell) wins over it.
     AfterglowVt::Rgb visualBell{0xff, 0xff, 0xff};
     double visualBellIntensity = 0.18; ///< opacity of the flash at its start, 0-1
@@ -632,7 +632,7 @@ public:
     SettingsStore(const QString& path, const QJsonObject& overrides, QObject* parent = nullptr);
     ~SettingsStore() override;
 
-    /// A theme from the desktop's colours follows a new application palette,
+    /// A theme from the desktop's colors follows a new application palette,
     /// and a font from the desktop follows a new desktop font.
     bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -736,7 +736,7 @@ private:
     /// Emits problemsChanged() if problems() differ from the last published
     /// (or the startup) list.
     void publishProblems();
-    /// The desktop prefers dark colours (for "light:a,dark:b" themes).
+    /// The desktop prefers dark colors (for "light:a,dark:b" themes).
     bool darkScheme() const;
     /// The directory of the config file, where its themes directory is.
     QString configDirectory() const;
@@ -750,7 +750,7 @@ private:
     QString m_themeFile;
     std::shared_ptr<const Theme> m_theme;
     /// The theme name the last read() loaded from (NAME of "plasma:NAME"),
-    /// and whether it laid the desktop's colours over it. watch() follows them.
+    /// and whether it laid the desktop's colors over it. watch() follows them.
     QString m_themeName;
     bool m_plasmaTheme = false;
     /// Font.family or Font.size comes from the desktop's fixed-width font.

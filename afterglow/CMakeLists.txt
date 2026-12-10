@@ -189,7 +189,7 @@ target_compile_definitions(afterglow_config PRIVATE AFTERGLOW_BUILD_DIR="${CMAKE
     AFTERGLOW_INSTALLED_THEME_DIR="${CMAKE_INSTALL_FULL_DATADIR}/${AFTERGLOW_DATA_SUBDIR}/themes")
 target_link_libraries(afterglow_config PUBLIC afterglow_paths afterglow_shaders Afterglow::Render Afterglow::Vt
     PhosphorConfig::PhosphorConfig PhosphorFsLoader::PhosphorFsLoader Qt6::Core Qt6::Gui PkgConfig::WAYLAND_CLIENT PkgConfig::XKBCOMMON)
-# The bounds of the Mux settings are the daemon's (MuxProtocol.h). Colour
+# The bounds of the Mux settings are the daemon's (MuxProtocol.h). Color
 # names are read as the escape codes read them (AfterglowProto/Color.h).
 target_link_libraries(afterglow_config PRIVATE afterglow_mux_protocol Afterglow::Proto)
 # The defaults of the Audio settings are the analyzer's (AudioDefaults.h).

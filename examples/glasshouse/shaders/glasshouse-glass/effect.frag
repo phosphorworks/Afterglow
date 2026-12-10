@@ -8,7 +8,7 @@
 //
 // Signals (glasshouse.luau):
 //   0 strike  cracks run out from the prompt with a hot tip, the glass calls
-//             in the alert colour, then it mends
+//             in the alert color, then it mends
 //   1 glaze   light sweeps along the lead
 //   4 status  1 working (the lamp breathes), 2 blocked, 3 error (it calls)
 // The `heat` parameter warms the lamp and keylines while a command runs. The

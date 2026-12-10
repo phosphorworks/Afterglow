@@ -14,7 +14,7 @@
 
 namespace AfterglowVt {
 
-/// A terminal colour: the default colour, a palette index, or a direct RGB value.
+/// A terminal color: the default color, a palette index, or a direct RGB value.
 /// Packed into 32 bits: [31:24] kind, [23:0] RGB or the palette index.
 class Color
 {
@@ -238,7 +238,7 @@ private:
 
     /// A style whose last reference goes stays interned while it is idle, so
     /// that a pen that changes on every cell (a program that redraws the
-    /// screen in many colours) revives it instead of erasing and inserting it
+    /// screen in many colors) revives it instead of erasing and inserting it
     /// again. Up to this many idle styles are kept before they are freed.
     static constexpr std::size_t MaxIdle = 1024;
     std::vector<std::uint32_t> m_idle; ///< may name a style more than once, or one in use again
@@ -247,7 +247,7 @@ private:
     /// Interned style to id: open addressing with linear probing, so that a
     /// lookup on every pen change touches one or two slots and allocates
     /// nothing. A slot holds the hash and the id, not the style, so that the
-    /// slots of a screen full of colours stay in the first-level cache. Id 0
+    /// slots of a screen full of colors stay in the first-level cache. Id 0
     /// (the default style, never interned) marks an empty slot.
     class Index
     {

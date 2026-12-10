@@ -1259,7 +1259,7 @@ TEST(Extensions, KittyColorControlNamesDynamicValuesAndStack)
 
 TEST(Extensions, OklchAndLabColorsInTheColorEscapeCodes)
 {
-    // kitty takes them wherever it takes a colour, the escape codes too, and
+    // kitty takes them wherever it takes a color, the escape codes too, and
     // reports what was set as sRGB.
     RecordingHost host;
     Terminal t(20, 10, host);
@@ -1276,7 +1276,7 @@ TEST(Extensions, OklchAndLabColorsInTheColorEscapeCodes)
     host.written.clear();
     t.feed("\x1b]4;1;?\x1b\\\x1b]21;3=?\x07");
     EXPECT_EQ(host.written, "\x1b]4;1;rgb:cdcd/e7e7/c7c7\x1b\\\x1b]21;3=rgb:71/64/0b\x07");
-    // A colour that is not one leaves the old one.
+    // A color that is not one leaves the old one.
     t.feed("\x1b]4;1;oklch(0.9 0.05)\x1b\\");
     EXPECT_EQ(t.paletteColor(1), (Rgb{205, 231, 199}));
     // OSC 12, 17 and 19, which parse on their own paths, and an alpha,
@@ -1287,7 +1287,7 @@ TEST(Extensions, OklchAndLabColorsInTheColorEscapeCodes)
     EXPECT_EQ(*t.selectionBackground(), (Rgb{54, 122, 205}));
     ASSERT_NE(t.selectionForeground(), nullptr);
     EXPECT_EQ(*t.selectionForeground(), (Rgb{205, 231, 199}));
-    // OSC 21 sets cursor_text, and a transparent colour with the opacity
+    // OSC 21 sets cursor_text, and a transparent color with the opacity
     // after the ')'.
     t.feed("\x1b]21;cursor_text=lab(50 0 -50);transparent_background_color2=oklch(0.5 0.1 100)@0.25\x07");
     ASSERT_NE(t.cursorTextColor(), nullptr);

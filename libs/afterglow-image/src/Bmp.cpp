@@ -109,7 +109,7 @@ using Palette = std::array<std::array<std::uint8_t, 4>, 256>;
 /// @p width by @p height: runs of one index (of two that alternate in
 /// RLE4), and escapes for the end of a row, the end of the image, a move
 /// and indices as they are. Pixels that the data does not reach keep the
-/// first colour of the palette, as in Qt, and data that ends early ends the
+/// first color of the palette, as in Qt, and data that ends early ends the
 /// image.
 void readRle(std::string_view data, std::uint32_t bits, const Palette& palette, std::size_t width, std::size_t height,
              bool topDown, std::vector<unsigned char>& rgba)

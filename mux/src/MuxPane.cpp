@@ -1571,7 +1571,7 @@ bool MuxPane::updateShellLocked(bool hostHeld)
     };
     // A change of what the text reads, which carries no text: the watchers
     // read it if they want it. One waits for many (watchLocked). Titles,
-    // colours and replies change none.
+    // colors and replies change none.
     bool watched = false;
     if (m_watchText.load()) {
         if (const std::uint64_t generation = m_terminal.contentGeneration(); generation != m_contentGeneration) {

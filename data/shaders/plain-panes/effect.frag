@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // Plain Panes: the flat pane effects of flat_panes.glsl with no rim and no
-// glow. The line of a pane that is away from here takes a palette colour of
+// glow. The line of a pane that is away from here takes a palette color of
 // the theme: bright cyan for a remote host, bright red for an elevated user,
 // bright magenta for a container.
 

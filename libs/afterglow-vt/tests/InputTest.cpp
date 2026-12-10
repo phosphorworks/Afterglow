@@ -182,7 +182,7 @@ TEST(Input, PasteDropsControlCharacters)
     EXPECT_EQ(encodePaste("a\tb\x7f\x03\x1b[A", m), "a\tb[A");
     // C1 in UTF-8 (U+0085) goes, other text stays.
     EXPECT_EQ(encodePaste("x\xc2\x85y\xc3\xa9\xc2\xa0", m), "xy\xc3\xa9\xc2\xa0");
-    // A dropped control does not join its neighbours into a C1 control.
+    // A dropped control does not join its neighbors into a C1 control.
     EXPECT_EQ(encodePaste("x\xc2\x01\x85y\xc2\x7f\x9b", m), "xy");
     m.bracketedPaste = true;
     // Without ESC the end marker cannot appear in the text.

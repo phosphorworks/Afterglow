@@ -226,12 +226,12 @@ TEST(Themes, ReadsKonsoleColorSchemes)
     EXPECT_TRUE(theme->foreground == Rgb(252, 252, 252));
     EXPECT_TRUE(theme->palette[0] == Rgb(35, 38, 39));
     EXPECT_TRUE(theme->palette[1] == Rgb(237, 21, 21));
-    // ColorNIntense is the bright colour N + 8.
+    // ColorNIntense is the bright color N + 8.
     EXPECT_TRUE(theme->palette[9] == Rgb(192, 57, 43));
     EXPECT_TRUE(theme->palette[15] == Rgb(255, 255, 255));
     EXPECT_FALSE(theme->palette[2].has_value());
     EXPECT_FALSE(theme->cursor.has_value());
-    // Faint and intense text colours have no Afterglow counterpart.
+    // Faint and intense text colors have no Afterglow counterpart.
     EXPECT_TRUE(ignored.contains(QStringLiteral("BackgroundFaint")));
     EXPECT_TRUE(ignored.contains(QStringLiteral("ForegroundIntense")));
     QStringList invalid;
@@ -298,7 +298,7 @@ TEST(Themes, ReadsOklchAndLabInKittyAndJsonThemes)
     EXPECT_TRUE(kitty->palette[3] == Rgb(113, 100, 11));
     // kitty reads the rest of the line, so a name can have spaces.
     EXPECT_TRUE(kitty->palette[5] == Rgb(47, 79, 79));
-    // A tail glued to the ')' is no colour, as "#ff0000x" is none.
+    // A tail glued to the ')' is no color, as "#ff0000x" is none.
     EXPECT_FALSE(kitty->palette[4]);
     EXPECT_EQ(invalid, QStringList{QStringLiteral("color4")});
     const auto ghostty = Themes::parse("foreground = oklch(0.9 0.05 140)\npalette = 4=lab(50 0 -50)\n");
@@ -319,7 +319,7 @@ TEST(Themes, ReadsOklchAndLabInKittyAndJsonThemes)
     EXPECT_TRUE(json->palette[0] == Rgb(64, 177, 183));
     EXPECT_TRUE(Themes::isColorName(QStringLiteral("oklch(0.5 0.1 100)")));
     EXPECT_TRUE(Themes::isColorName(QStringLiteral("lab(50 60 40)")));
-    // Terminal colours have no alpha: kitty reads one in these forms, and
+    // Terminal colors have no alpha: kitty reads one in these forms, and
     // ignores it.
     EXPECT_TRUE(Themes::rgbFromName(QStringLiteral("oklch(0.5 0.1 100 / 0.5)")) == Rgb(113, 100, 11));
     EXPECT_FALSE(Themes::isColorName(QStringLiteral("oklch(0.5 0.1)")));
@@ -360,7 +360,7 @@ TEST(Themes, ReadsAPopupBorderInJsonGhosttyAndKittyThemes)
 
 TEST(Themes, EightDigitHexIsNotAColour)
 {
-    // Qt reads eight digits as #AARRGGBB; these colours have no alpha.
+    // Qt reads eight digits as #AARRGGBB; these colors have no alpha.
     EXPECT_FALSE(Themes::isColorName(QStringLiteral("#1e1e2eff")));
     EXPECT_TRUE(Themes::isColorName(QStringLiteral("#1e1e2e")));
     QStringList ignored;
@@ -389,7 +389,7 @@ TEST(Themes, ReadsColorForms)
     EXPECT_FALSE(Themes::isColorName(QStringLiteral("teal")));
     EXPECT_TRUE(Themes::rgbFromName(QStringLiteral("rgb:ff/80/00")) == Rgb(255, 128, 0));
     EXPECT_TRUE(Themes::rgbFromName(QStringLiteral("rgbi:1/0/0")) == Rgb(255, 0, 0));
-    // White space around a colour does not count, in every form.
+    // White space around a color does not count, in every form.
     EXPECT_TRUE(Themes::rgbFromName(QStringLiteral(" #1e1e2e\t")) == Rgb(0x1e, 0x1e, 0x2e));
     EXPECT_TRUE(Themes::rgbFromName(QStringLiteral(" red ")) == Rgb(255, 0, 0));
     EXPECT_FALSE(Themes::isColorName(QString()));
@@ -504,7 +504,7 @@ TEST_F(ConfigTest, ColorSettingsTakeOklchAndLab)
     EXPECT_TRUE(same(s.terminal.defaultForeground, {205, 231, 199}));
     EXPECT_TRUE(same(s.terminal.basePalette[0], {113, 100, 11}));
     EXPECT_TRUE(same(s.terminal.basePalette[1], {214, 60, 55}));
-    // A form that is no colour is reported, as a hex value with a typo is,
+    // A form that is no color is reported, as a hex value with a typo is,
     // and the default stays.
     EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Colors.visualBell is not a color")))
         << store.problems().join(QLatin1Char('\n')).toStdString();
@@ -665,7 +665,7 @@ TEST_F(ConfigTest, PlasmaThemeTakesTheDesktopColorsOverTheNamedTheme)
     EXPECT_TRUE(s.terminal.selectionForeground == Rgb(250, 251, 252));
     EXPECT_TRUE(s.terminal.cursorColor == Rgb(61, 174, 233));
     EXPECT_TRUE(s.terminal.cursorTextColor == Rgb(20, 22, 24));
-    // The 16 colours are the named theme's.
+    // The 16 colors are the named theme's.
     const auto light = bundled("afterglow-light");
     ASSERT_TRUE(light && light->palette[1]);
     EXPECT_TRUE(same(s.terminal.basePalette[1], *light->palette[1]));
@@ -715,7 +715,7 @@ TEST_F(ConfigTest, PlasmaColorsReadHexValuesTheViewSectionAndTheSystemFile)
 }
 
 // The tests run without a QGuiApplication, as afterglow mux new does: a
-// colour that the scheme leaves out stays the theme's, not a fixed one.
+// color that the scheme leaves out stays the theme's, not a fixed one.
 TEST_F(ConfigTest, WithoutTheDesktopPlasmaKeepsTheColorsThatTheSchemeLeavesOut)
 {
     ASSERT_EQ(qobject_cast<QGuiApplication*>(QCoreApplication::instance()), nullptr);
@@ -2497,7 +2497,7 @@ TEST_F(ConfigTest, HighlightColoursComeFromTheConfigAndTheTheme)
     EXPECT_TRUE(same(c.visualBell, {0xff, 0, 0}));
     EXPECT_DOUBLE_EQ(c.visualBellIntensity, 1.0); // clamped
 
-    // A theme's colours replace the config's; what it leaves out stays.
+    // A theme's colors replace the config's; what it leaves out stays.
     QDir().mkpath(m_home.path() + QStringLiteral("/themes"));
     write(
         QStringLiteral("themes/marks.json"),
@@ -3243,7 +3243,7 @@ TEST_F(ConfigTest, ThemeThatStopsParsingKeepsItsColours)
     store.reload();
     EXPECT_TRUE(same(store.settings().terminal.defaultForeground, {0x44, 0x55, 0x66}));
     EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Keeping its last colors")));
-    // Gone is gone: the config's own colours.
+    // Gone is gone: the config's own colors.
     ASSERT_TRUE(QFile::remove(theme));
     store.reload();
     EXPECT_TRUE(same(store.settings().terminal.defaultForeground, {0x11, 0x22, 0x33}));

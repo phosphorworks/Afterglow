@@ -166,7 +166,7 @@ std::string bmp(const BmpSpec& s)
     return "BM" + le(std::uint32_t(14 + body.size()), 4) + le(0, 4) + le(std::uint32_t(offset), 4) + body;
 }
 
-// GIF files, block by block. The global table has four colours: black, red,
+// GIF files, block by block. The global table has four colors: black, red,
 // blue, white.
 std::string gifScreen(int width, int height, int background = 0, const char* version = "GIF89a")
 {
@@ -175,7 +175,7 @@ std::string gifScreen(int width, int height, int background = 0, const char* ver
         + std::string("\x00\x00\x00\xff\x00\x00\x00\x00\xff\xff\xff\xff", 12);
 }
 
-/// A frame of one pixel of the colour @p index at @p left, @p top: a clear
+/// A frame of one pixel of the color @p index at @p left, @p top: a clear
 /// code, the index and the end code, in codes of three bits.
 std::string gifPixel(int left, int top, int index)
 {
@@ -185,7 +185,7 @@ std::string gifPixel(int left, int top, int index)
 
 const std::string GifTrailer("\x3b", 1);
 
-/// A frame of @p width by @p height at @p left, @p top with the colours
+/// A frame of @p width by @p height at @p left, @p top with the colors
 /// @p indices in the order of its data: row by row, or pass by pass when
 /// @p interlaced. A clear code comes before each index, so that the codes
 /// keep three bits and the decoder adds no string.
@@ -349,7 +349,7 @@ std::string ihdrOf(int width, int height, int colourType)
                         + std::string(3, '\0'));
 }
 
-/// A PNG of @p samples (RGBA for the colour type 6), with @p before
+/// A PNG of @p samples (RGBA for the color type 6), with @p before
 /// between its IHDR and its image data.
 std::string pngOf(int width, int height, const std::vector<std::uint8_t>& samples, std::string_view before = {},
                   int colourType = 6)
@@ -510,7 +510,7 @@ TEST(ImageDecode, JpegOfEachKind)
 {
     EXPECT_TRUE(showsNear(Jpeg, 8, 8, 255, 0, 0));
     EXPECT_TRUE(showsNear(JpegGrey, 8, 8, 128, 128, 128));
-    // Adobe's CMYK: each colour sample times the black one. Without the
+    // Adobe's CMYK: each color sample times the black one. Without the
     // black, JpegCmykDark is (255, 127, 0).
     EXPECT_TRUE(showsNear(JpegCmyk, 8, 8, 255, 0, 0));
     EXPECT_TRUE(showsNear(JpegCmykDark, 8, 8, 191, 95, 0));
@@ -723,7 +723,7 @@ TEST(ImageDecode, AnAnimationOfMoreThan24DaysStops)
 
 TEST(ImageDecode, GifCanvasAndBlocks)
 {
-    // The canvas starts transparent: the background colour (blue) does not
+    // The canvas starts transparent: the background color (blue) does not
     // show where the first frame does not draw.
     EXPECT_TRUE(shows(gifScreen(2, 1, 2) + gifPixel(0, 0, 1) + GifTrailer, 2, 1, {255, 0, 0, 255, 0, 0, 0, 0}));
     EXPECT_TRUE(shows(gifScreen(2, 1, 2) + gifPixel(1, 0, 3) + GifTrailer, 2, 1, {0, 0, 0, 0, 255, 255, 255, 255}));
@@ -764,7 +764,7 @@ TEST(ImageDecode, GifCanvasAndBlocks)
     const std::string pixel = gifPixel(0, 0, 1);
     for (const std::size_t cut : {10, 11, 12})
         EXPECT_TRUE(refuses(gifScreen(1, 1) + pixel.substr(0, cut), "truncated")) << cut;
-    // A frame with no colour table at all.
+    // A frame with no color table at all.
     EXPECT_TRUE(refuses(bare + gifPixel(0, 0, 1) + GifTrailer, "color table"));
     // A screen with an empty side.
     EXPECT_EQ(probed(gifScreen(0, 0) + gifPixel(0, 0, 1) + GifTrailer), "unknown 0x0");
@@ -810,7 +810,7 @@ TEST(ImageDecode, BmpOfEachDepthAndHeader)
     s.afterHeader = le(0xFF0000, 4) + le(0x00FF00, 4); // 0x00RRGGBB: red, green
     s.gap = 7;
     s.pixels = std::string("\x00\x01\x05\x00", 4) + std::string("\x01\x00\x00\x00", 4);
-    // biClrUsed: two colours.
+    // biClrUsed: two colors.
     std::string file = bmp(s);
     file.replace(14 + 32, 4, le(2, 4));
     EXPECT_TRUE(shows(file, 3, 2,
@@ -885,7 +885,7 @@ TEST(ImageDecode, BmpOfEachDepthAndHeader)
     // The same masks in a header of 56 bytes, which has an alpha mask too.
     s.headerSize = 56;
     EXPECT_TRUE(shows(bmp(s), 1, 1, {0x20, 0x30, 0x40, 0x10}));
-    // A header of 52 bytes has the three colour masks and no alpha.
+    // A header of 52 bytes has the three color masks and no alpha.
     s.headerSize = 52;
     s.inHeader = masks;
     EXPECT_TRUE(shows(bmp(s), 1, 1, {0x20, 0x30, 0x40, 255}));
@@ -926,7 +926,7 @@ TEST(ImageDecode, BmpWithRunLengthEncoding)
     // The bottom row: a run of two, then three indices as they are, of
     // which the row holds two, and the end of the row. The top row: a move
     // by one, a run of one and the end of the image. What no run reaches
-    // has the first colour, as in Qt.
+    // has the first color, as in Qt.
     s.pixels = bytesOf({2, 1, 0, 3, 2, 3, 1, 0, 0, 0, 0, 2, 1, 0, 1, 3, 0, 1});
     EXPECT_TRUE(shows(bmp(s), 4, 2, joined({black, blue, black, black, red, red, green, blue})));
     // Data that ends early ends the image.
@@ -1308,8 +1308,8 @@ TEST(ImageDecode, ApngDisposesOfItsFramesOnTheCanvas)
 
 TEST(ImageDecode, PngHeaderIsTheFirstChunkWithItsOwnLength)
 {
-    // A colour chunk before IHDR: the probe refuses the file, and so does
-    // the decoder, before it reads the colour chunk.
+    // A color chunk before IHDR: the probe refuses the file, and so does
+    // the decoder, before it reads the color chunk.
     const std::string before = Png.substr(0, 8) + pngChunk("cICP", bytesOf({12, 13, 0, 1})) + Png.substr(8);
     EXPECT_EQ(probed(before), "unknown 0x0");
     EXPECT_TRUE(refuses(before, "no valid header"));
@@ -1340,7 +1340,7 @@ std::string srgbProfile()
     return out;
 }
 
-/// The gAMA chunk of linear light: grey 128 is 186 in sRGB.
+/// The gAMA chunk of linear light: gray 128 is 186 in sRGB.
 const std::string LinearGamma = pngChunk("gAMA", be(100000, 4));
 
 } // namespace
@@ -1357,7 +1357,7 @@ TEST(ImageDecode, ColourChunksApplyByTheirOrderOfPrecedence)
     const std::string unknownCicp = pngChunk("cICP", bytesOf({5, 13, 0, 1}));
     EXPECT_TRUE(
         convertsTo(pngOf(1, 1, {100, 150, 200, 255}, unknownCicp + adobe + LinearGamma), 1, 1, {{66, 151, 203}}));
-    // An RGB profile on a grey image is dropped, as libpng drops it, and
+    // An RGB profile on a gray image is dropped, as libpng drops it, and
     // the gAMA applies.
     EXPECT_TRUE(shows(pngOf(1, 1, {128}, adobe + LinearGamma, 0), 1, 1, {186, 186, 186, 255}));
     EXPECT_TRUE(shows(pngOf(1, 1, {128}, adobe, 0), 1, 1, {128, 128, 128, 255}));
@@ -1389,7 +1389,7 @@ TEST(ImageDecode, ColourConversionKeepsAlphaAndConvertsEachFrame)
     EXPECT_NEAR(r.frames[0].rgba[2], 205, 1);
     EXPECT_EQ(r.frames[0].rgba[3], 128);
     EXPECT_EQ(r.frames[0].rgba[7], 0);
-    // Each frame of an APNG, on a canvas in the colours of the file, and
+    // Each frame of an APNG, on a canvas in the colors of the file, and
     // without the gAMA of the file.
     r = run(apngOf(
         2, 1, {{2, 1, 0, 0, 0, 0, {100, 150, 200, 255, 100, 150, 200, 255}}, {1, 1, 1, 0, 0, 0, {10, 200, 30, 255}}},
@@ -1404,7 +1404,7 @@ TEST(ImageDecode, ColourConversionKeepsAlphaAndConvertsEachFrame)
         for (std::size_t c = 0; c < 3; ++c)
             EXPECT_NEAR(px[c], want[c], 1) << frame << ' ' << x;
     }
-    // BT.709 with linear light, and BT.2020 with HLG: grey stays grey.
+    // BT.709 with linear light, and BT.2020 with HLG: gray stays gray.
     EXPECT_TRUE(convertsTo(pngOf(1, 1, {128, 128, 128, 255}, pngChunk("cICP", bytesOf({1, 8, 0, 1}))), 1, 1,
                            {{188, 188, 188}}));
     EXPECT_TRUE(convertsTo(pngOf(1, 1, {128, 128, 128, 255}, pngChunk("cICP", bytesOf({9, 18, 0, 1}))), 1, 1,
@@ -1427,10 +1427,10 @@ TEST(ImageDecode, ColourConversionKeepsAlphaAndConvertsEachFrame)
 
 TEST(ImageDecode, TiffOfEachDepthOrderAndAlpha)
 {
-    // 16-bit grey in a big-endian file: the high byte.
+    // 16-bit gray in a big-endian file: the high byte.
     EXPECT_TRUE(shows(tiffOf(tiffImage(2, 1, 1, 16, 1, 1), {bytesOf({0x12, 0x34, 0xff, 0x00})}, false, true), 2, 1,
                       {0x12, 0x12, 0x12, 255, 0xff, 0xff, 0xff, 255}));
-    // 2 bits of grey, black is zero, and 4 bits, white is zero.
+    // 2 bits of gray, black is zero, and 4 bits, white is zero.
     EXPECT_TRUE(shows(tiffOf(tiffImage(4, 1, 1, 2, 1, 1), {bytesOf({0x1b})}), 4, 1,
                       {0, 0, 0, 255, 85, 85, 85, 255, 170, 170, 170, 255, 255, 255, 255, 255}));
     EXPECT_TRUE(
@@ -1443,7 +1443,7 @@ TEST(ImageDecode, TiffOfEachDepthOrderAndAlpha)
     EXPECT_TRUE(shows(tiffOf(tiffImage(1, 1, 4, 8, 2, 1, {{338, 3, {1}}}), {pixel}), 1, 1, straight));
     EXPECT_TRUE(shows(tiffOf(tiffImage(1, 1, 4, 8, 2, 1, {{338, 3, {0}}}), {pixel}), 1, 1, straight));
     EXPECT_TRUE(shows(tiffOf(tiffImage(1, 1, 4, 8, 2, 1), {pixel}), 1, 1, straight));
-    // An unspecified second sample of grey is no alpha.
+    // An unspecified second sample of gray is no alpha.
     EXPECT_TRUE(
         shows(tiffOf(tiffImage(1, 1, 2, 8, 1, 1, {{338, 3, {0}}}), {bytesOf({100, 128})}), 1, 1, {100, 100, 100, 255}));
     EXPECT_TRUE(

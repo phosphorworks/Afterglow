@@ -37,10 +37,10 @@ TEST(Sixel, BackgroundFillAndRasterSize)
 {
     SixelPalette pal = defaultSixelPalette();
     ImageFrame f;
-    ASSERT_TRUE(decodeSixel("\"1;1;4;2#0@", 0, 0x123456, pal, f)); // raster 4x2, one pixel of colour 0
+    ASSERT_TRUE(decodeSixel("\"1;1;4;2#0@", 0, 0x123456, pal, f)); // raster 4x2, one pixel of color 0
     EXPECT_EQ(f.width, 4u);
     EXPECT_EQ(f.height, 2u);
-    EXPECT_EQ(pixel(f, 3, 1), 0xFF123456u); // P2=0: background colour
+    EXPECT_EQ(pixel(f, 3, 1), 0xFF123456u); // P2=0: background color
     EXPECT_EQ(pixel(f, 0, 0), 0xFF000000u); // register 0 is black
     EXPECT_FALSE(decodeSixel("", 0, 0, pal, f));
 }
@@ -169,6 +169,6 @@ TEST(Sixel, RepaintingTheSameBandHasALimit)
         data += "$!10000~"; // 60,000 pixel writes each, for 8 bytes
     }
     EXPECT_FALSE(decodeSixel(data, 1, 0, palette, frame));
-    // A few passes over the same pixels, as colour encoders do, are fine.
+    // A few passes over the same pixels, as color encoders do, are fine.
     EXPECT_TRUE(decodeSixel("#1!100~$#2!100~$#3!100~", 1, 0, palette, frame));
 }

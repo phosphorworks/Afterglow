@@ -31,7 +31,7 @@ constexpr int Slots = 8;
 /// The target's clear value: a grid point that a map discards keeps it, and
 /// a lookup there leaves the pointer where it is.
 constexpr float Discarded = -1024.0f;
-/// The marks of readbacks cycle below this: the clear colour holds them as
+/// The marks of readbacks cycle below this: the clear color holds them as
 /// half floats, which are exact for integers up to 2048.
 constexpr int Canaries = 2048;
 } // namespace
@@ -46,7 +46,7 @@ struct PointerMaps::Readback
         int row = 0;
     };
     std::vector<Band> bands;
-    /// The row below the bands, which no band draws, keeps the clear colour:
+    /// The row below the bands, which no band draws, keeps the clear color:
     /// its blue is this readback's mark. Data without it is not this
     /// readback's (a readback that a frame of another window took before
     /// the GPU wrote it): its grids are evaluated again.
@@ -431,7 +431,7 @@ void PointerMaps::record(RenderFrame& frame)
     }
     if (draws.empty())
         return;
-    // The row below the bands stays the clear colour (Readback::canary).
+    // The row below the bands stays the clear color (Readback::canary).
     if (!ensureTarget(rows + 1)) {
         qCWarning(lcPointerMap) << "Pointer maps are off: their target could not be made";
         m_failed = true;
@@ -528,7 +528,7 @@ bool PointerMaps::pending() const
 
 QPointF PointerMaps::Grid::unwarp(const QPointF& point) const
 {
-    // Grid points sit at the centres of their cells: bilinear between the
+    // Grid points sit at the centers of their cells: bilinear between the
     // four around the point. Past the outer ones, and outside the canvas,
     // the edge cells carry on in a line, so a point outside stays outside.
     const double gx = point.x() / canvas.width() * columns - 0.5;

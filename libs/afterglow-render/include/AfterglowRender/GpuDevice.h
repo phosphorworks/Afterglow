@@ -112,7 +112,7 @@ public:
     /// window. @p serial receives an id that changes if the texture is replaced.
     /// Null when the frame is larger than the GPU allows, the texture cannot
     /// be made, or the frame has no whole RGBA data (an indexed frame that the
-    /// snapshot did not colour): the image is not drawn.
+    /// snapshot did not color): the image is not drawn.
     QRhiTexture* imageTexture(const AfterglowVt::FramePtr& frame, QRhiResourceUpdateBatch* updates,
                               std::uint64_t& serial);
     QRhiSampler* imageSampler() const noexcept

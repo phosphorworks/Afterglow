@@ -17,7 +17,7 @@
 //   7 the text checks that sanitize ids and names, and printable text
 //   8 JSON for the phosphor-ipc client, written and read again, and the
 //     stdin parts of `aglow run`
-//   9 X11 colour specs, OKLCH and LAB (parseColorSpec), and the colour read
+//   9 X11 color specs, OKLCH and LAB (parseColorSpec), and the color read
 //     written again
 //  10 OSC 24569 strings (oscPayload, isQuery, parseReply), and the answer
 //     read written again as the pane's reply
@@ -413,7 +413,7 @@ void json(std::string_view input)
 
 void color(std::string_view input)
 {
-    // A spec that fails leaves the colour as it was.
+    // A spec that fails leaves the color as it was.
     std::uint8_t r = 1, g = 2, b = 3;
     if (!AfterglowProto::parseColorSpec(input, r, g, b)) {
         if (r != 1 || g != 2 || b != 3) {
@@ -421,7 +421,7 @@ void color(std::string_view input)
         }
         return;
     }
-    // One that reads gives a colour that reads back the same in the two
+    // One that reads gives a color that reads back the same in the two
     // exact forms: 8-bit "#" digits and 2-digit rgb: components.
     char hex[8];
     char rgb[16];

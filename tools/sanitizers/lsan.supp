@@ -6,7 +6,7 @@
 # it never frees, so LeakSanitizer reports it when a test exits. The entries
 # match a function or library in the allocation's stack.
 #
-# The tests labelled gpu are left out of the leak pass (docs/TESTING.md): the
+# The tests labeled gpu are left out of the leak pass (docs/TESTING.md): the
 # Vulkan driver frees its last allocations in code that it unloads before the
 # leak check, so those stacks have no name to match or to blame.
 

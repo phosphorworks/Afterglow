@@ -859,7 +859,7 @@ RemoteResult forwardRemote(const QByteArrayList& args, const Arguments& parsed, 
         ipc.call("control", "remoteSocketFailed", {token, "forward"}, CallTimeoutMs, &error);
         return skip("ssh -O forward failed: the ssh server can refuse it (AllowStreamLocalForwarding)");
     }
-    // The session can have ended meanwhile, which cancelled nothing: the
+    // The session can have ended meanwhile, which canceled nothing: the
     // forward came after. Then it goes now, or it would last as long as the master.
     if (!ipc.call("control", "remoteSocketForwarded", {token}, CallTimeoutMs, &error)) {
         capture(control + QByteArrayList{"-O", "cancel", "-R", spec, "--", destination}, signals, {}, true);

@@ -52,9 +52,9 @@ enum class Assigned {
     Set
 };
 
-/// Sets the colour @p key names (in any of the three spellings) to @p value.
-/// Unused for keys that are not colours afterglow uses, Invalid for one of
-/// its keys with a value that is not a colour.
+/// Sets the color @p key names (in any of the three spellings) to @p value.
+/// Unused for keys that are not colors afterglow uses, Invalid for one of
+/// its keys with a value that is not a color.
 Assigned assign(Theme& theme, QString key, const QString& value)
 {
     auto set = [](std::optional<AfterglowVt::Rgb>& target, const QString& text) {
@@ -124,7 +124,7 @@ QByteArray withoutByteOrderMark(const QByteArray& data)
     return data.startsWith("\xEF\xBB\xBF") ? data.mid(3) : data;
 }
 
-/// A colour written as KDE writes it, "r,g,b" with 0-255 parts (Konsole
+/// A color written as KDE writes it, "r,g,b" with 0-255 parts (Konsole
 /// schemes and kdeglobals), or any form color() reads.
 std::optional<AfterglowVt::Rgb> kdeColor(const QString& value)
 {
@@ -152,7 +152,7 @@ QString sectionOf(const QString& line)
         : QString();
 }
 
-/// Where a Konsole section's colour goes: Foreground, Background, ColorN
+/// Where a Konsole section's color goes: Foreground, Background, ColorN
 /// (0-7) and ColorNIntense (the bright 8-15). nullptr for the sections that
 /// Afterglow has no counterpart for (faint and intense text, General).
 std::optional<AfterglowVt::Rgb>* konsoleTarget(Theme& theme, const QString& section)
@@ -174,7 +174,7 @@ std::optional<AfterglowVt::Rgb>* konsoleTarget(Theme& theme, const QString& sect
 
 std::optional<AfterglowVt::Rgb> rgbFromName(const QString& name)
 {
-    // The mux daemon reads the colours of afterglow ctl --session with the same rules.
+    // The mux daemon reads the colors of afterglow ctl --session with the same rules.
     const QByteArray utf8 = name.toUtf8();
     AfterglowVt::Rgb rgb;
     if (!AfterglowProto::parseSettingColor(std::string_view(utf8.constData(), std::size_t(utf8.size())), rgb.r, rgb.g,
@@ -278,7 +278,7 @@ QStringList searchDirs(const QString& configDirectory)
     // The themes other terminals installed, after Afterglow's own, so that an
     // Afterglow theme of the same name wins: Ghostty's (its user directory and
     // share/ghostty/themes, where it ships its own), Kitty's custom themes and
-    // Konsole's colour schemes.
+    // Konsole's color schemes.
     const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
     dirs << config + QStringLiteral("/ghostty/themes");
     dirs << dataDirs(QStringLiteral("ghostty/themes"));
@@ -324,7 +324,7 @@ QStringList available(const QStringList& dirs)
                 if (fileName.endsWith(ending) && fileName.size() > ending.size())
                     name = fileName.chopped(ending.size());
             }
-            // Konsole keeps its profiles and key tables beside its colour
+            // Konsole keeps its profiles and key tables beside its color
             // schemes: a file with another ending is no theme.
             if (name.isEmpty() && !fileName.contains(QLatin1Char('.')))
                 name = fileName;
@@ -399,7 +399,7 @@ std::optional<Theme> parse(const QByteArray& data, QString* error, QStringList* 
                           QStringLiteral("palette[%1]").arg(i));
                 }
             } else if (it.key().compare(QLatin1String("visualBellIntensity"), Qt::CaseInsensitive) == 0) {
-                // A number, not a colour: it alone does not make a theme.
+                // A number, not a color: it alone does not make a theme.
                 if (const double v = it.value().toDouble(-1); v >= 0 && v <= 1) {
                     theme.visualBellIntensity = v;
                 } else if (invalid) {
@@ -440,7 +440,7 @@ std::optional<Theme> parse(const QByteArray& data, QString* error, QStringList* 
         static const QRegularExpression Kitty(QStringLiteral("^([\\w-]+)\\s+(.+)$"));
         // A kitty value with text after it still counts by its first word,
         // or by its "name(...)": a tail glued to the ')' leaves only the part
-        // before the first space, which is no colour.
+        // before the first space, which is no color.
         static const QRegularExpression FirstWord(QStringLiteral("^(\\w+\\([^)]*\\)(?=\\s|$)|\\S+)"));
         for (const QByteArray& raw : text.split('\n')) {
             const QString line = QString::fromUtf8(raw).trimmed();
@@ -535,10 +535,10 @@ Theme plasmaColors(const QStringList& sources)
             }
         }
     }
-    // Without kdeglobals (another desktop, or a scheme that leaves a colour
+    // Without kdeglobals (another desktop, or a scheme that leaves a color
     // out) the platform theme's palette says the same. Without a GUI
     // application (afterglow mux new) there is no palette of the desktop:
-    // a colour that the scheme leaves out stays unset, and the theme under
+    // a color that the scheme leaves out stays unset, and the theme under
     // it keeps its own.
     const bool gui = hasGuiApplication();
     const QPalette palette = gui ? QGuiApplication::palette() : QPalette();

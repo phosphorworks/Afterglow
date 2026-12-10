@@ -3,7 +3,7 @@
 
 // TIFF, which none of the codecs reads, as kitten icat reads it: the first
 // image of the file, in strips or tiles, uncompressed or with LZW, Deflate
-// or PackBits, and the horizontal predictor. Grey (1, 2, 4, 8 and 16 bits),
+// or PackBits, and the horizontal predictor. Gray (1, 2, 4, 8 and 16 bits),
 // palette (1, 2, 4 and 8 bits), RGB and CMYK (8 and 16 bits), with an
 // associated or unassociated alpha. JPEG data, planes of their own, signed
 // and floating-point samples and BigTIFF are refused.
@@ -295,7 +295,7 @@ private:
 };
 
 /// The high byte, as libtiff and kitten read samples and palettes of 16
-/// bits: a palette of 8-bit colours often holds them times 256.
+/// bits: a palette of 8-bit colors often holds them times 256.
 std::uint8_t scale16(std::uint32_t value)
 {
     return std::uint8_t(value >> 8);

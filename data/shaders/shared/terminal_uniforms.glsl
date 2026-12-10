@@ -57,7 +57,7 @@ layout(std140, binding = 0) uniform TerminalUniforms {
                                  //             all -1 when the pointer is off the canvas
     vec4 iDate;                  // offset 112  year, month (1-12), day, seconds since midnight
     vec4 customParams[8];        // offset 128  scalar parameters, read through p_<id>
-    vec4 customColors[16];       // offset 256  colour parameters, read through p_<id>
+    vec4 customColors[16];       // offset 256  color parameters, read through p_<id>
     vec4 iChannelResolution[4];  // offset 512  sizes (.xy) of iChannel0..3
     int iAudioSpectrumSize;      // offset 576  spectrum bars, 0 without audio
     int iFlipBufferY;            // offset 580  always 0: buffers are top-down too
@@ -89,8 +89,8 @@ layout(std140, binding = 0) uniform TerminalUniforms {
                                  //             (0 when never); read cursorSeed() and focusSeed()
     vec4 uBackgroundColor;       // offset 832  theme background; .a is the window's background opacity
     vec4 uForegroundColor;       // offset 848  theme foreground
-    vec4 uThemeCursorColor;      // offset 864  theme cursor colour
-    vec4 uThemeCursorTextColor;  // offset 880  theme colour of text under the cursor
+    vec4 uThemeCursorColor;      // offset 864  theme cursor color
+    vec4 uThemeCursorTextColor;  // offset 880  theme color of text under the cursor
     vec4 uSelectionBackgroundColor; // offset 896
     vec4 uSelectionForegroundColor; // offset 912
     vec4 uAudioLevels;           // offset 928  bass, mids, treble, overall, 0..1; see terminal_audio.glsl
@@ -99,7 +99,7 @@ layout(std140, binding = 0) uniform TerminalUniforms {
                                  //             (1e6 when never set), .z the seed of that set (0 when
                                  //             never set; one set of several panes or channels gives
                                  //             all of them one seed), .w 0
-    vec4 uPalette[256];          // offset 1088 the 256-colour palette
+    vec4 uPalette[256];          // offset 1088 the 256-color palette
     vec4 uOverlayTransition;     // offset 5184 in every pass of the overlay transition pack
                                  //             (Shaders.overlayTransition), its buffer passes too:
                                  //             .x progress: 0 the pane under the overlay, 1 the overlay

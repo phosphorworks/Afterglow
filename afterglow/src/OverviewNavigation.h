@@ -24,7 +24,7 @@ struct OverviewCard
 /// overview that draws each tab as a picture of its layout (the metadata
 /// "overviewNavigation": "direction", as flat_overview.glsl draws it). The
 /// tabs are in a grid in tab order: the smallest square grid that holds
-/// them, with the last row centred. @p cards are in tab order, as the
+/// them, with the last row centered. @p cards are in tab order, as the
 /// overview has them, and @p window is the size that each tab is laid out in.
 ///
 /// Within a tab the rule is that of SplitTree::neighbor(), so an arrow key

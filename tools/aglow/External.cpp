@@ -485,7 +485,7 @@ std::string magickCoder(std::string_view bytes, std::string_view name)
     // TGA has no signature: its footer in version 2, else its name.
     if ((bytes.size() >= 26 && bytes.substr(bytes.size() - 18) == std::string_view("TRUEVISION-XFILE.\0", 18))
         || lowerEndsWith(name, ".tga")) {
-        // The image types of TGA: colour-mapped, true-colour and grey,
+        // The image types of TGA: color-mapped, true-color and gray,
         // raw or run-length encoded.
         const std::uint8_t type = bytes.size() >= 18 ? std::uint8_t(bytes[2]) : 0;
         if (type == 1 || type == 2 || type == 3 || type == 9 || type == 10 || type == 11)

@@ -36,7 +36,7 @@ std::string answer(std::string_view archive);
 /// The bytes of answer() for an archive of @p bytes.
 std::size_t answerSize(std::size_t bytes);
 
-/// The answer to a refused or cancelled request: Ctrl+C, which ends it2ul,
+/// The answer to a refused or canceled request: Ctrl+C, which ends it2ul,
 /// as iTerm2 sends it.
 inline constexpr std::string_view Cancel = "\x03";
 

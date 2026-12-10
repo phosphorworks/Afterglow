@@ -103,7 +103,7 @@ set(AFTERGLOW_DEP_libwebp_URL "https://storage.googleapis.com/downloads.webmproj
 set(AFTERGLOW_DEP_libwebp_FILE "libwebp-1.6.0.tar.gz")
 set(AFTERGLOW_DEP_libwebp_SHA256 "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564")
 
-# Little CMS (MIT license): the colour conversion of images with an ICC
+# Little CMS (MIT license): the color conversion of images with an ICC
 # profile or a cICP chunk to sRGB. The hash matches the release archive on
 # GitHub and the one on SourceForge.
 set(AFTERGLOW_DEP_lcms2_VERSION "2.20")

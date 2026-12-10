@@ -147,7 +147,7 @@ public:
         float contextProgress = 1.0f;
         float contextSeed = 0; ///< the seed in [0, 1) of the last change
         /// A script's pulse (afterglow.pulse): how far it has run (1 when
-        /// done), which effect, and its palette colour.
+        /// done), which effect, and its palette color.
         float pulseProgress = 1.0f;
         int pulseEffect = 0;
         int pulseColor = 0;
@@ -678,7 +678,7 @@ public:
     /// become 8-bit ARGB, read as SDR values: no swapchain here is HDR.
     /// @p yUp flips the rows of a framebuffer with its origin at the bottom.
     /// @p opaque sets alpha to 1, as a surface without alpha shows the
-    /// colours (premultiplied, so as they are). Another format gives a null
+    /// colors (premultiplied, so as they are). Another format gives a null
     /// image.
     static QImage readbackImage(QRhiReadbackResult& readback, bool yUp, bool opaque);
 

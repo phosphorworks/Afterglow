@@ -795,7 +795,7 @@ QString checkMux(const QString& kind, const QVariantMap& raw, QVariantMap& effec
 }
 
 /// Kinds outside the effect budget. A sleep is bounded by MaxSleeping and its
-/// result counts as one result. Ending a key mode, cancelling a task or removing a
+/// result counts as one result. Ending a key mode, canceling a task or removing a
 /// dock only gives something back, and must work when a burst has spent the
 /// budget. An undock removes at most the docks that budgeted effects made. A
 /// command's output and status stay with its own client, which
@@ -989,7 +989,7 @@ void ScriptHost::graphChanged(std::uint64_t graph, const QString& state, const Q
         m_graphs.erase(found);
         forgetGraphOwner(graph);
         // A graph_update that still compiles ends with it: its result says
-        // that it was cancelled.
+        // that it was canceled.
         if (m_graphCompiler)
             m_graphCompiler->cancel(owner, graph);
     }
@@ -2344,7 +2344,7 @@ void ScriptHost::finishRun(const ScriptPtr& script, quint64 handle, int status, 
     script->runs.erase(it);
     m_runScripts.remove(handle);
     // What the run held until its end goes, however it ended. A graph of
-    // the run that still compiles ends as cancelled: the window takes it no more.
+    // the run that still compiles ends as canceled: the window takes it no more.
     if (m_callbacks.runEnded)
         m_callbacks.runEnded(script->owner, handle);
     for (const auto& [id, graph] : m_graphs)
@@ -3795,7 +3795,7 @@ void ScriptHost::applyEffect(const ScriptPtr& script, const QVariantMap& raw, qu
             const auto graph = m_graphs.find(id);
             result = {};
             // A graph that has ended is no error. One that still compiles
-            // ends here: its result says that it was cancelled.
+            // ends here: its result says that it was canceled.
             if (graph == m_graphs.end() || graph->second.owner != script->owner) {
                 result.data.insert(QStringLiteral("released"), false);
             } else if (!graph->second.live) {

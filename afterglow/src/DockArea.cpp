@@ -21,14 +21,14 @@ AfterglowVt::TerminalOptions dockOptions(AfterglowVt::TerminalOptions options)
     return options;
 }
 
-/// A checked "#rrggbb" colour.
+/// A checked "#rrggbb" color.
 AfterglowVt::Rgb hexColor(const QString& hex)
 {
     const int rgb = hex.mid(1).toInt(nullptr, 16);
     return {std::uint8_t((rgb >> 16) & 0xFF), std::uint8_t((rgb >> 8) & 0xFF), std::uint8_t(rgb & 0xFF)};
 }
 
-/// SGR parameters for a checked colour: a palette index or "#rrggbb".
+/// SGR parameters for a checked color: a palette index or "#rrggbb".
 std::string colorParams(const QVariant& color, bool background)
 {
     if (color.typeId() == QMetaType::QString) {
@@ -103,11 +103,11 @@ void DockArea::applyOptions()
     AfterglowVt::TerminalOptions options = dockOptions(m_options);
     // The fill is the default background. The cells without a background
     // and the strip past the last whole cell, which the renderer paints in
-    // the default background, then show the same colour.
+    // the default background, then show the same color.
     if (m_fill.typeId() == QMetaType::QString) {
         options.defaultBackground = hexColor(m_fill.toString());
     } else if (m_fill.isValid()) {
-        // Only the first 16 colours come from the theme: the rest are the
+        // Only the first 16 colors come from the theme: the rest are the
         // same in every palette, the terminal's included.
         const int index = std::clamp(m_fill.toInt(), 0, 255);
         options.defaultBackground =
@@ -169,7 +169,7 @@ void DockArea::draw()
     // so this does too.
     AfterglowVt::Unicode::GraphemeSegmenter clusters;
     QString shown;
-    // Writes @p text in the colours of @p sgr until the row is full, one
+    // Writes @p text in the colors of @p sgr until the row is full, one
     // code point at a time. Returns false once the row is full: the rest
     // of the row is cut.
     auto write = [&](const std::string& sgr, const QString& text) {

@@ -476,7 +476,7 @@ std::uint32_t randomId(bool placeholder)
             id = std::uint32_t(nowMs() * 2654435761u);
         }
         // A placeholder id needs its high byte set, and one of its two middle
-        // bytes, so that programs that keep only 256 colours or no third
+        // bytes, so that programs that keep only 256 colors or no third
         // diacritic cannot mix it up with another (as kitten picks them).
         if (id != 0 && (!placeholder || ((id & 0xFF000000u) && (id & 0x00FFFF00u)))) {
             return id;

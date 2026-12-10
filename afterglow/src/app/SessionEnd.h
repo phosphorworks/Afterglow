@@ -19,7 +19,7 @@ namespace Afterglow {
 /// shutdown that the user asked for), it takes an inhibit of the logout,
 /// answers the portal at once, as the portal asks within a second, and
 /// emits sessionEnding(). Once the owner saved, saved() lets the logout go
-/// on. When the session runs again after a query end, the user cancelled:
+/// on. When the session runs again after a query end, the user canceled:
 /// endCancelled().
 class SessionEndWatch : public QObject
 {

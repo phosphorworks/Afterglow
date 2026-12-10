@@ -1100,7 +1100,7 @@ int run(QGuiApplication& app)
         panes[i].params.id = std::uint32_t(i + 1);
     // The shading the window puts over several panes (addPaneShading): a
     // black layer over each unfocused pane, which fades as the overview
-    // opens, and a divider in the theme's colour right of and below each
+    // opens, and a divider in the theme's color right of and below each
     // pane that does not reach the window's edge. The pane that
     // --close-progress closes (the last) has none: the window shades the
     // panes that stay, and dims them only while there are several.
@@ -1279,8 +1279,8 @@ int run(QGuiApplication& app)
             popup.title = spec->title.toStdString();
             // The window's look (popupLook): a border halfway from the
             // configured background to the configured text, and that text
-            // colour for the title. OSC 10 and 11 in a terminal's text
-            // change its own colours, not these.
+            // color for the title. OSC 10 and 11 in a terminal's text
+            // change its own colors, not these.
             popup.borderColor = AfterglowRender::packRgba(
                 Afterglow::Themes::derivedPopupBorder(options.defaultBackground, options.defaultForeground));
             if (parser.isSet(QStringLiteral("popup-border"))) {

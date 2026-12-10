@@ -35,7 +35,7 @@ def ppm(width, height, colour):
 
 
 def gif(width, height, colours, centiseconds):
-    """One solid frame for each colour, centiseconds apart, looping."""
+    """One solid frame for each color, centiseconds apart, looping."""
     palette = b"".join(bytes(c) for c in colours) + b"\0\0\0" * (4 - len(colours))
     out = b"GIF89a" + struct.pack("<HHBBB", width, height, 0xF1, 0, 0) + palette
     out += b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00"
@@ -152,7 +152,7 @@ def main():
         check(near(shown, MAGENTA), "a netPBM image shows as in a pane", shown)
         print("netPBM image: passed", flush=True)
 
-        # 0.2 s a frame at 5 frames a second: each frame shows the next colour.
+        # 0.2 s a frame at 5 frames a second: each frame shows the next color.
         result = render("gif", inline(gif(16, 16, [RED, GREEN, BLUE], 20)), "--frames", "3", "--fps", "5")
         check(result.returncode == 0, result.stderr.decode(errors="replace"))
         for frame, colour in enumerate((RED, GREEN, BLUE)):

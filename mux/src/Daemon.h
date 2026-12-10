@@ -152,7 +152,7 @@ private:
     void refreshAnswer(std::uint32_t pane);
     /// Closes the socket of @p session: its clients hear @p reason.
     void closeSshSocket(SshSession& session, const std::string& reason);
-    /// Ends ssh session @p token: its socket closes and its forward is cancelled.
+    /// Ends ssh session @p token: its socket closes and its forward is canceled.
     void endSsh(const std::string& token, const std::string& reason);
     /// Runs `ssh OPTIONS -O cancel -R REMOTE:LOCAL -- DESTINATION`, without waiting.
     void cancelForward(const SshSession& session);

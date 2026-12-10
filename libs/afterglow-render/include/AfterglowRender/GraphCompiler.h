@@ -43,7 +43,7 @@ struct GraphCompileResult
 /// Each script has one request in flight. Its other requests wait in the
 /// order they came, at most MaxWaiting of them: one more ends as Refused. A
 /// newer request for a graph takes the place of the request for the same
-/// graph that waits, which ends as Cancelled. The requests for different
+/// graph that waits, which ends as Canceled. The requests for different
 /// graphs of a script all wait, so a script can make several graphs at once.
 /// The compiler (glslang) cannot stop in the middle of a compile: past the
 /// time limit, the request ends as TimedOut, and the worker stays busy until
@@ -80,7 +80,7 @@ public:
     /// Compiles @p spec as graph @p graph for @p script. @p done gets the
     /// result. Returns the number of the request, which grows from 1.
     std::uint64_t submit(const QString& script, std::uint64_t graph, GraphSpec spec, Done done);
-    /// Ends the requests of @p script as Cancelled: those that wait, and
+    /// Ends the requests of @p script as Canceled: those that wait, and
     /// the one in flight, whose result is then dropped. With @p graph, only
     /// the requests for that graph. For a script that unloads, or a graph
     /// that ends before it compiled.

@@ -677,7 +677,7 @@ TEST_F(CommandSocketTest, ARunIdBelongsToItsConnection)
         send(other, QStringLiteral("run"),
              {QStringLiteral("same"), QStringLiteral("cmds"), QStringLiteral("greet"), QJsonArray{}, QString(), 0}));
     EXPECT_EQ(output(elsewhere, "stdout"), QStringLiteral("hello world\n"));
-    // The first run is cancelled: its reply has status 130.
+    // The first run is canceled: its reply has status 130.
     send(client, QStringLiteral("cancel"), {QStringLiteral("same")});
     const auto frames = until(client, first);
     EXPECT_EQ(exitOf(last(frames)), 130);

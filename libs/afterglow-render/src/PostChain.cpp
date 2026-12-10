@@ -3143,7 +3143,7 @@ void PostChain::record(RenderFrame& frame, const std::vector<ShaderRegionState>&
         fill(u, window, time, program, &buffers.front());
         updates->updateDynamicBuffer(uniformBuffer(ubo), 0, sizeof u, &u);
         auto* resources = bindings(ubo, current, &window, &program, &buffers.front(), updates);
-        // A vertex stage that shrinks the quad shows the window's clear colour
+        // A vertex stage that shrinks the quad shows the window's clear color
         // around it, translucency included.
         frame.beginPass(last ? swapTarget : m_windowTargets[out].get(), clear, {1.0f, 0}, updates);
         cb->setGraphicsPipeline(pipeline(program, last ? swapPass : m_gridPass.get()));

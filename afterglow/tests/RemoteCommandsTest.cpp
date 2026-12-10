@@ -1370,7 +1370,7 @@ TEST_F(RemoteCommandsTest, ARunWhoseHandlerClosesItsSocketAsItStartsIsCancelled)
     };
     runSlow(true);
     ASSERT_TRUE(m_settings->write(QStringLiteral("Terminal"), QStringLiteral("sshRemoteCommands"), true));
-    // The first run was cancelled: the second starts and prints.
+    // The first run was canceled: the second starts and prints.
     EXPECT_EQ(runSlow(false), QString());
 }
 
@@ -1440,7 +1440,7 @@ TEST_F(RemoteCommandsTest, ALiveSocketHoldsItsLockAndAWaitingForwardAnswersNothi
     EXPECT_EQ(m_answers.value(FakePane), Remote::Answer{});
     EXPECT_EQ(m_remote->forwarded(opened.token), QString());
     EXPECT_EQ(m_answers.value(FakePane).path, opened.path.toStdString());
-    // A forwarded() that came late: the client cancelled the forward, and
+    // A forwarded() that came late: the client canceled the forward, and
     // its remoteSocketFailed comes after. The path goes from the answer.
     EXPECT_EQ(m_remote->failed(opened.token, QStringLiteral("forward")), QString());
     EXPECT_FALSE(exists(opened.socket));
@@ -1658,7 +1658,7 @@ TEST_F(RemoteCommandsTest, AForwardThatAfterglowConfirmsTooLateIsCancelledWithTh
     ASSERT_TRUE(start());
     // As ssh -O forward runs, the test opens its gate and then holds the
     // event loop until the helper gave up on remoteSocketForwarded and
-    // cancelled the forward. Afterglow takes that call late, and the
+    // canceled the forward. Afterglow takes that call late, and the
     // remoteSocketFailed that the helper sends behind it after.
     const QString gate = m_dir.filePath(QStringLiteral("gate"));
     QTimer stall;
@@ -1686,7 +1686,7 @@ TEST_F(RemoteCommandsTest, AForwardThatAfterglowConfirmsTooLateIsCancelledWithTh
         return m_answers.value(FakePane) == (Remote::Answer{{}, Remote::Error::Forward});
     }));
     EXPECT_TRUE(m_remote->socket(token).isEmpty());
-    // The helper cancelled the forward that it had added.
+    // The helper canceled the forward that it had added.
     const auto forwards = runsWith(QStringLiteral("-O"), QStringLiteral("forward"));
     ASSERT_EQ(forwards.size(), 1);
     const QString spec = forwards.first().value(forwards.first().indexOf(QStringLiteral("-R")) + 1);

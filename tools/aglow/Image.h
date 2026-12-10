@@ -115,7 +115,7 @@ private:
 std::string resizeFrame(const std::string& rgba, int width, int height, int newWidth, int newHeight);
 /// These change an RGBA frame in place.
 void mirrorFrame(std::string& rgba, int width, int height, bool horizontal, bool vertical);
-/// Draws the frame over an opaque colour, so that it has no transparency left.
+/// Draws the frame over an opaque color, so that it has no transparency left.
 void flattenFrame(std::string& rgba, std::uint8_t red, std::uint8_t green, std::uint8_t blue);
 bool frameOpaque(const std::string& rgba);
 /// Turns an RGBA frame into its RGB bytes, in place.

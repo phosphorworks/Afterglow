@@ -53,7 +53,7 @@ struct GraphicsCommand
     int w = 0;
     int h = 0;
     int X = 0;
-    std::int64_t Y = 0; // 64-bit for a frame's background colour; Yi elsewhere (a=c's source row)
+    std::int64_t Y = 0; // 64-bit for a frame's background color; Yi elsewhere (a=c's source row)
     int Yi = 0;
     int c = 0;
     int r = 0;

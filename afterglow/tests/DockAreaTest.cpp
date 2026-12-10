@@ -198,7 +198,7 @@ TEST(DockArea, TheFillIsTheDefaultBackgroundOfTheWholeArea)
     auto plain = dock(QVariantList{run(QStringLiteral("x"))});
     EXPECT_EQ(plain->snapshot().defaultBg, AfterglowRender::packRgba(options.defaultBackground));
     // The renderer paints the area's rect in the default background, also
-    // past the last whole cell: with the fill as that colour, no strip of
+    // past the last whole cell: with the fill as that color, no strip of
     // the theme's background shows.
     DockArea hex(QStringLiteral("owner@1"), QStringLiteral("bar"), options);
     hex.setContent({{QStringLiteral("edge"), QStringLiteral("top")},

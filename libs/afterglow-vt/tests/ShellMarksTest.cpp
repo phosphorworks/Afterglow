@@ -95,7 +95,7 @@ TEST(ShellMarks, ContentGenerationCountsTheText)
 }
 
 // The host's calls: a new size and a moved view change the text, a new size
-// of the cells and colours do not.
+// of the cells and colors do not.
 TEST(ShellMarks, ContentGenerationOfTheHostsCalls)
 {
     Term t(20, 4, 100);

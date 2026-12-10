@@ -46,7 +46,7 @@ struct PaneSnapshot;
 struct ShaderRegionState
 {
     QRect rect;
-    const PaneSnapshot* snapshot = nullptr; ///< colours and palette
+    const PaneSnapshot* snapshot = nullptr; ///< colors and palette
     QRectF cursor;
     QRectF previousCursor;
     QColor cursorColor;
@@ -822,7 +822,7 @@ private:
     std::unique_ptr<QRhiTexture> m_previousText;
     std::unique_ptr<QRhiTextureRenderTarget> m_historyTarget;
     /// A region's identity: PaneSnapshot::identity (0 for a window-wide
-    /// region), rectangle, default colours, cell size, opacity, and the
+    /// region), rectangle, default colors, cell size, opacity, and the
     /// popup over it, whose text its history holds there.
     using HistoryRegion = std::tuple<std::uint64_t, QRect, std::uint32_t, std::uint32_t, QSizeF, float, QRect>;
     std::vector<HistoryRegion> m_historyRegions;

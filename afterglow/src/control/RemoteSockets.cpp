@@ -382,7 +382,7 @@ QString RemoteSockets::failed(const QString& token, const QString& reason)
     if (session->socket.isEmpty() || session->endpoint)
         return QStringLiteral("remote socket %1 has no forward").arg(token);
     // Nothing to cancel: the forward was never added, or the client
-    // cancelled it after its remoteSocketForwarded got no answer in time,
+    // canceled it after its remoteSocketForwarded got no answer in time,
     // which can come before this.
     session->closeSocket(
         QStringLiteral("the ssh server refused the forward of the socket, or Afterglow did not confirm it in time"),

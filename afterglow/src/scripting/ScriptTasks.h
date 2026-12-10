@@ -28,7 +28,7 @@ public:
     /// run waited for.
     void cancel(const QString& owner, const QString& prefix);
     /// Whether the call of task @p key, which may have waited, can run:
-    /// false once the task ended (cancelled, or its owner cleared). A
+    /// false once the task ended (canceled, or its owner cleared). A
     /// one-shot timer stays active from its tick to this claim, so a cancel
     /// while its call waits stops the call, and ends here: its call can
     /// start a timer of the same name.

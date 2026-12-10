@@ -454,12 +454,12 @@ public:
     /// --var`): scripts and control clients hear of it. False when the pane
     /// has ITerminalHost::MaxUserVars others, and ignores a new name.
     bool setUserVar(const QString& name, const QString& value);
-    /// The colours of the terminal by name (Terminal::namedColors): "#rrggbb",
+    /// The colors of the terminal by name (Terminal::namedColors): "#rrggbb",
     /// or null for one that follows another.
     QVariantMap colors() const;
-    /// Applies the colour OSCs @p payloads as the program's own
+    /// Applies the color OSCs @p payloads as the program's own
     /// (Terminal::applyColorOsc), and draws again when one applied. False
-    /// for a payload that is no colour, which goes with the ones after it.
+    /// for a payload that is no color, which goes with the ones after it.
     bool applyColors(const std::vector<std::string>& payloads);
     /// Sends @p signal to the foreground process group of the program. False
     /// for a session pane, whose program runs in the daemon, and when the
@@ -707,7 +707,7 @@ public:
     /// query stays on the current match, 1 goes to the next, -1 the previous.
     void search(const QString& query, int direction, bool regex = false);
     void clearSearch();
-    /// Colours of search matches, the current match and the text in a match,
+    /// Colors of search matches, the current match and the text in a match,
     /// packed RGBA (Colors.searchMatch and its neighbors).
     void setSearchColors(std::uint32_t match, std::uint32_t current, std::uint32_t text);
 
@@ -776,7 +776,7 @@ public:
     /// they are drawn. The copy cursor of copy mode is not a selection here.
     bool selectionContains(int col, int row) const;
     QString selectedText() const;
-    /// The selection as HTML with its colours and attributes
+    /// The selection as HTML with its colors and attributes
     /// (AfterglowVt::Terminal::selectionHtml), in @p fontFamily, at most
     /// MaxHtmlCopy bytes of it. The rows of a mux session that the window
     /// does not keep are blank in it. Empty without a selection.
@@ -821,7 +821,7 @@ Q_SIGNALS:
     /// output of the pane's own program (the output that a download's
     /// answer lets go too), once for each frame that a session pane applies
     /// (applySessionFrame), for each frame of an animated image
-    /// (tickAnimations), for colours that applyColors() set, and for a
+    /// (tickAnimations), for colors that applyColors() set, and for a
     /// search result, a snap of the view to the bottom and a change of the
     /// hold.
     void contentChanged();
@@ -858,7 +858,7 @@ Q_SIGNALS:
     void shellStateChanged(AfterglowVt::ShellState state);
     /// What text() and the screen show could differ
     /// (Terminal::contentGeneration): cells written, the cursor moved, the
-    /// view scrolled, the text reflowed. Titles, bells, colours, replies
+    /// view scrolled, the text reflowed. Titles, bells, colors, replies
     /// and shell marks alone do not count. Emitted as shellStateChanged
     /// is, before it. Not for a session pane's first frame, which only
     /// shows what the session had.
@@ -885,7 +885,7 @@ Q_SIGNALS:
 private:
     // ITerminalHost: m_mutex held, on the pty thread, or on the GUI thread:
     // for any pane when the window resizes, resets or feeds its terminal
-    // (resize, resetTerminal, withTerminal), sets its colours (applyColors)
+    // (resize, resetTerminal, withTerminal), sets its colors (applyColors)
     // or a user variable (setUserVar, userVarChanged), and for a session
     // pane in applySessionHostCall and the replica's callbacks in
     // applySessionFrame. Except the image decodes (decodePng,

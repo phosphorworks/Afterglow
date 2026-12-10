@@ -6,7 +6,7 @@
 # each one does. This file passes only what differs here.
 #
 # Afterglow builds the release preset: GCC finds some warnings only at the
-# optimisation of a release build, and the tests that time CPU work have thin
+# optimization of a release build, and the tests that time CPU work have thin
 # margins at -O0. phosphor-libs comes from the commit
 # cmake/AfterglowDependencies.cmake pins. The jobs have no Wayland display, so
 # the tests that draw with Vulkan, and the native window suite, do not run

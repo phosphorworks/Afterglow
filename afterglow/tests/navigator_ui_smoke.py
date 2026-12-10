@@ -157,7 +157,7 @@ with tempfile.TemporaryDirectory(prefix="afterglow-navigator-") as temp:
             wait_for(lambda: state()["revision"] > revision)
             check(len(panes()) == 4, "Opening a running directory duplicated its window")
             check(identity(active) == pid, "The reused pane lost its shell")
-            # Cancelling the picker must leave commands usable and storage unchanged.
+            # Canceling the picker must leave commands usable and storage unchanged.
             revision = state()["revision"]
             command(active)
             desktop.key("Escape")

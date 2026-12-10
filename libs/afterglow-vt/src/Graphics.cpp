@@ -176,7 +176,7 @@ int cellOffset(int offset, int cell)
 }
 
 /// @p srcW x @p srcH scaled to fit @p w x @p h with its aspect kept,
-/// centred: kitty's letterbox or pillarbox, for c and r together and for
+/// centered: kitty's letterbox or pillarbox, for c and r together and for
 /// the grid of Unicode placeholder cells. The caller passes sides above 0.
 DisplaySize aspectFit(std::int64_t srcW, std::int64_t srcH, std::int64_t w, std::int64_t h)
 {
@@ -208,7 +208,7 @@ DisplaySize displaySize(const Placement& pl, const Image& img, int cw, int ch)
     w = std::clamp(w, std::int64_t(0), limit);
     h = std::clamp(h, std::int64_t(0), limit);
     if (pl.cols > 0 && pl.rows > 0 && !pl.displayWidth && !pl.displayHeight && srcW > 0 && srcH > 0) {
-        // Both c and r: the image keeps its aspect in those cells, centred,
+        // Both c and r: the image keeps its aspect in those cells, centered,
         // as kitty's spec says ("letterboxed/pillarboxed to prevent
         // distortion"). An explicit display size (iTerm2, a cut) keeps its own.
         if (w > 0 && h > 0)
@@ -526,7 +526,7 @@ public:
                 at = std::pair<long long, long long>(p.col, row);
         } else {
             scanPlaceholders();
-            // Cells without a placement colour show any virtual placement of the image.
+            // Cells without a placement color show any virtual placement of the image.
             for (const std::uint32_t placement : {p.placementId, 0u}) {
                 const auto it = m_placeholders.find(placementKey(p.imageId, placement));
                 if (it == m_placeholders.end())
@@ -549,7 +549,7 @@ private:
         Known
     };
 
-    /// One pass over the rows: for each (image, placement colour), the
+    /// One pass over the rows: for each (image, placement color), the
     /// top-left corner its displayed placeholders imply, implied diacritics
     /// included.
     void scanPlaceholders()
@@ -1704,7 +1704,7 @@ void GraphicsStore::frame(const Command& cmdIn, std::string data, Context& ctx)
     const int base = cmd.c;
     cmd.r = edits ? cmd.r : int(std::min<std::size_t>(img->frames.size() + 1, INT_MAX));
 
-    // Indexed images have no animation in the protocol: their colours
+    // Indexed images have no animation in the protocol: their colors
     // come from the palette when drawn, which frame composition cannot use.
     if (img->frames.front()->indexed() || isIndexedFormat(cmd.format)) {
         releaseMedium(cmd, data);
@@ -2080,7 +2080,7 @@ std::optional<VisiblePlacement> GraphicsStore::placeholderSlice(std::uint32_t im
     if (row < 0 || col < 0 || row >= rows || col >= cols) {
         return std::nullopt;
     }
-    // The image fits the grid with its aspect ratio kept, centred, as a
+    // The image fits the grid with its aspect ratio kept, centered, as a
     // placement with c and r draws it.
     const DisplaySize fit =
         aspectFit(std::int64_t(imgW), std::int64_t(imgH), std::int64_t(cols) * cw, std::int64_t(rows) * ch);

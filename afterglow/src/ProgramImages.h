@@ -16,7 +16,7 @@ namespace Afterglow::ProgramImages {
 /// each image in a process of its own with limits, as the daemon does for a
 /// session's panes. No image file of a pane's program decodes in the
 /// window's process, and both kinds of pane read the same formats and
-/// convert colour alike. (The icon of an OSC 99 notification is another
+/// convert color alike. (The icon of an OSC 99 notification is another
 /// thing: NotificationCenter reads it with Qt.) One for the application,
 /// started at the first image; thread-safe. Null when aglow-mux cannot run:
 /// images then do not show, and a warning says so once.

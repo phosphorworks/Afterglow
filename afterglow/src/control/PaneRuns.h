@@ -37,7 +37,7 @@ public:
     /// paste, keys and signal. A front end checks their types and ranges
     /// against the schemas of those tools before the call.
     virtual QJsonObject arguments() const = 0;
-    /// False once the call was answered, or cancelled.
+    /// False once the call was answered, or canceled.
     virtual bool isValid() const = 0;
     /// A result: the structured content, then each text in this order.
     virtual void finish(const QJsonObject& structured, const QStringList& texts) = 0;
@@ -199,7 +199,7 @@ private:
     QString held(quint32 pane) const;
 
     /// A new wait for @p request, which it keeps. Its serial, or 0 when the
-    /// caller cancelled the request already.
+    /// caller canceled the request already.
     quint64 addWait(std::unique_ptr<PaneRequest> request, quint32 pane, bool holds);
     Wait* waitOf(quint64 serial);
     void endWait(quint64 serial);

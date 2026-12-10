@@ -105,7 +105,7 @@ protected:
         terminal->resize(Cols, Rows, cw, ch);
     }
 
-    /// The clear colour is the pane's background unless @p clearColor
+    /// The clear color is the pane's background unless @p clearColor
     /// differs, which shows where the grid drew nothing.
     QImage render(const std::string& bytes, bool focused = true, std::uint8_t backgroundAlpha = 255,
                   std::optional<std::uint32_t> clearColor = std::nullopt)
@@ -131,7 +131,7 @@ protected:
         return renderer->renderToImage(size, {pane}, {}, clear);
     }
 
-    // Packed 0xAABBGGRR as the snapshot stores colours, as an opaque QRgb:
+    // Packed 0xAABBGGRR as the snapshot stores colors, as an opaque QRgb:
     // EXPECT_PIXEL compares alpha too.
     static QRgb rgb(std::uint32_t c)
     {
@@ -398,7 +398,7 @@ TEST(Snapshot, AKeptRowTakesTheNewMeaningOfItsColours)
 {
     NullHost host;
     {
-        // A palette colour that changes under a row that does not.
+        // A palette color that changes under a row that does not.
         AfterglowVt::Terminal t(24, 4, host);
         PaneSnapshot kept;
         t.feed("\x1b[31mred\x1b[0m");
@@ -435,7 +435,7 @@ TEST(Snapshot, AKeptRowTakesTheNewMeaningOfItsColours)
 TEST(Snapshot, AKeptRowIsTheRowThatANewCaptureMakes)
 {
     // A snapshot keeps the rows that did not change since its last capture.
-    // After each step of random output, colour changes, selections and
+    // After each step of random output, color changes, selections and
     // scrolling, it must equal a snapshot that converts every row.
     NullHost host;
     AfterglowVt::TerminalOptions options;
@@ -470,7 +470,7 @@ TEST(Snapshot, AKeptRowIsTheRowThatANewCaptureMakes)
     for (int step = 0; step < 600; ++step) {
         const std::uint32_t pick = rng();
         if (pick % 7 == 0) {
-            // A burst of distinct colours that frees the ids of old styles,
+            // A burst of distinct colors that frees the ids of old styles,
             // which new styles then take.
             std::string burst = "\x1b[6;1H";
             for (int i = 0; i < 300; ++i) {
@@ -523,7 +523,7 @@ TEST(Snapshot, MinimumContrastLiftsFaintColours)
     const SnapshotCell cell = lifted.capture(dim);
     EXPECT_GE(contrastRatio(cell.fg, lifted.snapshot.defaultBg), 4.5);
     EXPECT_LT(contrastRatio(cell.fg, lifted.snapshot.defaultBg), 5.0); // only as far as needed
-    // Colours that already stand out stay as they are.
+    // Colors that already stand out stay as they are.
     EXPECT_EQ(Captured(o).capture("\x1b[38;2;250;250;250mA").fg, packRgba(250, 250, 250));
 }
 
@@ -718,7 +718,7 @@ TEST(Readback, EightBitFormatsKeepTheirPremultipliedBytes)
 
 TEST(Readback, OpaqueSetsAlphaAndKeepsTheShownColours)
 {
-    // A surface without alpha shows the stored (premultiplied) colour. The
+    // A surface without alpha shows the stored (premultiplied) color. The
     // bytes are checked as they are: a conversion would set alpha by itself.
     const char bgra[] = {64, 0, 0, char(128)};
     QRhiReadbackResult words = readbackOf(QRhiTexture::BGRA8, 1, 1, QByteArray(bgra, 4));
@@ -1175,7 +1175,7 @@ TEST_F(FontRendering, ColorEmojiBypassAntialiasingAndGamma)
         GTEST_SKIP() << "no color emoji font";
     }
     const QImage original = sample(" 🙂 ");
-    // Colour ink, which the white on black sample has only from the emoji.
+    // Color ink, which the white on black sample has only from the emoji.
     EXPECT_GT(coloredEdges(original), 0);
     for (const auto aa : {Antialiasing::None, Antialiasing::Grayscale, Antialiasing::Rgb, Antialiasing::Bgr}) {
         mode(aa, 2.0f);
@@ -1209,7 +1209,7 @@ TEST_F(Render, EmptyScreenIsBackground)
 
 TEST_F(Render, TranslucentBackgroundKeepsItsAlpha)
 {
-    // The pane background over the translucent clear colour must not
+    // The pane background over the translucent clear color must not
     // compound: 0.9 stays 0.9, not 0.99. Text stays opaque.
     const QImage img = render("\x1b[?25l\u2588", true, 230);
     EXPECT_NEAR(qAlpha(img.pixel(cellCenter(5, 2))), 230, 2);
@@ -1241,7 +1241,7 @@ TEST_F(Render, BlockSpritesCoverTheirCell)
 TEST_F(Render, LegacyComputingSpritesFillTheirParts)
 {
     // Symbols for Legacy Computing and its Supplement, drawn to the cell:
-    // a sample of each family, checked at the centres of its parts.
+    // a sample of each family, checked at the centers of its parts.
     const QRgb fg = qRgb(240, 240, 240);
     std::u32string text =
         U"\U0001FB00\U0001FB3B\U0001CD00\U0001CDE5\U0001FB3C\U0001FB41\U0001FB6C\U0001FB68"
@@ -1260,7 +1260,7 @@ TEST_F(Render, LegacyComputingSpritesFillTheirParts)
         };
         return dist(fg) < dist(bg);
     };
-    // A grid's part centres, bit 0 at the upper left, row by row.
+    // A grid's part centers, bit 0 at the upper left, row by row.
     auto expectGrid = [&](int cell, unsigned mask, int cols, int rows) {
         for (int i = 0; i < cols * rows; ++i) {
             EXPECT_EQ(lit(cell, (i % cols + 0.5) / cols, (i / cols + 0.5) / rows), bool(mask & (1u << i)))
@@ -1272,16 +1272,16 @@ TEST_F(Render, LegacyComputingSpritesFillTheirParts)
     expectGrid(2, 0b00000100, 2, 4); // U+1CD00 BLOCK OCTANT-3
     expectGrid(3, 0b11111110, 2, 4); // U+1CDE5 BLOCK OCTANT-2345678
     // U+1FB3C: lower left, from the lower third of the left edge to the
-    // centre of the bottom edge.
+    // center of the bottom edge.
     EXPECT_TRUE(lit(4, 0.05, 0.95));
     EXPECT_FALSE(lit(4, 0.5, 0.5));
     EXPECT_FALSE(lit(4, 0.45, 0.75));
     // U+1FB41: lower right, cut off from the upper third of the left edge to
-    // the centre of the top edge.
+    // the center of the top edge.
     EXPECT_FALSE(lit(5, 0.05, 0.05));
     EXPECT_TRUE(lit(5, 0.5, 0.5));
     EXPECT_TRUE(lit(5, 0.6, 0.05));
-    // U+1FB6C left triangle to the centre; U+1FB68 the three others.
+    // U+1FB6C left triangle to the center; U+1FB68 the three others.
     EXPECT_TRUE(lit(6, 0.1, 0.5));
     EXPECT_FALSE(lit(6, 0.9, 0.5));
     EXPECT_FALSE(lit(6, 0.5, 0.1));
@@ -1301,7 +1301,7 @@ TEST_F(Render, LegacyComputingSpritesFillTheirParts)
     EXPECT_PIXEL_NEAR(img, QPoint(12 * cw + cw / 4, ch / 2),
                       qRgb((qRed(fg) + qRed(bg)) / 2, (qGreen(fg) + qGreen(bg)) / 2, (qBlue(fg) + qBlue(bg)) / 2), 60);
     EXPECT_FALSE(lit(12, 0.75, 0.5));
-    // U+1FBA2 a line from the middle of the left edge to the centre of the
+    // U+1FBA2 a line from the middle of the left edge to the center of the
     // bottom edge.
     EXPECT_FALSE(lit(13, 0.75, 0.25));
     EXPECT_FALSE(lit(13, 0.1, 0.1));
@@ -1430,9 +1430,9 @@ TEST_F(Render, KittyImageIsTopDown)
     const std::string rgba("\xff\x00\x00\xff\x00\xff\x00\xff\x00\x00\xff\xff\xff\xff\xff\xff", 16);
     const std::string enc = AfterglowProto::base64Encode(rgba);
     const QImage img = render("\x1b[?25l\x1b[2;2H\x1b_Ga=T,f=32,s=2,v=2,c=2,r=2,q=2;" + enc + "\x1b\\");
-    // With c and r the square keeps its aspect, centred in the 2x2 cells at
-    // (1, 1). Each image pixel is a quarter of it; sample their centres. The
-    // image is filtered, so points off texel centres blend a little.
+    // With c and r the square keeps its aspect, centered in the 2x2 cells at
+    // (1, 1). Each image pixel is a quarter of it; sample their centers. The
+    // image is filtered, so points off texel centers blend a little.
     const int side = std::min(2 * cw, 2 * ch);
     const int left = cw + (2 * cw - side) / 2, top = ch + (2 * ch - side) / 2;
     auto quarter = [&](int qx, int qy) {
@@ -1458,7 +1458,7 @@ TEST_F(Render, KittyImageIsTopDown)
 TEST_F(Render, KittyImagePillarboxedInItsCells)
 {
     // A square over four cells of one row, which are wider than tall: kept
-    // square, centred, with empty columns at both sides.
+    // square, centered, with empty columns at both sides.
     if (4 * cw - ch < 4)
         GTEST_SKIP() << "the cells of this font leave no columns at the sides";
     const QImage img = render("\x1b[?25l\x1b_Ga=T,f=32,s=1,v=1,c=4,r=1,q=2;/wAA/w==\x1b\\");
@@ -1526,13 +1526,13 @@ TEST_F(Render, SizedTextKeepsItsBlockWhenCharactersAreInsertedOrDeleted)
 
 TEST_F(Render, IndexedImagesTakeTheColoursOfThePane)
 {
-    // kitty f=8 and f=16: palette indices, drawn in the pane's colours.
+    // kitty f=8 and f=16: palette indices, drawn in the pane's colors.
     using AfterglowProto::base64Encode;
     const std::string red = "\x1b]4;1;rgb:ff/00/00\x1b\\";
     // Four 1x1 images, one cell each, side by side: palette 1, the cursor
-    // colour (252), palette 1 at alpha 0 (f=16), the default background (248).
+    // color (252), palette 1 at alpha 0 (f=16), the default background (248).
     std::string bytes = "\x1b[?25l" + red + "\x1b]12;rgb:12/34/56\x1b\\\x1b[1;1H";
-    // Selection and cursor text colours of their own, so that 250, 251 and
+    // Selection and cursor text colors of their own, so that 250, 251 and
     // 253 differ from the defaults and from each other.
     bytes += "\x1b]17;rgb:20/40/60\x1b\\\x1b]19;rgb:60/40/20\x1b\\\x1b]21;cursor_text=#0a141e\x1b\\";
     bytes += "\x1b_Ga=T,f=8,s=1,v=1,c=1,r=1,q=2;" + base64Encode(std::string("\x01", 1)) + "\x1b\\";
@@ -1542,7 +1542,7 @@ TEST_F(Render, IndexedImagesTakeTheColoursOfThePane)
     // Palette 1 at half alpha (f=16).
     bytes += "\x1b[1;5H\x1b_Ga=T,f=16,s=1,v=1,c=1,r=1,q=2;" + base64Encode(std::string("\x01\x80", 2)) + "\x1b\\";
     // The other special entries, one cell each on the second row: the
-    // default foreground (249), the selection colours (250, 251), the
+    // default foreground (249), the selection colors (250, 251), the
     // cursor text (253), link hover (254) and the reserved entry (255).
     const std::string special("\xf9\xfa\xfb\xfd\xfe\xff", 6);
     for (std::size_t i = 0; i < special.size(); ++i) {
@@ -1575,10 +1575,10 @@ TEST_F(Render, IndexedImagesTakeTheColoursOfThePane)
         SCOPED_TRACE(int(std::uint8_t(special[std::size_t(i)])));
         EXPECT_PIXEL_NEAR(img, cellCenter(i, 1), rgb(expected[i]), 12);
     }
-    // A new palette entry redraws the image in the new colour.
+    // A new palette entry redraws the image in the new color.
     img = render("\x1b]4;1;rgb:00/ff/00\x1b\\", true, 128, 0x00000000u);
     EXPECT_PIXEL_NEAR(img, cellCenter(0, 0), qRgb(0, 255, 0), 12);
-    // Reverse video swaps the default colours, and 248 and 249 with them.
+    // Reverse video swaps the default colors, and 248 and 249 with them.
     const std::uint32_t foreground = snapshot.defaultFg;
     const std::uint32_t background = snapshot.defaultBg;
     img = render("\x1b[?5h", true, 128, 0x00000000u);
@@ -1775,7 +1775,7 @@ TEST_F(Render, PointerMapsFindTheContentUnderThePointer)
     renderer->setShaderChains(chains);
     ASSERT_TRUE(draw(window, QRect(QPoint(), window)));
     EXPECT_TRUE(near(renderer->windowContentPoint({100, 50}), {50, 50}));
-    // Live colours are values too.
+    // Live colors are values too.
     auto tinted =
         pointerMapProgram("tinted", "vec2 pPointerMap(vec2 uv) { return vec2(uv.x * customColors[0].r, uv.y); }\n");
     ASSERT_TRUE(tinted && tinted->hasPointerMap());
@@ -2165,7 +2165,7 @@ TEST_F(Render, LiveParameterOverridesReachLayerPaneAndWindowUniforms)
             chains.window = {program};
         renderer->setShaderChains(chains);
         pane.params.shaderParameters.insert(program->instanceId(), values);
-        // A grey clear: black is the shader's, not a pane that was not drawn.
+        // A gray clear: black is the shader's, not a pane that was not drawn.
         auto image = renderer->renderToImage(size, {pane}, {}, 0xFF808080u);
         EXPECT_PIXEL(image, cellCenter(1, 1), qRgb(64, 191, 0));
         pane.params.shaderParameters.clear();
@@ -2233,7 +2233,7 @@ TEST_F(Render, DocksAreDrawnAfterEveryShaderChain)
 TEST_F(Render, AWindowDockThatFadesMixesWithWhatIsUnderIt)
 {
     // A window dock below 1 opacity is drawn whole into a texture of its
-    // own, then mixed with what is under it (the clear colour here): whole at
+    // own, then mixed with what is under it (the clear color here): whole at
     // 1, gone at 0, and the mean of the two at 0.5. The opacities come again
     // and in another order, as an overview that opens, stays open and closes
     // gives them, with and without a chain. The texture stays from the first
@@ -2287,7 +2287,7 @@ TEST_F(Render, AWindowDockThatFadesMixesWithWhatIsUnderIt)
 TEST_F(Render, DocksAreDrawnOnlyInTheFrameThatSetsThem)
 {
     // The renderer keeps no dock pointer past a frame: a frame without its
-    // own setDocks() shows the clear colour where the dock was.
+    // own setDocks() shows the clear color where the dock was.
     terminal->feed("\x1b[?25l");
     snapshot.capture(*terminal);
     AfterglowVt::Terminal dockTerminal(Cols, 1, host);
@@ -2652,7 +2652,7 @@ TEST_F(RowReuse, AKeptRowDrawsAsARowBuiltAgain)
     terminal->feed("\x1b[s\x1b[3;1H\x1b[2K\x1b[u");
     step("a cleared row");
     // The cursor moves to another row without text: under a block cursor
-    // the cell takes the cursor's text colour, on its old row no more.
+    // the cell takes the cursor's text color, on its old row no more.
     terminal->feed("\x1b[1;3H");
     step("cursor on row 0");
     terminal->feed("\x1b[4;2H");
@@ -2660,7 +2660,7 @@ TEST_F(RowReuse, AKeptRowDrawsAsARowBuiltAgain)
     // Scrolling moves every row.
     terminal->feed("\x1b[8;1H\r\nscrolled in\r\n");
     step("scroll by two");
-    // A style that a row uses takes other colours: the palette.
+    // A style that a row uses takes other colors: the palette.
     terminal->feed("\x1b]4;100;rgb:ff/00/ff\x1b\\");
     step("palette 100");
     terminal->feed("\x1b]10;rgb:20/c0/20\x1b\\");
@@ -3288,7 +3288,7 @@ TEST_F(Render, ExplicitColorConversionsPreserveAlphaAndLinearLight)
 
 TEST_F(Render, IdentityLayerShadersChangeNothing)
 {
-    // Coloured cells, an underline, translucency and a block cursor on a letter.
+    // Colored cells, an underline, translucency and a block cursor on a letter.
     const std::string content = "\x1b[2 q\x1b[42m bg \x1b[0m \x1b[4mul\x1b[0m █x\x1b[1D";
     const QImage plain = render(content, true, 200);
     ShaderChains chains;
@@ -3361,7 +3361,7 @@ vec4 pTerminal(vec2 uv) {
     left.params.rect = QRect(QPoint(0, 0), size);
     right.params.rect = QRect(QPoint(size.width(), 0), size);
     right.params.contentOrigin = right.params.rect.topLeft();
-    // A grey clear: black is the shader's, not a pane that was not drawn.
+    // A gray clear: black is the shader's, not a pane that was not drawn.
     auto draw = [&] {
         return renderer->renderToImage(QSize(size.width() * 2, size.height()), {left, right}, {}, 0xFF808080u);
     };
@@ -3694,7 +3694,7 @@ TEST_F(Render, TextHistoryDecaysAndResets)
     renderer->setShaderChains(chains);
     EXPECT_TRUE(renderer->animating());
     renderer->setClockOverride(1.0f);
-    // A red block makes the previous frame unambiguous at the cell centre.
+    // A red block makes the previous frame unambiguous at the cell center.
     const QImage first = render("\x1b[?25l\x1b]11;#000000\x1b\\\x1b[38;2;255;0;0m█");
     EXPECT_PIXEL(first, cellCenter(0, 0), qRgb(255, 0, 0));
     renderer->setClockOverride(1.1f);
@@ -3769,7 +3769,7 @@ TEST_F(Render, TextHistoryDoesNotLeakAcrossPanesOrLayouts)
 TEST_F(Render, IconsTakeTwoCellsBeforeABlank)
 {
     // A Nerd Font icon followed by a blank is fitted to two cells and
-    // centred, as prompts expect; one followed by text keeps to its cell.
+    // centered, as prompts expect; one followed by text keeps to its cell.
     auto inkIn = [&](const QImage& img, int col) {
         int ink = 0;
         for (int y = 0; y < ch; ++y) {
@@ -3785,7 +3785,7 @@ TEST_F(Render, IconsTakeTwoCellsBeforeABlank)
     }
     const QImage spaced = render("\x1b[?25l\uf015 ");
     EXPECT_GT(inkIn(spaced, 1), 0);
-    // Centred over both cells: about as much ink in each.
+    // Centered over both cells: about as much ink in each.
     const double ratio = double(inkIn(spaced, 0)) / std::max(1, inkIn(spaced, 1));
     EXPECT_GT(ratio, 0.6);
     EXPECT_LT(ratio, 1.6);
@@ -3830,7 +3830,7 @@ TEST_F(Render, ShaderChainsSurviveTranslucencyChanges)
 
 TEST_F(Render, BlockCursorLayerStaysUnderItsText)
 {
-    // The cursor on a full block: its text takes the background colour and
+    // The cursor on a full block: its text takes the background color and
     // must stay over the (now green) cursor.
     const std::string content = "\x1b[2 q█ \x1b[2D";
     ShaderChains chains;
@@ -4040,7 +4040,7 @@ TEST_F(Render, MultipleBuffersCarryDepthAndSamplerHelpers)
         "vec4 pTerminal(vec2 uv){depthBuffer=texture(uDepthBuffer,vec2(0.5)); return "
         "sampleIt(iChannel0,vec2(2.25,0.5));}";
     source.buffers = {first, second};
-    // Red from the second buffer's colour, green and blue from the depth.
+    // Red from the second buffer's color, green and blue from the depth.
     source.code =
         "#include <terminal_multipass.glsl>\nvec4 pTerminal(vec2 uv){ vec4 d=texture(uDepthBuffer,vec2(0.5));"
         " return vec4(texture(iChannel1,vec2(0.5)).r,d.g,d.b,1); }";
@@ -4071,7 +4071,7 @@ TEST_F(Render, VertexHookDeformsQuadUsingSharedParameters)
     // A green clear, apart from the pane's background.
     const auto image = render("\x1b[?25l", true, 255, 0xFF00FF00u);
     EXPECT_PIXEL(image, cellCenter(10, 2), qRgb(255, 0, 0));
-    // Outside the shrunk quad: the window's clear colour.
+    // Outside the shrunk quad: the window's clear color.
     EXPECT_PIXEL(image, cellCenter(1, 2), qRgb(0, 255, 0));
     // A live value of the same parameter reaches the vertex stage on the
     // next frame: the quad covers the window.
@@ -5237,7 +5237,7 @@ TEST(ShaderGeometry, ObjAcceptsOptionalComponentsAndGivesFlatFacesANormal)
 {
     ShaderGeometry geometry;
     QString error;
-    // v with w, v with a vertex colour, vt with one and three components.
+    // v with w, v with a vertex color, vt with one and three components.
     ASSERT_TRUE(ShaderProgram::loadObj("v 0 0 0 1\nv 1 0 0 0.5 0.5 0.5\nv 0 1 0\nvt 0.5\nvt 1 1 0\nf 1/1 2/2 3/1\n",
                                        geometry, &error))
         << error.toStdString();
@@ -5419,7 +5419,7 @@ TEST_F(Render, ShaderRegionsClipAnimatedBoundsToSurface)
     ASSERT_FALSE(image.isNull());
     for (const QPoint& at : corners)
         EXPECT_PIXEL(image, at, qRgb(255, 0, 0));
-    // A pane that has moved entirely offscreen: only the clear colour.
+    // A pane that has moved entirely offscreen: only the clear color.
     pane.params.rect = QRect(size.width() + cw, 0, cw, ch);
     image = renderer->renderToImage(size, {pane}, {}, 0xff00ff00u);
     ASSERT_FALSE(image.isNull());
@@ -5500,7 +5500,7 @@ TEST(Snapshot, SearchMatchesKeepConcealmentAndYieldToTheSelection)
     SearchHighlight search{&matches, 0, packRgba(200, 0, 0), packRgba(0, 200, 0), packRgba(1, 2, 3)};
     c.snapshot.capture(c.terminal, nullptr, search);
     EXPECT_EQ(c.snapshot.at(0, 0).bg, packRgba(0, 200, 0)); // the current match
-    // The match's text colour, but concealed text stays concealed.
+    // The match's text color, but concealed text stays concealed.
     EXPECT_EQ(c.snapshot.at(0, 0).fg, packRgba(1, 2, 3, 0));
     EXPECT_EQ(c.snapshot.at(2, 0).bg, 0u);
     // A selected cell shows the selection, not the match.
@@ -5629,7 +5629,7 @@ TEST(SnapshotImages, IndexedFramesKeepTheirColoursUntilTheColoursChange)
     ASSERT_EQ(first->rgba.size(), 8u);
     EXPECT_EQ(first->rgba[0], terminal.paletteColor(1).r);
     EXPECT_EQ(first->rgba[3], 255);
-    // Text changes, the colours do not: the same RGBA frame, so the same texture.
+    // Text changes, the colors do not: the same RGBA frame, so the same texture.
     terminal.feed("hello");
     snap.capture(terminal);
     EXPECT_EQ(snap.images[0].frame, first);
@@ -5638,7 +5638,7 @@ TEST(SnapshotImages, IndexedFramesKeepTheirColoursUntilTheColoursChange)
     ASSERT_NE(snap.images[0].frame, first);
     EXPECT_EQ(snap.images[0].frame->rgba[4], 1);
     EXPECT_EQ(snap.images[0].frame->rgba[6], 3);
-    // A second image: when one of the two goes, only its colours go, and
+    // A second image: when one of the two goes, only its colors go, and
     // the other keeps its RGBA frame.
     terminal.feed("\x1b[3;1H\x1b_Ga=T,f=8,s=1,v=1,i=2,q=2;" + AfterglowProto::base64Encode(std::string("\x03", 1))
                   + "\x1b\\");
@@ -5656,7 +5656,7 @@ TEST(SnapshotImages, IndexedFramesKeepTheirColoursUntilTheColoursChange)
     ASSERT_EQ(snap.images.size(), 1u);
     EXPECT_EQ(snap.images[0].frame, kept);
     EXPECT_EQ(snap.coloredFrames.size(), 1u);
-    // When nothing shows the image, its colours go.
+    // When nothing shows the image, its colors go.
     terminal.feed("\x1b_Ga=d,d=A\x1b\\");
     snap.capture(terminal);
     EXPECT_TRUE(snap.coloredFrames.empty());
@@ -5827,7 +5827,7 @@ TEST_F(Render, OversizedImagesAreNotUploaded)
 
 TEST_F(Render, FramesWithoutWholeRgbaAreNotUploaded)
 {
-    // An indexed frame the snapshot did not colour, and an RGBA frame shorter
+    // An indexed frame the snapshot did not color, and an RGBA frame shorter
     // than its size: neither is read past its data.
     auto indexed = std::make_shared<AfterglowVt::ImageFrame>();
     indexed->width = 2;
@@ -5854,7 +5854,7 @@ TEST_F(Render, FramesWithoutWholeRgbaAreNotUploaded)
 
 TEST_F(Render, KittyImagesFarBelowGoUnderCellBackgrounds)
 {
-    // A red pixel over two cells, a square centred in them, at z below
+    // A red pixel over two cells, a square centered in them, at z below
     // INT32_MIN/2: the first cell has its own green background, which covers
     // its part of the image; the second does not.
     const QImage img = render(
@@ -5867,7 +5867,7 @@ TEST_F(Render, KittyImagesFarBelowGoUnderCellBackgrounds)
 TEST_F(Render, DecorationsUnderABlockCursorTakeItsTextColour)
 {
     // A struck-through blank under the focused block cursor: the line is drawn
-    // in the cursor's text colour, so it shows on the cursor.
+    // in the cursor's text color, so it shows on the cursor.
     const FontMetrics& m = renderer->fonts().fonts->metrics();
     const QImage img = render("\x1b[2 q\x1b[9m \x1b[0m\x1b[1D");
     const int y = int(std::lround(m.strikethroughPosition - m.underlineThickness / 2.0)) + m.underlineThickness / 2;
@@ -6164,7 +6164,7 @@ TEST_F(Render, AWindowBackgroundBufferStepsOncePerFrameDuringAnOverlayFade)
     // the overlay draw through it in the same frame, and it steps once.
     terminal->feed("\x1b[?25l");
     snapshot.capture(*terminal);
-    const PaneSnapshot copy = snapshot; // the same colours, an identity of its own
+    const PaneSnapshot copy = snapshot; // the same colors, an identity of its own
     PackSource source;
     source.id = QStringLiteral("stepping-background");
     source.windowBackground = true;
@@ -6231,7 +6231,7 @@ TEST_F(Render, ThePaneUnderAFadingOverlayKeepsItsOwnTextHistory)
     ASSERT_TRUE(fade);
     const ShaderProgramPtr keep = keepHistory();
     ASSERT_TRUE(compiledShader(keep));
-    // The pane's snapshot is taken by each frame below; the first now, for its colours.
+    // The pane's snapshot is taken by each frame below; the first now, for its colors.
     terminal->feed("\x1b[?25l");
     snapshot.capture(*terminal);
     OverlayTerminal overlay(Cols, Rows, cw, ch, "\x1b[?25l\x1b[2;6H\x1b[38;2;0;200;0m█");
@@ -6295,7 +6295,7 @@ TEST_F(Render, TheTrailsOfThePaneUnderAnOverlayOutlastItsFadeOut)
     chains.text = {keep};
     chains.overlayTransition = {fade};
     renderer->setShaderChains(chains);
-    // The pane's snapshot is taken by each frame below; the first now, for its colours.
+    // The pane's snapshot is taken by each frame below; the first now, for its colors.
     terminal->feed("\x1b[?25l");
     snapshot.capture(*terminal);
     OverlayTerminal overlay(Cols, Rows, cw, ch, "\x1b[?25l\x1b[2;6H\x1b[38;2;0;200;0m█");
@@ -6520,7 +6520,7 @@ TEST_F(PopupRender, APopupDrawsOverItsPaneWhichShowsDarkerAroundIt)
             for (int x = 5; x < 11; ++x)
                 EXPECT_TRUE(cellIs(image, cell(x, 2), blue)) << x;
             if (border) {
-                // A line in its colour on the popup's background, the title in
+                // A line in its color on the popup's background, the title in
                 // the top edge, and nothing of the pane's text under them.
                 for (const QRect& edge : {cell(4, 1), cell(11, 2), cell(9, 0), cell(8, 3), cell(4, 0), cell(11, 3)}) {
                     EXPECT_TRUE(shows(image, edge, qRgb(0, 255, 255))) << edge.x() / cw << "," << edge.y() / ch;

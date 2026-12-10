@@ -100,7 +100,7 @@ std::string libraryMessage(std::string_view text);
 /// What decode() tells a decoder besides the file.
 struct Options
 {
-    /// The colour space of the file is known: the converter makes its
+    /// The color space of the file is known: the converter makes its
     /// pixels sRGB, or they are sRGB already. A PNG then goes to libpng
     /// without its gAMA, cHRM, sRGB, iCCP and cICP chunks, so that no
     /// curve applies twice.
@@ -108,7 +108,7 @@ struct Options
     PngFrames pngFrames = PngFrames::Animation;
 };
 
-// Each format: the size from its header, the colour space that it declares
+// Each format: the size from its header, the color space that it declares
 // (called only for a file whose probe gives Probe::Image), and its decoder,
 // which refuses what its probe refuses.
 

@@ -384,7 +384,7 @@ vec4 pTerminal(vec2 uv) {
     float empty = 1.0-smoothstep(0.01,0.08,length(base.rgb-uBackgroundColor.rgb*base.a));
     // Store scene-linear radiance in RGBA16F. The lens pass performs bloom
     // before tone mapping; glyphs are composited afterward and remain crisp.
-    // The transfer works on straight colour: undo and redo the premultiply.
+    // The transfer works on straight color: undo and redo the premultiply.
     vec3 linearBase = base.a > 0.0 ? pow(max(base.rgb/base.a,vec3(0)),vec3(2.2))*base.a : vec3(0);
     return vec4(linearBase+light*base.a*empty,base.a);
 }

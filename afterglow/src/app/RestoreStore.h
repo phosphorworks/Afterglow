@@ -78,7 +78,7 @@ public:
     std::optional<RestoreSnapshot> claim(const QString& key, QString* error);
     /// Removes the files of a claim of @p key, after its restore.
     void finish(const QString& key);
-    /// Removes the snapshot of @p key, as after a cancelled logout.
+    /// Removes the snapshot of @p key, as after a canceled logout.
     void discard(const QString& key);
 
     /// Whether @p name can name a pane's file: pane-N.state.

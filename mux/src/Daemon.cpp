@@ -103,7 +103,7 @@ Daemon::Daemon(long fileLimit, std::string statsFile)
 
 Daemon::~Daemon()
 {
-    // Their forwards are cancelled, and their clients hear why. Nothing may
+    // Their forwards are canceled, and their clients hear why. Nothing may
     // leave a destructor, which may run as an exception unwinds.
     try {
         endAllSsh();

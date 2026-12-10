@@ -282,7 +282,7 @@ TEST(GraphCompiler, ACancelEndsTheRequestsOfAScriptOrOfOneGraph)
     }));
     EXPECT_EQ(results.status(1), Status::Cancelled);
     EXPECT_EQ(results.status(3), Status::Cancelled);
-    // The cancelled compile returns, and its result is dropped. The script
+    // The canceled compile returns, and its result is dropped. The script
     // can compile again.
     gate.release();
     compiler.submit(QStringLiteral("a"), 4, {}, results.done(4));

@@ -73,7 +73,7 @@ QQC.ToolBar {
 
     padding: 0
 
-    // The colour for a context kind: elevated, remote or container.
+    // The color for a context kind: elevated, remote or container.
     function contextColor(kind: string): color {
         return kind === "elevated" ? controller.badColor : kind === "remote" ? controller.warnColor : systemPalette.highlight;
     }

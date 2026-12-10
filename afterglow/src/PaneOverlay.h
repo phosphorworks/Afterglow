@@ -27,7 +27,7 @@ class Pane;
 /// it: a terminal of its own, drawn in place of the host pane's grid or as
 /// a popup over a part of it, that takes the host's input while it runs.
 /// The host pane owns it and goes on running underneath. It ends when the
-/// program exits, or with "cancelled" when it is cancelled or deleted first
+/// program exits, or with "cancelled" when it is canceled or deleted first
 /// (its host closes, its owner retires, the command run that opened it
 /// ends, the control client that opened it disconnects, the user cancels
 /// it). Its program gets SIGHUP when it is deleted.
@@ -54,7 +54,7 @@ public:
     /// Starts @p spec over @p host and returns it, owned by @p host, or null
     /// with @p error set when the program cannot start.
     static PaneOverlay* start(Pane& host, const OverlaySpec& spec, const Launch& launch, QString* error);
-    /// Answers cancelled when it has not answered yet.
+    /// Answers canceled when it has not answered yet.
     ~PaneOverlay() override;
 
     /// Whom the answer goes to, and the script's request ID, for closing
@@ -98,7 +98,7 @@ public:
     void cancel(const QString& message);
 
 Q_SIGNALS:
-    /// The program exited or the overlay was cancelled. It has left its
+    /// The program exited or the overlay was canceled. It has left its
     /// host already: the window takes it off screen and deletes it.
     void ended();
 

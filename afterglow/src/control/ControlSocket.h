@@ -103,10 +103,10 @@ public:
     /// Gives the mux session of the pane's window the name @p name, and
     /// answers once the daemon did.
     Q_INVOKABLE void renameSession(double pane, const QString& name);
-    /// The colours of the pane by name: foreground, background, cursor,
+    /// The colors of the pane by name: foreground, background, cursor,
     /// selection_foreground, selection_background, color0 to color255.
     Q_INVOKABLE QVariantMap getColors(double pane);
-    /// Sets colours by those names, as the program would, after the
+    /// Sets colors by those names, as the program would, after the
     /// configured ones come back with @p reset.
     Q_INVOKABLE void setColors(double pane, const QVariantMap& colors, bool reset);
     /// @p size: points, or "+N" and "-N", for the window of the pane, or
@@ -145,7 +145,7 @@ public:
     /// none), cwd, env, title, width, height, position and border, as for
     /// the overlay effect (OverlaySpec::read), with a cwd that must exist.
     /// A refusal or a cancel fails the call with the code busy, no_pane,
-    /// spawn_failed or cancelled. The overlay is cancelled when the caller's
+    /// spawn_failed or canceled. The overlay is canceled when the caller's
     /// connection closes. The option input names the standard input that
     /// overlayInput() sent on this connection, in place of stdin.
     Q_INVOKABLE void overlay(double pane, const QStringList& argv, const QVariantMap& options);
@@ -155,7 +155,7 @@ public:
     /// Returns {png: base64, width, height} in device pixels. Needs
     /// Control.allowReadText, also as the reply goes out. Fails with the
     /// code denied, busy (MaxScreenshots, shared with the clients of
-    /// sessions), no_pane, not_shown, failed, or cancelled when
+    /// sessions), no_pane, not_shown, failed, or canceled when
     /// Control.enabled goes off first.
     Q_INVOKABLE void screenshot(double pane, const QString& scope);
     /// Standard input for an overlay of this connection, in parts, before

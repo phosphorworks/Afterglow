@@ -825,7 +825,7 @@ void Screen::adoptPacked()
         else
             row.cells = std::vector<Cell>();
     }
-    // A cancelled job: the rows that it did not pack wait again.
+    // A canceled job: the rows that it did not pack wait again.
     if (job->packed < job->ids.size())
         m_packPending.insert(m_packPending.begin(), job->ids.begin() + std::ptrdiff_t(job->packed), job->ids.end());
 }

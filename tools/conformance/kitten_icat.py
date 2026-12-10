@@ -108,7 +108,7 @@ def check_still(images, mirrored):
     image = only_image(images)
     check(image["size"] == f"{WIDTH}x{HEIGHT}", image)
     frame = image["frames"][0]
-    # The centre pixel is the first of the right half.
+    # The center pixel is the first of the right half.
     want = (BLUE, RED, RED) if mirrored else (GREEN, BLUE, BLUE)
     check((frame["topleft"], frame["centre"], frame["bottomright"]) == tuple(map(hex_colour, want)), frame)
 
@@ -123,7 +123,7 @@ def live_checks(headless, root):
             arguments = [f"--transfer-mode={mode}", *(["--mirror=horizontal"] if mirrored else []), "still.png"]
             images, placements, _ = live.run(*arguments)
             check_still(images, mirrored)
-            # Centred: 16 columns before the 8 of the image.
+            # Centered: 16 columns before the 8 of the image.
             check(len(placements) == 1 and placements[0]["col"] == "16" and placements[0]["virtual"] == "0", placements)
         print(f"--transfer-mode={mode}, as it is and converted: passed", flush=True)
 

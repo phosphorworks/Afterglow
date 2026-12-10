@@ -492,7 +492,7 @@ declare afterglow: {
     -- then that many bytes of zlib data. max_output (1 to 1 MiB, default 1 MiB) limits the inflated bytes.
     -- Result data: {bytes: buffer, size: number, next: number, records: number?}. size is the size of the
     -- file. next is the offset after the bytes or the whole records that were used.
-    -- Errors: invalid_effect, busy, rate_limited, timeout, cancelled, io_error, output_limit, operation_failed.
+    -- Errors: invalid_effect, busy, rate_limited, timeout, canceled, io_error, output_limit, operation_failed.
     read_bytes: (name: string, path: string, options: ReadBytesOptions?) -> Effect,
     watch_file: (name: string, path: string) -> Effect,
     -- Commands added at runtime, beside the manifest's, by name. Replaces the commands of the last set_commands.
@@ -509,13 +509,13 @@ declare afterglow: {
     prompt: (pane: PaneRef, title: string, text: string?) -> Effect,
     -- A menu that looks and works as the context menu: at the last click on an item of a docked area of the
     -- pane's window, else at the pointer, or at the pane's text cursor with at = "cursor".
-    -- The result is the { id, title } of the chosen item; a dismissed menu fails with cancelled.
+    -- The result is the { id, title } of the chosen item; a dismissed menu fails with canceled.
     menu: (pane: PaneRef, items: { MenuItem }, options: { at: ("pointer" | "cursor")? }?) -> Effect,
     -- Runs command over the pane, in its place or as a popup over a part of it, and with its
     -- input, until the program exits.
     -- Result data: {exit_code: number, stdout: string, truncated: boolean}. exit_code is -1
     -- when the status is unknown. stdout holds at most 1 MiB of the program's bytes.
-    -- Errors: invalid_effect, rate_limited, no_pane, busy, spawn_failed, cancelled (no data).
+    -- Errors: invalid_effect, rate_limited, no_pane, busy, spawn_failed, canceled (no data).
     -- The overlay takes the focus: of several at once, the last one opened has it.
     overlay: (pane: PaneRef, command: string | { string }, options: OverlayOptions?) -> Effect,
     status: (pane: PaneRef, text: string?, tab_title: string?) -> Effect,

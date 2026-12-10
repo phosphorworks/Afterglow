@@ -140,10 +140,10 @@ public:
         /// Takes @p text for stdout or stderr, and calls @p sent once: with
         /// true once the text has gone to the client, which can be later (a
         /// client that reads slowly holds it back), or with false when the
-        /// text is dropped (the client went, or cancelled). Returns false
+        /// text is dropped (the client went, or canceled). Returns false
         /// when the client has gone, or when the text cannot wait for a slow
         /// client (CommandSocket's cap on output that waits): the run is
-        /// cancelled. The sink tells the client why itself.
+        /// canceled. The sink tells the client why itself.
         using Write = std::function<bool(const QString& text, std::function<void(bool delivered)> sent)>;
         Write output;
         Write error;

@@ -33,7 +33,7 @@ Probe probeWebP(std::string_view bytes, int& width, int& height)
     width = height = 0;
     // RIFF, then the first chunk: one frame (VP8, VP8L), or the extended
     // header (VP8X) with the size of the canvas. Each kind has its size in
-    // its own place, and a lossless image of one colour is shorter than the
+    // its own place, and a lossless image of one color is shorter than the
     // headers of the other two.
     if (bytes.size() < 16)
         return Probe::Unknown;

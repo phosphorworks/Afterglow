@@ -72,7 +72,7 @@ struct Ring {
 
 // The cards close the ring, evenly spaced, so scrolling past the last card
 // carries on to the first without turning back. A ring of few cards repeats
-// them until it has at least seven places, so a card always has neighbours.
+// them until it has at least seven places, so a card always has neighbors.
 Ring ring() {
     int n = max(paneCount(), 1);
     Ring g;
@@ -116,7 +116,7 @@ Card card(int v, float a, float widest, Ring g) {
     Card c;
     c.center = mix(flatCenter, deckCenter, a);
     c.halfSize = mix(flatHalf, flatHalf * fit, a);
-    // Cards turn partly toward the camera, so the neighbours stay readable.
+    // Cards turn partly toward the camera, so the neighbors stay readable.
     // sin() keeps the turn continuous where a card crosses the seam behind.
     float yaw = 0.6 * sin(theta) * a;
     c.right = vec3(cos(yaw), 0.0, -sin(yaw));
@@ -167,7 +167,7 @@ float digit(vec2 p, int value, float aa) {
     return clamp(0.5 - d / aa, 0.0, 1.0);
 }
 
-// The card's colour at a local point, premultiplied, and its coverage.
+// The card's color at a local point, premultiplied, and its coverage.
 vec4 shade(int i, Card c, vec2 local, bool front, float pixel, float a, out float coverage) {
     float corner = min(c.halfSize.x, c.halfSize.y) * 0.04 * clamp(a, 0.0, 1.0);
     float sd = sdRoundBox(local, c.halfSize, corner);
@@ -196,7 +196,7 @@ vec4 shade(int i, Card c, vec2 local, bool front, float pixel, float a, out floa
     // Only the nearest copy of the card round the ring, which is within half
     // a round of the highlight.
     if (i == lit && abs(c.offset) < 0.5 * c.spacing) {
-        // A pulsing border in the theme's cursor colour.
+        // A pulsing border in the theme's cursor color.
         float width = c.halfSize.y * 0.018;
         float ring = (1.0 - smoothstep(width, width + pixel, -sd)) * shown;
         float pulse = 0.8 + 0.2 * sin(timeAngle(3.0));
@@ -216,8 +216,8 @@ vec4 shade(int i, Card c, vec2 local, bool front, float pixel, float a, out floa
     return color;
 }
 
-// Adds light to a premultiplied colour. Alpha rises to cover the light, so
-// the colour stays valid over a translucent window.
+// Adds light to a premultiplied color. Alpha rises to cover the light, so
+// the color stays valid over a translucent window.
 vec4 addLight(vec4 color, vec3 light) {
     float a = clamp(max(color.a, max(light.r, max(light.g, light.b))), 0.0, 1.0);
     return vec4(min(color.rgb + light, vec3(a)), a);

@@ -1185,7 +1185,7 @@ TEST(PaneImages, ProgramImagesDecodeInTheDecoderProcessWithTheirColours)
 {
     // A pane decodes the images of its program as a session pane does: in
     // aglow-mux's decoding processes, which convert an ICC profile and a
-    // cICP colour space to sRGB.
+    // cICP color space to sRGB.
     ASSERT_NE(Afterglow::ProgramImages::decoder(), nullptr) << "aglow-mux " AFTERGLOW_MUX " cannot run";
     Pane pane{AfterglowVt::TerminalOptions{}};
     pane.resize(20, 10, 10, 20);

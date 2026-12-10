@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Cursor trail: after the cursor moves, a streak in the cursor's colour runs
+// Cursor trail: after the cursor moves, a streak in the cursor's color runs
 // from the old position to the new one. Its tail catches up with an ease-out
 // and the streak fades as it does. Short moves (typing) draw nothing.
 
@@ -36,8 +36,8 @@ vec4 pTerminal(vec2 uv)
 
     // Brighter towards the head, dimmest at the tail, fading out over time.
     float alpha = coverage * mix(0.25, 1.0, along) * (1.0 - ease) * p_opacity;
-    // uCursorColor is straight colour: mix toward it as an opaque premultiplied
-    // colour, so the streak also covers the transparent cursor layer.
+    // uCursorColor is straight color: mix toward it as an opaque premultiplied
+    // color, so the streak also covers the transparent cursor layer.
     color = mix(color, vec4(uCursorColor.rgb, 1.0), alpha);
     return color;
 }

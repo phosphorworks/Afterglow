@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// The conversion of an image's colour space to sRGB, with Little CMS. Each
-// format reads the colour space that its files declare (Formats.h).
+// The conversion of an image's color space to sRGB, with Little CMS. Each
+// format reads the color space that its files declare (Formats.h).
 
 #include "Color.h"
 
@@ -30,7 +30,7 @@ double pq(double v)
 double hlg(double v)
 {
     // BT.2100 inverse OETF, then the display's gamma of 1.2 for a peak of
-    // 1000 cd/m², per colour channel.
+    // 1000 cd/m², per color channel.
     constexpr double a = 0.17883277, b = 1 - 4 * a;
     const double c = 0.5 - a * std::log(4 * a);
     const double scene = v <= 0.5 ? v * v / 3 : (std::exp((v - c) / a) + b) / 12;
@@ -103,7 +103,7 @@ cmsHPROFILE iccProfile(const std::string& icc)
     cmsHPROFILE profile = cmsOpenProfileFromMem(icc.data(), cmsUInt32Number(icc.size()));
     if (!profile)
         return nullptr;
-    // RGB data only: the decoders give RGB, also of a grey or CMYK file.
+    // RGB data only: the decoders give RGB, also of a gray or CMYK file.
     const cmsProfileClassSignature kind = cmsGetDeviceClass(profile);
     if (cmsGetColorSpace(profile) != cmsSigRgbData
         || (kind != cmsSigInputClass && kind != cmsSigDisplayClass && kind != cmsSigOutputClass
@@ -153,8 +153,8 @@ SrgbConverter::SrgbConverter(const ColorSpace& space)
         if (m_known)
             return;
     }
-    // An RGB profile on grey samples is an error of the file: libpng drops
-    // it from a grey PNG, and so does this for each format.
+    // An RGB profile on gray samples is an error of the file: libpng drops
+    // it from a gray PNG, and so does this for each format.
     if (!space.icc.empty() && !space.grey) {
         if (cmsHPROFILE profile = iccProfile(space.icc))
             use(profile);

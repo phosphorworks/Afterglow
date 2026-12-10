@@ -52,7 +52,7 @@ namespace AfterglowMux {
 /// The callbacks of the terminal and of the PTY run on the PTY reader thread,
 /// with m_mutex held for the terminal's, and the terminal's also on the
 /// daemon's thread for a resize, a reset, new terminal values (setOptions),
-/// a clear, a visibility change and new colours (applyColors). They reach the
+/// a clear, a visibility change and new colors (applyColors). They reach the
 /// daemon's thread only through @p wake, which must be safe to call from any
 /// thread. On the daemon's thread, setUserVar() keeps a user variable as
 /// userVarChanged() does. While an image decodes, the reader thread lets
@@ -341,18 +341,18 @@ public:
     /// The terminal's modes, which say how a key is sent: nothing while an
     /// image decodes, as text().
     std::optional<AfterglowVt::Modes> modes() const;
-    /// The colours of the terminal by name (Terminal::namedColors). Nothing
+    /// The colors of the terminal by name (Terminal::namedColors). Nothing
     /// while an image decodes.
     std::optional<std::vector<AfterglowVt::Terminal::NamedColor>> colors() const;
     /// What applyColors() did.
     enum class Colors : std::uint8_t {
         Applied,
         Decoding, ///< an image decodes: none applied, try again
-        /// a payload is no colour: those before it applied, and the next
+        /// a payload is no color: those before it applied, and the next
         /// frame takes them to the window
         NotAColor,
     };
-    /// Applies the colour OSCs @p payloads as the program's own, and the
+    /// Applies the color OSCs @p payloads as the program's own, and the
     /// next frame takes them to the window.
     Colors applyColors(const std::vector<std::string>& payloads);
     /// Sets a user variable as the program would (`afterglow ctl set-user-var`).

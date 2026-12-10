@@ -243,7 +243,7 @@ void PaneSnapshot::capture(const Terminal& t, const Selection* selection, const 
         return c.isDefault() ? fallback : t.resolve(c, true);
     };
     const TerminalOptions& options = t.options();
-    // A style's text and background colours, before selection and contrast.
+    // A style's text and background colors, before selection and contrast.
     auto resolveColors = [&](const Style& style) {
         Rgb fg = resolve(style.fg, defFg);
         if (options.boldIsBright && style.has(Attr::Bold) && style.fg.kind() == Color::Kind::Palette
@@ -278,7 +278,7 @@ void PaneSnapshot::capture(const Terminal& t, const Selection* selection, const 
             }
         }
     }
-    // Each row's highlight colour per column, painted once from the matches
+    // Each row's highlight color per column, painted once from the matches
     // on that row rather than searched per cell. Painted last to first, so
     // the first match that covers a cell wins.
     std::vector<std::uint32_t> rowHighlight(visibleMatches.empty() ? 0 : std::size_t(cols));
@@ -574,11 +574,11 @@ void PaneSnapshot::capture(const Terminal& t, const Selection* selection, const 
 
 void PaneSnapshot::colorIndexedImages()
 {
-    // The colours of the kitty indexed formats: 0-247 the 256-colour table,
+    // The colors of the kitty indexed formats: 0-247 the 256-color table,
     // then the default background (without the pane's opacity) and
     // foreground, the selection background and foreground, the cursor and
-    // its text, the link hover colour and one reserved entry. Afterglow
-    // shows a hovered link in its own text colour, so 254 is the default
+    // its text, the link hover color and one reserved entry. Afterglow
+    // shows a hovered link in its own text color, so 254 is the default
     // foreground, as the reserved 255 is.
     const bool anyIndexed = std::any_of(images.begin(), images.end(), [](const VisiblePlacement& image) {
         return image.frame->indexed();
@@ -612,7 +612,7 @@ void PaneSnapshot::colorIndexedImages()
         entry.seen = version;
         image.frame = entry.rgba;
     }
-    // Frames that no placement shows any more give their colours back.
+    // Frames that no placement shows any more give their colors back.
     std::erase_if(coloredFrames, [&](const auto& item) {
         return item.second.seen != version;
     });

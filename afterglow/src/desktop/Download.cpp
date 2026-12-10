@@ -140,7 +140,7 @@ struct DownloadFile::Released
                 std::lock_guard lock(file->m_mutex);
                 cancelled = file->m_cancelled;
             }
-            // A cancelled writer only removes its part file, and can wait on
+            // A canceled writer only removes its part file, and can wait on
             // a disk that hangs (a lost NFS server): the exit does not wait
             // for it. It goes with the process, and with its object, which
             // no one else uses once it is released.

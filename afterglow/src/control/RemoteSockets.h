@@ -43,7 +43,7 @@ QString remoteCommandsOff(const Settings& settings);
 /// remote host once `ssh -O forward` added it (forwarded()), or the reason
 /// why there is none. It ends when the process that opened it exits
 /// (watched with a pidfd), when its pane closes, or when the settings turn
-/// it off. Then a forward that was added is cancelled with `ssh -O cancel`.
+/// it off. Then a forward that was added is canceled with `ssh -O cancel`.
 class RemoteSockets : public QObject
 {
     Q_OBJECT
@@ -120,7 +120,7 @@ public:
     /// session ended before the forward came, and its cancel found nothing
     /// to cancel.
     QString forwarded(const QString& token);
-    /// The forward of @p token's session failed, or the client cancelled it
+    /// The forward of @p token's session failed, or the client canceled it
     /// when forwarded() did not answer in time: the socket closes, and the
     /// pane answers with @p reason. Only "forward" comes from the client.
     /// Returns an error (also for a session with no socket, and for an
@@ -162,7 +162,7 @@ private:
     /// @p remote. An error, or empty.
     QString listen(Session& session, const CommandSocket::RemoteSession& remote);
     /// Ends @p token's session: its socket closes and its forward is
-    /// cancelled. Its runs fail with @p reason.
+    /// canceled. Its runs fail with @p reason.
     void close(const QString& token, const QString& reason);
     /// Sets @p pane's answer from its newest session that has one, or "off"
     /// without one. False when there is no such pane.

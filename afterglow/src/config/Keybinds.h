@@ -109,7 +109,7 @@ enum class Action {
     DetachSession,
     SwitchSession,
     EndScriptKeyMode, ///< always ends a script's key mode, so a script cannot keep the keyboard
-    CancelOverlay, ///< ends the focused pane's overlay, whose result is cancelled
+    CancelOverlay, ///< ends the focused pane's overlay, whose result is canceled
     ShowMenu, ///< opens the context menu of the focused pane at its cursor
     ShowTabMenu, ///< opens the menu of the current tab, below its tab
     ToggleReadOnly,

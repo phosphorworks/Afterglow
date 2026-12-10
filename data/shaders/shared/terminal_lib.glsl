@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // Shared helpers for TERMINAL shader packs. Pulls in the uniform contract
-// (terminal_uniforms.glsl) and the colour helpers (terminal_color.glsl), and
+// (terminal_uniforms.glsl) and the color helpers (terminal_color.glsl), and
 // names the idioms packs would otherwise re-derive from raw uniforms. The host
 // includes this file ahead of every pack stage (pTerminal(), pVertex(),
 // pMesh(), the pointer map pPointerMap() and the overview card test

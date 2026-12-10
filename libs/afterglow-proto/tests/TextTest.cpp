@@ -134,7 +134,7 @@ TEST(Text, PrintableHidesControlsBidiControlsAndLineSeparators)
         text += "b";
         EXPECT_EQ(printable(text), "a?b") << std::hex << std::uint32_t(cp);
     }
-    // Their neighbours stay: ZWJ and the word joiner shape text, and move nothing.
+    // Their neighbors stay: ZWJ and the word joiner shape text, and move nothing.
     EXPECT_EQ(printable("a\xe2\x80\x8d"
                         "b\xe2\x81\xa0"
                         "c"),

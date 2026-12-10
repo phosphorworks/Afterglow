@@ -67,7 +67,7 @@ QString TerminalWindow::openScriptMenu(const QString& owner, Pane* pane, const Q
         at = std::exchange(m_dockClickAt, std::nullopt).value_or(m_pointer.x() >= 0 ? m_pointer : QPointF(0, 0));
     }
     // The menu that is open answers before this one takes its place: a
-    // script's menu gets cancelled.
+    // script's menu gets canceled.
     m_controller->closeContextMenu();
     QVariantList chosen;
     const QVariantList rows = scriptMenuRows(effect.value(QStringLiteral("items")).toList(), chosen);

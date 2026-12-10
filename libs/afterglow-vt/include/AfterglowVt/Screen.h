@@ -204,7 +204,7 @@ public:
     void appendGrapheme(Row& row, int x, char32_t cp);
     std::u32string_view graphemeExtra(const Row& row, int x) const;
 
-    /// Blanks [x0, x1) with @p fillStyleId (background colour erase).
+    /// Blanks [x0, x1) with @p fillStyleId (background color erase).
     void eraseCells(Row& row, int x0, int x1, std::uint32_t fillStyleId);
     void eraseRow(Row& row, std::uint32_t fillStyleId);
 
