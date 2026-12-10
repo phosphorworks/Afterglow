@@ -75,7 +75,7 @@ The table gives examples.
 A launch from the command line, `afterglow ctl`, the control socket or Luau fails when the profile has no file, and the message lists the profiles.
 An empty name from `afterglow ctl`, the control socket or Luau opens a window with no profile.
 A project that names a profile with no file opens with the configuration file, and a notice tells it.
-`--profile` is not for `--quick-terminal` or for the window of a mux session.
+`--profile` is not for `--quick-terminal` or for the window of a mux session. The window of a session takes the profile of the session (see [mux sessions](#mux-sessions)).
 
 A window that opens with no profile gets its profile from one of these:
 
@@ -92,7 +92,7 @@ A change of `QuickTerminal.profile` applies when the quick terminal opens again,
 
 ## Profile of a window
 
-A window keeps its profile until it closes.
+A window keeps its profile until it closes or you switch it.
 A pane that moves to another window takes the settings of that window.
 The environment variable `AFTERGLOW_PROFILE` of a new pane holds the name of the profile of its window. A pane that moves keeps the value of its start.
 A window without a profile gives its panes no `AFTERGLOW_PROFILE`.
@@ -100,7 +100,43 @@ The pane objects of `afterglow ctl ls --json` and of the control socket have the
 The window objects of the state of scripts have it too.
 
 Afterglow saves the profile of each window in a project and in the restore after a logout.
-A window of a mux session uses the configuration file, and keeps the profile of its project for the next save.
+
+## Switch the profile of a window
+
+| Where | How |
+| --- | --- |
+| Command palette and the Window submenu of the context menu | Switch Profile… (`switch_profile`) lists the profiles. Select one, or No profile. |
+| `afterglow ctl` | `afterglow ctl set-profile NAME`, or `afterglow ctl set-profile --none` for the configuration file alone. `--pane N` names a pane of the window. |
+| Control socket | `setProfile(pane, profile)`, with `""` for no profile (see [CONTROL.md](CONTROL.md)) |
+
+The window takes the settings of the new profile at once: colors, font, shaders, key bindings and packages.
+The opacity of `afterglow ctl set-opacity`, the font size of the font size actions and the colors that programs set stay, as for a reload of the profile.
+The programs that run in the window keep their environment, also `AFTERGLOW_PROFILE`. New panes get the new profile.
+`afterglow ctl set-profile` fails when the profile has no file, and the message lists the profiles.
+Each change sends `on_window_profile_changed` to the scripts that serve the window after the change (see [events and lifecycle](SCRIPTING.md#events-and-lifecycle)).
+A package instance that served the window before the change loses what it showed there: its key mode, shaders, graphs, dialog, menu, overlays and docked areas.
+
+## Mux sessions
+
+A mux session keeps a profile, or no profile for the configuration file.
+The window of the session uses the profile of the session.
+The programs that start in the session use the settings of the profile, such as `Terminal.shell`, `Terminal.env` and `Terminal.term`, and get `AFTERGLOW_PROFILE`.
+This applies to the first pane, to the panes of a window, and to the panes of `afterglow ctl --session` and `afterglow mcp`.
+
+| Where | How the session gets its profile |
+| --- | --- |
+| `afterglow mux new` | `--profile NAME`. Without it, `Window.profile`. |
+| `afterglow mcp` | `--profile NAME` for a new session. Without it, `Window.profile`. A session that runs keeps its profile, and the server writes a warning on standard error when `--profile` names another one. |
+| Luau | The `profile` option of `afterglow.mux_new`. Without it, `Window.profile`. An instance that does not see every window uses the profile of the window of the event's pane, else a profile that it serves. `""` gives no profile. |
+| A project that opens into a new session | The `"profile"` key of the project. Without it, no profile. |
+| A switch of the profile of the window of the session | The session keeps the new profile, for the next window and the next programs. |
+
+A name that `--profile` or the `profile` option gives must have a file. Else `afterglow mux new`, `afterglow mcp` and `mux_new` fail, and the message lists the profiles.
+A project that opens into a session that runs keeps the profile of the session, and gives a warning when the project names another one.
+A save of the project of a session writes the profile of the session.
+Switch Session… opens the other session in a window with the profile of that session.
+`afterglow mux ls` shows the profile of each session in the column PROFILE, with `-` for no profile. `afterglow mux ls --json`, `mux_sessions` and `on_mux_changed` give the field `profile`, which is empty for no profile.
+A session of another host keeps the name of its profile in the daemon there. The window reads the profile file of this computer. The programs there do not use the shell and environment keys of the profile.
 
 ## Change a profile
 
@@ -181,15 +217,16 @@ It writes `enabled` to the file that gives `Scripts.packages` for the window, an
 | --- | --- |
 | A profile name | 1 to 64 letters, digits, underscores or hyphens |
 | Levels | One. A profile cannot name another profile. |
+| Wayland app id | One for each Afterglow process (`--class`). Qt sets it for each process, not for each window, so windows with different profiles have the same app id. |
 | Fonts | Each different font in use takes about 3 MiB of memory and 2 MiB of GPU memory, and more when its windows show many different characters. Afterglow frees a font that no window uses after 30 seconds. |
 | Packages | Afterglow sets no limit on the number of instances. Each set of package settings in use adds one profile instance. The configuration file adds one more while it turns the package on. Each instance has a Luau state of its own, with its own 16 MiB of VM memory and its own `Scripts.cpuBudget` (milliseconds of CPU time in each second). At these limits, an instance fails or waits as one script does (see [execution limits](SCRIPTING.md#execution-limits)). |
-| Mux sessions | The window of a mux session uses the configuration file. |
+| Mux sessions | A session keeps one profile. Its windows and its programs use it. |
 
 ## Troubleshooting
 
 | Problem | Cause and fix |
 | --- | --- |
-| A notice says `Profile NAME has no file` | A project, `Window.profile` or `QuickTerminal.profile` names a profile that has no file. The window uses the configuration file. Make the file. The window takes the profile when the file is there. |
+| A notice says `Profile NAME has no file` | A project, a mux session, `Window.profile` or `QuickTerminal.profile` names a profile that has no file. The window uses the configuration file. Make the file. The window takes the profile when the file is there. |
 | A notice says `Keeping the last settings of profile NAME` | The profile file does not parse. Correct the JSON. The windows keep the last values that parsed. |
 | A notice says that the profile sets a key `which has one value for all windows` | Move the key to the configuration file. |
 | A notice says `Profile NAME sets Scripts.packages.ID.permissions` | Only the configuration file approves permissions. Remove the field from the profile file, and approve the permissions with `afterglow pkg enable ID --profile NAME`. |

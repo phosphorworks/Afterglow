@@ -121,11 +121,11 @@ When the last session ends and no other connection keeps the daemon, it exits, a
 
 | Command | Function |
 | --- | --- |
-| `afterglow mux new` | Creates a session and shows it in a window. Options: `--name NAME`, `--cwd DIR`, `--detach`, `--agent`, `--ssh DESTINATION`, `-- COMMAND...`. With `--agent`, an [agent session](#agent-sessions). |
+| `afterglow mux new` | Creates a session and shows it in a window. Options: `--name NAME`, `--cwd DIR`, `--detach`, `--agent`, `--profile NAME`, `--ssh DESTINATION`, `-- COMMAND...`. With `--agent`, an [agent session](#agent-sessions). With `--profile`, the session has that [profile](PROFILES.md#mux-sessions). |
 | `afterglow mux attach [NAME]` | Shows a session in a window. Options: `--index N`, `--last`, `--no-takeover`, `--ssh DESTINATION`. |
 | `afterglow mux detach [NAME]` | Closes the window of the session. The session keeps running. Option: `--ssh DESTINATION`. |
 | `afterglow mux rename [OLD] NEW` | Gives session `OLD` the name `NEW`. In a session pane, `OLD` defaults to the session that holds that pane. Option: `--ssh DESTINATION`, which needs `OLD`. See [rename a session](#rename-a-session). |
-| `afterglow mux ls` | Lists the sessions, with the columns `NAME`, `STATE`, `TABS`, `PANES`, `CREATED` and `AGENT`. `AGENT` is `yes` for an [agent session](#agent-sessions), or `yes, bound to N` when N connections bound it. For another session, it is `no`. Options: `--json`, `--ssh DESTINATION`. |
+| `afterglow mux ls` | Lists the sessions, with the columns `NAME`, `STATE`, `TABS`, `PANES`, `CREATED`, `PROFILE` and `AGENT`. `PROFILE` is the profile of the session, or `-` for no profile. `AGENT` is `yes` for an [agent session](#agent-sessions), or `yes, bound to N` when N connections bound it. For another session, it is `no`. Options: `--json`, `--ssh DESTINATION`. |
 | `afterglow mux kill NAME` | Ends a session and its programs. Options: `--force`, `--ssh DESTINATION`. |
 | `afterglow mux kill --all` | Ends every session of the daemon and their programs, agent sessions too. Options: `--force`, `--ssh DESTINATION`. |
 | `afterglow mux server` | Runs `aglow-mux` in the foreground |
@@ -133,6 +133,8 @@ When the last session ends and no other connection keeps the daemon, it exits, a
 
 `afterglow mux new` shows the new session in a window. With `--detach`, it creates the session without a window and prints its name.
 The `afterglow mux` commands read the settings of the default config file, `$XDG_CONFIG_HOME/phosphor-works/afterglow/config.json`, not the `--config` or `-o` of a running Afterglow.
+`afterglow mux new` also reads the profile of the new session: `--profile NAME`, else `Window.profile`. A `--profile NAME` that has no file stops the command, and the message lists the profiles.
+The window of the session and the programs of the session use the profile of the session (see [PROFILES.md](PROFILES.md#mux-sessions)).
 The session starts in `DIR`, or in the current directory without `--cwd`. A directory that does not exist stops the command.
 Without `COMMAND`, the session runs the program of a new pane in a window: `Terminal.shell`, else your login shell.
 The pane has the size of a new window: `Window.initialColumns` by `Window.initialRows` cells.
@@ -157,6 +159,7 @@ Without sessions, it prints `[]` and no message.
 | `used` | When a window showed the session last, in the same unit. It is the time of the list while a window shows the session, and `created` while no window showed it yet. `afterglow mux attach --last` reads it. |
 | `jobs` | The names of the programs in the foreground of its panes: a program that a shell runs, or the command that a pane started with. A shell at its prompt is not in the list. |
 | `agent` | `true` for an [agent session](#agent-sessions) |
+| `profile` | The profile of the session, or `""` for no profile |
 | `bound` | The number of connections that the session ends with |
 Without a daemon, `afterglow mux ls`, `afterglow mux detach` and `afterglow mux kill` report that there are no sessions.
 
@@ -304,8 +307,8 @@ The command runs in a session pane when `AFTERGLOW_SESSION` is set. Without it, 
 A new tab or a split in the window of a session starts a new pane of the session.
 This is true for the keys, the menu, scripts and `afterglow ctl` through the socket of the window.
 The program of the new pane runs under the daemon, with the environment of the session (see [environment](#environment)).
-The window prepares the program with its own settings, such as `Terminal.shell` and `Terminal.env`.
-`afterglow ctl` through the daemon prepares it with the settings of the default config file (see [control of a session](#control-of-a-session)).
+The window prepares the program with its own settings, such as `Terminal.shell` and `Terminal.env`. These are the settings of the profile of the session.
+`afterglow ctl` through the daemon prepares it with the settings of the default config file and the profile of the session (see [control of a session](#control-of-a-session)).
 The terminal of the new pane gets the terminal settings of the session (see [settings of a session pane](#settings-of-a-session-pane)).
 A session has at most 256 panes (see [limits](#limits)).
 
@@ -782,7 +785,7 @@ A window that answers a command follows its own settings too.
 | `move-pane`, `detach-tab` | The daemon moves the pane in its layout. A move to a new window makes a new session, as in a window (see [move panes and tabs](#move-panes-and-tabs)). No window shows the new session. A move to a pane of another session joins that session (see [move a pane to another session](#move-a-pane-to-another-session)). | The window moves the pane, as a drag in the window does. A move to a pane of another session joins that session, as without a window. |
 | `get-text --selection`, `get-text --last-visited-output` | Refused with `only a window that shows session 'NAME' has its SCOPE`: only a window has a selection and an output that a jump visited | The window answers |
 | `get-text --first-output-on-screen` | The daemon reads its own screen, which shows the newest rows | The window answers, from the rows that it shows |
-| `set-title`, `set-tab-title`, `set-window-title`, `move-tab`, `resize`, `scroll`, `set-font-size`, `set-opacity`, `window`, `signal`, `notify`, `action`, `new-window`, `open-directory`, `projects`, `profiles`, `save-project`, `open-project`, `scripts` | Refused with `NOT_ATTACHED`: `no window shows session 'NAME', and only a window can do CALL` | The window answers |
+| `set-title`, `set-tab-title`, `set-window-title`, `move-tab`, `resize`, `scroll`, `set-font-size`, `set-opacity`, `set-profile`, `window`, `signal`, `notify`, `action`, `new-window`, `open-directory`, `projects`, `profiles`, `save-project`, `open-project`, `scripts` | Refused with `NOT_ATTACHED`: `no window shows session 'NAME', and only a window can do CALL` | The window answers |
 | `overlay`, `screenshot` | Refused with `NOT_ATTACHED`: `no window shows session 'NAME', and only a window can do CALL` | The window runs the overlay or takes the picture, and answers when it is done |
 | `watch` | The daemon sends the events of the session | The daemon sends the events of the session |
 
@@ -854,9 +857,9 @@ Its calls come from a client on that host, in a pane of the session, for example
 
 | Call from a session of another host | The window |
 | --- | --- |
-| `overlay`, `screenshot`, `new-window` (with or without a command), `open-directory`, `open-project`, `save-project`, `projects`, `profiles`, `scripts` | Refuses it: `a session of another host runs no program on this computer` |
+| `overlay`, `screenshot`, `new-window` (with or without a command), `open-directory`, `open-project`, `save-project`, `projects`, `profiles`, `set-profile`, `scripts` | Refuses it: `a session of another host runs no program on this computer` |
 | `action script:ID.COMMAND` | Refuses it with `a session of another host runs only the script commands that a script marks remote, with aglow run`. `aglow run` in the session runs the script commands that a script marks remote. |
-| `action` with `paste`, `copy`, `select_all`, `show_last_output`, `show_first_output_on_screen`, `show_last_visited_output`, `new_window`, `open_config`, `reload_config`, `use_package_shaders`, `save_project`, `switch_project`, `cancel_overlay` or `end_script_key_mode` | Refuses it with `a session of another host runs no program on this computer` |
+| `action` with `paste`, `copy`, `copy_html`, `select_all`, `show_last_output`, `show_first_output_on_screen`, `show_last_visited_output`, `save_scrollback`, `new_window`, `new_window_with_profile`, `open_config`, `open_profile`, `reload_config`, `choose_theme`, `manage_packages`, `use_package_shaders`, `save_project`, `switch_project`, `switch_session`, `switch_profile`, `cancel_overlay` or `end_script_key_mode` | Refuses it with `a session of another host runs no program on this computer` |
 | `notify` | Shows it. It counts against `Notifications.rateLimit` of the pane, as a notification of a program does. |
 | `split` and `new-tab` with a `cwd` or an `env`, and the `split` and `new_tab` effects of scripts with them | Refuses them: `a pane of session NAME, which runs on another host, takes no cwd or env: it starts where the pane that it opens from is`. A new pane starts in the directory of the pane that it opens from, on the host. |
 
@@ -867,7 +870,7 @@ Its calls come from a client on that host, in a pane of the session, for example
 | Inputs of `overlayInput` that wait for `overlay` | 4 for each client, 64 MiB for all the clients of sessions | The `overlayInput` call fails |
 
 For `split` and `new-tab`, `afterglow ctl` prepares the program with your settings, as `afterglow mux new` does.
-It reads the settings of the default config file, `$XDG_CONFIG_HOME/phosphor-works/afterglow/config.json`, not the `--config` or `-o` of a running Afterglow.
+It reads the settings of the default config file, `$XDG_CONFIG_HOME/phosphor-works/afterglow/config.json`, not the `--config` or `-o` of a running Afterglow, with the profile of the session over them.
 It uses `Terminal.shell`, shell integration and `Terminal.env`, over the environment of the session.
 `afterglow ctl` takes that environment from the daemon, so a split from an ssh login or cron starts the shell of the session.
 `new-tab --cwd DIR` starts the new tab in `DIR`.
