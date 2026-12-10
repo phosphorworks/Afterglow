@@ -102,7 +102,8 @@ As a result, a syntax error names the module that contains it, as for a single-f
 A package declares the permissions that it uses, each with a reason.
 `afterglow pkg info` shows them, and `afterglow pkg enable` shows them and asks before it turns the package on.
 **Packages…** in the command palette asks the same question.
-The answer approves every permission that the package declares, and Afterglow writes them in `Scripts.packages.<id>.permissions` beside `enabled`.
+The answer approves every permission that the package declares, and Afterglow writes them in `Scripts.packages.<id>.permissions` of the configuration file.
+It writes them there also when a profile turns the package on (see [packages of a profile](PROFILES.md#packages)).
 
 A bundled or installed package loads only when `permissions` lists every permission that it declares.
 An update of the package that declares a new permission does not load until you approve it:
@@ -269,6 +270,7 @@ return script
 Wait for the results of `state_read()` and `state_write(value, revision)` with `afterglow.await`.
 The result contains `value`, `version` and `revision`.
 Storage uses the script ID below `state/scripts/`, beside the active configuration.
+A profile instance uses `state/scripts/scopes/SCOPE/` (see [packages of a profile](PROFILES.md#packages)).
 Writes use a lock, revision comparison and atomic file replacement.
 A revision conflict returns `state_error`.
 Read the current state before you merge changes and try again.
@@ -360,8 +362,8 @@ afterglow ctl scripts
 This command lists active, disabled, failed, last-good and superseded instances.
 It includes paths, errors and execution counters.
 Correct the file to try loading it again.
-A package that failed on its stored state loads again when you correct or remove `state/scripts/<id>.json`.
-A disabled package loads again when its source, its `package.json` or its `config.json` changes. A change to `Scripts.config` does not load it again.
+A package that failed on its stored state loads again when you correct or remove `state/scripts/<id>.json`, or `state/scripts/scopes/SCOPE/<id>.json` for a profile instance.
+A disabled package loads again when its source, its `package.json` or its `config.json` changes. A change to `Scripts.config` does not load it again. A profile that gives the package other settings gets an instance of its own, which is not disabled (see [packages of a profile](PROFILES.md#packages)).
 
 Module memory survives a reload when the source does not change.
 Replacement, removal and process exit remove that memory.
@@ -554,7 +556,7 @@ At load, a package tree holds at most 16 packages, the libraries included, altho
 
 Afterglow installs the bundled packages from `data/packages/` into `<datadir>/phosphor-works/afterglow/packages/`.
 That directory is part of the package library.
-A package of the library does not load until you turn it on in `Scripts.packages` of `config.json`:
+A package of the library does not load until you turn it on in `Scripts.packages` of `config.json`, or of a profile (see [packages of a profile](PROFILES.md#packages)):
 
 ```json
 {
@@ -582,8 +584,16 @@ A change applies at once: the package loads, or stops.
 `afterglow pkg enable agent-fleet` writes the same entry (see [turn packages on and off](#turn-packages-on-and-off)).
 
 A copy of a bundled package in a scripts directory overrides the bundled package.
-`afterglow ctl scripts` shows each package of the library that is off as `available`, one that waits for the approval of a permission as `needs-approval`, a bundled package that a copy overrides as `overridden`, and a script that its entry turns off as `off`.
-It reports each entry of `Scripts.packages` that turns on an ID that no script or package has. The status of such an entry is `unused-package`.
+`afterglow ctl scripts` gives these states:
+
+| Status | Meaning |
+| --- | --- |
+| `available` | A package of the library that is off |
+| `needs-approval` | A package that waits for the approval of a permission |
+| `overridden` | A bundled package that a copy overrides |
+| `off` | A script that its entry turns off |
+| `no-window` | A package that a profile file turns on, while no window of the profile is open and the configuration file does not run it |
+| `unused-package` | An entry of `Scripts.packages` that turns on an ID that no script or package has |
 
 ### Turn packages on and off
 
@@ -593,8 +603,8 @@ It reports each entry of `Scripts.packages` that turns on an ID that no script o
 | --- | --- |
 | `afterglow pkg list` | Lists the packages of the scripts directories and of the package library, with the state (`on`, `off`, `needs-approval` or `invalid`), the version and the origin of each: `bundled`, `installed` or `scripts`. It names the copies that a package overrides. An entry that turns on an ID that no package or script has shows as `missing`. `afterglow ctl scripts` shows the same entry as `unused-package` while scripts are on. A misspelled ID causes this, or an upgrade that removes a package that is on. `afterglow pkg disable ID` turns the entry off. An entry whose key is not a valid ID needs an edit of the config file. The list knows a single-file script by its file name only. So an entry for a `metadata.id` that differs from the file name shows as `missing`, and an entry for the file name never does. |
 | `afterglow pkg info ID` | Shows the name, the description, the state, the directory, the permissions, the commands, the options and the shader packs of a package |
-| `afterglow pkg enable ID` | Turns a package on, or approves the new permissions of a package that is on and waits for them. When the package declares permissions, it shows them and asks first, and writes those that you approve. `--yes` approves them without a question. Without a terminal, the command needs `--yes`. |
-| `afterglow pkg disable ID` | Turns a package off. An ID that no package has turns off the single-file script with that ID. |
+| `afterglow pkg enable ID` | Turns a package on, or approves the new permissions of a package that is on and waits for them. When the package declares permissions, it shows them and asks first, and writes those that you approve. `--yes` approves them without a question. Without a terminal, the command needs `--yes`. With `--profile NAME`, it turns the package on for the windows of profile NAME (see [profiles](PROFILES.md#packages)). The profile file must exist. The approved permissions go to the configuration file. |
+| `afterglow pkg disable ID` | Turns a package off. An ID that no package has turns off the single-file script with that ID. With `--profile NAME`, it turns the package off for the windows of profile NAME. With `--profile`, an ID that no package has fails, unless the profile turns it on. A profile does not turn single-file scripts off. |
 | `afterglow pkg path ID` | Prints the directory of the copy that loads |
 | `afterglow pkg fork ID` | Copies a bundled or installed package into the scripts directory beside `config.json`, and prints the directory of the copy. Change the copy there. It overrides the package, and it is on or off as the package was. When the manifest has no `permissions` field, the copy gets an empty one, so it keeps the grant of the package and does not get full trust. |
 | `afterglow pkg unfork ID` | Removes the copy that `fork` made, after a question, and the bundled or installed package is used again. `--yes` does not ask. It refuses a package that has no bundled or installed copy. |
@@ -602,6 +612,7 @@ It reports each entry of `Scripts.packages` that turns on an ID that no script o
 **Packages…** (`manage_packages`) in the command palette and in the Config submenu of the pane menu does the same as
 these commands in the window. It lists the packages with their state, their description and their permissions. Choose a package to turn
 it off, or to turn it on. Before it turns on a package that declares permissions, it shows them and asks.
+In a window with a profile, it lists the states of that profile. It writes to the file that gives `Scripts.packages` for the window (see [profiles](PROFILES.md#packages)).
 
 Afterglow tells once about each bundled package that an install or an upgrade brings, while the package is off.
 The notice names the package and the Packages… command. `state/bundled-packages.json` beside `config.json` records the bundled
