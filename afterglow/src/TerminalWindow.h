@@ -228,6 +228,15 @@ public:
     /// The Font.size of the window's profile when it is not that of the base
     /// config, else 0.
     float profileFontPoints() const;
+    /// The font that the window draws with: the Font of its profile at
+    /// fontPoints(). Windows with the same font share its set on the device.
+    const AfterglowRender::FontSpec& fontSpec() const;
+    /// The font set that the window draws with now.
+    AfterglowRender::FontResources& fontResources();
+    AfterglowRender::GpuDevice& device() noexcept
+    {
+        return m_device;
+    }
     /// `afterglow ctl window`: @p state fullscreen, maximized, normal or
     /// empty, then a size of @p cols x @p rows cells for one pane when both
     /// are above 0. The reason when it cannot, else empty.
@@ -1613,17 +1622,22 @@ private:
     const quint32 m_id;
     QSize m_layoutSize;
     double m_layoutDpr = 0;
-    std::uint64_t m_layoutFontEpoch = 0;
-    float m_layoutFontPoints = 0; ///< WindowRenderer::fontPoints() of the last layout
+    /// WindowRenderer::fontSerial() of the last layout.
+    std::uint64_t m_layoutFontSerial = 0;
+    /// The font size of the window, from the user or its profile; 0 follows
+    /// the size of all windows (the device's FontSpec).
+    float m_fontPoints = 0;
     /// The user gave the window a font size (setFontSize()): a new
     /// Font.size of its profile does not replace it.
     bool m_userFontSize = false;
     /// AFTERGLOW_PROFILE in the environment of a new pane: the window's
     /// profile, unless the launch's @p environment names the variable.
     void setProfileVariable(AfterglowPty::SpawnOptions& options, const QVariantMap& environment) const;
-    /// Gives the renderer the Font.size of the profile, unless the user
-    /// chose a size for the window.
-    void followProfileFontSize();
+    /// Takes the Font.size of the profile, unless the user chose a size
+    /// for the window, and applyFont().
+    void followProfileFont();
+    /// Gives the renderer the Font of the window's profile at fontPoints().
+    void applyFont();
     QPoint m_lastMouseCell{-1, -1};
     QPointer<Pane> m_lastMousePane; ///< the pane m_lastMouseCell is in
     bool m_windowFocused = false;
