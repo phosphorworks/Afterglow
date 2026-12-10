@@ -84,6 +84,7 @@ Terminal fonts and colors have separate settings.
 
 If the family is not installed, fontconfig selects the nearest match.
 Without a desktop font setting, Afterglow uses the `monospace` alias at 11 points.
+A [profile](PROFILES.md) can give its windows other Font keys, such as another family.
 
 ### Font size of a window
 
@@ -93,12 +94,13 @@ The font size actions change one window, as in Kitty, Ghostty and WezTerm. Separ
 | --- | --- | --- |
 | `font_bigger`, `font_smaller` | Ctrl+= or Ctrl++, Ctrl+- | Changes the size of the focused window by `Font.sizeStep` points |
 | `font_reset` | Ctrl+0 | Gives the focused window the size of all windows again |
-| `font_bigger_all`, `font_smaller_all` | Ctrl+Alt+= or Ctrl+Alt++, Ctrl+Alt+- | Changes the size of every window by `Font.sizeStep` points. A window that opens later takes the new size. |
+| `font_bigger_all`, `font_smaller_all` | Ctrl+Alt+= or Ctrl+Alt++, Ctrl+Alt+- | Changes the size of every window by `Font.sizeStep` of the configuration file. A window that opens later takes the new size. |
 | `font_reset_all` | Ctrl+Alt+0 | Gives every window `Font.size` again |
 
 A window that you did not change follows the size of all windows.
 A change of `Font.size` in the configuration file changes the size of all windows, and a window with a size of its own keeps that size.
 A window whose [profile](PROFILES.md) sets `Font.size` has that size of its own. `font_reset` and `font_reset_all` give it the size of its profile again. `font_bigger_all` and `font_smaller_all` change it from its own size.
+The size actions never change the font family of a window.
 `afterglow ctl set-font-size` changes the window of a pane, and `afterglow ctl set-font-size --all` changes every window.
 Afterglow draws the characters in the table below itself, so that they fill the cell and join the next cell.
 `Font.symbolMap` does not change these characters.
