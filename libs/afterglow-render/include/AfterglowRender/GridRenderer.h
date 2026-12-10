@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <AfterglowRender/FontSet.h>
 #include <AfterglowRender/LruCache.h>
 #include <AfterglowRender/GraphTimePolicy.h>
 #include <AfterglowRender/PostChain.h>
@@ -222,10 +223,6 @@ public:
     void buildPane(const PaneSnapshot& snap, const PaneParams& params, FontSet& fonts, GlyphCache& glyphs,
                    std::vector<Instance>& out, Ranges& ranges, Reuse* reuse = nullptr);
 
-    void clearShapeCache()
-    {
-        m_shapeCache.clear();
-    }
     /// Starts a frame: the shapes that this frame uses stay cached, also
     /// when they need more than the limit of the cache.
     void startFrame()
@@ -376,16 +373,14 @@ public:
     {
         m_devicePixelRatio = dpr;
     }
-    /// The font size of this window in points, or 0 for the size of the
-    /// device's FontSpec. fonts() gives the resources of this size.
-    void setFontPoints(float points)
-    {
-        m_fontPoints = points;
-    }
-    float fontPoints() const noexcept
-    {
-        return m_fontPoints;
-    }
+    /// The font of this window, which fonts() gives the resources of.
+    /// Until a call, the window draws with the device's FontSpec.
+    void setFontSpec(const FontSpec& spec);
+    const FontSpec& fontSpec() const noexcept;
+    /// Changes with each change of fontSpec() in more than its gamma, also
+    /// of the device's spec that a renderer without a font of its own
+    /// follows: a new serial is new cells.
+    std::uint64_t fontSerial() const noexcept;
     ~WindowRenderer();
 
     WindowRenderer(const WindowRenderer&) = delete;
@@ -925,8 +920,14 @@ private:
     /// Textures for this frame's images, by frame.
     std::unordered_map<const AfterglowVt::ImageFrame*, std::pair<QRhiTexture*, std::uint64_t>> m_pendingImages;
     std::uint64_t m_boundTextureGeneration = 0;
-    std::uint64_t m_fontEpoch = 0;
-    float m_fontPoints = 0;
+    std::optional<FontSpec> m_fontSpec;
+    /// The set of the last fonts(), which this window holds
+    /// (GpuDevice::holdFonts()).
+    FontResources* m_heldFonts = nullptr;
+    /// The pixel ratio * 100 and fontSerial() of m_heldFonts.
+    int m_heldDpr = 0;
+    std::uint64_t m_heldSerial = 0;
+    std::uint64_t m_ownFontSerial = 0;
     bool m_hasSwapChain = false;
     bool m_translucent = false;
 
@@ -959,7 +960,6 @@ private:
     struct PaneCache
     {
         std::uint64_t snapshotVersion = 0;
-        std::uint64_t fontEpoch = 0;
         std::uint64_t glyphEpoch = 0;
         std::uint64_t fontIdentity = 0; ///< FontSet::identity(): a new set can reuse an address
         QRect rect;

@@ -13,12 +13,12 @@
 #include <AfterglowVt/Graphics.h>
 
 #include <QObject>
+#include <QTimer>
 #include <QVulkanInstance>
 
 #include <array>
 #include <chrono>
 #include <span>
-#include <map>
 #include <memory>
 #include <unordered_map>
 
@@ -42,9 +42,15 @@ struct FontResources
     /// Changes whenever a texture object is replaced; bindings must be rebuilt.
     /// Unique across all FontResources, so a reused address never aliases.
     std::uint64_t textureGeneration = 0;
-    /// When a window last asked for these resources.
+    /// When a window last asked for these resources, or let them go.
     std::chrono::steady_clock::time_point lastUsed;
+    /// The windows that draw with these resources now (GpuDevice::holdFonts()).
+    int holders = 0;
 };
+
+/// The font of a FontSpec without its gamma, which is only a shader input:
+/// two specs that differ only in gamma share their font resources.
+AFTERGLOWRENDER_EXPORT std::size_t fontSpecHash(const FontSpec& spec) noexcept;
 
 /// The single GPU context of the application: one Vulkan instance, one QRhi
 /// device, and the font and glyph resources every window and pane shares.
@@ -98,13 +104,39 @@ public:
         return m_wakeWord != nullptr;
     }
 
-    /// The resources for @p devicePixelRatio at @p sizePoints, the size of
-    /// fontSpec() when 0, made on first use: a window with a font size of
-    /// its own asks for its size. A set no window has asked for in
-    /// FontResourcesUnusedFor is freed by pruneUnused(); a window compares
-    /// FontSet::identity(), not the address, to see that it changed.
-    FontResources& fontResources(double devicePixelRatio, float sizePoints = 0);
+    /// The resources of @p spec at @p devicePixelRatio, made on first use.
+    /// Each different font (the spec without its gamma, with its size
+    /// rounded to a hundredth of a point) has a set of its own, so windows
+    /// can show different fonts. A window holds the set that it draws with
+    /// (holdFonts()); a set that no window holds is freed
+    /// fontsUnusedFor() after its last use, also when no window draws a
+    /// frame. A window compares FontSet::identity(), not the address, to
+    /// see that its set changed.
+    FontResources& fontResources(double devicePixelRatio, const FontSpec& spec);
+    /// fontResources() of fontSpec(), for a renderer with no font of its own.
+    FontResources& fontResources(double devicePixelRatio)
+    {
+        return fontResources(devicePixelRatio, m_fontSpec);
+    }
+    /// A window draws with @p res now, and lets it go later with
+    /// releaseFonts(). A held set is never freed.
+    void holdFonts(FontResources& res) noexcept;
+    void releaseFonts(FontResources& res);
     static constexpr std::chrono::seconds FontResourcesUnusedFor{30};
+    std::chrono::milliseconds fontsUnusedFor() const noexcept
+    {
+        return m_fontsUnusedFor;
+    }
+    /// For the tests: a shorter time than FontResourcesUnusedFor.
+    void setFontsUnusedFor(std::chrono::milliseconds unusedFor);
+    /// Frees each set that no window holds and that nothing used in
+    /// fontsUnusedFor() before @p now.
+    void pruneFonts(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+    /// The font sets that exist now, held or not.
+    std::size_t fontSetCount() const noexcept
+    {
+        return m_fonts.size();
+    }
     /// Creates or grows the atlas textures and records pending glyph uploads.
     void prepareAtlases(FontResources& res, QRhiResourceUpdateBatch* updates);
 
@@ -120,23 +152,24 @@ public:
         return m_imageSampler.get();
     }
     /// Releases textures of frames nobody references any more, and font
-    /// resources no window uses. Call once per frame.
+    /// resources no window uses (pruneFonts()). Call once per frame.
     void pruneUnused();
 
     const FontSpec& fontSpec() const noexcept
     {
         return m_fontSpec;
     }
-    /// Bumped on every font change; face indices from before are invalid.
-    std::uint64_t fontEpoch() const noexcept
-    {
-        return m_fontEpoch;
-    }
-    /// Rebuilds the fonts when @p spec differs in more than the gamma, which is
-    /// only a shader input: then windows just render again. Emits
-    /// fontsChanged() only for a change.
+    /// The font of a renderer with no font of its own, and in the
+    /// application the font of all windows, whose size font_bigger_all
+    /// changes. Emits fontsChanged() only for a change. The sets of the
+    /// font before stay until no window uses them.
     void setFontSpec(const FontSpec& spec);
     void adjustFontSize(float deltaPoints);
+    /// Changes with each change of fontSpec() in more than its gamma.
+    std::uint64_t fontSerial() const noexcept
+    {
+        return m_fontSerial;
+    }
 
     /// The GPU memory of the render graphs of every window: their targets,
     /// and their storage buffers with the staging copies of Qt
@@ -233,10 +266,26 @@ private:
     std::unordered_map<const AfterglowVt::ImageFrame*, ImageTexture> m_imageTextures;
     bool m_imageLimitWarned = false;
     bool m_imageFormatWarned = false;
-    // Keyed by dpr * 100 and points * 100.
-    std::map<std::pair<int, int>, std::unique_ptr<FontResources>> m_fonts;
+    /// The font sets, by device pixel ratio * 100 and the spec with its
+    /// gamma at 1 and its size rounded (fontResources()).
+    struct FontKey
+    {
+        int dpr = 0;
+        FontSpec spec;
+        bool operator==(const FontKey&) const = default;
+    };
+    struct FontKeyHash
+    {
+        std::size_t operator()(const FontKey& key) const noexcept;
+    };
+    std::unordered_map<FontKey, std::unique_ptr<FontResources>, FontKeyHash> m_fonts;
+    std::chrono::milliseconds m_fontsUnusedFor = FontResourcesUnusedFor;
+    /// Frees the sets that nothing holds when their time is up, also when
+    /// no window draws (pruneFonts()).
+    QTimer m_fontPrune;
+    void schedulePrune();
     std::uint64_t m_textureSerial = 0;
-    std::uint64_t m_fontEpoch = 1;
+    std::uint64_t m_fontSerial = 1;
 };
 
 } // namespace AfterglowRender

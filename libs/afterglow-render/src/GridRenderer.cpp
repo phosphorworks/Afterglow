@@ -1001,6 +1001,8 @@ WindowRenderer::~WindowRenderer()
     // flight finishes, or is left to Qt, while the device can still end it.
     m_pointerMaps.reset();
     releaseSwapChain();
+    if (m_heldFonts)
+        m_device.releaseFonts(*m_heldFonts);
 }
 
 bool WindowRenderer::hasPointerMaps() const
@@ -1070,7 +1072,51 @@ std::optional<WindowRenderer::OverviewCardPick> WindowRenderer::takeOverviewCard
 
 FontResources& WindowRenderer::fonts()
 {
-    return m_device.fontResources(m_window ? m_window->devicePixelRatio() : m_devicePixelRatio, m_fontPoints);
+    // Window code reads the metrics often, also between frames: while the
+    // font and the pixel ratio stay, the held set is the answer. A held set
+    // is never freed (GpuDevice::pruneFonts()).
+    const double dpr = m_window ? m_window->devicePixelRatio() : m_devicePixelRatio;
+    const int dprKey = int(std::lround(dpr * 100.0));
+    if (m_heldFonts && dprKey == m_heldDpr && fontSerial() == m_heldSerial)
+        return *m_heldFonts;
+    FontResources& res = m_device.fontResources(dpr, fontSpec());
+    m_heldDpr = dprKey;
+    m_heldSerial = fontSerial();
+    if (&res != m_heldFonts) {
+        // The set that this window draws with stays while it does; the one
+        // before goes after its time unless another window holds it.
+        m_device.holdFonts(res);
+        if (m_heldFonts)
+            m_device.releaseFonts(*m_heldFonts);
+        m_heldFonts = &res;
+    }
+    return res;
+}
+
+void WindowRenderer::setFontSpec(const FontSpec& spec)
+{
+    // Gamma is read each frame (the grid's uniforms): it changes no cells
+    // and no font set.
+    bool sameCells = false;
+    if (m_fontSpec) {
+        FontSpec cells = spec;
+        cells.gamma = m_fontSpec->gamma;
+        sameCells = cells == *m_fontSpec;
+    }
+    m_fontSpec = spec;
+    if (!sameCells)
+        ++m_ownFontSerial;
+}
+
+std::uint64_t WindowRenderer::fontSerial() const noexcept
+{
+    // Odd for a font of its own, even for the device's: the two never meet.
+    return m_fontSpec ? m_ownFontSerial * 2 + 1 : m_device.fontSerial() * 2;
+}
+
+const FontSpec& WindowRenderer::fontSpec() const noexcept
+{
+    return m_fontSpec ? *m_fontSpec : m_device.fontSpec();
 }
 
 QSize WindowRenderer::pixelSize() const
@@ -2156,11 +2202,9 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
     // maps stop asking for frames (animating()).
     if (m_pointerMaps)
         m_pointerMaps->collect();
+    // A new font set clears the shape cache (FrameBuilder::shape()) and
+    // builds each pane's rows again (PaneCache::fontIdentity).
     FontResources& res = fonts();
-    if (m_fontEpoch != m_device.fontEpoch()) {
-        m_builder.clearShapeCache();
-        m_fontEpoch = m_device.fontEpoch();
-    }
     m_builder.startFrame();
 
     // Panes outside the current tab are built too, after the visible ones:
@@ -2292,10 +2336,9 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
         const auto seen = m_paneCache.find(identity);
         const bool twice = overlayHost && seen != m_paneCache.end() && seen->second.seenFrame == m_frameCounter + 1;
         PaneCache& cache = (twice ? m_hostPaneCache : m_paneCache)[identity];
-        const bool reusable = cache.snapshotVersion == pane.snapshot->version && cache.fontEpoch == m_fontEpoch
-            && cache.glyphEpoch == res.glyphs.epoch() && cache.fontIdentity == res.fonts->identity()
-            && cache.rect == pp.rect && cache.origin == pp.contentOrigin && cache.focused == pp.focused
-            && cache.blinkOn == pp.cursorBlinkOn && cache.textBlinkOn == pp.textBlinkOn
+        const bool reusable = cache.snapshotVersion == pane.snapshot->version && cache.glyphEpoch == res.glyphs.epoch()
+            && cache.fontIdentity == res.fonts->identity() && cache.rect == pp.rect && cache.origin == pp.contentOrigin
+            && cache.focused == pp.focused && cache.blinkOn == pp.cursorBlinkOn && cache.textBlinkOn == pp.textBlinkOn
             && cache.cursorBlinkOverride == pp.cursorBlinkOverride && cache.cursorPosition == pp.cursorPosition
             && cache.scrollShift == pp.scrollShift && cache.backgroundAlpha == pp.backgroundAlpha
             && cache.allowSubpixel == pp.allowSubpixel && cache.hoveredLink == pp.hoveredLink
@@ -2306,8 +2349,7 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
         if (!reusable) {
             // Rows name their glyphs: new fonts or a new glyph cache build
             // every row again.
-            if (cache.fontEpoch != m_fontEpoch || cache.glyphEpoch != res.glyphs.epoch()
-                || cache.fontIdentity != res.fonts->identity())
+            if (cache.glyphEpoch != res.glyphs.epoch() || cache.fontIdentity != res.fonts->identity())
                 cache.rows = {};
             m_scratch.clear();
             FrameBuilder::Ranges ranges;
@@ -2326,7 +2368,6 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
             cache.instances.swap(m_scratch);
             cache.ranges = ranges;
             cache.snapshotVersion = pane.snapshot->version;
-            cache.fontEpoch = m_fontEpoch;
             cache.glyphEpoch = res.glyphs.epoch();
             cache.fontIdentity = res.fonts->identity();
             cache.rect = pp.rect;
@@ -2580,8 +2621,8 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
         return QRect((tile % atlasColumns) * w, (tile / atlasColumns) * h, w, h);
     };
     // The Frame block of grid.vert and grid.frag. Gamma is read from the
-    // device: changing it alone does not rebuild the fonts.
-    const float gamma = m_device.fontSpec().gamma;
+    // window's font: changing it alone does not rebuild the fonts.
+    const float gamma = fontSpec().gamma;
     const float uniforms[4] = {
         float(px.width()),
         float(px.height()),

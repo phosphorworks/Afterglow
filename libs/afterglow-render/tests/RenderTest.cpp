@@ -3421,6 +3421,82 @@ TEST_F(Render, TheDeviceWakesTheMemoryOfADiscreteGpuOnly)
     EXPECT_EQ(draw(), before);
 }
 
+// Each different font has a set of its own: a family, a feature or a size
+// makes a new one, a gamma alone does not. A set that a window holds stays,
+// and one that nothing holds goes after FontResourcesUnusedFor.
+TEST_F(Render, FontSetsAreKeyedByTheFontAndFreedWhenNoWindowHoldsThem)
+{
+    GpuDevice device{FontSpec{}};
+    FontSpec mono;
+    FontSpec other = mono;
+    other.features = {"-liga"};
+    FontSpec gamma = mono;
+    gamma.gamma = 1.8f;
+    FontSpec bigger = mono;
+    bigger.sizePoints = 14.0f;
+    FontSpec nearly = mono;
+    nearly.sizePoints = mono.sizePoints + 0.001f;
+    // A family that is not installed only falls back, with a warning in the
+    // log: no font is needed.
+    FontSpec family = mono;
+    family.regular.family = "Afterglow Test Family";
+    FontResources& a = device.fontResources(1.0, mono);
+    EXPECT_EQ(&device.fontResources(1.0, gamma), &a);
+    EXPECT_EQ(&device.fontResources(1.0, nearly), &a);
+    EXPECT_EQ(&device.fontResources(1.0), &a);
+    EXPECT_NE(&device.fontResources(1.0, other), &a);
+    EXPECT_NE(&device.fontResources(1.0, bigger), &a);
+    EXPECT_NE(&device.fontResources(2.0, mono), &a);
+    EXPECT_NE(&device.fontResources(1.0, family), &a);
+    EXPECT_EQ(device.fontSetCount(), 5u);
+    EXPECT_NE(fontSpecHash(mono), fontSpecHash(other));
+    EXPECT_NE(fontSpecHash(mono), fontSpecHash(family));
+    EXPECT_EQ(fontSpecHash(mono), fontSpecHash(gamma));
+
+    // A renderer holds the set that it draws with.
+    WindowRenderer renderer(device, nullptr);
+    renderer.setDevicePixelRatio(1.0);
+    renderer.setFontSpec(other);
+    FontResources& held = renderer.fonts();
+    // A gamma alone changes no cells.
+    const std::uint64_t serial = renderer.fontSerial();
+    FontSpec otherGamma = other;
+    otherGamma.gamma = 2.0f;
+    renderer.setFontSpec(otherGamma);
+    EXPECT_EQ(renderer.fontSerial(), serial);
+    EXPECT_EQ(renderer.fontSpec().gamma, 2.0f);
+    EXPECT_EQ(held.fonts->spec().features, std::vector<std::string>{"-liga"});
+    EXPECT_EQ(held.holders, 1);
+    const auto later = [&](std::chrono::milliseconds after) {
+        return std::chrono::steady_clock::now() + after;
+    };
+    device.pruneFonts(later(GpuDevice::FontResourcesUnusedFor - std::chrono::seconds(1)));
+    EXPECT_EQ(device.fontSetCount(), 5u);
+    device.pruneFonts(later(GpuDevice::FontResourcesUnusedFor + std::chrono::seconds(1)));
+    EXPECT_EQ(device.fontSetCount(), 1u);
+    EXPECT_EQ(&renderer.fonts(), &held);
+    // A new font: the renderer lets the old set go, which then waits its time.
+    renderer.setFontSpec(bigger);
+    EXPECT_EQ(renderer.fonts().fonts->spec().sizePoints, 14.0f);
+    EXPECT_EQ(held.holders, 0);
+    EXPECT_EQ(device.fontSetCount(), 2u);
+    device.pruneFonts(later(GpuDevice::FontResourcesUnusedFor + std::chrono::seconds(1)));
+    EXPECT_EQ(device.fontSetCount(), 1u);
+
+    // Two renderers with one font share its set, which stays while one holds it.
+    WindowRenderer second(device, nullptr);
+    second.setDevicePixelRatio(1.0);
+    second.setFontSpec(bigger);
+    EXPECT_EQ(&second.fonts(), &renderer.fonts());
+    EXPECT_EQ(second.fonts().holders, 2);
+    second.setFontSpec(mono);
+    EXPECT_EQ(second.fonts().fonts->spec().sizePoints, mono.sizePoints);
+    EXPECT_EQ(renderer.fonts().holders, 1);
+    device.pruneFonts(later(GpuDevice::FontResourcesUnusedFor + std::chrono::seconds(1)));
+    EXPECT_EQ(device.fontSetCount(), 2u);
+    EXPECT_EQ(renderer.fonts().fonts->spec().sizePoints, 14.0f);
+}
+
 TEST_F(Render, IdleAudioEventChainBindsNoSpectrumBeforeItRuns)
 {
     // A device of its own: the shared one may already hold a spectrum texture.
