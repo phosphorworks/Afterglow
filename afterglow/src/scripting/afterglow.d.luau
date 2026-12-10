@@ -35,7 +35,7 @@
 --
 -- A helper that takes a pane targets the event's pane when the pane is nil.
 -- In an event without a pane (on_load, on_unload, on_config_changed, on_mux_changed,
--- on_overview_changed, on_key_mode_ended, a command run with no pane, and on_timer,
+-- on_overview_changed, on_window_profile_changed, on_key_mode_ended, a command run with no pane, and on_timer,
 -- on_file_changed and results of a handler that had none) such an effect fails: pass
 -- ev.terminal.active_pane instead.
 
@@ -95,6 +95,8 @@ export type MuxSession = {
     done: number,
     error: number,
     attention_text: string,
+    -- The profile of the session, "" for the config file.
+    profile: string,
 }
 
 -- The pane overview: cards are the pane IDs of every tab in tab order while it is open, else the current tab's.
@@ -158,7 +160,7 @@ export type ConfigChangedEvent = {
 }
 -- reason: "end_key" (end_script_key_mode), "error" (a handler failed), "overview" (the overview that the
 -- mode drove closed), "replaced" (a key mode of this script in another window) or "window_closed".
-export type KeyModeEndedEvent = { window: number, reason: "end_key" | "error" | "overview" | "replaced" | "window_closed", terminal: State }
+export type KeyModeEndedEvent = { window: number, reason: "end_key" | "error" | "overview" | "profile_changed" | "replaced" | "window_closed", terminal: State }
 -- A command run. A run from the palette, a key, the menu or `afterglow ctl action` has
 -- no arguments. It ends when the handler returns, also after it waited.
 export type CommandEvent = {
@@ -348,6 +350,7 @@ export type Effects = Effect | { Effect }
 --   on_config_changed(ev: ConfigChangedEvent)
 --   on_mux_changed(ev: { sessions: { MuxSession }, terminal: State }) -- once after on_load, then at each change
 --   on_overview_changed(ev: { window: number, open: boolean, highlighted: number, cards: { number }, terminal: State }) -- opens and closes
+--   on_window_profile_changed(ev: { window: number, profile: string, terminal: State }) -- a window took another profile ("" for none)
 --   on_key_mode_ended(ev: KeyModeEndedEvent) -- this script's key mode ended, not by its own end_key_mode
 --   on_timer(ev: HostEvent & { name: string })
 --   on_file_changed(ev: HostEvent & { name: string, path: string, exists: boolean })
@@ -437,7 +440,7 @@ export type GraphFrameEvent = {
 export type GraphStateEvent = {
     graph: number,
     state: "running" | "suspended" | "reset" | "ended",
-    -- released, run_ended, pane_closed, pane_moved, window_closed and gpu_time end a graph.
+    -- released, run_ended, pane_closed, pane_moved, window_closed, profile_changed and gpu_time end a graph.
     -- memory and gpu_time suspend one. memory, or updated after gpu_time, starts it again. released_gpu resets it.
     reason: string,
     pane: Pane?,
@@ -609,7 +612,8 @@ declare afterglow: {
     -- mux_attach is structural only when it opens a window. A value of another type is refused.
     mux_sessions: () -> Effect,
     -- name: absent or "" lets the daemon name it. agent needs Scripts.allowAgentSessions. detach defaults to true.
-    mux_new: (options: { name: string?, cwd: string?, command: (string | { string })?, agent: boolean?, detach: boolean? }?) -> Effect,
+    -- profile: "" for no profile. Absent gives Window.profile, or a profile that a scoped package instance serves.
+    mux_new: (options: { name: string?, cwd: string?, command: (string | { string })?, agent: boolean?, detach: boolean?, profile: string? }?) -> Effect,
     mux_attach: (name: string) -> Effect,
     mux_detach: (name: string) -> Effect,
     -- new_name must be free. The windows of the session and afterglow ctl --session follow it.

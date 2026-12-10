@@ -113,6 +113,20 @@ QString Control::resetOpacity(quint32 id)
     return {};
 }
 
+QString Control::setProfile(quint32 id, const QString& profile)
+{
+    // The name first, as a launch checks it.
+    if (!profile.isEmpty()) {
+        if (const QString problem = m_settings.profileLaunchProblem(profile); !problem.isEmpty())
+            return problem;
+    }
+    TerminalWindow* w = nullptr;
+    if (!find(id, &w))
+        return noPane(id);
+    w->setProfile(profile);
+    return {};
+}
+
 QString Control::setUserVar(quint32 id, const QString& name, const QString& value)
 {
     Pane* p = find(id);

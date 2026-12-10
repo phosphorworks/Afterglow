@@ -225,10 +225,12 @@ std::optional<std::vector<AfterglowMux::SessionInfo>> sessionList(const Json::Va
 }
 
 AfterglowMux::Launch localLaunch(const Settings& settings, const QString& cwd, const QStringList& command,
-                                 const InheritedEnvironment* inherited, const QVariantMap& environment)
+                                 const InheritedEnvironment* inherited, const QVariantMap& environment,
+                                 const QString& profile)
 {
     AfterglowPty::SpawnOptions prepared = prepareLaunch(settings, cwd, command, environment, inherited);
     offerTerminalEnvironment(prepared, settings.term, inherited);
+    setProfileVariable(prepared, environment, profile);
     AfterglowMux::Launch launch;
     launch.argv = std::move(prepared.argv);
     launch.workingDirectory = std::move(prepared.workingDirectory);
@@ -239,8 +241,33 @@ AfterglowMux::Launch localLaunch(const Settings& settings, const QString& cwd, c
     return launch;
 }
 
+QString sessionKeepsProfile(const QString& session, const QString& kept, const QString& named)
+{
+    if (kept.isEmpty())
+        return QStringLiteral("Session %1 keeps the config file without a profile, not profile %2").arg(session, named);
+    return QStringLiteral("Session %1 keeps its profile %2, not profile %3").arg(session, kept, named);
+}
+
+// A window gives the daemon the names that its settings take.
+static_assert(SettingsStore::MaxProfileName == qsizetype(AfterglowMux::MaxProfileName));
+
+std::optional<QString> newSessionProfile(const SettingsStore& store, const std::optional<QString>& requested,
+                                         QString* error)
+{
+    if (!requested)
+        return store.settings().window.profile;
+    if (requested->isEmpty())
+        return QString();
+    if (const QString problem = store.profileLaunchProblem(*requested); !problem.isEmpty()) {
+        *error = problem;
+        return std::nullopt;
+    }
+    return *requested;
+}
+
 AfterglowMux::SessionOptions localSessionOptions(const Settings& settings, const QString& cwd,
-                                                 const QStringList& command, const QString& name)
+                                                 const QStringList& command, const QString& name,
+                                                 const QString& profile)
 {
     AfterglowMux::SessionOptions session;
     session.name = name.toStdString();
@@ -250,8 +277,9 @@ AfterglowMux::SessionOptions localSessionOptions(const Settings& settings, const
     session.umask = mask ? int(*mask) : -1;
     // Its launch has the program's name and the command: sessionValues
     // would warn a second time of a command that the session cannot keep.
-    session.launch = localLaunch(settings, cwd, command);
+    session.launch = localLaunch(settings, cwd, command, nullptr, {}, profile);
     followSettings(session, settings);
+    session.profile = profile.toStdString();
     return session;
 }
 

@@ -98,6 +98,10 @@ public:
         /// overlay): the pane moved to a window that the owner does not
         /// serve.
         std::function<void(const QString& owner, quint32 pane)> cleanupPane;
+        /// All that @p owner shows in window @p window (key mode, shaders,
+        /// graphs, dialog, menu, overlays, docks, status, overrides): the
+        /// window switched to a profile that the owner does not serve.
+        std::function<void(const QString& owner, quint32 window)> cleanupWindow;
         /// A handler of the owner failed: whatever it holds must not trap the user.
         std::function<void(const QString& owner)> failed;
         /// Closes the dialogs and the overlays that the owner opened with
@@ -424,9 +428,10 @@ public:
         KeybindSnapshot keybinds;
         bool operator==(const ProfileScripts&) const = default;
     };
-    /// The profiles of the windows. @p windows has each window with a
-    /// profile, and @p profiles the script settings of each of their
-    /// profiles. A window that is not in @p windows uses the config file.
+    /// The profiles of the windows. @p windows has each open window, with
+    /// its profile or empty for the config file, and @p profiles the script
+    /// settings of each profile in use. A window that leaves @p windows
+    /// closed, and keeps its profile for the events that come after.
     ///
     /// A package runs one instance for each different config that the
     /// windows give it: its Scripts.config entry, Keybinds.leader and the
@@ -462,9 +467,10 @@ public:
     QStringList scopes(const QString& id) const;
     /// Whether an event of @p handler states news that no later call of it
     /// tells again: past the callback limit or the CPU budget, its call
-    /// waits instead of being dropped. on_config_changed, on_mux_changed
-    /// and on_overview_changed. on_key_mode_ended goes to one script
-    /// through dispatchTo(), which does not count it.
+    /// waits instead of being dropped. on_config_changed, on_mux_changed,
+    /// on_overview_changed, on_graph_state and on_window_profile_changed.
+    /// on_key_mode_ended goes to one script through dispatchTo(), which does
+    /// not count it.
     static bool waitingEvent(const QString& handler);
 
     /// Scripts.cpuBudget, in ms of handler CPU time in each second.
@@ -790,13 +796,17 @@ private:
     int m_cpuBudgetMs = DefaultCpuBudgetMs;
     QVariantMap m_scriptConfigs;
     KeybindSnapshot m_keybinds;
-    /// setWindowProfiles(): the windows with a profile, and the script
-    /// settings of each profile in use.
+    /// setWindowProfiles(): the open windows with their profiles, and the
+    /// script settings of each profile in use.
     QHash<quint32, QString> m_windowProfiles;
     QHash<QString, ProfileScripts> m_profiles;
     /// The profiles of the windows that closed last, for the events of
     /// their panes that come after the close. The oldest goes past 256.
     QHash<quint32, QString> m_closedWindowProfiles;
+    /// The windows that switched their profile, with the owners of the
+    /// instances that served them before. An instance that no longer serves
+    /// such a window loses what it shows there (leaveSwitchedWindows).
+    QHash<quint32, QStringList> m_switchedWindows;
     std::deque<quint32> m_closedWindows;
     /// Profiles whose last window closed: their settings, and when
     /// (m_clock, the real clock: the unload timer runs on it).
@@ -804,6 +814,7 @@ private:
     int m_scopeUnloadDelayMs = ScopeUnloadDelayMs;
     bool m_scopeTimerDue = false;
     bool m_rescanQueued = false; ///< rescanQueued() posted its scan
+    bool m_reloadPosted = false; ///< rescanSoon() posted a reload during a scan
     int m_applyDepth = 0; ///< applyEffect() calls that have not returned
     /// The window of each pane, as the events last told, so that a move
     /// tells where the pane came from.
@@ -812,6 +823,11 @@ private:
     /// Follows m_paneWindows for an event of @p pane, and frees what the
     /// instances showed on a pane that moved out of their windows.
     void followPane(const QString& handler, quint32 pane);
+    /// Frees what each instance shows in a window that it no longer serves
+    /// after a switch of the profile of the window. While a scan waits, a
+    /// window of a profile that the last scan did not know waits for it.
+    /// With @p settled, the scopes are final and the list empties.
+    void leaveSwitchedWindows(bool settled);
     /// What the last scan gave each profile: the scope of each package that
     /// is on for it. A package that is off has no entry.
     QHash<QString, QHash<QString, QString>> m_profileScopes;

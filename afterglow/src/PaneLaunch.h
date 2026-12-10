@@ -54,6 +54,10 @@ void offerTerminalEnvironment(AfterglowPty::SpawnOptions& options, const QString
 /// over what @p options had, and each name is set or unset once.
 void applyLaunchEnvironment(AfterglowPty::SpawnOptions& options, const QVariantMap& environment);
 
+/// AFTERGLOW_PROFILE of a new pane: @p profile, and none for an empty one,
+/// unless the launch's @p environment names the variable.
+void setProfileVariable(AfterglowPty::SpawnOptions& options, const QVariantMap& environment, const QString& profile);
+
 /// The name that a pane opened for @p command shows as its job while no
 /// other job runs (Pane::foregroundJob): the program's file name. Empty for
 /// the shell.

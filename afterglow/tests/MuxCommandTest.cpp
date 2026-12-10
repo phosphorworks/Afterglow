@@ -36,6 +36,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <regex>
@@ -760,8 +761,8 @@ TEST_F(MuxCommandTest, CreatesListsAndKillsASessionAndTheDaemonEndsWithIt)
     // A session made a moment ago: its age is some seconds.
     EXPECT_TRUE(
         std::regex_search(listed.out,
-                          std::regex("^NAME  STATE     TABS  PANES  CREATED  AGENT\n1     detached     1      1  "
-                                     " +[0-9]+s  no\n$")))
+                          std::regex("^NAME  STATE     TABS  PANES  CREATED  PROFILE  AGENT\n1     detached     1  "
+                                     "    1   +[0-9]+s  -        no\n$")))
         << listed.out;
     // --json: the same, for a program, with the programs that run.
     const Result json = mux({"ls", "--json"});
@@ -1351,11 +1352,71 @@ TEST_F(MuxCommandTest, NewAgentMakesASessionThatLsMarks)
     ASSERT_EQ(mux(newWaiting("plain")).status, 0);
     const Result listed = mux({"ls"});
     EXPECT_EQ(listed.status, 0) << listed.err;
-    EXPECT_TRUE(std::regex_search(listed.out, std::regex("\nagent  detached     1      1 +[0-9]+s  yes\n")))
+    EXPECT_TRUE(std::regex_search(listed.out, std::regex("\nagent  detached     1      1 +[0-9]+s  -        yes\n")))
         << listed.out;
-    EXPECT_TRUE(std::regex_search(listed.out, std::regex("\nplain  detached     1      1 +[0-9]+s  no\n")))
+    EXPECT_TRUE(std::regex_search(listed.out, std::regex("\nplain  detached     1      1 +[0-9]+s  -        no\n")))
         << listed.out;
     EXPECT_EQ(listed.out.find(" \n"), std::string::npos) << listed.out;
+}
+
+// `new --profile NAME` gives the session the profile: ls shows it, and its
+// programs start with the settings of the profile and its AFTERGLOW_PROFILE,
+// also those that `afterglow ctl --session` starts. A name without a file
+// fails. Without --profile, the session takes Window.profile.
+TEST_F(MuxCommandTest, NewProfileGivesTheSessionItsProfile)
+{
+    const std::string shell = m_dir + "/profile-shell";
+    const std::string out = shell + ".out";
+    ASSERT_TRUE(
+        writeScript(shell, "echo \"$FROM_PROFILE:$AFTERGLOW_PROFILE\" >> '" + out + "'\n" + untilTheTestEnds() + "\n"));
+    const std::string profiles = m_dir + "/config/phosphor-works/afterglow/profiles";
+    ASSERT_TRUE(std::filesystem::create_directories(profiles));
+    {
+        std::ofstream work(profiles + "/work.json");
+        work << R"({"Terminal": {"shell": ")" << shell << R"(", "env": {"FROM_PROFILE": "work"}}})";
+        ASSERT_TRUE(work.flush());
+    }
+    const Result gone = mux({"new", "--detach", "--profile", "gone"});
+    EXPECT_EQ(gone.status, 1);
+    EXPECT_EQ(gone.err, "afterglow mux new: no profile gone. The profiles are: work\n");
+    EXPECT_EQ(mux({"new", "--detach", "--profile", "a", "--profile", "b"}).status, 2);
+
+    const Result made = mux({"new", "--detach", "--profile", "work", "--name", "p"});
+    ASSERT_EQ(made.status, 0) << made.err;
+    EXPECT_TRUE(waitFor([&] {
+        return readFile(out) == "work:work\n";
+    })) << readFile(out);
+    ASSERT_EQ(mux(newWaiting("plain")).status, 0);
+    const Result listed = mux({"ls"});
+    EXPECT_EQ(listed.status, 0) << listed.err;
+    EXPECT_TRUE(std::regex_search(listed.out, std::regex("\np      detached     1      1 +[0-9]+s  work     no\n")))
+        << listed.out;
+    EXPECT_TRUE(std::regex_search(listed.out, std::regex("\nplain  detached     1      1 +[0-9]+s  -        no\n")))
+        << listed.out;
+    const Result json = mux({"ls", "--json"});
+    const auto parsed = AfterglowProto::Json::parse(json.out);
+    ASSERT_TRUE(parsed && parsed->isArray()) << json.out;
+    std::map<std::string, std::string> profileOf;
+    for (const auto& item : parsed->toArray()) {
+        const auto info = AfterglowMux::sessionInfo(item);
+        ASSERT_TRUE(info) << json.out;
+        profileOf[info->name] = info->profile;
+    }
+    EXPECT_EQ(profileOf, (std::map<std::string, std::string>{{"p", "work"}, {"plain", ""}}));
+
+    // A split that ctl starts in the session: the shell of the profile.
+    const Result split = ctl({"--session", "p", "split"});
+    EXPECT_EQ(split.status, 0) << split.err;
+    EXPECT_TRUE(waitFor([&] {
+        return readFile(out) == "work:work\nwork:work\n";
+    })) << readFile(out);
+
+    // Window.profile: the profile of a session that names none.
+    ASSERT_TRUE(writeConfig(R"({"Window": {"profile": "work"}, )" + shellSetting() + "}"));
+    ASSERT_EQ(mux({"new", "--detach", "--name", "byDefault"}).status, 0);
+    EXPECT_TRUE(waitFor([&] {
+        return readFile(out) == "work:work\nwork:work\nwork:work\n";
+    })) << readFile(out);
 }
 
 // The session has the Control settings of the `afterglow mux new` that made

@@ -163,6 +163,8 @@ const ActionInfo Actions[] = {
     {Action::ReloadConfig, "reload_config", "Reload Config", ThisComputer, {"Ctrl+Shift+R"}},
     {Action::OpenConfig, "open_config", "Open Config File", ThisComputer, {"Ctrl+Shift+,"}},
     {Action::OpenProfileFile, "open_profile", "Open Profile File", ThisComputer, {}},
+    // It reads the profiles beside the config file.
+    {Action::SwitchProfile, "switch_profile", "Switch Profile…", ThisComputer, {}},
     // It writes Colors.theme to the config file.
     {Action::ChooseTheme, "choose_theme", "Choose Theme…", ThisComputer, {}},
     // It writes Scripts.packages to the config file.

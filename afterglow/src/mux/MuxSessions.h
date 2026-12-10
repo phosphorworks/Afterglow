@@ -30,6 +30,7 @@
 namespace Afterglow {
 
 struct Settings;
+class SettingsStore;
 
 // The sessions of the mux daemon, as `afterglow mux` and a project that opens
 // into a session start and find them. The functions named Local, with
@@ -77,15 +78,31 @@ std::optional<std::vector<AfterglowMux::SessionInfo>> daemonSessions(AfterglowPr
 /// program inherits in @p inherited: the session's environment, to which
 /// the daemon applies what the launch sets and unsets, or this process's
 /// without it.
+/// The program gets AFTERGLOW_PROFILE for @p profile (setProfileVariable).
 AfterglowMux::Launch localLaunch(const Settings& settings, const QString& cwd, const QStringList& command,
-                                 const InheritedEnvironment* inherited = nullptr, const QVariantMap& environment = {});
+                                 const InheritedEnvironment* inherited = nullptr, const QVariantMap& environment = {},
+                                 const QString& profile = {});
 
 /// The session that `afterglow mux new`, or a project that opens into a
 /// new session, starts on this computer for a pane in @p cwd, an absolute
 /// directory, that runs @p command (empty: the shell), with @p settings.
 /// Its size is initialPaneSize(). @p name empty: the daemon names it.
+/// @p settings are those of @p profile, which the session keeps
+/// (SessionOptions::profile): empty for the config file.
 AfterglowMux::SessionOptions localSessionOptions(const Settings& settings, const QString& cwd,
-                                                 const QStringList& command, const QString& name);
+                                                 const QStringList& command, const QString& name,
+                                                 const QString& profile = {});
+/// The profile of a session that a command or a script starts: @p requested,
+/// which must have a file (SettingsStore::profileLaunchProblem), else
+/// Window.profile of @p store, as for a window that a launch from outside
+/// opens. Empty for the config file. Nullopt with @p error for a requested
+/// profile that cannot launch.
+std::optional<QString> newSessionProfile(const SettingsStore& store, const std::optional<QString>& requested,
+                                         QString* error);
+/// The warning that session @p session, which runs, keeps its profile
+/// @p kept (empty for the config file), not profile @p named of a project
+/// or of `afterglow mcp --profile`.
+QString sessionKeepsProfile(const QString& session, const QString& kept, const QString& named);
 /// What the calls to the daemon of this computer read from the process: its
 /// sockets, and the environment that starts it. Taken on the thread that
 /// changes the environment, for the calls on another thread.

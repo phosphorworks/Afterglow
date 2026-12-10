@@ -285,6 +285,8 @@ CommandSocket::CommandSocket(Control& control, ScriptHost& scripts, SettingsStor
             if (pane == m_remote->pane)
                 applySettings();
         });
+        // A window that switches its profile takes the value of the new one.
+        connect(&control, &Control::windowProfileChanged, this, &CommandSocket::applySettings);
     }
     applySettings();
 }

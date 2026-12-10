@@ -117,6 +117,7 @@ enum class Action {
     ChooseTabColor,
     NewWindowWithProfile, ///< a chooser of the profiles, then a new window with the chosen one
     OpenProfileFile, ///< opens the profile file of the window, which has a profile
+    SwitchProfile, ///< a chooser of the profiles, then the window takes the chosen one
     Count, ///< not an action: the number of the values before it, for a test that goes through them
 };
 

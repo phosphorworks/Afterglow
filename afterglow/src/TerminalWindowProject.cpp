@@ -82,10 +82,9 @@ QJsonObject TerminalWindow::projectLayout(QStringList* warnings) const
     // session again.
     if (m_session && !m_session->remote())
         document.insert(QStringLiteral("session"), true);
-    // The profile of the window, so that a re-save keeps it. The window of
-    // a session uses the base config, and keeps the profile that its
-    // project named.
-    if (const QString saved = m_session ? m_projectProfile : profile(); !saved.isEmpty())
+    // The profile of the window, so that a re-save keeps it: for the window
+    // of a session, the session's.
+    if (const QString saved = profile(); !saved.isEmpty())
         document.insert(QStringLiteral("profile"), saved);
     return document;
 }

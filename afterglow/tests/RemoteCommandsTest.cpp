@@ -45,6 +45,7 @@
 #include <QLocalSocket>
 #include <QProcess>
 #include <QScopeGuard>
+#include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
@@ -766,6 +767,25 @@ TEST_F(RemoteCommandsTest, TheSettingsCloseTheEndpoints)
         EXPECT_EQ(error, QStringLiteral("remote commands are off (%1)").arg(setting));
         EXPECT_TRUE(m_settings->write(QString::fromLatin1(group), QString::fromLatin1(key), true));
     }
+}
+
+// A window that switches its profile takes the value of the new one: the
+// remote sockets of its panes check Terminal.sshRemoteCommands again. Here
+// the store changes with its signals held, so only the switch tells it.
+TEST_F(RemoteCommandsTest, AProfileSwitchOfTheWindowChecksTheSettingAgain)
+{
+    ASSERT_TRUE(start());
+    QString error;
+    const QString socket = m_remote->endpoint(FakePane, QStringLiteral("box"), true, &error);
+    ASSERT_FALSE(socket.isEmpty()) << error.toStdString();
+    {
+        const QSignalBlocker held(m_settings.get());
+        ASSERT_TRUE(m_settings->write(QStringLiteral("Terminal"), QStringLiteral("sshRemoteCommands"), false));
+    }
+    ASSERT_TRUE(exists(socket));
+    Q_EMIT m_control->windowProfileChanged(1, QStringLiteral("work"));
+    EXPECT_FALSE(exists(socket));
+    EXPECT_TRUE(m_remote->tokens().isEmpty());
 }
 
 // An endpoint has no forward: the calls of `afterglow ssh` for the forward

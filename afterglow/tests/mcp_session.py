@@ -1027,6 +1027,52 @@ def projects(home):
 
 
 @case
+def profiles(home):
+    """afterglow mcp --profile starts a session with the profile: its panes take the settings of the profile, and
+    list_panes, save_project and the list of sessions give it. A session that runs keeps its own profile."""
+    profiles = home.app / 'profiles'
+    profiles.mkdir(exist_ok=True)
+    try:
+        (profiles / 'work.json').write_text(json.dumps({'Terminal': {'env': {'FROM_PROFILE': 'work'}}}))
+        gone = home.server('--profile', 'gone', check_start=False)
+        check(gone.process.wait(15) == 1 and 'no profile gone. The profiles are: work' in gone.stderr(), gone.stderr())
+        s = home.server('--profile', 'work')
+        check(home.sessions()[s.session]['profile'] == 'work', home.sessions())
+        check(s.tool('list_panes')['profile'] == 'work', 'list_panes gave another profile')
+        pane = s.first_pane()
+        s.at_prompt(pane)
+        read = 'echo "[$FROM_PROFILE:$AFTERGLOW_PROFILE]"'
+        check('[work:work]' in s.tool('run', pane=pane, command=read)['output'], 'the first pane has no profile')
+        tab = s.tool('open_pane', where='tab')['pane']
+        check('[work:work]' in s.tool('run', pane=tab, command=read)['output'], 'a new pane has no profile')
+        saved = s.tool('save_project', name='kept')
+        check(json.loads(Path(saved['path']).read_text()).get('profile') == 'work', saved)
+        # A project that names another profile opens into the session, which
+        # keeps its own, and says so.
+        write_project(home, 'other', {'version': 1, 'active_tab': 't', 'profile': 'play',
+                                      'tabs': [{'id': 't', 'title': '', 'active_pane': 'a',
+                                                'tree': project_pane('a', home.home)}]})
+        opened = s.tool('open_project', name='other')
+        check(any('keeps its profile work, not profile play' in w for w in opened['warnings']), opened)
+        other = opened['panes']['a']
+        check('[work:work]' in s.tool('run', pane=other, command=read)['output'], 'a project pane has no profile')
+        # A second server on the session keeps its profile, whatever it asks.
+        (profiles / 'play.json').write_text('{}')
+        joined = home.server('--session', s.session, '--profile', 'play')
+        check(joined.tool('list_panes')['profile'] == 'work', 'the session took the profile of the second server')
+        check('keeps its profile work, not profile play' in joined.stderr(), joined.stderr())
+        # Without --profile: the config file.
+        plain = home.server()
+        check(home.sessions()[plain.session]['profile'] == '', home.sessions())
+        check(plain.tool('list_panes')['profile'] == '', 'a session without a profile has one')
+    finally:
+        # The next cases see no profile and no project of this one.
+        shutil.rmtree(profiles, ignore_errors=True)
+        for name in ('kept', 'other'):
+            (home.app / 'projects' / f'{name}.json').unlink(missing_ok=True)
+
+
+@case
 def script_commands_without_a_window(home):
     s = home.server()
     text = s.error('list_script_commands')

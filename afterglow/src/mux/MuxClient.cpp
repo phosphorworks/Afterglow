@@ -113,6 +113,7 @@ SessionLink& SessionLink::operator=(SessionLink&& other) noexcept
     environment = std::move(other.environment);
     window = other.window;
     agent = other.agent;
+    profile = std::move(other.profile);
     route = std::move(other.route);
     return *this;
 }
@@ -176,6 +177,10 @@ std::optional<SessionLink> attachSession(const QString& name, bool takeover, QSt
     link.environment = std::move(*sessionEnvironment);
     link.window = std::uint64_t(*window);
     link.agent = (*result)["agent"].toBool();
+    // A daemon of another host can send anything: a name that breaks the
+    // rule is the config file.
+    if (const std::string profile = (*result)["profile"].toString(); AfterglowMux::validProfileName(profile))
+        link.profile = QString::fromStdString(profile);
     link.route = route;
     link.fd = reached.connection->release(&releaseError);
     if (link.fd < 0)
@@ -208,6 +213,7 @@ std::shared_ptr<MuxClient> MuxClient::adopt(const QString& name, SessionLink lin
     client->m_environment = std::move(link.environment);
     client->m_window = link.window;
     client->m_agent = link.agent;
+    client->m_profile = link.profile;
     const int fd = std::exchange(link.fd, -1);
     PhosphorChannel::Stream::Options options;
     options.maxChannelId = Attach::MaxChannelId;

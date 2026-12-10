@@ -645,6 +645,10 @@ def mux_cases(commands, options):
     yield 'afterglow mux new --name ', set()
     # As after the options of ctl, the options that are left.
     yield 'afterglow mux new --name x ', options['new'] - {'--name'}
+    # The word after --profile is a profile name: nothing to offer, not files.
+    yield 'afterglow mux new --profile ', set()
+    yield 'afterglow mux new --profile work ', options['new'] - {'--profile'}
+    yield 'afterglow mux new --profile work -', options['new'] - {'--profile'}
     yield 'afterglow mux kill -', options['kill']
     yield 'afterglow mux kill --force -', options['kill'] - {'--force'}
     yield 'afterglow mux attach -', options['attach']
@@ -676,6 +680,9 @@ def mcp_cases(options):
     yield 'afterglow mcp --session x -', lambda got: options - {'--session'} <= got and '--session' not in got
     # No program lists the sessions.
     yield 'afterglow mcp --session ', set()
+    # No program lists the profiles.
+    yield 'afterglow mcp --profile ', set()
+    yield 'afterglow mcp --profile work -', lambda got: options - {'--profile'} <= got and '--profile' not in got
     yield 'afterglow mcp --cwd ', {'adir'}
     # The usage is the whole command line.
     yield 'afterglow mcp --help -', lambda got: not got & options
@@ -810,6 +817,12 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow ctl set-opacity -', ctl('set-opacity') | {'--pane'}
     yield 'afterglow ctl set-opacity --reset -', {'--pane'}
     yield 'afterglow ctl set-opacity 0.5 -', {'--pane'}
+    yield 'afterglow ctl set-profile -', ctl('set-profile') | {'--pane'}
+    # --none takes no profile name.
+    yield 'afterglow ctl set-profile --none -', {'--pane'}
+    yield 'afterglow ctl set-profile work -', {'--pane'}
+    # No program lists the profiles: no files either.
+    yield 'afterglow ctl set-profile ', lacks('adir', 'afile')
     # --all sets every pane: it takes no --pane.
     yield 'afterglow ctl set-colors --all -', ctl('set-colors') - {'--pane', '--all'}
     yield 'afterglow ctl set-colors --pane 3 -', ctl('set-colors') - {'--pane', '--all'}

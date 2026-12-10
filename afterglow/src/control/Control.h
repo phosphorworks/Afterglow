@@ -449,6 +449,10 @@ public:
     /// Ends setOpacity() for the window of @p pane: it takes the opacity of
     /// its profile and the config file again.
     QString resetOpacity(quint32 pane);
+    /// Gives the window of @p pane profile @p profile at once, empty for
+    /// the base config (TerminalWindow::setProfile). A profile must have a
+    /// file. The window of a mux session gives the session the profile.
+    QString setProfile(quint32 pane, const QString& profile);
     QString setUserVar(quint32 pane, const QString& name, const QString& value);
     /// @p signal: a name such as INT or SIGTERM, or a number.
     QString signalProgram(quint32 pane, const QString& signal);
@@ -522,8 +526,10 @@ public:
     /// attachMuxSession() does: the result has window_id, reused and
     /// pane_id, the window's ID of that pane, too. A window that cannot show
     /// it ends the session, and the error names it when it still runs.
+    /// @p profile: the profile of the session (newSessionProfile), which
+    /// must have a file. Unset: Window.profile.
     void newMuxSession(const QString& name, const QString& cwd, const QStringList& command, bool agent, bool detach,
-                       MuxReply done);
+                       const std::optional<QString>& profile, MuxReply done);
     /// Shows session @p name in a window: the window that shows it comes to
     /// the front (reused), else a new one attaches. The result: name,
     /// window_id and reused.
@@ -585,6 +591,9 @@ public:
     /// the docks of the pane, overlay): the pane moved to a window that the
     /// owner does not serve.
     void clearScriptPane(const QString& owner, quint32 id);
+    /// Takes away all that @p owner shows in window @p window: the owner
+    /// no longer serves it, after a switch of its profile.
+    void clearScriptWindow(const QString& owner, quint32 window);
     /// Releases the shader packs that command run @p run of @p owner pushed.
     void endScriptRun(const QString& owner, quint64 run);
     /// Cancels the owner's dialogs, and the overlays it waits for, whose
@@ -700,6 +709,9 @@ Q_SIGNALS:
     /// @p limited: the call counts toward the script's callback limit.
     void scriptDockEvent(const QString& owner, const QString& handler, quint32 pane, const QVariantMap& event,
                          bool limited);
+    /// Window @p windowId took profile @p profile (TerminalWindow::setProfile),
+    /// empty for the base config.
+    void windowProfileChanged(quint32 windowId, const QString& profile);
     /// A window's current tab changed; @p pane is the new tab's focused pane.
     void tabSwitched(quint32 pane, quint32 fromTab, quint32 toTab, int direction);
     /// The list of sessions of the mux daemon of this computer changed

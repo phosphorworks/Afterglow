@@ -274,8 +274,9 @@ void applySessionValues(Pane& pane, const AfterglowMux::PaneValues& values, bool
 TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     : m_device(services.device)
     , m_baseSettings(services.settings)
-    // Until a later version, the window of a mux session uses the base config.
-    , m_profileSettings(options.session ? nullptr : services.settings.profileStore(options.profile.value_or(QString())))
+    // The window of a mux session takes the session's profile.
+    , m_profileSettings(services.settings.profileStore(options.session ? options.session->profile()
+                                                                       : options.profile.value_or(QString())))
     , m_settings(m_profileSettings ? m_profileSettings.get() : &services.settings)
     , m_shaders(services.shaders)
     , m_shaderControls(services.shaders)
@@ -507,11 +508,11 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
             // The items of the window, which do not need the pane. Find
             // opens the search of the pane that has the focus now.
             constexpr std::array windowItems{
-                Action::CommandPalette,       Action::Search,         Action::NewWindow,     Action::CloseWindow,
-                Action::OpenConfig,           Action::ReloadConfig,   Action::RenameSession, Action::DetachSession,
-                Action::SwitchSession,        Action::RenameWindow,   Action::ChooseTheme,   Action::ToggleFullscreen,
-                Action::FontBigger,           Action::FontSmaller,    Action::FontReset,     Action::ManagePackages,
-                Action::NewWindowWithProfile, Action::OpenProfileFile};
+                Action::CommandPalette,       Action::Search,          Action::NewWindow,     Action::CloseWindow,
+                Action::OpenConfig,           Action::ReloadConfig,    Action::RenameSession, Action::DetachSession,
+                Action::SwitchSession,        Action::RenameWindow,    Action::ChooseTheme,   Action::ToggleFullscreen,
+                Action::FontBigger,           Action::FontSmaller,     Action::FontReset,     Action::ManagePackages,
+                Action::NewWindowWithProfile, Action::OpenProfileFile, Action::SwitchProfile};
             if (std::find(windowItems.begin(), windowItems.end(), Action(id)) != windowItems.end())
                 performAction(Action(id));
         }
@@ -608,7 +609,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         });
         // The session follows the settings of the window that shows it, and
         // one of this computer takes its variables.
-        m_session->sendSettings(sessionSettings(settings(), !m_session->remote()));
+        sendSessionSettings();
         // An agent drives the session: the tab bar and the title say so,
         // also when an agent adopts the session later.
         connect(m_session.get(), &MuxClient::agentChanged, this, &TerminalWindow::updateAgentMarker);
@@ -632,23 +633,13 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     // The font of all windows: its size, for a window that follows it, and
     // its gamma.
     connect(&m_device, &AfterglowRender::GpuDevice::fontsChanged, this, &TerminalWindow::applyFont);
-    connect(m_settings, &SettingsStore::changed, this, &TerminalWindow::applySettings);
-    // A new Font.size of the config file can make the profile's own or
-    // not, also when the profile's settings stay the same.
-    if (m_profileSettings)
-        connect(&m_baseSettings, &SettingsStore::changed, this, &TerminalWindow::followProfileFont);
     // What the config file could not use: once for the process, not per
-    // window. A profile's own problems show once for the profile.
+    // window.
     connect(&m_baseSettings, &SettingsStore::problemsChanged, this, [](const QStringList& problems) {
         reportProblems(ProblemSource::Config, problems);
     });
     reportProblems(ProblemSource::Config, m_baseSettings.problems());
-    if (m_profileSettings) {
-        connect(m_settings, &SettingsStore::problemsChanged, this, [profile = profile()](const QStringList& problems) {
-            reportProblems(ProblemSource::Config, problems, false, profile);
-        });
-        reportProblems(ProblemSource::Config, m_settings->problems(), false, profile());
-    }
+    connectSettings();
     // Shaders.params entries that apply nowhere, packs that do not draw.
     connect(&m_shaders, &ShaderLibrary::problemsChanged, this, [](const QStringList& problems) {
         reportProblems(ProblemSource::Shaders, problems);
@@ -1075,14 +1066,7 @@ void TerminalWindow::bindPane(Pane* pane)
 
 void TerminalWindow::setProfileVariable(AfterglowPty::SpawnOptions& options, const QVariantMap& environment) const
 {
-    // A launch's own value wins. Without a profile, a value that this
-    // Afterglow inherited goes.
-    if (environment.contains(QStringLiteral("AFTERGLOW_PROFILE")))
-        return;
-    if (profile().isEmpty())
-        AfterglowPty::unsetVariable(options, "AFTERGLOW_PROFILE");
-    else
-        AfterglowPty::setVariable(options, "AFTERGLOW_PROFILE", profile().toStdString());
+    Afterglow::setProfileVariable(options, environment, profile());
 }
 
 Pane* TerminalWindow::createPane(const QString& workingDirectory, const QRect& area, const QStringList& command,
@@ -1211,7 +1195,7 @@ AfterglowMux::Launch TerminalWindow::sessionLaunch(const QString& workingDirecto
     // the launch sets and unsets to it, so what the launch reads of the
     // inherited variables (the shell, those that shell integration saves,
     // TERMINFO_DIRS) comes from there too, not from this process.
-    launch = localLaunch(settings(), workingDirectory, command, &m_session->environment(), environment);
+    launch = localLaunch(settings(), workingDirectory, command, &m_session->environment(), environment, profile());
     if (m_unsavedLaunch) {
         launch.launchedProgram = m_unsavedLaunch->toStdString();
         launch.command.clear();
@@ -4387,6 +4371,7 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
                                               Action::NewWindow,
                                               Action::NewWindowWithProfile,
                                               Action::OpenProfileFile,
+                                              Action::SwitchProfile,
                                               Action::SplitRight,
                                               Action::SplitDown,
                                               Action::SplitLeft,
@@ -4974,6 +4959,8 @@ bool TerminalWindow::performAction(Action action)
     }
     case Action::NewWindowWithProfile:
         return m_focused && chooseProfileForNewWindow(m_focused);
+    case Action::SwitchProfile:
+        return m_focused && chooseProfile(m_focused);
     case Action::UrlsOpen:
     case Action::UrlsCopy:
         // The overview and a script's key mode keep the keys that the labels need.
@@ -5865,7 +5852,7 @@ void TerminalWindow::openContextMenu(const QPointF& pos, const LinkHover& link)
     }
     items << menuSubmenu(QStringLiteral("Window"), "window-new",
                          {action(Action::NewWindow, "window-new"), action(Action::NewWindowWithProfile, "window-new"),
-                          action(Action::RenameWindow, "document-edit"),
+                          action(Action::SwitchProfile, "user-identity"), action(Action::RenameWindow, "document-edit"),
                           // The quick terminal has no full screen of its own.
                           action(Action::ToggleFullscreen, "view-fullscreen", !m_quick), separator,
                           action(Action::FontBigger, "zoom-in"), action(Action::FontSmaller, "zoom-out"),
@@ -6560,6 +6547,56 @@ void TerminalWindow::applyShaders()
     scheduleRender();
 }
 
+void TerminalWindow::connectSettings()
+{
+    for (const QMetaObject::Connection& connection : std::as_const(m_settingsConnections))
+        disconnect(connection);
+    m_settingsConnections.clear();
+    m_settingsConnections << connect(m_settings, &SettingsStore::changed, this, &TerminalWindow::applySettings);
+    if (!m_profileSettings)
+        return;
+    // A new Font.size of the config file can make the profile's own or
+    // not, also when the profile's settings stay the same.
+    m_settingsConnections << connect(&m_baseSettings, &SettingsStore::changed, this,
+                                     &TerminalWindow::followProfileFont);
+    // A profile's own problems show once for the profile.
+    m_settingsConnections << connect(m_settings, &SettingsStore::problemsChanged, this,
+                                     [profile = profile()](const QStringList& problems) {
+                                         reportProblems(ProblemSource::Config, problems, false, profile);
+                                     });
+    reportProblems(ProblemSource::Config, m_settings->problems(), false, profile());
+}
+
+void TerminalWindow::setProfile(const QString& profile)
+{
+    // A name that no profile can have changes nothing: the callers check
+    // the name, and this keeps the window off the base config by mistake.
+    if (profile == this->profile() || (!profile.isEmpty() && !SettingsStore::validProfileName(profile)))
+        return;
+    // The choosers that write to the file of the old profile close: their
+    // title names that file, and an answer would write to another one.
+    if (m_scriptDialog
+        && (m_scriptDialog->owner == QLatin1String("afterglow") || m_scriptDialog->owner == QLatin1String("@themes")
+            || m_scriptDialog->owner == QLatin1String("@packages")))
+        finishScriptDialog(false, {});
+    // A copy: the old store can go with its last window.
+    const Settings previous = settings();
+    m_profileSettings = m_baseSettings.profileStore(profile);
+    m_settings = m_profileSettings ? m_profileSettings.get() : &m_baseSettings;
+    connectSettings();
+    // As a change of the settings: the panes, the font, the shaders and
+    // the chrome take the profile's, and a session hears of it.
+    applySettings(previous);
+    Q_EMIT profileChanged(m_id, this->profile());
+}
+
+void TerminalWindow::sendSessionSettings()
+{
+    AfterglowMux::SessionSettings sent = sessionSettings(settings(), !m_session->remote());
+    sent.profile = profile().toStdString();
+    m_session->sendSettings(sent);
+}
+
 void TerminalWindow::applySettings(const Settings& previous)
 {
     cancelKeyMode();
@@ -6582,7 +6619,7 @@ void TerminalWindow::applySettings(const Settings& previous)
         setDockOptions(now.terminal);
     }
     if (m_session)
-        m_session->sendSettings(sessionSettings(now, !m_session->remote()));
+        sendSessionSettings();
     updateAgentMarker();
     if (now.colors != previous.colors) {
         for (Pane* p : findChildren<Pane*>()) {

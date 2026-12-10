@@ -53,6 +53,7 @@ struct SessionLink
     std::vector<std::pair<std::string, std::string>> environment;
     std::uint64_t window = 0;
     bool agent = false; ///< an agent drives the session (SessionOptions::agent)
+    QString profile; ///< the session's profile (SessionOptions::profile), empty for the config file
     /// The way that reached the daemon, which the window's calls take too.
     AfterglowMux::Route route;
 
@@ -63,6 +64,7 @@ struct SessionLink
         , environment(std::move(other.environment))
         , window(other.window)
         , agent(other.agent)
+        , profile(std::move(other.profile))
         , route(std::move(other.route))
     {
     }
@@ -209,6 +211,13 @@ public:
     bool agent() const
     {
         return m_agent;
+    }
+    /// The profile of the session when the window attached
+    /// (SessionOptions::profile), empty for the config file. The window
+    /// takes it, and its settings tell the session of a change.
+    const QString& profile() const
+    {
+        return m_profile;
     }
     /// The session's tabs and splits when the window attached: the daemon
     /// sends them first.
@@ -651,6 +660,7 @@ private:
 
     QString m_session;
     bool m_agent = false;
+    QString m_profile;
     std::size_t m_eventQueue = 0;
     /// To the daemon, and which host the session runs on: for the window's
     /// calls (callDaemon, paneJobs), host(), remote() and the commands host.

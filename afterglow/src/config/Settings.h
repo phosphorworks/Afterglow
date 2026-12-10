@@ -109,7 +109,8 @@ struct WindowSettings
     bool restoreAfterLogout = false;
     int restoreScrollback = 10000; ///< history rows of each pane that the snapshot keeps
     /// Window.profile: the profile of a window that a launch from outside
-    /// opens, empty for the base config.
+    /// opens, and of a new mux session that names none (newSessionProfile),
+    /// empty for the base config.
     QString profile;
     bool operator==(const WindowSettings&) const = default;
 };
@@ -685,6 +686,11 @@ public:
     /// profile that has no file gives the base config and a problem entry
     /// until its file appears.
     std::shared_ptr<SettingsStore> profileStore(const QString& name);
+    /// The settings of profile @p name, as a window of it has them: those
+    /// of this store for an empty name, or for a name that no store can
+    /// have. A copy, for a program that starts with them. Call it on the
+    /// base store: a profile store gives its own settings for every name.
+    Settings settingsOfProfile(const QString& name);
     /// The profile stores that windows still hold. Drops the others.
     std::vector<std::shared_ptr<SettingsStore>> liveProfiles();
     /// The profile of this store, empty for the base store.

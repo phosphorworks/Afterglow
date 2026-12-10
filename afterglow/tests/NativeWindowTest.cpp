@@ -11036,6 +11036,62 @@ TEST_F(NativeWindow, AScriptKeyModeThatEndsOtherwiseSaysWhy)
         << ended.last().toStdString();
 }
 
+// An instance that stops serving a window after a switch of its profile
+// loses what it shows there, and hears why. What it shows in another
+// window stays.
+TEST_F(NativeWindow, AnOwnerThatLeavesAWindowLosesWhatItShowsThere)
+{
+    Control& control = application->control();
+    QStringList ended;
+    QObject listener;
+    QObject::connect(&control, &Control::scriptKeyModeEnded, &listener,
+                     [&ended](const QString& owner, quint32 windowId, const QString& reason) {
+                         ended << QStringLiteral("%1 %2 %3").arg(owner).arg(windowId).arg(reason);
+                     });
+    const QString owner = QStringLiteral("a@1");
+    WindowOptions options;
+    options.command = {QStringLiteral("cat")};
+    QPointer<TerminalWindow> other = application->newWindow(options);
+    ASSERT_TRUE(other);
+    const auto closeOther = qScopeGuard([&other] {
+        if (other)
+            destroyWindow(other);
+    });
+    Pane* left = window->focusedPane();
+    Pane* stays = other->focusedPane();
+    ASSERT_TRUE(left && stays);
+    expectIdle(window);
+    expectIdle(other);
+    const int leftRows = left->rows();
+    const int staysRows = stays->rows();
+    const QVariantMap bar{
+        {QStringLiteral("kind"), QStringLiteral("dock")},
+        {QStringLiteral("id"), QStringLiteral("status")},
+        {QStringLiteral("scope"), QStringLiteral("window")},
+        {QStringLiteral("edge"), QStringLiteral("bottom")},
+        {QStringLiteral("size"), 1},
+        {QStringLiteral("lines"), QVariantList{QVariantMap{{QStringLiteral("text"), QStringLiteral("one")}}}}};
+    ASSERT_TRUE(control.scriptDock(owner, left->id(), bar).isEmpty());
+    ASSERT_TRUE(control.scriptDock(owner, stays->id(), bar).isEmpty());
+    ASSERT_TRUE(waitFor([&] {
+        return left->rows() == leftRows - 1 && stays->rows() == staysRows - 1;
+    }));
+    ASSERT_TRUE(control.scriptKeyMode(owner, left->id(), QStringLiteral("Keys")).isEmpty());
+
+    control.clearScriptWindow(owner, window->id());
+    EXPECT_EQ(ended, QStringList{QStringLiteral("%1 %2 profile_changed").arg(owner).arg(window->id())});
+    EXPECT_TRUE(waitFor([&] {
+        return left->rows() == leftRows;
+    })) << left->rows();
+    EXPECT_EQ(stays->rows(), staysRows - 1);
+    // The owner still has its area in the other window: an undock there
+    // removes it.
+    ASSERT_TRUE(control.scriptDock(owner, stays->id(), undockEffect(QStringLiteral("status"))).isEmpty());
+    EXPECT_TRUE(waitFor([&] {
+        return stays->rows() == staysRows;
+    })) << stays->rows();
+}
+
 // A directory with a file, src/main.cpp, and a directory, docs, for path links.
 struct PathTree
 {
@@ -18133,6 +18189,23 @@ TEST_F(NativeWindow, PackagesTurnsAPackageOnAndOffInTheConfigFile)
     // The answer approved its permissions, which a bundled or installed
     // package needs to load.
     EXPECT_EQ(entry().value(QStringLiteral("permissions")).toStringList(), QStringList{QStringLiteral("process")});
+
+    // A switch of the profile while the question is open: the answer was
+    // for the old profile, and writes to no file.
+    ASSERT_TRUE(window->runAction(pane, Action::ManagePackages));
+    ASSERT_TRUE(waitFor(dialogOpen));
+    chrome->answerScriptDialog(true, QStringLiteral("tool"));
+    EXPECT_EQ(state(), QVariant(false));
+    ASSERT_TRUE(QDir().mkpath(directory.filePath(QStringLiteral("profiles"))));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/work.json")), "{}"));
+    ASSERT_TRUE(window->runAction(pane, Action::ManagePackages));
+    ASSERT_TRUE(waitFor(dialogOpen));
+    chrome->answerScriptDialog(true, QStringLiteral("tool"));
+    ASSERT_TRUE(chrome->confirmPromptOpen());
+    ASSERT_EQ(control.setProfile(pane->id(), QStringLiteral("work")), QString());
+    chrome->answerConfirm(true);
+    EXPECT_EQ(state(), QVariant(false));
+    EXPECT_EQ(fileContent(directory.filePath(QStringLiteral("profiles/work.json"))), QByteArray("{}"));
 }
 
 // The font size actions change one window, and their _all twins change
@@ -25430,12 +25503,12 @@ TEST_F(NativeWindow, ThePaneMenuGroupsItsItemsIntoSubmenus)
         if (titleOf(item) == QLatin1String("Window"))
             for (const QVariant& entry : item.toMap().value(QStringLiteral("items")).toList())
                 windowTitles << titleOf(entry);
-    EXPECT_EQ(
-        windowTitles,
-        (QStringList{QStringLiteral("New Window"), QStringLiteral("New Window with Profile…"),
-                     QStringLiteral("Change Window Title…"), QStringLiteral("Toggle Fullscreen"), QStringLiteral("-"),
-                     QStringLiteral("Increase Font Size"), QStringLiteral("Decrease Font Size"),
-                     QStringLiteral("Reset Font Size"), QStringLiteral("-"), QStringLiteral("Close Window")}));
+    EXPECT_EQ(windowTitles,
+              (QStringList{QStringLiteral("New Window"), QStringLiteral("New Window with Profile…"),
+                           QStringLiteral("Switch Profile…"), QStringLiteral("Change Window Title…"),
+                           QStringLiteral("Toggle Fullscreen"), QStringLiteral("-"),
+                           QStringLiteral("Increase Font Size"), QStringLiteral("Decrease Font Size"),
+                           QStringLiteral("Reset Font Size"), QStringLiteral("-"), QStringLiteral("Close Window")}));
     // Zoom Pane is a check item of the tab.
     ASSERT_FALSE(zoom.isEmpty());
     EXPECT_TRUE(zoom.value(QStringLiteral("enabled")).toBool());
@@ -26452,7 +26525,8 @@ TEST_F(NativeWindow, ProfileALaunchOpensAWindowWithItsProfile)
     EXPECT_EQ(openLaunchAndWait(*application, directory.path(),
                                 {{QStringLiteral("profile"), QStringLiteral("work")},
                                  {QStringLiteral("session"), QStringLiteral("s")}}),
-              QStringLiteral("the window of a mux session uses the config file: it takes no profile"));
+              QStringLiteral("the window of a mux session takes the profile of the session: it takes no "
+                             "profile option"));
     QList<TerminalWindow*> before = TerminalWindow::windows();
     ASSERT_EQ(openLaunchAndWait(*application, directory.path(), {{QStringLiteral("profile"), QStringLiteral("work")}}),
               QString());
@@ -26671,6 +26745,271 @@ TEST_F(NativeWindow, ProfileProjectsAndTheRestoreKeepTheProfile)
     profiles.sort();
     EXPECT_EQ(profiles, (QStringList{QString(), QStringLiteral("work"), QStringLiteral("work")}));
     window = TerminalWindow::windows().first();
+}
+
+// Switch Profile… and afterglow ctl set-profile change the profile of a
+// window at once: its settings and the window snapshot, with one
+// Control::windowProfileChanged (on_window_profile_changed) for each change.
+TEST_F(NativeWindow, ProfileSwitchProfileChangesTheWindowAtOnce)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    QPointer<TerminalWindow> shown = openWith(QString());
+    ASSERT_TRUE(shown);
+    Control& control = application->control();
+    QList<std::pair<quint32, QString>> changes;
+    const QMetaObject::Connection heard =
+        QObject::connect(&control, &Control::windowProfileChanged, [&changes](quint32 id, const QString& profile) {
+            changes.append({id, profile});
+        });
+    const auto disconnect = qScopeGuard([&heard] {
+        QObject::disconnect(heard);
+    });
+    const quint32 pane = shown->focusedPane()->id();
+    EXPECT_EQ(control.setProfile(pane, QStringLiteral("gone")),
+              QStringLiteral("no profile gone. The profiles are: play, work"));
+    EXPECT_TRUE(changes.isEmpty());
+    ASSERT_EQ(control.setProfile(pane, QStringLiteral("work")), QString());
+    EXPECT_EQ(shown->profile(), QStringLiteral("work"));
+    EXPECT_EQ(shown->settings().terminal.defaultForeground, (AfterglowVt::Rgb{0x10, 0x20, 0x30}));
+    EXPECT_EQ(stateWindow(control, shown->id()).value(QStringLiteral("profile")).toString(), QStringLiteral("work"));
+    // The same profile again: no change.
+    ASSERT_EQ(control.setProfile(pane, QStringLiteral("work")), QString());
+    EXPECT_EQ(changes, (QList<std::pair<quint32, QString>>{{shown->id(), QStringLiteral("work")}}));
+
+    // Switch Profile…: a chooser with the current profile marked.
+    auto* chrome = shown->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    ASSERT_TRUE(shown->runAction(shown->focusedPane(), Action::SwitchProfile));
+    ASSERT_TRUE(waitFor([chrome] {
+        return chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+    }));
+    QStringList titles;
+    for (const QVariant& item : chrome->scriptDialog().value(QStringLiteral("items")).toList())
+        titles << item.toMap().value(QStringLiteral("title")).toString();
+    EXPECT_EQ(titles,
+              (QStringList{QStringLiteral("No profile"), QStringLiteral("play"), QStringLiteral("work (current)")}));
+    chrome->answerScriptDialog(true, QStringLiteral("play"));
+    EXPECT_EQ(shown->profile(), QStringLiteral("play"));
+    EXPECT_EQ(shown->settings().terminal.defaultForeground, (AfterglowVt::Rgb{0x40, 0x50, 0x60}));
+    // Choose Theme… writes to the file of the profile of the window: a
+    // switch closes it.
+    ASSERT_TRUE(shown->runAction(shown->focusedPane(), Action::ChooseTheme));
+    ASSERT_TRUE(chrome->scriptDialog().value(QStringLiteral("open")).toBool());
+    // No profile: the config file alone.
+    ASSERT_EQ(control.setProfile(pane, QString()), QString());
+    EXPECT_FALSE(chrome->scriptDialog().value(QStringLiteral("open")).toBool());
+    EXPECT_EQ(shown->profile(), QString());
+    EXPECT_EQ(shown->settings().terminal.defaultForeground, (AfterglowVt::Rgb{0xa0, 0xb0, 0xc0}));
+    EXPECT_EQ(changes.size(), 3);
+    EXPECT_EQ(changes.last(), (std::pair<quint32, QString>{shown->id(), QString()}));
+}
+
+// The window of a mux session takes the session's profile, and a switch
+// of its profile gives the session the new one, which the next window
+// takes. Switch Session… gives the window the profile of the other session.
+TEST_F(NativeWindow, ProfileASessionWindowTakesTheProfileOfTheSession)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    MuxTest::TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+    AfterglowMux::SessionOptions kept = MuxTest::shellOptions(daemon, "kept");
+    kept.profile = "work";
+    ASSERT_TRUE(daemon.newSession(kept)) << daemon.lastError();
+    AfterglowMux::SessionOptions other = MuxTest::shellOptions(daemon, "other");
+    other.profile = "play";
+    ASSERT_TRUE(daemon.newSession(other)) << daemon.lastError();
+    const DaemonLookup lookup(daemon);
+    const auto windowOf = [](const QString& session) -> TerminalWindow* {
+        for (TerminalWindow* w : TerminalWindow::windows())
+            if (!w->closing() && w->sessionName() == session)
+                return w;
+        return nullptr;
+    };
+    ASSERT_EQ(openLaunchAndWait(*application, directory.path(), {{QStringLiteral("session"), QStringLiteral("kept")}}),
+              QString());
+    QPointer<TerminalWindow> shown = windowOf(QStringLiteral("kept"));
+    ASSERT_TRUE(shown);
+    EXPECT_EQ(shown->profile(), QStringLiteral("work"));
+    EXPECT_EQ(shown->settings().terminal.defaultForeground, (AfterglowVt::Rgb{0x10, 0x20, 0x30}));
+    // The project of the window keeps the session's profile.
+    EXPECT_EQ(shown->projectLayout().value(QStringLiteral("profile")).toString(), QStringLiteral("work"));
+
+    Control& control = application->control();
+    // Through the daemon, as afterglow ctl --session kept set-profile play.
+    const auto switched =
+        askWindow(control, Settings{}, *shown, QStringLiteral("setProfile"),
+                  QJsonArray{QJsonValue(qint64(shown->focusedPane()->sessionPaneId())), QStringLiteral("play")});
+    ASSERT_TRUE(switched);
+    EXPECT_EQ(switched->error, QString());
+    EXPECT_EQ(shown->profile(), QStringLiteral("play"));
+    EXPECT_TRUE(waitFor([&] {
+        const auto info = sessionNamed(daemon, "kept");
+        return info && info->profile == "play";
+    }));
+    // The next window of the session takes it.
+    ASSERT_TRUE(shown->runAction(shown->focusedPane(), Action::DetachSession));
+    EXPECT_TRUE(waitDeleting(
+        [&] {
+            return !shown;
+        },
+        5000));
+    ASSERT_TRUE(waitFor([&] {
+        return sessionDetached(daemon, "kept");
+    }));
+    ASSERT_EQ(openLaunchAndWait(*application, directory.path(), {{QStringLiteral("session"), QStringLiteral("kept")}}),
+              QString());
+    shown = windowOf(QStringLiteral("kept"));
+    ASSERT_TRUE(shown);
+    EXPECT_EQ(shown->profile(), QStringLiteral("play"));
+    ASSERT_EQ(control.setProfile(shown->focusedPane()->id(), QString()), QString());
+    EXPECT_TRUE(waitFor([&] {
+        const auto info = sessionNamed(daemon, "kept");
+        return info && info->profile.empty();
+    }));
+
+    // Switch Session…: the window of the other session has its profile.
+    auto* chrome = shown->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    ASSERT_TRUE(shown->runAction(shown->focusedPane(), Action::SwitchSession));
+    ASSERT_TRUE(waitFor([&] {
+        return shown && chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+    }));
+    chrome->answerScriptDialog(true, QStringLiteral("other"));
+    ASSERT_TRUE(waitFor(
+        [&] {
+            return windowOf(QStringLiteral("other")) != nullptr;
+        },
+        5000));
+    QPointer<TerminalWindow> otherWindow = windowOf(QStringLiteral("other"));
+    EXPECT_EQ(otherWindow->profile(), QStringLiteral("play"));
+    destroyWindow(otherWindow);
+    if (shown)
+        destroyWindow(shown);
+}
+
+// A project that opens into a new session gives the session its profile.
+// Opened again into the session, which switched its profile since, it
+// keeps the session's profile and warns.
+TEST_F(NativeWindow, ProfileAProjectGivesItsNewSessionItsProfile)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    MuxTest::TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+    const DaemonLookup lookup(daemon);
+    ASSERT_TRUE(QDir().mkpath(directory.filePath(QStringLiteral("projects"))));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("projects/dev.json")),
+                           R"({"version": 1, "active_tab": "t1", "session": true, "profile": "work", "tabs": [
+        {"id": "t1", "title": "", "active_pane": "a", "tree": {"pane": {"id": "a", "cwd": "/tmp", "title": "", "command": []}}}]})"));
+    const auto open = [&](QVariantMap& result) {
+        auto outcome = std::make_shared<std::pair<bool, QString>>();
+        application->control().openProject(QStringLiteral("dev"), false, QString(),
+                                           [outcome, &result](const QString& error, const QVariantMap& answer) {
+                                               *outcome = {true, error};
+                                               result = answer;
+                                           });
+        if (!waitFor(
+                [&] {
+                    return outcome->first;
+                },
+                15000))
+            return QStringLiteral("no outcome");
+        return outcome->second;
+    };
+    QVariantMap result;
+    ASSERT_EQ(open(result), QString());
+    QPointer<TerminalWindow> shown;
+    for (TerminalWindow* w : TerminalWindow::windows())
+        if (w->id() == result.value(QStringLiteral("window_id")).toUInt())
+            shown = w;
+    ASSERT_TRUE(shown);
+    const auto closeShown = qScopeGuard([&shown] {
+        if (shown)
+            destroyWindow(shown);
+    });
+    EXPECT_EQ(shown->profile(), QStringLiteral("work"));
+    const std::string session = shown->sessionName().toStdString();
+    ASSERT_FALSE(session.empty());
+    EXPECT_EQ(sessionNamed(daemon, session).value_or(AfterglowMux::SessionInfo{}).profile, "work");
+    EXPECT_TRUE(result.value(QStringLiteral("warnings")).toStringList().isEmpty());
+
+    ASSERT_EQ(application->control().setProfile(shown->focusedPane()->id(), QStringLiteral("play")), QString());
+    ASSERT_TRUE(waitFor([&] {
+        return sessionNamed(daemon, session).value_or(AfterglowMux::SessionInfo{}).profile == "play";
+    }));
+    result.clear();
+    ASSERT_EQ(open(result), QString());
+    EXPECT_EQ(shown->profile(), QStringLiteral("play"));
+    const QStringList keeps{
+        QStringLiteral("Session %1 keeps its profile play, not profile work").arg(QString::fromStdString(session))};
+    EXPECT_EQ(result.value(QStringLiteral("warnings")).toStringList(), keeps);
+    // No window shows the session: the project attaches a new one, which
+    // keeps the profile of the session too.
+    ASSERT_TRUE(shown->runAction(shown->focusedPane(), Action::DetachSession));
+    EXPECT_TRUE(waitDeleting(
+        [&] {
+            return !shown;
+        },
+        5000));
+    result.clear();
+    ASSERT_EQ(open(result), QString());
+    EXPECT_FALSE(result.value(QStringLiteral("reused")).toBool());
+    for (TerminalWindow* w : TerminalWindow::windows())
+        if (w->id() == result.value(QStringLiteral("window_id")).toUInt())
+            shown = w;
+    ASSERT_TRUE(shown);
+    EXPECT_EQ(shown->profile(), QStringLiteral("play"));
+    EXPECT_EQ(result.value(QStringLiteral("warnings")).toStringList(), keeps);
+}
+
+// The restore after a logout shows a session's window again with the
+// session's profile. A session that ended leaves a shell with the profile
+// that the session had.
+TEST_F(NativeWindow, ProfileTheRestoreOfASessionWindowKeepsItsProfile)
+{
+    startWithProfiles(R"({})", {{QStringLiteral("Window"), QJsonObject{{QStringLiteral("restoreAfterLogout"), true}}}});
+    if (HasFatalFailure())
+        return;
+    MuxTest::TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+    for (const char* name : {"runs", "ends"}) {
+        AfterglowMux::SessionOptions options = MuxTest::shellOptions(daemon, name);
+        options.profile = "work";
+        ASSERT_TRUE(daemon.newSession(options)) << daemon.lastError();
+    }
+    const DaemonLookup lookup(daemon);
+    for (const QString& name : {QStringLiteral("runs"), QStringLiteral("ends")})
+        ASSERT_EQ(openLaunchAndWait(*application, directory.path(), {{QStringLiteral("session"), name}}), QString());
+    ASSERT_EQ(TerminalWindow::windows().size(), 3);
+    application->saveForRestore();
+    closeAsALogout();
+    window = nullptr;
+    ASSERT_TRUE(TerminalWindow::windows().isEmpty());
+    ASSERT_TRUE(daemon.call(AfterglowMux::Fn::KillSession, MuxTest::Json::Array{"ends"})) << daemon.lastError();
+    ASSERT_TRUE(application->restoreAfterLogout());
+    ASSERT_TRUE(waitFor(
+        [] {
+            return TerminalWindow::windows().size() == 3;
+        },
+        10000));
+    QStringList shown;
+    for (TerminalWindow* w : TerminalWindow::windows())
+        shown << w->sessionName() + QLatin1Char(':') + w->profile();
+    shown.sort();
+    EXPECT_EQ(shown, (QStringList{QStringLiteral(":"), QStringLiteral(":work"), QStringLiteral("runs:work")}));
+    for (TerminalWindow* w : TerminalWindow::windows()) {
+        if (w->sessionName().isEmpty() && w->profile().isEmpty())
+            window = w;
+    }
+    for (TerminalWindow* w : TerminalWindow::windows()) {
+        if (w != window)
+            destroyWindow(w);
+    }
 }
 
 int main(int argc, char** argv)

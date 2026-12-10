@@ -316,7 +316,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `padding` | `6` | 0–200 | window | Space around the grid in logical pixels. |
 | `paneTitles` | `false` |  | window | Show pane titles in tabs with two or more panes. |
 | `popupCorners` | `"rounded"` | `"rounded"`, `"square"` | window | Corners of the border around a popup overlay. The rounded value curves each corner. The square value makes each corner a right angle. |
-| `profile` | `""` |  | app | Profile of a new window that opens from outside Afterglow or from the quick terminal, such as a launch from a desktop launcher or a shell. The profile is profiles/NAME.json beside this file. An empty value uses this file alone. A name with no file uses this file alone until the file appears, and the problem list names it. |
+| `profile` | `""` |  | app | Profile of a new window that opens from outside Afterglow or from the quick terminal, such as a launch from a desktop launcher or a shell. The profile is profiles/NAME.json beside this file. An empty value uses this file alone. A name with no file uses this file alone until the file appears, and the problem list names it. It is also the profile of a new mux session that names no profile. |
 | `resizeStepCells` | `2` | 1–10000 | window | Cells that the resize actions (resize_left, resize_right, resize_up and resize_down) move a split edge by. |
 | `restoreAfterLogout` | `false` |  | app | Save the windows when you log out, restart or shut down, and open them again at the next start with no command and no project. Each pane gets its text and a shell in its last directory. A pane of a mux session shows that session again. Other programs do not start again. It needs the Inhibit portal, else Afterglow saves when it gets SIGTERM or SIGHUP. |
 | `restoreScrollback` | `10000` | 0–1000000 | app | Rows of history of each pane that Window.restoreAfterLogout saves, with the screen. 0 saves no text: the panes get only a shell. The panes of mux sessions save none, as the session keeps them. |
@@ -425,6 +425,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `swap_left` | `[]` |
 | `swap_right` | `[]` |
 | `swap_up` | `[]` |
+| `switch_profile` | `[]` |
 | `switch_project` | `[]` |
 | `switch_session` | `[]` |
 | `toggle_fullscreen` | `"F11"` |

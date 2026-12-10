@@ -19,7 +19,7 @@ set -g __afterglow_actions swap_left swap_right swap_up swap_down rotate_panes_c
     select_all clear_screen clear_scrollback save_scrollback reset notify_on_finish monitor_activity monitor_silence toggle_read_only focus_left focus_right focus_up focus_down equalize_splits \
     toggle_pane_zoom toggle_sync_input resize_left resize_right resize_up resize_down font_bigger font_smaller font_reset font_bigger_all font_smaller_all font_reset_all \
     scroll_page_up scroll_page_down scroll_top scroll_bottom jump_prompt_up jump_prompt_down search \
-    command_palette show_menu show_tab_menu reload_config open_config open_profile new_window_with_profile choose_theme manage_packages show_urls_open show_urls_copy unicode_input
+    command_palette show_menu show_tab_menu reload_config open_config open_profile new_window_with_profile switch_profile choose_theme manage_packages show_urls_open show_urls_copy unicode_input
 
 # Prints the arguments, one on each line, and nothing when there are none.
 function __afterglow_print
@@ -159,7 +159,7 @@ function __afterglow_ctl
                 send-key\t'Type keys by name' scroll\t'Scroll the pane' \
                 colors\t"Print the pane's colors" set-colors\t'Set colors of the pane' \
                 set-font-size\t'Set the font size' set-opacity\t"Set the window's background opacity" \
-                set-user-var\t'Set user variables of the pane' \
+                set-profile\t"Give the pane's window a profile" set-user-var\t'Set user variables of the pane' \
                 signal-program\t'Send a signal to the program in the foreground' \
                 rename-session\t'Give the mux session of the pane a new name' window\t"Change the pane's window" \
                 signal\t'Set a shader signal' notify\t'Show a desktop notification' \
@@ -340,6 +340,9 @@ function __afterglow_ctl
         case set-opacity
             # --reset takes no opacity.
             test $positional -eq 0; and not contains -- --reset $argv; and set -a offer --reset\t'The configured opacity'
+        case set-profile
+            # --none takes no profile name.
+            test $positional -eq 0; and not contains -- --none $argv; and set -a offer --none\t'The config file alone'
         case set-colors
             contains -- --all $argv; or contains -- --pane $argv; or set -a offer --all\t'Every pane'
             contains -- --reset $argv; or set -a offer --reset\t'The configured colors first'
@@ -410,7 +413,7 @@ function __afterglow_mux
                     complete -C (string join ' ' -- $rest "$cur")
                 end
                 return
-            case --name --cwd
+            case --name --cwd --profile
                 if test $command = new
                     if test $i -eq $n
                         # The cursor is at the option's value. With --ssh,
@@ -439,6 +442,7 @@ function __afterglow_mux
         case new
             contains -- --name $argv; or set -a offer --name\t'The session name'
             contains -- --cwd $argv; or set -a offer --cwd\t'Start in the directory'
+            contains -- --profile $argv; or set -a offer --profile\t'The profile of the session'
             contains -- --detach $argv; or set -a offer --detach\t'Create the session without a window'
             contains -- --agent $argv; or set -a offer --agent\t'Create an agent session'
         case attach
@@ -474,8 +478,9 @@ function __afterglow_mux
     __afterglow_print $offer
 end
 
-# afterglow mcp [--session NAME] [--adopt] [--cwd DIR]. No session name is
-# offered for --session: a completion runs no program but aglow run --complete.
+# afterglow mcp [--session NAME] [--adopt] [--cwd DIR] [--profile NAME]. No
+# session name is offered for --session, and no profile name for --profile: a
+# completion runs no program but aglow run --complete.
 function __afterglow_mcp
     set -l cur (commandline -ct)
     set -l n (count $argv)
@@ -484,7 +489,7 @@ function __afterglow_mcp
             case --cwd
                 __fish_complete_directories "$cur"
                 return
-            case --session
+            case --session --profile
                 return
         end
     end
@@ -496,6 +501,7 @@ function __afterglow_mcp
     contains -- --session $argv; or set -a offer --session\t'Use or create the session'
     contains -- --adopt $argv; or set -a offer --adopt\t'With --session, make your own session an agent session'
     contains -- --cwd $argv; or set -a offer --cwd\t'Start the first pane in the directory'
+    contains -- --profile $argv; or set -a offer --profile\t'The profile of the session'
     __afterglow_print $offer
 end
 

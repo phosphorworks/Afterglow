@@ -12,7 +12,7 @@
 
 _afterglow_ctl_commands="ls run wait send-text paste get-text split move-pane detach-tab move-tab new-tab new-window focus close set-title
 set-tab-title set-window-title resize send-key scroll signal notify scripts open-directory projects profiles save-project open-project action
-watch overlay screenshot colors set-colors set-font-size set-opacity set-user-var signal-program rename-session window"
+watch overlay screenshot colors set-colors set-font-size set-opacity set-profile set-user-var signal-program rename-session window"
 # The generic commands of the suite's clients (PhosphorIpcCli). They take no
 # --session.
 _afterglow_ctl_generic="call list schema subscribe"
@@ -28,7 +28,7 @@ goto_tab_6 goto_tab_7 goto_tab_8 goto_tab_9 close_window toggle_fullscreen next_
 show_last_output show_first_output_on_screen show_last_visited_output copy_mode copy copy_html paste select_all clear_screen clear_scrollback save_scrollback reset notify_on_finish monitor_activity monitor_silence toggle_read_only focus_left focus_right focus_up
 focus_down equalize_splits toggle_pane_zoom toggle_sync_input resize_left resize_right resize_up resize_down font_bigger font_smaller
 font_reset font_bigger_all font_smaller_all font_reset_all scroll_page_up scroll_page_down scroll_top scroll_bottom jump_prompt_up jump_prompt_down search
-command_palette show_menu show_tab_menu reload_config open_config open_profile new_window_with_profile choose_theme manage_packages show_urls_open show_urls_copy unicode_input"
+command_palette show_menu show_tab_menu reload_config open_config open_profile new_window_with_profile switch_profile choose_theme manage_packages show_urls_open show_urls_copy unicode_input"
 
 # Completes the command line from words[$1] on as a command of its own.
 _afterglow_offset()
@@ -312,6 +312,8 @@ _afterglow_ctl()
     set-font-size) _afterglow_unused $pane --all ;;
     # --reset takes no opacity.
     set-opacity) if ((positional)); then _afterglow_unused $pane; else _afterglow_unused $pane --reset; fi ;;
+    # --none takes no profile name. A profile name: no program runs to list them.
+    set-profile) if ((positional)); then _afterglow_unused $pane; else _afterglow_unused $pane --none; fi ;;
     window) _afterglow_unused $pane "--fullscreen|--maximized|--normal" --size ;;
     resize) _afterglow_unused $pane --direction --cells ;;
     scroll)
@@ -379,7 +381,7 @@ _afterglow_mux()
                 _afterglow_offset $((i + 1))
                 return
                 ;;
-            --name | --cwd | --ssh) ((i++)) ;;
+            --name | --cwd | --profile | --ssh) ((i++)) ;;
             esac
         done
         case $prev in
@@ -396,9 +398,10 @@ _afterglow_mux()
             _afterglow_files -d
             return
             ;;
-        --name) return ;;
+        # A profile name: no program runs to list them.
+        --name | --profile) return ;;
         esac
-        _afterglow_unused --name --cwd --detach --agent --ssh
+        _afterglow_unused --name --cwd --profile --detach --agent --ssh
         ;;
     kill | attach | detach | rename | ls)
         if [[ $prev == --ssh ]]; then
@@ -419,9 +422,10 @@ _afterglow_mux()
     esac
 }
 
-# afterglow mcp [--session NAME] [--adopt] [--cwd DIR]: its options, and the
-# directory of --cwd. No session name is offered for --session: a completion
-# runs no program but aglow run --complete.
+# afterglow mcp [--session NAME] [--adopt] [--cwd DIR] [--profile NAME]: its
+# options, and the directory of --cwd. No session name is offered for
+# --session, and no profile name for --profile: a completion runs no program
+# but aglow run --complete.
 _afterglow_mcp()
 {
     case $prev in
@@ -429,14 +433,14 @@ _afterglow_mcp()
         _afterglow_files -d
         return
         ;;
-    --session) return ;;
+    --session | --profile) return ;;
     esac
     local start=2
     if ((cword == 2)) && [[ $cur == -* ]]; then
         _afterglow_matching -h --help
     fi
     # The usage is the whole command line.
-    _afterglow_given -h || _afterglow_given --help || _afterglow_unused --session --adopt --cwd
+    _afterglow_given -h || _afterglow_given --help || _afterglow_unused --session --adopt --cwd --profile
 }
 
 # afterglow pkg COMMAND [ID] [--yes] [--profile NAME] [--config FILE]: its commands, their

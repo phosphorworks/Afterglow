@@ -232,6 +232,18 @@ void offerTerminalEnvironment(AfterglowPty::SpawnOptions& opts, const QString& t
     offer(opts, "TERM_PROGRAM_VERSION", AFTERGLOW_VERSION);
 }
 
+void setProfileVariable(AfterglowPty::SpawnOptions& options, const QVariantMap& environment, const QString& profile)
+{
+    // A launch's own value wins. Without a profile, a value that this
+    // Afterglow or the session inherited goes.
+    if (environment.contains(QStringLiteral("AFTERGLOW_PROFILE")))
+        return;
+    if (profile.isEmpty())
+        AfterglowPty::unsetVariable(options, "AFTERGLOW_PROFILE");
+    else
+        AfterglowPty::setVariable(options, "AFTERGLOW_PROFILE", profile.toStdString());
+}
+
 void applyLaunchEnvironment(AfterglowPty::SpawnOptions& options, const QVariantMap& environment)
 {
     for (auto it = environment.cbegin(); it != environment.cend(); ++it) {

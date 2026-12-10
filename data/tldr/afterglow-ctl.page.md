@@ -188,6 +188,10 @@
 
 `afterglow ctl set-opacity --reset`
 
+- Switch the window to another profile:
+
+`afterglow ctl set-profile {{name}}`
+
 - Set an OSC 1337 user variable:
 
 `afterglow ctl set-user-var {{NAME=value}}`

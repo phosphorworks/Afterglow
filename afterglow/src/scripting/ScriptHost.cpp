@@ -640,7 +640,7 @@ const EffectKind Kinds[] = {
     {"graph_release", false, false, {}, false},
     {"graph_frame", false, false, {}, false},
     {"graph_caps", true, false, {}, false},
-    // Their name, cwd, agent and detach are checked by hand: a value of
+    // Their name, cwd, agent, detach and profile are checked by hand: a value of
     // another type is refused, not turned into a string.
     {"mux_sessions", false, false, {}, false},
     {"mux_new", false, true, {}, true},
@@ -812,6 +812,16 @@ QString checkMux(const QString& kind, const QVariantMap& raw, QVariantMap& effec
         // A session that mux_new starts runs detached unless it says otherwise.
         effect.insert(QLatin1String(key), value.isValid() ? value.toBool() : std::string_view(key) == "detach");
     }
+    // The profile of the session, which must have a file: "" for the
+    // config file. Without it, the host chooses (ScriptHost::applyEffect,
+    // then newSessionProfile).
+    if (const QVariant profile = raw.value(QStringLiteral("profile")); profile.isValid()) {
+        if (profile.typeId() != QMetaType::QString)
+            return QStringLiteral("mux_new: profile must be a string");
+        if (!profile.toString().isEmpty() && !AfterglowMux::validProfileName(profile.toString().toStdString()))
+            return QStringLiteral("mux_new: a profile name has %1").arg(QLatin1String(AfterglowMux::ProfileNameRule));
+        effect.insert(QStringLiteral("profile"), profile.toString());
+    }
     return {};
 }
 
@@ -954,12 +964,14 @@ void ScriptHost::rescanSoon()
     // waits for that scan to return, as setEnabled does.
     if (!m_enabled)
         return;
-    if (m_scanning)
+    if (m_scanning) {
+        m_reloadPosted = true;
         QTimer::singleShot(0, this, [this] {
+            m_reloadPosted = false;
             if (m_enabled)
                 reload();
         });
-    else
+    } else
         reload();
 }
 
@@ -1000,6 +1012,19 @@ void ScriptHost::setWindowProfiles(const QHash<quint32, QString>& windows,
             m_closedWindows.pop_front();
         }
     }
+    // A window that switched its profile: the package instances that
+    // served it before the switch. A single-file script sees every window.
+    for (auto it = windows.cbegin(); it != windows.cend(); ++it) {
+        const auto was = m_windowProfiles.constFind(it.key());
+        if (was == m_windowProfiles.cend() || *was == it.value())
+            continue;
+        QStringList owners = m_switchedWindows.value(it.key());
+        for (const ScriptPtr& script : m_scripts)
+            if (script->package && sees(*script, it.key()) && !owners.contains(script->owner))
+                owners << script->owner;
+        if (!owners.isEmpty())
+            m_switchedWindows.insert(it.key(), owners);
+    }
     m_windowProfiles = windows;
     // The panes that were there before the host heard of them, once. The
     // events keep the list from then on: a move that has not been told yet
@@ -1008,8 +1033,10 @@ void ScriptHost::setWindowProfiles(const QHash<quint32, QString>& windows,
         for (const QVariant& pane : m_callbacks.state().value(QStringLiteral("panes")).toList())
             m_paneWindows.insert(pane.toMap().value(QStringLiteral("id")).toUInt(),
                                  pane.toMap().value(QStringLiteral("window")).toUInt());
-    if (profiles == m_profiles)
+    if (profiles == m_profiles) {
+        leaveSwitchedWindows(false);
         return;
+    }
     // The instances of a profile whose last window closed wait a moment: a
     // window of the profile that opens soon keeps them.
     for (auto it = m_profiles.cbegin(); it != m_profiles.cend(); ++it)
@@ -1037,6 +1064,54 @@ void ScriptHost::setWindowProfiles(const QHash<quint32, QString>& windows,
                     s->seesAll = false;
         rescanQueued();
     }
+    leaveSwitchedWindows(false);
+}
+
+void ScriptHost::leaveSwitchedWindows(bool settled)
+{
+    if (m_switchedWindows.isEmpty())
+        return;
+    // A window that closed since: what it showed went with it.
+    m_switchedWindows.removeIf([this](const auto& entry) {
+        return !m_windowProfiles.contains(entry.key());
+    });
+    // A scan that waits gives the scopes of a profile that the last scan
+    // did not know: until it runs, such a profile has none. The windows of
+    // the profiles that it knew leave now, before the events of the switch
+    // reach the instances that serve them next.
+    const bool waiting = m_rescanQueued || m_reloadPosted;
+    // The scopes are final only when no other scan waits.
+    settled = settled && !waiting;
+    // The owners first: the cleanup must not run over lists that change.
+    QList<std::pair<QString, quint32>> leaves;
+    for (auto it = m_switchedWindows.begin(); it != m_switchedWindows.end(); ++it) {
+        const quint32 window = it.key();
+        const QString profile = m_windowProfiles.value(window);
+        if (waiting && !profile.isEmpty() && !m_profileScopes.contains(profile))
+            continue;
+        it->removeIf([&](const QString& owner) {
+            const auto script = std::find_if(m_scripts.cbegin(), m_scripts.cend(), [&](const ScriptPtr& s) {
+                return s->owner == owner;
+            });
+            // A retired instance freed its panes when it went.
+            if (script == m_scripts.cend())
+                return true;
+            if (sees(**script, window))
+                return false;
+            leaves.append({owner, window});
+            return true;
+        });
+    }
+    if (settled)
+        m_switchedWindows.clear();
+    else
+        m_switchedWindows.removeIf([](const auto& entry) {
+            return entry.value().isEmpty();
+        });
+    if (!m_callbacks.cleanupWindow)
+        return;
+    for (const auto& [owner, window] : std::as_const(leaves))
+        m_callbacks.cleanupWindow(owner, window);
 }
 
 void ScriptHost::scheduleScopeExpiry()
@@ -2179,6 +2254,10 @@ QStringList ScriptHost::performScan(const QStringList& directories)
                 emitOwned(script, QStringLiteral("on_mux_changed"), event, 0);
         }
     }
+    // The scopes of now: an instance that lost a window that switched its
+    // profile frees its panes.
+    if (outer)
+        leaveSwitchedWindows(true);
     watched.removeDuplicates();
     return watched;
 }
@@ -3142,7 +3221,8 @@ void ScriptHost::dispatch(const QString& handler, quint32 pane, QVariantMap even
 bool ScriptHost::waitingEvent(const QString& handler)
 {
     return handler == QLatin1String("on_config_changed") || handler == QLatin1String("on_mux_changed")
-        || handler == QLatin1String("on_overview_changed") || handler == QLatin1String("on_graph_state");
+        || handler == QLatin1String("on_overview_changed") || handler == QLatin1String("on_graph_state")
+        || handler == QLatin1String("on_window_profile_changed");
 }
 
 QVariantMap ScriptHost::eventPane(quint32 pane) const
@@ -3752,6 +3832,15 @@ void ScriptHost::applyEffect(const ScriptPtr& script, const QVariantMap& raw, qu
                 // A setting that is off, as Control.allowRemoteReadText is for a read.
                 result.code = QStringLiteral("operation_failed");
                 error = QStringLiteral("Scripts cannot start agent sessions while Scripts.allowAgentSessions is off");
+            } else if (kind == QLatin1String("mux_new") && !effect.contains(QStringLiteral("profile"))
+                       && !script->seesAll) {
+                // As new_window: an instance that does not see every window
+                // starts a session of a profile that it serves, that of the
+                // window of the event's pane when it has one.
+                const quint32 window = eventPane ? paneWindow(eventPane) : 0;
+                effect.insert(QStringLiteral("profile"),
+                              window && sees(*script, window) ? m_windowProfiles.value(window)
+                                                              : servedProfile(*script));
             }
         }
         // A package names its packs' pulse effects.

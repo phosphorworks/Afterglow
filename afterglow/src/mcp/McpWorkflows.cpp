@@ -14,6 +14,7 @@
 #include "ShownText.h"
 #include "control/SessionLaunch.h"
 #include "mcp/McpToolParts.h"
+#include "mux/MuxSessions.h"
 
 #include "MuxLayout.h"
 #include "MuxProtocol.h"
@@ -178,6 +179,9 @@ struct McpTools::ProjectOpen
     qint64 beside = 0;
     QStringList warnings;
     bool cancelled = false;
+    /// The session's profile and its settings, for the programs.
+    QString profile;
+    Settings settings;
 };
 
 struct McpTools::ScriptRun
@@ -217,8 +221,28 @@ void McpTools::openProject(McpCall call)
     }
     auto open = std::make_shared<ProjectOpen>();
     open->name = name;
+    open->call = std::move(call);
+    // The panes that opened stay: a cancel stops the ones after them.
+    open->call.onCancelled([weak = std::weak_ptr<ProjectOpen>(open)] {
+        if (const auto opening = weak.lock())
+            opening->cancelled = true;
+    });
+    // The session keeps its profile: its programs start with its settings.
+    withProfile([this, open, document](const QString& profile) {
+        if (open->cancelled)
+            return;
+        open->profile = profile;
+        open->settings = settingsOf(profile);
+        if (const QString named = ProjectStore::profileOf(document); !named.isEmpty() && named != profile)
+            open->warnings << sessionKeepsProfile(m_session.name, profile, named);
+        planProject(open, document);
+    });
+}
+
+void McpTools::planProject(const std::shared_ptr<ProjectOpen>& open, const QJsonObject& document)
+{
     // Programs without a slash are looked for in the PATH that the panes get.
-    const QStringList searchPath = launchSearchPath(m_settings);
+    const QStringList searchPath = launchSearchPath(open->settings);
     for (const QJsonObject& leaf : ProjectStore::panes(document)) {
         open->launches.append(ProjectStore::launchOf(leaf, open->warnings, searchPath));
         open->labels.append(leaf.value(L("id")).toString());
@@ -244,12 +268,6 @@ void McpTools::openProject(McpCall call)
     }
     if (active >= 0)
         open->focus.append(active);
-    open->call = std::move(call);
-    // The panes that opened stay: a cancel stops the ones after them.
-    open->call.onCancelled([weak = std::weak_ptr<ProjectOpen>(open)] {
-        if (const auto opening = weak.lock())
-            opening->cancelled = true;
-    });
     m_link.call(QStringLiteral("listPanes"), {}, [this, open](const QJsonValue& panes, const DaemonLink::Error* error) {
         if (error) {
             open->call.fail(failure(*error));
@@ -278,8 +296,9 @@ void McpTools::openNext(const std::shared_ptr<ProjectOpen>& open)
     if (open->at < open->steps.size()) {
         const ProjectStep step = open->steps.at(open->at++);
         const ProjectStore::Launch& launch = open->launches.at(step.leaf);
-        const QJsonObject prepared = sessionLaunch(m_settings, launch.cwd, launch.command,
-                                                   m_session.environment ? &*m_session.environment : nullptr);
+        const QJsonObject prepared =
+            sessionLaunch(open->settings, launch.cwd, launch.command,
+                          m_session.environment ? &*m_session.environment : nullptr, {}, open->profile);
         open->marks[step.leaf] = marksPrompts(
             variableIn(prepared.value(L("environment")).toArray(), QStringLiteral("AFTERGLOW_SHELL_FEATURES")));
         // A pane of the project whose program ended at once has no room to
@@ -447,6 +466,7 @@ void McpTools::saveProject(McpCall call)
                                     }
                                     if (unknown.isEmpty())
                                         return writeProject(shared, name, overwrite, layout, directories);
+
                                     auto left = std::make_shared<qsizetype>(unknown.size());
                                     for (const quint32 id : std::as_const(unknown)) {
                                         m_link.call(L(AfterglowMux::Target), L(AfterglowMux::Fn::PaneDirectory),
@@ -471,6 +491,16 @@ void McpTools::saveProject(McpCall call)
 
 void McpTools::writeProject(const CallPtr& call, const QString& name, bool overwrite, const QJsonValue& layout,
                             const std::shared_ptr<QHash<quint32, QString>>& directories)
+{
+    // The session's profile now, which the project keeps, as the save of a
+    // window that shows the session keeps the window's.
+    withProfile([this, call, name, overwrite, layout, directories](const QString& profile) {
+        writeProject(call, name, overwrite, layout, *directories, profile);
+    });
+}
+
+void McpTools::writeProject(const CallPtr& call, const QString& name, bool overwrite, const QJsonValue& layout,
+                            const QHash<quint32, QString>& directories, const QString& profile)
 {
     std::string why;
     const auto parsed = AfterglowProto::Json::parse(
@@ -505,11 +535,11 @@ void McpTools::writeProject(const CallPtr& call, const QString& name, bool overw
                             .arg(ProjectStore::MaxCommandArgBytes);
             command.clear();
         }
-        if (!directories->contains(pane)) {
+        if (!directories.contains(pane)) {
             warnings << QStringLiteral("Pane %1: its directory is not known. Saved with your home directory").arg(pane);
         }
         return QJsonObject{{L("id"), QString::number(pane)},
-                           {L("cwd"), directories->value(pane, QDir::homePath())},
+                           {L("cwd"), directories.value(pane, QDir::homePath())},
                            {L("title"), textPrefix(title, ProjectStore::MaxTitle)},
                            {L("command"), QJsonArray::fromStringList(command)}};
     };
@@ -525,10 +555,13 @@ void McpTools::writeProject(const CallPtr& call, const QString& name, bool overw
     }
     // A session of this computer: the project opens into a session, as the
     // save of a window that shows one writes it.
-    const QJsonObject document{{L("version"), 1},
-                               {L("active_tab"), QString::number(read->current + 1)},
-                               {L("tabs"), tabs},
-                               {L("session"), true}};
+    QJsonObject document{{L("version"), 1},
+                         {L("active_tab"), QString::number(read->current + 1)},
+                         {L("tabs"), tabs},
+                         {L("session"), true}};
+    // No key for the config file, as a window writes none.
+    if (!profile.isEmpty())
+        document.insert(L("profile"), profile);
     const ProjectStore store(m_session.projects);
     if (const QString error = store.save(name, document, overwrite); !error.isEmpty()) {
         call->fail(QStringLiteral("cannot save project %1: %2").arg(name, error));

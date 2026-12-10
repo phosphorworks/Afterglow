@@ -28,7 +28,10 @@ QString expandHome(const QString& path);
 /// launch options (CONTROL.md): a string sets a variable, false removes it.
 /// The last argument of the split and newTab calls of the daemon's control
 /// target, for `afterglow ctl --session` and `afterglow mcp`.
+/// @p settings are those of @p profile, the session's, which the program
+/// gets as AFTERGLOW_PROFILE.
 QJsonObject sessionLaunch(const Settings& settings, QString directory, const QStringList& command,
-                          const InheritedEnvironment* inherited, const QVariantMap& environment = {});
+                          const InheritedEnvironment* inherited, const QVariantMap& environment = {},
+                          const QString& profile = {});
 
 } // namespace Afterglow

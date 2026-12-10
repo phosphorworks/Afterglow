@@ -537,8 +537,11 @@ bool Application::restoreAfterLogout()
         // panes and their text. A session that ended leaves a shell and a note.
         if (const QString session = entry.value(QLatin1String("session")).toString(); !session.isEmpty()) {
             ++opened;
+            // The profile of the session when the window was saved, for the
+            // shell of a session that ended.
+            const QString profile = ProjectStore::profileOf(entry.value(QLatin1String("project")).toObject());
             openLaunch(QDir::homePath(), {}, {{QStringLiteral("session"), session}},
-                       [this, session, width, height, state](const QString& error) {
+                       [this, session, profile, width, height, state](const QString& error) {
                            if (error.isEmpty())
                                return;
                            qCInfo(lcApp) << "the restore shows no session" << session << ":" << error;
@@ -551,9 +554,11 @@ bool Application::restoreAfterLogout()
                                                  {QStringLiteral("title"), QString()},
                                                  {QStringLiteral("active_pane"), QStringLiteral("1")},
                                                  {QStringLiteral("tree"), QJsonObject{{QStringLiteral("pane"), pane}}}};
-                           const QJsonObject project{{QStringLiteral("version"), 1},
-                                                     {QStringLiteral("active_tab"), QStringLiteral("1")},
-                                                     {QStringLiteral("tabs"), QJsonArray{tab}}};
+                           QJsonObject project{{QStringLiteral("version"), 1},
+                                               {QStringLiteral("active_tab"), QStringLiteral("1")},
+                                               {QStringLiteral("tabs"), QJsonArray{tab}}};
+                           if (!profile.isEmpty())
+                               project.insert(QStringLiteral("profile"), profile);
                            restoreWindow(
                                project,
                                {{QStringLiteral("1"),
@@ -710,14 +715,14 @@ void Application::updateScriptProfiles()
     if (m_quitting)
         return;
     // A window that closes has left the list already (~TerminalWindow).
+    // Each open window is in it, also one without a profile: a switch to
+    // the config file is no close.
     QHash<quint32, QString> windows;
     QHash<QString, ScriptHost::ProfileScripts> profiles;
     for (const TerminalWindow* window : TerminalWindow::windows()) {
         const QString profile = window->profile();
-        if (profile.isEmpty())
-            continue;
         windows.insert(window->id(), profile);
-        if (!profiles.contains(profile))
+        if (!profile.isEmpty() && !profiles.contains(profile))
             profiles.insert(profile, profileScripts(window->settings()));
     }
     m_scripts.setWindowProfiles(windows, profiles);
@@ -740,6 +745,9 @@ TerminalWindow* Application::newWindow(const WindowOptions& asked)
     // Before the events of its panes, which are queued.
     updateScriptProfiles();
     connect(window, &QObject::destroyed, this, &Application::updateScriptProfiles);
+    // Switch Profile… and afterglow ctl set-profile: the window's packages
+    // follow.
+    connect(window, &TerminalWindow::profileChanged, this, &Application::updateScriptProfiles);
     // `afterglow ctl` for the session: the calls that only this window can
     // answer, which the daemon passes it.
     if (options.session) {
@@ -828,7 +836,9 @@ void Application::openLaunch(const QString& workingDirectory, const QStringList&
         if (profile.typeId() != QMetaType::QString)
             return done(QStringLiteral("profile must be a string"));
         if (!session.isEmpty())
-            return done(QStringLiteral("the window of a mux session uses the config file: it takes no profile"));
+            return done(
+                QStringLiteral("the window of a mux session takes the profile of the session: it takes no "
+                               "profile option"));
         if (const QString why = m_settings.profileLaunchProblem(profile.toString()); !why.isEmpty())
             return done(why);
         window.profile = profile.toString();

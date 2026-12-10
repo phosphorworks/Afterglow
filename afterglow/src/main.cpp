@@ -301,9 +301,9 @@ int main(int argc, char** argv)
             QStringLiteral("--quick-terminal takes no -e, -d, --title, --hold, --profile or --mux-attach: the quick "
                            "terminal takes QuickTerminal.profile"));
     }
-    // Until a later version, the window of a mux session uses the config file.
+    // The window of a mux session takes the profile of the session.
     if (parser.isSet(muxAttachOption) && parser.isSet(profileOption))
-        return fail(QStringLiteral("--mux-attach takes no --profile"));
+        return fail(QStringLiteral("--mux-attach takes no --profile: the window takes the profile of the session"));
     if (parser.isSet(profileOption) && parser.value(profileOption).isEmpty())
         return fail(QStringLiteral("--profile needs a name"));
     // The program and its directory are the session's.

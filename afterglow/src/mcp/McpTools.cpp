@@ -63,12 +63,14 @@ McpTool listPanesTool()
     tool.setTitle(QStringLiteral("List panes"))
         .setDescription(QStringLiteral(
             "Lists the panes of this server's session: their IDs, tabs, titles, working directories, sizes and "
-            "shell states. Every other tool takes a pane ID from here or from open_pane. shell is prompt when the "
+            "shell states. profile is the Afterglow profile of the session, empty for none: new panes start with "
+            "its settings. Every other tool takes a pane ID from here or from open_pane. shell is prompt when the "
             "shell waits for a command, running while a command runs, continuation when it waits for the rest of "
             "an incomplete command, and none without shell integration. input is true when someone typed text at "
             "the prompt."))
         .setOutputSchema(
             result({{L("session"), typed("string")},
+                    {L("profile"), typed("string")},
                     {L("panes"),
                      QJsonObject{{L("type"), L("array")},
                                  {L("items"),
@@ -86,7 +88,7 @@ McpTool listPanesTool()
                                           {L("input"), typed("boolean")},
                                           {L("last_exit"), nullable("integer")}},
                                          {QStringLiteral("id"), QStringLiteral("tab"), QStringLiteral("shell")})}}}},
-                   {QStringLiteral("session"), QStringLiteral("panes")}))
+                   {QStringLiteral("session"), QStringLiteral("profile"), QStringLiteral("panes")}))
         .setHints({.readOnly = true, .destructive = false, .idempotent = true, .openWorld = false});
     return tool;
 }
@@ -391,6 +393,7 @@ McpTools::McpTools(DaemonLink& link, const Settings& settings, Session session, 
     , m_link(link)
     , m_settings(settings)
     , m_session(std::move(session))
+    , m_profile(m_session.profile)
     , m_paneRuns(m_link, PaneRunLimits::of(m_settings), toolWords(m_session.name))
 {
     if (m_session.startingPane != 0)
@@ -537,27 +540,55 @@ bool McpTools::ended(McpCall& call) const
 void McpTools::listPanes(McpCall call)
 {
     auto shared = std::make_shared<McpCall>(std::move(call));
+    m_link.call(QStringLiteral("listPanes"), {},
+                [this, shared](const QJsonValue& value, const DaemonLink::Error* error) {
+                    if (error) {
+                        shared->fail(failure(*error));
+                        return;
+                    }
+                    static const char* const Fields[] = {"id",   "tab",  "title", "cwd",   "command",
+                                                         "cols", "rows", "shell", "input", "last_exit"};
+                    QJsonArray panes;
+                    for (const QJsonValue& item : value.toArray()) {
+                        const QJsonObject pane = item.toObject();
+                        QJsonObject out;
+                        for (const char* field : Fields)
+                            out.insert(L(field), pane.value(L(field)));
+                        panes.append(out);
+                    }
+                    m_paneRuns.noteListed(value.toArray());
+                    withProfile([this, shared, panes](const QString& profile) {
+                        McpResult result = McpResult::structured(
+                            QJsonObject{{L("session"), m_session.name}, {L("profile"), profile}, {L("panes"), panes}});
+                        result.addText(QStringLiteral("Session %1 (%2): %3.")
+                                           .arg(m_session.name,
+                                                profile.isEmpty() ? QStringLiteral("no profile")
+                                                                  : QStringLiteral("profile %1").arg(profile),
+                                                McpParts::panes(panes.size())));
+                        shared->finish(result);
+                    });
+                });
+}
+
+void McpTools::withProfile(std::function<void(const QString& profile)> next)
+{
+    // The session that the connection selected, also after a rename.
     m_link.call(
-        QStringLiteral("listPanes"), {}, [this, shared](const QJsonValue& value, const DaemonLink::Error* error) {
-            if (error) {
-                shared->fail(failure(*error));
-                return;
-            }
-            static const char* const Fields[] = {"id",   "tab",  "title", "cwd",   "command",
-                                                 "cols", "rows", "shell", "input", "last_exit"};
-            QJsonArray panes;
-            for (const QJsonValue& item : value.toArray()) {
-                const QJsonObject pane = item.toObject();
-                QJsonObject out;
-                for (const char* field : Fields)
-                    out.insert(L(field), pane.value(L(field)));
-                panes.append(out);
-            }
-            m_paneRuns.noteListed(value.toArray());
-            McpResult result = McpResult::structured(QJsonObject{{L("session"), m_session.name}, {L("panes"), panes}});
-            result.addText(QStringLiteral("Session %1: %2.").arg(m_session.name, McpParts::panes(panes.size())));
-            shared->finish(result);
+        QStringLiteral("selectedSession"), {},
+        [this, next = std::move(next)](const QJsonValue& value, const DaemonLink::Error* error) {
+            const QJsonValue profile = value.toObject().value(L("profile"));
+            // An error keeps the last profile, as does a name that
+            // breaks the rule, which the daemon never gives.
+            if (!error && profile.isString()
+                && (profile.toString().isEmpty() || AfterglowMux::validProfileName(profile.toString().toStdString())))
+                m_profile = profile.toString();
+            next(m_profile);
         });
+}
+
+Settings McpTools::settingsOf(const QString& profile) const
+{
+    return m_session.settingsOf ? m_session.settingsOf(profile) : m_settings;
 }
 
 void McpTools::openPane(McpCall call)
@@ -589,39 +620,44 @@ void McpTools::openPane(McpCall call)
     // directory of the pane that has the focus.
     if (!split && !hasPane && cwd.isEmpty())
         cwd = m_session.directory;
-    const QJsonObject launch = sessionLaunch(
-        m_settings, cwd, argv, m_session.environment ? &*m_session.environment : nullptr, env.toVariantMap());
-    // Its shell marks a prompt soon: run and wait wait for the first one.
-    const bool marks =
-        marksPrompts(variableIn(launch.value(L("environment")).toArray(), QStringLiteral("AFTERGLOW_SHELL_FEATURES")));
-    QJsonArray callArgs{qint64(pane)};
-    if (split)
-        callArgs.append(args.value(L("direction")).toString(QStringLiteral("right")));
-    else
-        callArgs.append(expandHome(cwd));
-    callArgs.append(QJsonArray::fromStringList(argv));
-    callArgs.append(launch);
     auto shared = std::make_shared<McpCall>(std::move(call));
-    m_link.call(split ? QStringLiteral("split") : QStringLiteral("newTab"), callArgs,
-                [this, shared, pane, marks](const QJsonValue& value, const DaemonLink::Error* error) {
-                    if (error) {
-                        // With no window, the session's panes have the size of a
-                        // new window, and halving it runs out.
-                        if (hasCode(error, AfterglowMux::Error::NoRoom)) {
-                            shared->fail(QStringLiteral("pane %1 has no room for a split while no window shows the "
-                                                        "session: open a tab with where tab instead")
-                                             .arg(pane));
-                        } else {
-                            shared->fail(failure(*error));
-                        }
-                        return;
-                    }
-                    const quint32 id = quint32(value.toInteger());
-                    m_paneRuns.paneOpened(id, marks);
-                    McpResult result = McpResult::structured(QJsonObject{{L("pane"), qint64(id)}});
-                    result.addText(QStringLiteral("Opened pane %1.").arg(id));
-                    shared->finish(result);
-                });
+    // The program starts with the settings of the session's profile now.
+    withProfile(
+        [this, shared, split, pane, cwd, argv, env, direction = args.value(L("direction"))](const QString& profile) {
+            const QJsonObject launch =
+                sessionLaunch(settingsOf(profile), cwd, argv, m_session.environment ? &*m_session.environment : nullptr,
+                              env.toVariantMap(), profile);
+            // Its shell marks a prompt soon: run and wait wait for the first one.
+            const bool marks = marksPrompts(
+                variableIn(launch.value(L("environment")).toArray(), QStringLiteral("AFTERGLOW_SHELL_FEATURES")));
+            QJsonArray callArgs{qint64(pane)};
+            if (split)
+                callArgs.append(direction.toString(QStringLiteral("right")));
+            else
+                callArgs.append(expandHome(cwd));
+            callArgs.append(QJsonArray::fromStringList(argv));
+            callArgs.append(launch);
+            m_link.call(split ? QStringLiteral("split") : QStringLiteral("newTab"), callArgs,
+                        [this, shared, pane, marks](const QJsonValue& value, const DaemonLink::Error* error) {
+                            if (error) {
+                                // With no window, the session's panes have the size of a
+                                // new window, and halving it runs out.
+                                if (hasCode(error, AfterglowMux::Error::NoRoom)) {
+                                    shared->fail(QStringLiteral("pane %1 has no room for a split while no window shows "
+                                                                "the session: open a tab with where tab instead")
+                                                     .arg(pane));
+                                } else {
+                                    shared->fail(failure(*error));
+                                }
+                                return;
+                            }
+                            const quint32 id = quint32(value.toInteger());
+                            m_paneRuns.paneOpened(id, marks);
+                            McpResult result = McpResult::structured(QJsonObject{{L("pane"), qint64(id)}});
+                            result.addText(QStringLiteral("Opened pane %1.").arg(id));
+                            shared->finish(result);
+                        });
+        });
 }
 
 void McpTools::run(McpCall call)
