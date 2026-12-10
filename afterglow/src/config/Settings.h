@@ -20,6 +20,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <optional>
@@ -107,6 +108,9 @@ struct WindowSettings
     /// session, and restore them at the next start (RestoreStore).
     bool restoreAfterLogout = false;
     int restoreScrollback = 10000; ///< history rows of each pane that the snapshot keeps
+    /// Window.profile: the profile of a window that a launch from outside
+    /// opens, empty for the base config.
+    QString profile;
     bool operator==(const WindowSettings&) const = default;
 };
 
@@ -207,6 +211,7 @@ struct QuickTerminalSettings
     };
     Position position = Position::Top;
     QString screen; ///< output name (QScreen::name); empty for the primary screen
+    QString profile; ///< the profile of the quick terminal, empty for the base config
     bool operator==(const QuickTerminalSettings&) const = default;
 };
 
@@ -638,7 +643,76 @@ public:
 
     static QString defaultPath();
     /// Machine-readable reference generated from the runtime Phosphor schema.
+    /// Each key has its scope: "window" or "app" (scopeOf).
     static QJsonObject reference();
+
+    /// Whether a key has a value for each window, which a profile can set,
+    /// or one value for the whole process.
+    enum class Scope : std::uint8_t {
+        Window,
+        App,
+    };
+    /// The scope of a key of the schema: the class of the key in
+    /// windowScopeKeys() or appScopeKeys().
+    static Scope scopeOf(const QString& group, const QString& key);
+    /// The keys of each scope, as "Group.key", or "Group.*" for a whole
+    /// group. ConfigTest checks that each key of the schema is in exactly
+    /// one of the two lists.
+    static const QStringList& windowScopeKeys();
+    static const QStringList& appScopeKeys();
+    /// The keys of the window scope that a profile cannot set in this
+    /// version: the Font keys other than size, and Scripts.packages and
+    /// Scripts.config. A profile that sets one gets a problem entry.
+    static const QStringList& laterProfileKeys();
+    /// Whether a profile can set the key now: a key of the window scope
+    /// that is not in laterProfileKeys().
+    static bool profileCanSet(const QString& group, const QString& key);
+
+    /// The longest name of a profile, in characters.
+    static constexpr qsizetype MaxProfileName = 64;
+    /// A profile name has 1 to MaxProfileName letters, digits, underscores
+    /// or hyphens, as a project name has.
+    static bool validProfileName(const QString& name);
+    /// The profiles directory beside the config file.
+    QString profilesDirectory() const;
+    /// profiles/NAME.json beside the config file.
+    QString profilePath(const QString& name) const;
+    /// The names of the profile files, sorted. A file whose name is no
+    /// valid profile name is not one.
+    QStringList profileNames() const;
+    /// Why a launch cannot open a window with profile @p name: a name that
+    /// is not valid, or one that has no file, with the profiles that there
+    /// are. Empty when it can.
+    QString profileLaunchProblem(const QString& name) const;
+    /// The store of the windows of profile @p name: the base file with the
+    /// profile file over it, shared by every window of the profile while
+    /// one holds it. Null for an empty name, and on a profile store. A
+    /// profile that has no file gives the base config and a problem entry
+    /// until its file appears.
+    std::shared_ptr<SettingsStore> profileStore(const QString& name);
+    /// The profile stores that windows still hold. Drops the others.
+    std::vector<std::shared_ptr<SettingsStore>> liveProfiles();
+    /// The profile of this store, empty for the base store.
+    QString profile() const
+    {
+        return m_profile;
+    }
+    /// The base store: this one, or the one that a profile store lays its
+    /// profile over.
+    SettingsStore& base()
+    {
+        return m_base ? *m_base : *this;
+    }
+    const SettingsStore& base() const
+    {
+        return m_base ? *m_base : *this;
+    }
+    /// The file that write() writes @p group.@p key to: the profile file
+    /// when the profile sets the key, else the config file.
+    QString writePath(const QString& group, const QString& key) const;
+    /// Creates the profile file of a profile store, as ensureFile() does for
+    /// the config file. False on the base store, or if it cannot.
+    bool ensureProfileFile();
     /// Every group, key, default and validator. The store builds its own;
     /// this one is for the tests that check the schema against the structs.
     static PhosphorConfig::Schema schema();
@@ -664,13 +738,15 @@ public:
         return m_files.paths();
     }
     /// What the last read could not use: a file that does not parse, unknown
-    /// keys, bad values, missing themes. Each is logged when it appears.
-    QStringList problems() const
-    {
-        return m_fileProblems + m_readProblems;
-    }
+    /// keys, bad values, missing themes. Each is logged when it appears. A
+    /// profile store gives only what its profile adds: the problems of its
+    /// profile file, and those of its read that the base store does not
+    /// have, each with the name of the profile.
+    QStringList problems() const;
 
-    /// Re-reads the file. A file that cannot be read, does not parse or does
+    /// Re-reads the file, and the profile files of the profile stores. A
+    /// profile store re-reads its profile file and takes the base document
+    /// of its base store. A file that cannot be read, does not parse or does
     /// not hold a JSON object keeps the current settings, also after an
     /// empty file kept them; a deleted file, or one that is empty or only
     /// white space and held no settings, means every default. A file that
@@ -680,7 +756,9 @@ public:
     /// file did.
     void reload();
     /// Writes one key to the config file and reloads. A value equal to the
-    /// default removes the key. Command-line overrides keep winning over the
+    /// default removes the key. A profile store writes a key that its
+    /// profile file sets to that file, with the value as it is, and gives
+    /// any other key to the base store. Command-line overrides keep winning over the
     /// file. False for an undeclared key, or when the file cannot be read
     /// back (it would lose what it holds) or written. A write that the file
     /// refuses still applies what the file holds.
@@ -695,7 +773,8 @@ public:
     /// leaves out stays in the file. False when the file cannot be written.
     bool setPackageIndexes(const QVariantList& entries);
     /// What the file holds now for one key, or its default: the value without
-    /// command-line overrides. A write built on a current value (a shader
+    /// command-line overrides. A profile store reads the profile file for a
+    /// key that it sets, and the config file for the others. A write built on a current value (a shader
     /// chain that gains a pack) starts from this, so that an override never
     /// reaches the file, and an edit that is not reloaded yet is not lost.
     /// It reads the value as read() does: a value of another JSON type is
@@ -721,8 +800,29 @@ Q_SIGNALS:
     void changed(const Settings& previous);
     /// Emitted once for each read whose problems() differ from the last.
     void problemsChanged(const QStringList& problems);
+    /// Of the base store: the settings of a profile store changed, after
+    /// its own changed().
+    void profileChanged();
 
 private:
+    /// A profile store: what profileStore() makes.
+    SettingsStore(SettingsStore& base, const QString& profile);
+    bool isProfile() const
+    {
+        return !m_profile.isEmpty();
+    }
+    /// Reads the profile file again, as loadFile() reads the config file,
+    /// and keeps the keys that a profile can set (m_profileOverlay).
+    void loadProfile();
+    /// Writes @p group.@p key to the profile file, which sets it.
+    bool writeProfile(const QString& group, const QString& key, const QVariant& value);
+    /// ensureFile() for the file at @p path.
+    static bool ensureFileAt(const QString& path);
+    /// The base store applied its document: a profile store takes it.
+    void rebase();
+    /// The values that win over the config file: the profile's, then the
+    /// command-line overrides over them.
+    QJsonObject overlayOverrides() const;
     /// Has the backend read and parse the file again (JsonBackend::reload),
     /// so that the document checked is the document used. False, with the
     /// reason in problems(), when the current settings must stay.
@@ -766,7 +866,22 @@ private:
     QStringList m_publishedProblems;
     /// The config file, every place its theme could come from, and
     /// kdeglobals (watchedPaths()). It follows the links among them itself.
+    /// A profile store watches its profile file in place of the config
+    /// file, whose changes come from the base store.
     PhosphorFsLoader::WatchedFileSet m_files;
+    /// A profile store: the base store, the profile, the profile file and
+    /// what it held at its last good read, the keys of it that apply, and
+    /// what the read could not use.
+    QPointer<SettingsStore> m_base;
+    QString m_profile;
+    QString m_profilePath;
+    std::unique_ptr<PhosphorConfig::JsonBackend> m_profileBackend;
+    QJsonObject m_profileOverlay;
+    QStringList m_profileProblems;
+    /// The base store: the profile stores that windows hold.
+    QHash<QString, std::weak_ptr<SettingsStore>> m_profiles;
+    /// In reload(): apply() leaves the profiles to their own reload.
+    bool m_reloading = false;
 };
 
 } // namespace Afterglow
