@@ -46,7 +46,7 @@ KEYS = {'A': 30, 'C': 46, 'K': 37, '0': 11, **{str(n): 1 + n for n in range(1, 1
 KEY_SHIFT, KEY_ENTER = 42, 28
 # The pane program waits this long before it writes, so that the frames of
 # the key itself (some terminals draw one for each key) come before the
-# acknowledgement, and the first commit after the acknowledgement shows it.
+# acknowledgment, and the first commit after the acknowledgment shows it.
 PROGRAM_DELAY_MS = 50
 
 
@@ -200,7 +200,7 @@ def run(terminal, output, root, binary_dir, width, height, samples, repeat):
             deadline = time.monotonic() + 5
             while ack not in (acks.read_text() if acks.exists() else ''):
                 if time.monotonic() > deadline:
-                    raise TimeoutError(f'{terminal}: no acknowledgement for {ack}')
+                    raise TimeoutError(f'{terminal}: no acknowledgment for {ack}')
                 time.sleep(.0005)
             keyboard.drain()
             # The next request comes at a random phase of the display's frames.
@@ -228,7 +228,7 @@ def run(terminal, output, root, binary_dir, width, height, samples, repeat):
     # The window of the terminal is the toplevel with the most commits.
     times = sorted(t - offset for t in max(surfaces.values(), key=len))
     parts = {'key_to_program': [], 'program_to_commit': [], 'key_to_commit': []}
-    # The commits between the key and the acknowledgement: the frames that
+    # The commits between the key and the acknowledgment: the frames that
     # the terminal drew for the key itself.
     key_commits = 0
     for ack, key in sent.items():

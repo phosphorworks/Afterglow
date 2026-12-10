@@ -8,7 +8,7 @@ vec4 pTerminal(vec2 uv) {
     vec4 text = phText(pixel);
     vec4 previous = texture(uPreviousText, uv);
     // Exponential decay is independent of refresh rate. Subtract one UNORM
-    // step as well, so quantisation cannot leave permanent faint pixels.
+    // step as well, so quantization cannot leave permanent faint pixels.
     float decay = exp(-max(iTimeDelta, 0.0) / max(p_persistence, 0.01));
     vec4 history = max(previous * decay - vec4(1.0 / 255.0), vec4(0.0));
     // Fresh text stays exact. Old ink is visible briefly only where it left.

@@ -40,7 +40,7 @@ namespace Afterglow {
 ///   script marks remote, as for an ssh session of that host.
 ///
 /// The Afterglow answers with its replies, the output of runs and their
-/// acknowledgements, so these bytes go back as they come. A run names the
+/// acknowledgments, so these bytes go back as they come. A run names the
 /// daemon's ID of its pane, which becomes the window's. On the GUI thread.
 class MuxCommands final : public QObject
 {
@@ -72,7 +72,7 @@ public:
 
     /// The bytes that wait for the commands channel, past which the
     /// connections are not read: what each run sends is bounded by the
-    /// acknowledgements of its client, so this only paces them. Also the
+    /// acknowledgments of its client, so this only paces them. Also the
     /// most bytes of the lines of a client that wait for its pane (binding).
     static constexpr std::size_t MaxWaitingBytes = std::size_t(1) << 20;
     /// The most bytes of the window's own answers to a client that wait for

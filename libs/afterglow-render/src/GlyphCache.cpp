@@ -208,7 +208,7 @@ void GlyphCache::beginFrame(std::size_t glyphBound, int textureLimit, std::chron
     m_grayUsed.front() = m_colorUsed.front() = m_frame;
     m_grayUsedAt.front() = m_colorUsedAt.front() = now;
     // Over budget, a page that no render has used for a while discards the
-    // whole cache, every page and entry; the working set is rasterised again.
+    // whole cache, every page and entry; the working set is rasterized again.
     const auto stale = [now](auto last) {
         return now - last > StaleAfter;
     };
@@ -385,7 +385,7 @@ void GlyphCache::rasterize(FontSet& fonts, int faceIdx, std::uint32_t glyphId, i
 {
     const Face& face = fonts.face(faceIdx);
     FT_Face ft = face.ft;
-    // Scaled text: rasterise at the larger size, then back to the base size.
+    // Scaled text: rasterize at the larger size, then back to the base size.
     const float scale = float(scale16) / 16.0f;
     const SizeGuard guard(ft, fonts.pixelSize(), scale, scale16 != 16 && face.scalable);
     FT_Int32 flags = fonts.loadFlags();
@@ -454,7 +454,7 @@ void GlyphCache::rasterize(FontSet& fonts, int faceIdx, std::uint32_t glyphId, i
         return;
     }
 
-    // A bitmap-only font cannot rasterise at the scaled size: its strike is
+    // A bitmap-only font cannot rasterize at the scaled size: its strike is
     // scaled instead, keeping its pixels sharp.
     storeBitmap(bm, fonts, slot->bitmap_left, slot->bitmap_top, out, face.scalable ? 1.0f : scale);
 }

@@ -796,9 +796,9 @@ int main(int argc, char** argv)
         } else if (mode.startsWith(QLatin1String("input"))) {
             // Each sample has its times from the Return key: when the window
             // heard of the change (the pane's contentChanged, with the
-            // acknowledgement in the terminal's first row) and when a frame
+            // acknowledgment in the terminal's first row) and when a frame
             // with it was submitted. The pane program adds when it read the
-            // Return key and when it wrote the acknowledgement.
+            // Return key and when it wrote the acknowledgment.
             struct Sample
             {
                 QString ack;
@@ -871,7 +871,7 @@ int main(int argc, char** argv)
             if (received != sampleCount)
                 throw std::runtime_error("Input acknowledgments timed out");
             // The pane program logs "ACK read written" for each request, in
-            // CLOCK_MONOTONIC seconds, after it wrote the acknowledgement.
+            // CLOCK_MONOTONIC seconds, after it wrote the acknowledgment.
             std::map<QString, std::pair<double, double>> program;
             const QString acks = out + QStringLiteral(".acks");
             for (int tries = 0; tries < 100 && program.size() < samples.size(); ++tries) {
@@ -909,7 +909,7 @@ int main(int argc, char** argv)
             if (keyToProgram.size() != samples.size())
                 throw std::runtime_error("The pane program did not log every acknowledgment");
             // A frame that started before the pane's notice can show the
-            // acknowledgement: the renderer reads the terminal, which the
+            // acknowledgment: the renderer reads the terminal, which the
             // PTY reader thread fed. Those samples have no content time.
             result.insert(QStringLiteral("input_shown_before_notice"), int(samples.size() - keyToContent.size()));
             result.insert(QStringLiteral("input_to_submitted_snapshot"), distribution(inputTimes));

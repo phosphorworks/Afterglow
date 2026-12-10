@@ -110,7 +110,7 @@ struct Face
     FT_Face ft = nullptr;
     hb_font_t* hb = nullptr;
     bool color = false;
-    /// Bitmap-only fonts (color emoji strikes) are scaled at rasterisation.
+    /// Bitmap-only fonts (color emoji strikes) are scaled at rasterization.
     bool scalable = true;
     std::string path;
 };

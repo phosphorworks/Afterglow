@@ -86,7 +86,7 @@ struct GlyphEntry
     bool subpixel = false; ///< RGB coverage in the color atlas, with opaque alpha
 };
 
-/// Rasterised glyphs, icons and sprites, keyed by face, glyph (or character),
+/// Rasterized glyphs, icons and sprites, keyed by face, glyph (or character),
 /// cell span, scale and coverage mode (grayscale entries for subpixel fonts
 /// are kept apart).
 ///
@@ -97,7 +97,7 @@ class AFTERGLOWRENDER_EXPORT GlyphCache
 public:
     GlyphCache();
 
-    /// Looks up or rasterises a glyph. @p cellSpan is the cluster's width in
+    /// Looks up or rasterizes a glyph. @p cellSpan is the cluster's width in
     /// cells, used to fit color bitmaps. Allocates additional pages as needed; allocation failures throw.
     /// @p scale16 is the size in sixteenths of the base size (16 is 1:1),
     /// for scaled text (OSC 66, double-size lines).
@@ -177,7 +177,7 @@ private:
     std::size_t m_pageBound = std::numeric_limits<std::size_t>::max();
     int m_textureLimit = 4096;
     std::unordered_map<std::uint64_t, GlyphEntry> m_entries;
-    /// Separately rasterised grayscale coverage for translucent or post-processed text.
+    /// Separately rasterized grayscale coverage for translucent or post-processed text.
     std::unordered_map<std::uint64_t, GlyphEntry> m_grayFallbackEntries;
     std::uint64_t m_epoch = 1;
 };
