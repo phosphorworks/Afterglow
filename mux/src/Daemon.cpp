@@ -932,7 +932,8 @@ std::string Daemon::attach(const IpcRequest& request)
                                  Json::Object{{"name", name},
                                               {"window", std::int64_t(attachment->serial())},
                                               {"environment", environmentJson((*session)->options().environment)},
-                                              {"agent", agent}});
+                                              {"agent", agent},
+                                              {"profile", (*session)->options().profile}});
     // A session that becomes an agent session after this answer tells the
     // window then.
     attachment->setAgentTold(agent);

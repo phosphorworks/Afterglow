@@ -33,7 +33,7 @@ namespace AfterglowMux {
 /// frames in it (AfterglowVt::StateCodec, StateSync.h) change with it.
 /// MuxProtocolTest pins the keys of the options to this number, so that a
 /// new key changes it too.
-inline constexpr int ProtocolVersion = 44;
+inline constexpr int ProtocolVersion = 45;
 
 /// The phosphor-ipc target of the daemon's calls.
 inline constexpr const char* Target = "mux";
@@ -128,7 +128,7 @@ inline constexpr const char* RenameSession = "renameSession";
 /// (name) -> null: the session no longer ends with this connection.
 inline constexpr const char* UnbindSession = "unbindSession";
 /// (protocol, name, {takeover, eventQueue, history}) -> {name, window,
-/// environment, agent}: after the answer, the connection of the call carries the
+/// environment, agent, profile}: after the answer, the connection of the call carries the
 /// session's stream (MuxStream.h). The client sends nothing after the call
 /// until the answer came, and then starts the stream, which writes first:
 /// the daemon sends nothing after the answer until then. So neither side's
@@ -139,6 +139,8 @@ inline constexpr const char* UnbindSession = "unbindSession";
 /// launches of new panes change, as the daemon does. agent: the session is an
 /// agent session (SessionOptions::agent); one that becomes one later sends
 /// the window the agent call of the control target after its layout.
+/// profile: the session's profile (SessionOptions::profile), which the
+/// window takes.
 inline constexpr const char* Attach = "attach";
 /// (name) -> null: the window of the session closes, and the session keeps running.
 inline constexpr const char* Detach = "detach";
@@ -200,12 +202,13 @@ inline constexpr const char* JoinPane = "joinPane";
 /// environment of another: a client in a session pane asks by its
 /// AFTERGLOW_PANE_ID.
 inline constexpr const char* PaneSession = "paneSession";
-/// (protocol, name) -> {name, environment}: the calls of the control target
-/// on this connection act on session @p name (`afterglow ctl --session
-/// NAME`). environment is the session's environment (environmentJson()),
+/// (protocol, name) -> {name, environment, profile}: the calls of the
+/// control target on this connection act on session @p name (`afterglow
+/// ctl --session NAME`). environment is the session's environment
+/// (environmentJson()), and profile its profile (SessionOptions::profile),
 /// for the programs that `afterglow ctl` prepares for its panes.
 inline constexpr const char* SelectSession = "selectSession";
-/// (protocol, pane) -> {name, environment}: the calls of the control target
+/// (protocol, pane) -> {name, environment, profile}: the calls of the control target
 /// on this connection act on the session that holds the pane now
 /// (`afterglow ctl` in a session pane, by its AFTERGLOW_PANE_ID), as for
 /// selectSession.
@@ -289,6 +292,15 @@ inline constexpr const char* SessionNameRule =
 /// letter, a digit or '_': a name never reads as an option of `afterglow mux
 /// kill`.
 bool validSessionName(std::string_view name);
+
+/// The rule of the name of an Afterglow profile, as a window gives it to a
+/// session (SessionOptions::profile).
+inline constexpr const char* ProfileNameRule = "1 to 64 letters, digits, underscores or hyphens";
+/// The longest name of a profile, in bytes.
+inline constexpr std::size_t MaxProfileName = 64;
+/// The name of a profile: empty for the configuration file, else by
+/// ProfileNameRule. The daemon keeps it and reads no file of it.
+bool validProfileName(std::string_view name);
 
 /// The longest Control.eventInterval, in milliseconds.
 inline constexpr std::int64_t MaxEventInterval = 10000;
@@ -433,6 +445,11 @@ struct SessionOptions
     /// it marks it and takes its screenshots, and Fn::BindSession can tie
     /// its end to the connections of the agent.
     bool agent = false;
+    /// The Afterglow profile of the session (validProfileName()), empty for
+    /// the configuration file: a window that shows it takes the profile,
+    /// and the programs that start in it get its settings. The window's
+    /// settings change it (SessionSettings::profile).
+    std::string profile{};
 };
 
 /// The variables of an environment as SessionOptions and Launch send them:
@@ -471,6 +488,9 @@ struct SessionSettings
     /// at most Terminal.scrollback, as the attach named them
     /// (AttachOption::History). The frames carry no older rows.
     std::int64_t windowHistory = MaxHistory;
+    /// The profile of the window, as in SessionOptions: the session keeps
+    /// it, for the next window and the next programs.
+    std::string profile{};
     bool operator==(const SessionSettings&) const = default;
 };
 /// The most variables that the settings of a window name.
@@ -513,6 +533,8 @@ struct SessionInfo
     /// that has one. Else empty. A blocked pane goes first: it waits for the
     /// user. At most MaxAttentionText bytes (attentionText()).
     std::string attentionText{};
+    /// SessionOptions::profile: empty for the configuration file.
+    std::string profile{};
 };
 /// The most bytes of SessionInfo::attentionText.
 inline constexpr std::size_t MaxAttentionText = 128;

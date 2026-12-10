@@ -407,6 +407,24 @@ void readControl(Reader& outer, const Json::Value& object, ControlOptions& contr
 
 } // namespace
 
+bool validProfileName(std::string_view name)
+{
+    if (name.empty() || name.size() > MaxProfileName)
+        return false;
+    return std::all_of(name.begin(), name.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+    });
+}
+
+namespace {
+/// Reads the profile of @p key, empty or by validProfileName().
+void readProfile(Reader& r, const char* key, std::string& profile)
+{
+    if (r.string(key, profile) && !profile.empty() && !validProfileName(profile))
+        r.fail(key, std::string("is not empty and does not have ") + ProfileNameRule);
+}
+} // namespace
+
 bool validSessionName(std::string_view name)
 {
     if (name.empty() || name.size() > MaxSessionName || name.front() == '-')
@@ -485,6 +503,7 @@ Json::Value toJson(const SessionOptions& o)
         {"paneScopes", o.paneScopes},
         {"paneMemoryMax", o.paneMemoryMax},
         {"agent", o.agent},
+        {"profile", o.profile},
     };
 }
 
@@ -500,7 +519,8 @@ Json::Value toJson(const SessionSettings& s)
                         {"notificationCapabilities", s.notificationCapabilities},
                         {"paneScopes", s.paneScopes},
                         {"paneMemoryMax", s.paneMemoryMax},
-                        {"windowHistory", s.windowHistory}};
+                        {"windowHistory", s.windowHistory},
+                        {"profile", s.profile}};
 }
 
 std::optional<SessionSettings> sessionSettings(const Json::Value& value, std::string* error)
@@ -546,6 +566,7 @@ std::optional<SessionSettings> sessionSettings(const Json::Value& value, std::st
         s.paneMemoryMax = int(*memory);
     if (const auto history = r.integer("windowHistory", 0, MaxHistory))
         s.windowHistory = *history;
+    readProfile(r, "profile", s.profile);
     r.noOtherKeys();
     if (r.failed())
         return std::nullopt;
@@ -589,6 +610,7 @@ std::optional<SessionOptions> sessionOptions(const Json::Value& value, std::stri
     if (const auto memory = r.integer("paneMemoryMax", 0, MaxPaneMemoryMax))
         o.paneMemoryMax = int(*memory);
     r.boolean("agent", o.agent);
+    readProfile(r, "profile", o.profile);
     r.noOtherKeys();
     if (r.failed())
         return std::nullopt;
@@ -617,6 +639,7 @@ Json::Value toJson(const SessionInfo& info)
         {"used", info.used},       {"blocked", info.blocked},
         {"working", info.working}, {"done", info.done},
         {"error", info.error},     {"attentionText", info.attentionText},
+        {"profile", info.profile},
     };
 }
 
@@ -653,6 +676,7 @@ std::optional<SessionInfo> sessionInfo(const Json::Value& value)
         info.error = int(*n);
     if (r.string("attentionText", info.attentionText) && info.attentionText.size() > MaxAttentionText)
         r.fail("attentionText", "is longer than " + std::to_string(MaxAttentionText) + " bytes");
+    readProfile(r, "profile", info.profile);
     r.noOtherKeys();
     if (r.failed())
         return std::nullopt;

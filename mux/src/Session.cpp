@@ -244,6 +244,8 @@ void Session::applySettings(const SessionSettings& settings)
     // For the panes that start later: a running program keeps its scope.
     m_options.paneScopes = settings.paneScopes;
     m_options.paneMemoryMax = settings.paneMemoryMax;
+    // The profile of the window that shows it: the next window takes it.
+    m_options.profile = settings.profile;
     if (m_options.keptNotifications != settings.keptNotifications) {
         m_options.keptNotifications = settings.keptNotifications;
         for (const auto& pane : m_panes)
@@ -322,6 +324,7 @@ SessionInfo Session::info(pid_t caller) const
     info.name = m_name;
     info.panes = int(m_panes.size());
     info.agent = m_options.agent;
+    info.profile = m_options.profile;
     info.tabs = int(m_layout.tabs.size());
     info.created = m_created;
     info.used = m_used;

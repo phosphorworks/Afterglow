@@ -72,7 +72,47 @@ TEST(MuxProtocol, SessionNames)
 // protocol: this list and ProtocolVersion change together.
 TEST(MuxProtocol, TheKeysBelongToTheProtocolVersion)
 {
-    ASSERT_EQ(ProtocolVersion, 44) << "a new protocol version: update the key lists and the calls of this test";
+    ASSERT_EQ(ProtocolVersion, 45) << "a new protocol version: update the key lists and the calls of this test";
+    // Version 45 added the profile of a session: a key of its options, of the
+    // window's settings and of the list of sessions, and of the answers of
+    // attach and selectSession (AttachTest).
+    {
+        SessionOptions options;
+        options.profile = "work-2";
+        const auto back = sessionOptions(Json::parse(Json::write(toJson(options))).value(), nullptr);
+        ASSERT_TRUE(back);
+        EXPECT_EQ(back->profile, "work-2");
+        SessionSettings settings;
+        settings.profile = "work_1";
+        const auto settingsBack = sessionSettings(Json::parse(Json::write(toJson(settings))).value(), nullptr);
+        ASSERT_TRUE(settingsBack);
+        EXPECT_TRUE(*settingsBack == settings);
+        SessionInfo info;
+        info.name = "s";
+        info.profile = "w";
+        const auto infoBack = sessionInfo(Json::parse(Json::write(toJson(info))).value());
+        ASSERT_TRUE(infoBack);
+        EXPECT_EQ(infoBack->profile, "w");
+        // Empty: the config file. Else a profile name, as Afterglow names
+        // one, which the daemon only keeps.
+        EXPECT_TRUE(validProfileName("a"));
+        EXPECT_TRUE(validProfileName("-x_9"));
+        EXPECT_TRUE(validProfileName(std::string(64, 'p')));
+        for (const std::string& bad :
+             {std::string(), std::string(65, 'p'), std::string("a b"), std::string("a/b"), std::string("\xc3\xa9")}) {
+            EXPECT_FALSE(validProfileName(bad)) << bad;
+            if (bad.empty())
+                continue;
+            std::string error;
+            EXPECT_FALSE(sessionOptions(with(toJson(SessionOptions{}), "profile", bad), &error)) << bad;
+            EXPECT_NE(error.find("'profile'"), std::string::npos) << error;
+            EXPECT_FALSE(sessionSettings(with(toJson(SessionSettings{}), "profile", bad), nullptr)) << bad;
+            EXPECT_FALSE(sessionInfo(with(toJson(info), "profile", bad))) << bad;
+        }
+        EXPECT_FALSE(sessionSettings(without(toJson(SessionSettings{}), "profile"), nullptr));
+        EXPECT_FALSE(sessionInfo(without(toJson(info), "profile")));
+        EXPECT_FALSE(sessionInfo(with(toJson(info), "profile", 1)));
+    }
     // Version 44 added the Credit input: the daemon makes the frames of a
     // live pane only while the window has credit for them (AttachTest).
     EXPECT_EQ(int(Attach::InputType::Credit), 19);
@@ -214,14 +254,15 @@ TEST(MuxProtocol, TheKeysBelongToTheProtocolVersion)
     followed.keptNotifications = 3;
     followed.notificationCapabilities = "p=title";
     followed.windowHistory = 5000;
-    EXPECT_EQ(keys(toJson(followed)),
-              (std::vector<std::string>{"terminal", "control", "environment", "keptNotifications",
-                                        "notificationCapabilities", "paneScopes", "paneMemoryMax", "windowHistory"}));
+    EXPECT_EQ(
+        keys(toJson(followed)),
+        (std::vector<std::string>{"terminal", "control", "environment", "keptNotifications", "notificationCapabilities",
+                                  "paneScopes", "paneMemoryMax", "windowHistory", "profile"}));
     EXPECT_EQ(
         keys(toJson(followed)["control"]),
         (std::vector<std::string>{"enabled", "allowReadText", "remoteCommandsOff", "eventInterval", "allowAdopt"}));
     [[maybe_unused]] auto& [followedTerminal, followedControl, followedEnvironment, followedKept, followedCapabilities,
-                            followedScopes, followedMemory, followedHistory] = followed;
+                            followedScopes, followedMemory, followedHistory, followedProfile] = followed;
     std::string settingsError;
     const auto settingsBack = sessionSettings(Json::parse(Json::write(toJson(followed))).value(), &settingsError);
     ASSERT_TRUE(settingsBack) << settingsError;
@@ -601,7 +642,7 @@ TEST(MuxProtocol, TheKeysBelongToTheProtocolVersion)
     SessionOptions fields;
     [[maybe_unused]] auto& [name, sessionEnvironment, callerEnvironment, umask, launch, size, terminal,
                             notificationCapabilities, controlOptions, keptNotifications, paneScopes, paneMemoryMax,
-                            sessionAgent] = fields;
+                            sessionAgent, sessionProfile] = fields;
     [[maybe_unused]] auto& [controlEnabled, allowReadText, remoteCommandsOff, eventInterval, allowAdopt] =
         fields.control;
     [[maybe_unused]] auto& [argv, cwd, environment, unset, launchedProgram, command] = fields.launch;
@@ -612,13 +653,13 @@ TEST(MuxProtocol, TheKeysBelongToTheProtocolVersion)
                             graphicsFileTransfer] = fields.terminal;
     SessionInfo info;
     [[maybe_unused]] auto& [infoName, attached, panes, jobs, agent, bound, infoTabs, created, used, blocked, working,
-                            done, error, attentionText] = info;
+                            done, error, attentionText, infoProfile] = info;
 
     const Json::Value options = toJson(SessionOptions{});
     EXPECT_EQ(keys(options),
               (std::vector<std::string>{"name", "environment", "callerEnvironment", "umask", "launch", "size",
                                         "terminal", "notificationCapabilities", "control", "keptNotifications",
-                                        "paneScopes", "paneMemoryMax", "agent"}));
+                                        "paneScopes", "paneMemoryMax", "agent", "profile"}));
     EXPECT_EQ(
         keys(options["control"]),
         (std::vector<std::string>{"enabled", "allowReadText", "remoteCommandsOff", "eventInterval", "allowAdopt"}));
@@ -633,7 +674,7 @@ TEST(MuxProtocol, TheKeysBelongToTheProtocolVersion)
                                   "allowScreenReadback", "graphicsQuota", "graphicsFileTransfer"}));
     EXPECT_EQ(keys(toJson(SessionInfo{})),
               (std::vector<std::string>{"name", "attached", "panes", "jobs", "agent", "bound", "tabs", "created",
-                                        "used", "blocked", "working", "done", "error", "attentionText"}));
+                                        "used", "blocked", "working", "done", "error", "attentionText", "profile"}));
     EXPECT_STREQ(Signal::SessionsChanged, "sessionsChanged");
 }
 
@@ -1000,6 +1041,8 @@ TEST(MuxProtocol, SessionOptionsRefuseBadValues)
         {"paneMemoryMax", -1},
         {"paneMemoryMax", MaxPaneMemoryMax + 1},
         {"agent", 1},
+        {"profile", 1},
+        {"profile", "a b"},
         // A key of another version.
         {"argv", Json::Array{}},
     };
@@ -1010,7 +1053,7 @@ TEST(MuxProtocol, SessionOptionsRefuseBadValues)
     }
     for (const char* key :
          {"name", "environment", "callerEnvironment", "umask", "launch", "size", "terminal", "notificationCapabilities",
-          "control", "keptNotifications", "paneScopes", "paneMemoryMax", "agent"}) {
+          "control", "keptNotifications", "paneScopes", "paneMemoryMax", "agent", "profile"}) {
         error.clear();
         EXPECT_FALSE(sessionOptions(without(good, key), &error)) << key;
         EXPECT_NE(error.find(std::string("'") + key + "'"), std::string::npos) << key << ": " << error;
