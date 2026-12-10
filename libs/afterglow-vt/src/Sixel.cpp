@@ -112,7 +112,7 @@ bool decodeSixel(std::string_view data, int p2, std::uint32_t background, SixelP
     int rasterW = 0;
     int rasterH = 0;
     // Grows the pixel store to at least w x h. Only the side that needs it
-    // grows, doubled to amortise the copies; the exact size is the fallback
+    // grows, doubled to amortize the copies; the exact size is the fallback
     // when the doubled one would pass the pixel cap.
     auto ensure = [&](int w, int h) {
         if (w <= allocW && h <= allocH) {

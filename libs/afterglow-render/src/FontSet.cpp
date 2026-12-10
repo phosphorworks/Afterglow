@@ -252,7 +252,7 @@ int FontSet::loadSharedFace(const std::string& path, int index, StyleSlot slot)
     if (face >= 0) {
         m_faceByPath.emplace(key, face);
         // Axes apply only to a variable face; any other is the same in every
-        // slot, so its glyphs are rasterised and cached once.
+        // slot, so its glyphs are rasterized and cached once.
         if (!FT_HAS_MULTIPLE_MASTERS(m_faces[std::size_t(face)]->ft))
             m_faceByPath.emplace(shared, face);
     }
@@ -294,7 +294,7 @@ int FontSet::loadFace(const std::string& path, int index, const FontStyleSpec* a
             applyAxes(m_ft, ft, *axes);
         }
     } else if (ft->num_fixed_sizes > 0) {
-        // Pick the strike closest to the target size; the rasteriser scales it.
+        // Pick the strike closest to the target size; the rasterizer scales it.
         int best = 0;
         for (int i = 1; i < ft->num_fixed_sizes; ++i) {
             if (std::abs(ft->available_sizes[i].height - m_pixelSize)

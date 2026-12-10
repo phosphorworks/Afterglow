@@ -195,7 +195,7 @@ struct McpTools::ScriptRun
     QString out;
     QString err;
     bool truncated = false;
-    /// The bytes of the output events since the last acknowledgement.
+    /// The bytes of the output events since the last acknowledgment.
     qint64 unacknowledged = 0;
 };
 

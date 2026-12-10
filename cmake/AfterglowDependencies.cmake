@@ -327,7 +327,7 @@ endfunction()
 # Adds the phosphor-libs tree that the pin above names as a subproject, as
 # phosphor-libs' README says an app does ("Use from an app"). Afterglow embeds
 # the libraries: with PHOSPHOR_EMBED_APP set, the tree installs only the shared
-# libraries, the layer-shell plugin and the licence notices of the code it
+# libraries, the layer-shell plugin and the license notices of the code it
 # compiles in, in Afterglow's own directories (lib/phosphor-works/afterglow and
 # share/licenses/afterglow). -DCPM_phosphor-libs_SOURCE=<dir> builds a local
 # checkout, and PHOSPHOR_LIBS_GIT_REF a branch or a commit. A build that holds

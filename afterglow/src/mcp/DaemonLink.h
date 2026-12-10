@@ -96,7 +96,7 @@ public:
     /// session, which the daemon relays.
     void call(const QString& target, const QString& fn, const QJsonArray& args, Answer answer);
     /// Sends a call of @p target whose answer nobody waits for: the
-    /// acknowledgements of the output of a run.
+    /// acknowledgments of the output of a run.
     void notify(const QString& target, const QString& fn, const QJsonArray& args);
     /// Subscribes to the event @p event of the control target. @p answer
     /// tells whether the daemon took it. Its events come as controlEvent().

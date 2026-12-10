@@ -330,7 +330,7 @@ def main():
     os.set_blocking(1, False)
     height = os.get_terminal_size(1).lines
     # The cursor is hidden, so that a blinking cursor adds no frames between
-    # a request and its acknowledgement.
+    # a request and its acknowledgment.
     pending = f'\x1b[?25l\x1b[2J\x1b[2;{height}r\x1b[{height};1H'.encode()
     row = b'\x1b[32moutput-load\x1b[0m ' + b'0123456789' * 5 + b'\r\n'
     chunk = row * 256
@@ -344,7 +344,7 @@ def main():
     written = 0
     input_buffer = b''
     replies = b''
-    # The acknowledgements in the output: (name, read time, the value of
+    # The acknowledgments in the output: (name, read time, the value of
     # written when its last byte is out).
     marks = []
     acks = open(result_path + '.acks', 'a', buffering=1)
@@ -390,7 +390,7 @@ def main():
                     marks.append((line.decode(), read, written + len(pending) + len(replies)))
                     if first_ack is None:
                         first_ack, first_bytes = now, written
-                # With no output in progress, the acknowledgement goes now, not
+                # With no output in progress, the acknowledgment goes now, not
                 # after one more select.
                 if replies and not pending:
                     pending, replies = replies, b''

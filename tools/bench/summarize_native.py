@@ -119,7 +119,7 @@ def summarize(environment, results):
             case['gpu_' + metric] = spread([sample.get(metric) for sample in samples])
         if key[3].startswith('input'):
             if any(run['input_to_submitted_snapshot']['count'] != environment['input_samples'] for run in runs):
-                raise ValueError(f'Missing input acknowledgements: {key}')
+                raise ValueError(f'Missing input acknowledgments: {key}')
         cases.append(case)
     return {'schema_version': 2, 'environment': environment, 'case_runs': len(results),
             'aggregation': 'Median, minimum and maximum across per-run statistics; percentiles are not pooled. GPU allocation and activity statistics pool available external samples. Activity excludes missing values and is not time-weighted; vendor readings can repeat.',

@@ -19118,8 +19118,8 @@ TEST_F(NativeWindow, AMuxSessionsReadsAndCommandsReachTheWindowAndBack)
 // `aglow run` in a session pane reaches the mux daemon, which passes its
 // connection to the window that shows the session: the commands of the
 // window's scripts run on the window's pane, with the client's arguments,
-// input and exit status, and with output past the acknowledgement window,
-// whose acknowledgements pass the daemon too.
+// input and exit status, and with output past the acknowledgment window,
+// whose acknowledgments pass the daemon too.
 TEST_F(NativeWindow, AglowRunInASessionPaneRunsTheCommandsOfItsWindow)
 {
     REQUIRE_AGLOW(aglow);

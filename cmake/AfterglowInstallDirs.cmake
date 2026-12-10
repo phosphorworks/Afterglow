@@ -28,7 +28,7 @@ set(AFTERGLOW_SHADER_SUBDIR "${PHOSPHOR_SUITE_DIRECTORY_NAME}/${AFTERGLOW_SHADER
 # phosphor_embedded_dirs), so no other package's files are touched. afterglow
 # and aglow-mux find that directory and no other run path (aglow is static);
 # the libraries in it and the plugin set their own run paths where they are
-# installed. The licence notices of the code the libraries compile in go to
+# installed. The license notices of the code the libraries compile in go to
 # share/licenses/afterglow, beside Afterglow's own. With PHOSPHOR_LIBS_INSTALLED
 # (the Nix package), the phosphor libraries, their plugin and notices stay
 # where that phosphor-libs is installed, and only Afterglow's own libraries go
