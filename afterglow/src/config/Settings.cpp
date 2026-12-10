@@ -7,6 +7,7 @@
 #include "Theme.h"
 #include "animation/MomentumScroll.h"
 #include "../ShownText.h"
+#include "../scripting/ScriptNames.h"
 
 #include "MuxConnect.h"
 #include "MuxProtocol.h"
@@ -886,6 +887,12 @@ PhosphorConfig::Schema buildSchema()
                    "Rows of history of each pane that Window.restoreAfterLogout saves, with the screen. 0 saves no "
                    "text: the panes get only a shell. The panes of mux sessions save none, as the session keeps "
                    "them.")),
+        stringKey(QStringLiteral("profile"), {},
+                  QStringLiteral(
+                      "Profile of a new window that opens from outside Afterglow or from the quick terminal, such as "
+                      "a launch from a desktop launcher or a shell. The profile is profiles/NAME.json beside this "
+                      "file. An empty value uses this file alone. A name with no file uses this file "
+                      "alone until the file appears, and the problem list names it.")),
     };
     schema.groups[MouseGroup] = {
         enumKey(QStringLiteral("rightClick"), RightClickChoices, d.mouse.rightClick,
@@ -988,6 +995,10 @@ PhosphorConfig::Schema buildSchema()
                   QStringLiteral(
                       "Screen that shows the quick terminal, by its output name such as DP-1. An empty or unknown name "
                       "uses the primary screen.")),
+        stringKey(QStringLiteral("profile"), {},
+                  QStringLiteral("Profile of the quick terminal: profiles/NAME.json beside this file. An empty value "
+                                 "uses this file alone. A name with no file uses this file alone until the file "
+                                 "appears, and the problem list names it.")),
     };
     schema.groups[MuxGroup] = {
         enumKey(QStringLiteral("onClose"), MuxCloseChoices, d.mux.onClose,
@@ -1750,6 +1761,18 @@ const QString NeverReadNote =
 
 bool SettingsStore::loadFile()
 {
+    if (isProfile()) {
+        // The base store reads the config file and reports it: the profile
+        // takes the document that the base store uses, its last good one
+        // included, then reads its own file.
+        if (m_base) {
+            m_backend->replaceRoot(m_base->m_backend->jsonRootSnapshot());
+            m_backend->clearDirty();
+            m_neverRead = m_base->m_neverRead;
+        }
+        loadProfile();
+        return true;
+    }
     // One read and one parse: the document checked is the document used. The
     // backend reads it, so that a clean read also ends the refusal to write
     // that an earlier unreadable file set, and the next save compares the
@@ -1810,6 +1833,15 @@ bool SettingsStore::write(const QString& group, const QString& key, const QVaria
     if (!m_store->schema().findKey(group, key)) {
         qCWarning(lcConfig).noquote() << "cannot write" << group + QLatin1Char('.') + key << "- no such setting";
         return false;
+    }
+    if (isProfile()) {
+        // The profile file as it is now decides where the key goes.
+        loadProfile();
+        if (writePath(group, key) != m_profilePath) {
+            apply();
+            return m_base && m_base->write(group, key, value);
+        }
+        return writeProfile(group, key, value);
     }
     // Each refusal below still applies what the file holds now: its
     // problems are published with the read of the same document.
@@ -1874,13 +1906,54 @@ bool SettingsStore::setPackageIndexes(const QVariantList& entries)
 
 bool SettingsStore::ensureFile()
 {
-    if (QFile::exists(m_path)) {
+    return ensureFileAt(base().path());
+}
+
+bool SettingsStore::writeProfile(const QString& group, const QString& key, const QVariant& value)
+{
+    const QString name = group + QLatin1Char('.') + key;
+    // loadProfile() kept the last good document of a file that does not
+    // parse or that an editor empties: a write would replace what the user
+    // is editing.
+    if (m_profileBackend->loadFailed() || m_profileBackend->blankFile()) {
+        qCWarning(lcConfig).noquote() << "not writing" << name << "until" << m_profilePath
+                                      << "can be read and holds a JSON object";
+        apply();
+        return false;
+    }
+    // Through the validator of the key, as a write of the config file. A
+    // value equal to the default still goes in: in a profile, it wins over
+    // the config file.
+    QVariant checked = value;
+    if (const KeyDef* def = m_store->schema().findKey(group, key); def && def->validator)
+        checked = def->validator(value);
+    const QJsonObject saved = m_profileBackend->jsonRootSnapshot();
+    QJsonObject root = saved;
+    QJsonObject keys = root.value(group).toObject();
+    keys.insert(key, QJsonValue::fromVariant(checked));
+    root.insert(group, keys);
+    m_profileBackend->replaceRoot(root);
+    if (!m_profileBackend->commit()) {
+        qCWarning(lcConfig).noquote() << "cannot write" << m_profilePath;
+        m_profileBackend->replaceRoot(saved);
+        m_profileBackend->clearDirty();
+        apply();
+        return false;
+    }
+    loadProfile();
+    apply();
+    return true;
+}
+
+bool SettingsStore::ensureFileAt(const QString& path)
+{
+    if (QFile::exists(path)) {
         return true;
     }
     // A link whose target is gone (a dotfiles checkout not made yet): the
     // file goes where the link points, as the saves through it do. Opened
     // through the link, NewOnly would refuse, since the link exists.
-    QString target = m_path;
+    QString target = path;
     for (int depth = 0; depth < 16 && QFileInfo(target).isSymLink(); ++depth)
         target = QFileInfo(target).symLinkTarget();
     // Here, not only when the store starts: the directory can be gone since.
@@ -1893,16 +1966,16 @@ bool SettingsStore::ensureFile()
     QFile file(target);
     if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly, QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
         // Another process may have made it in the meantime: it is there to open.
-        if (QFile::exists(m_path)) {
+        if (QFile::exists(path)) {
             return true;
         }
-        qCWarning(lcConfig).noquote() << "cannot create" << m_path << "-" << file.errorString();
+        qCWarning(lcConfig).noquote() << "cannot create" << path << "-" << file.errorString();
         return false;
     }
     // A half-written file does not parse, and write() refuses to replace a
     // file that does not parse: remove a half-made one rather than leave it.
     if (file.write("{}\n") < 0 || !file.flush()) {
-        qCWarning(lcConfig).noquote() << "cannot write" << m_path << "-" << file.errorString();
+        qCWarning(lcConfig).noquote() << "cannot write" << path << "-" << file.errorString();
         file.remove();
         return false;
     }
@@ -1919,12 +1992,17 @@ QVariant SettingsStore::persisted(const QString& group, const QString& key) cons
     // cannot be read as a JSON object leaves the document in use, and
     // write() refuses to replace it anyway. An empty or white-space file
     // leaves it too: {} when the file held no settings, and the settings of a
-    // save in progress when it did (see loadFile).
-    PhosphorConfig::JsonBackend file(m_path, PhosphorConfig::JsonBackend::Load::Deferred);
+    // save in progress when it did (see loadFile). A profile store reads
+    // its profile file so, and the base store's file for a key that the
+    // profile does not set.
+    const bool profile = isProfile() && profileCanSet(group, key);
+    PhosphorConfig::JsonBackend file(profile ? m_profilePath : m_path, PhosphorConfig::JsonBackend::Load::Deferred);
     if (!file.reload().isEmpty() || file.blankFile())
-        file.replaceRoot(m_backend->jsonRootSnapshot());
+        file.replaceRoot(profile ? m_profileBackend->jsonRootSnapshot() : m_backend->jsonRootSnapshot());
     // Never written: the destructor flushes a dirty document.
     file.clearDirty();
+    if (isProfile() && (!profile || !file.jsonRootSnapshot().value(group).toObject().contains(key)))
+        return m_base ? m_base->persisted(group, key) : def->defaultValue;
     const QJsonValue groupValue = file.jsonRootSnapshot().value(group);
     const QJsonValue raw = groupValue.toObject().value(key);
     // Scripts.enabled and Control.enabled fail closed in read() for a value
@@ -2015,7 +2093,8 @@ void SettingsStore::watch()
 {
     // Every place the theme that read() resolved could come from, so creating
     // a closer one counts.
-    QStringList paths{m_path};
+    // A profile store hears of the config file from the base store.
+    QStringList paths{isProfile() ? m_profilePath : m_path};
     if (m_plasmaTheme) {
         // A new desktop color scheme rewrites kdeglobals.
         paths << Themes::plasmaSources();
@@ -2077,7 +2156,29 @@ void SettingsStore::reload()
     // A file that does not parse leaves the document in use in the backend
     // (loadFile), so a theme edit or a deleted theme still applies over it.
     loadFile();
+    // The profiles take the new document in their own reload below, once.
+    m_reloading = true;
     apply();
+    m_reloading = false;
+    // Reload Config reads the profile files too.
+    for (const std::shared_ptr<SettingsStore>& store : liveProfiles())
+        store->reload();
+}
+
+std::vector<std::shared_ptr<SettingsStore>> SettingsStore::liveProfiles()
+{
+    // A copy: a slot of a profile's changed can open another profile, which
+    // inserts into m_profiles.
+    std::vector<std::shared_ptr<SettingsStore>> live;
+    for (auto held = m_profiles.begin(); held != m_profiles.end();) {
+        if (std::shared_ptr<SettingsStore> store = held.value().lock()) {
+            live.push_back(std::move(store));
+            ++held;
+        } else {
+            held = m_profiles.erase(held);
+        }
+    }
+    return live;
 }
 
 void SettingsStore::apply()
@@ -2088,10 +2189,16 @@ void SettingsStore::apply()
     // A save that changes nothing, or our own write coming back through the
     // watcher, must not reset key modes or wake every script.
     if (m_settings != previous) {
-        qCInfo(lcConfig).noquote() << "reloaded" << m_path;
+        qCInfo(lcConfig).noquote() << "reloaded" << (isProfile() ? m_profilePath : m_path);
         Q_EMIT changed(previous);
     }
     publishProblems();
+    // Each apply of the base store reaches the profiles, also one that
+    // changes no setting: a problem of the file can come or go.
+    if (!isProfile() && !m_reloading) {
+        for (const std::shared_ptr<SettingsStore>& store : liveProfiles())
+            store->rebase();
+    }
 }
 
 Settings SettingsStore::read()
@@ -2099,10 +2206,13 @@ Settings SettingsStore::read()
     const PhosphorConfig::Store& st = *m_store;
     Settings s;
     QJsonObject defaults;
-    QStringList problems = malformedValues(st.schema(), m_backend->jsonRootSnapshot(), m_overrides, &defaults);
+    // The profile's values and the command-line overrides over them win
+    // over the file.
+    const QJsonObject overrides = overlayOverrides();
+    QStringList problems = malformedValues(st.schema(), m_backend->jsonRootSnapshot(), overrides, &defaults);
     // The defaults of keys that hold another JSON type, over the overrides,
     // which the backend lays over the file for every read below.
-    QJsonObject overlay = m_overrides;
+    QJsonObject overlay = overrides;
     for (auto group = defaults.begin(); group != defaults.end(); ++group) {
         QJsonObject keys = overlay.value(group.key()).toObject();
         const QJsonObject replaced = group.value().toObject();
@@ -2479,12 +2589,23 @@ Settings SettingsStore::read()
                                    .value(QStringLiteral("fileTransferPassword"))
                                    .toString()
                                    .isEmpty();
-    if (filePassword && (QFile::permissions(m_path) & (QFileDevice::ReadGroup | QFileDevice::ReadOther))) {
-        problem(
-            QStringLiteral("%1 holds Terminal.fileTransferPassword, and other users can read it. Make it readable by "
-                           "the owner only (chmod 600)")
-                .arg(m_path));
-    }
+    const auto readableByOthers = [](const QString& path) {
+        return QFile::permissions(path) & (QFileDevice::ReadGroup | QFileDevice::ReadOther);
+    };
+    const QString passwordWarning = QStringLiteral(
+        "%1 holds Terminal.fileTransferPassword, and other users can read it. Make it readable by the owner only "
+        "(chmod 600)");
+    if (filePassword && readableByOthers(m_path))
+        problem(passwordWarning.arg(m_path));
+    // A profile file can hold one too.
+    if (isProfile()
+        && !m_profileOverlay.value(Terminal)
+                .toObject()
+                .value(QStringLiteral("fileTransferPassword"))
+                .toString()
+                .isEmpty()
+        && readableByOthers(m_profilePath))
+        problem(passwordWarning.arg(m_profilePath));
     s.fileTransferDeltaLimit = qint64(st.read<int>(Terminal, QStringLiteral("fileTransferDeltaLimit"))) << 30;
     s.dragAnswerWait = st.read<int>(Terminal, QStringLiteral("dragAnswerWait"));
     s.dragTreeLifetime = st.read<int>(Terminal, QStringLiteral("dragTreeLifetime"));
@@ -2561,6 +2682,19 @@ Settings SettingsStore::read()
     s.window.scrollbarWidth = st.read<int>(Window, QStringLiteral("scrollbarWidth"));
     s.window.restoreAfterLogout = st.read<bool>(Window, QStringLiteral("restoreAfterLogout"));
     s.window.restoreScrollback = st.read<int>(Window, QStringLiteral("restoreScrollback"));
+    // A name that no file can have names no profile: the windows use this
+    // file alone. A valid name without a file is the profile store's problem.
+    const auto profileName = [&st, &problem](const QString& group) {
+        const QString name = st.read<QString>(group, QStringLiteral("profile")).trimmed();
+        if (name.isEmpty() || validProfileName(name))
+            return name;
+        problem(QStringLiteral("%1.profile \"%2\" is no profile name: a profile name has 1 to %3 letters, digits, "
+                               "underscores or hyphens. Using no profile")
+                    .arg(group, name)
+                    .arg(MaxProfileName));
+        return QString();
+    };
+    s.window.profile = profileName(Window);
 
     // Mouse
     s.mouse.rightClick = readEnum(st, MouseGroup, QStringLiteral("rightClick"), RightClickChoices, s.mouse.rightClick);
@@ -2662,6 +2796,7 @@ Settings SettingsStore::read()
     s.quickTerminal.position =
         readEnum(st, Quick, QStringLiteral("position"), QuickPositionChoices, s.quickTerminal.position);
     s.quickTerminal.screen = st.read<QString>(Quick, QStringLiteral("screen")).trimmed();
+    s.quickTerminal.profile = profileName(Quick);
 
     // Mux
     s.mux.onClose = readEnum(st, MuxGroup, QStringLiteral("onClose"), MuxCloseChoices, s.mux.onClose);
@@ -2993,11 +3128,375 @@ QJsonObject SettingsStore::reference()
                 entry.insert(QStringLiteral("minimum"), QJsonValue::fromVariant(minimum));
                 entry.insert(QStringLiteral("maximum"), QJsonValue::fromVariant(maximum));
             }
+            entry.insert(QStringLiteral("scope"),
+                         scopeOf(group.key(), key.key) == Scope::Window ? QStringLiteral("window")
+                                                                        : QStringLiteral("app"));
             keys.insert(key.key, entry);
         }
         groups.insert(group.key(), keys);
     }
     return {{QStringLiteral("schema_version"), schema.version}, {QStringLiteral("groups"), groups}};
+}
+
+const QStringList& SettingsStore::windowScopeKeys()
+{
+    // A group that is split between the scopes names each of its keys, so
+    // that ConfigTest finds a new key that has no scope yet.
+    static const QStringList Keys = {
+        QStringLiteral("Font.*"),
+        QStringLiteral("Colors.*"),
+        QStringLiteral("Animation.*"),
+        QStringLiteral("Mouse.*"),
+        QStringLiteral("Links.*"),
+        QStringLiteral("Hints.*"),
+        QStringLiteral("Graphics.*"),
+        QStringLiteral("Keybinds.*"),
+        QStringLiteral("Window.backgroundOpacity"),
+        QStringLiteral("Window.balancePadding"),
+        QStringLiteral("Window.blur"),
+        QStringLiteral("Window.decorations"),
+        QStringLiteral("Window.initialColumns"),
+        QStringLiteral("Window.initialRows"),
+        QStringLiteral("Window.padding"),
+        QStringLiteral("Window.paneTitles"),
+        QStringLiteral("Window.popupCorners"),
+        QStringLiteral("Window.resizeStepCells"),
+        QStringLiteral("Window.scrollbar"),
+        QStringLiteral("Window.scrollbarHideDelay"),
+        QStringLiteral("Window.scrollbarWidth"),
+        QStringLiteral("Window.startMode"),
+        QStringLiteral("Window.tabBar"),
+        QStringLiteral("Window.tabBarHeight"),
+        QStringLiteral("Window.workingDirectory"),
+        QStringLiteral("Terminal.allowScreenReadback"),
+        QStringLiteral("Terminal.ambiguousWide"),
+        QStringLiteral("Terminal.bell"),
+        QStringLiteral("Terminal.bellSound"),
+        QStringLiteral("Terminal.bellSoundInterval"),
+        QStringLiteral("Terminal.bidi"),
+        QStringLiteral("Terminal.clipboardRead"),
+        QStringLiteral("Terminal.clipboardWrite"),
+        QStringLiteral("Terminal.confirmClose"),
+        QStringLiteral("Terminal.confirmUnsafePaste"),
+        QStringLiteral("Terminal.copyOnSelect"),
+        QStringLiteral("Terminal.cursorBlink"),
+        QStringLiteral("Terminal.cursorBlinkInterval"),
+        QStringLiteral("Terminal.cursorShape"),
+        QStringLiteral("Terminal.downloadDirectory"),
+        QStringLiteral("Terminal.downloads"),
+        QStringLiteral("Terminal.dragAnswerWait"),
+        QStringLiteral("Terminal.env"),
+        QStringLiteral("Terminal.fileTransferDeltaLimit"),
+        QStringLiteral("Terminal.fileTransferPassword"),
+        QStringLiteral("Terminal.graphicsFileTransfer"),
+        QStringLiteral("Terminal.hideMouseWhileTyping"),
+        QStringLiteral("Terminal.pager"),
+        QStringLiteral("Terminal.pagerOutputLimit"),
+        QStringLiteral("Terminal.paneMemoryMax"),
+        QStringLiteral("Terminal.paneScopes"),
+        QStringLiteral("Terminal.pasteReadTimeout"),
+        QStringLiteral("Terminal.scrollLines"),
+        QStringLiteral("Terminal.scrollOnInput"),
+        QStringLiteral("Terminal.scrollOnOutput"),
+        QStringLiteral("Terminal.scrollback"),
+        QStringLiteral("Terminal.shell"),
+        QStringLiteral("Terminal.shellIntegration"),
+        QStringLiteral("Terminal.silenceSeconds"),
+        QStringLiteral("Terminal.sshIntegration"),
+        QStringLiteral("Terminal.sshRemoteCommands"),
+        QStringLiteral("Terminal.sshTerminfo"),
+        QStringLiteral("Terminal.term"),
+        QStringLiteral("Terminal.textBlinkInterval"),
+        QStringLiteral("Terminal.uploadLimit"),
+        QStringLiteral("Terminal.uploads"),
+        QStringLiteral("Terminal.wordSeparators"),
+        QStringLiteral("Shaders.background"),
+        QStringLiteral("Shaders.cursor"),
+        QStringLiteral("Shaders.overlayTransition"),
+        QStringLiteral("Shaders.overview"),
+        QStringLiteral("Shaders.pane"),
+        QStringLiteral("Shaders.paneEffects"),
+        QStringLiteral("Shaders.params"),
+        QStringLiteral("Shaders.tabTransition"),
+        QStringLiteral("Shaders.text"),
+        QStringLiteral("Shaders.window"),
+        QStringLiteral("Scripts.config"),
+        QStringLiteral("Scripts.packages"),
+        QStringLiteral("Mux.agentColor"),
+        QStringLiteral("Mux.agentLabel"),
+        QStringLiteral("Mux.historyWait"),
+        QStringLiteral("Mux.onClose"),
+        QStringLiteral("Mux.sessionInTitle"),
+        QStringLiteral("Mux.windowHistory"),
+    };
+    return Keys;
+}
+
+const QStringList& SettingsStore::appScopeKeys()
+{
+    static const QStringList Keys = {
+        QStringLiteral("Control.*"),
+        QStringLiteral("Mcp.*"),
+        QStringLiteral("Notifications.*"),
+        QStringLiteral("Audio.*"),
+        QStringLiteral("QuickTerminal.*"),
+        QStringLiteral("Window.profile"),
+        QStringLiteral("Window.restoreAfterLogout"),
+        QStringLiteral("Window.restoreScrollback"),
+        QStringLiteral("Terminal.dragTreeLifetime"),
+        // The shared ssh connections of afterglow mux --ssh.
+        QStringLiteral("Terminal.sshControlPersist"),
+        QStringLiteral("Shaders.compute"),
+        QStringLiteral("Shaders.graphMemory"),
+        QStringLiteral("Scripts.allowAgentSessions"),
+        QStringLiteral("Scripts.allowReadText"),
+        QStringLiteral("Scripts.commandOutputLimit"),
+        QStringLiteral("Scripts.commandRunLimit"),
+        QStringLiteral("Scripts.commandStdinLimit"),
+        QStringLiteral("Scripts.commandTimeout"),
+        QStringLiteral("Scripts.cpuBudget"),
+        QStringLiteral("Scripts.enabled"),
+        QStringLiteral("Scripts.graphCacheEntries"),
+        QStringLiteral("Scripts.graphCompileTime"),
+        QStringLiteral("Scripts.graphGpuBudget"),
+        QStringLiteral("Scripts.graphGpuFrameLimit"),
+        QStringLiteral("Scripts.graphLoopLimit"),
+        QStringLiteral("Scripts.packageIndexes"),
+        // The keys of the mux daemon and of the attach.
+        QStringLiteral("Mux.eventQueue"),
+        QStringLiteral("Mux.keptNotifications"),
+        QStringLiteral("Mux.remoteCommand"),
+        QStringLiteral("Mux.signInTimeout"),
+        QStringLiteral("Mux.startTimeout"),
+        QStringLiteral("Mux.updateEnvironment"),
+    };
+    return Keys;
+}
+
+const QStringList& SettingsStore::laterProfileKeys()
+{
+    // A font family for each window needs a font set of its own on the GPU
+    // device, and packages need an instance for each config.
+    static const QStringList Keys = [] {
+        QStringList keys;
+        for (const PhosphorConfig::KeyDef& key : buildSchema().groups.value(Font)) {
+            if (key.key != QLatin1String("size"))
+                keys << Font + QLatin1Char('.') + key.key;
+        }
+        keys << QStringLiteral("Scripts.config") << QStringLiteral("Scripts.packages");
+        return keys;
+    }();
+    return Keys;
+}
+
+SettingsStore::Scope SettingsStore::scopeOf(const QString& group, const QString& key)
+{
+    const QString name = group + QLatin1Char('.') + key;
+    const QString whole = group + QStringLiteral(".*");
+    const QStringList& app = appScopeKeys();
+    return app.contains(name) || app.contains(whole) ? Scope::App : Scope::Window;
+}
+
+bool SettingsStore::profileCanSet(const QString& group, const QString& key)
+{
+    return scopeOf(group, key) == Scope::Window && !laterProfileKeys().contains(group + QLatin1Char('.') + key);
+}
+
+bool SettingsStore::validProfileName(const QString& name)
+{
+    // The rule of project names.
+    return validName(name);
+}
+
+QString SettingsStore::profilesDirectory() const
+{
+    return configDirectory() + QStringLiteral("/profiles");
+}
+
+QString SettingsStore::profilePath(const QString& name) const
+{
+    return profilesDirectory() + QLatin1Char('/') + name + QStringLiteral(".json");
+}
+
+QStringList SettingsStore::profileNames() const
+{
+    QStringList names;
+    // A link counts, also one to a file elsewhere, as the config file can be one.
+    const QFileInfoList files =
+        QDir(profilesDirectory()).entryInfoList({QStringLiteral("*.json")}, QDir::Files | QDir::CaseSensitive);
+    for (const QFileInfo& file : files) {
+        const QString name = file.fileName().chopped(5);
+        if (validProfileName(name))
+            names << name;
+    }
+    names.sort();
+    return names;
+}
+
+QString SettingsStore::profileLaunchProblem(const QString& name) const
+{
+    if (!validProfileName(name))
+        return QStringLiteral("a profile name has 1 to %1 letters, digits, underscores or hyphens").arg(MaxProfileName);
+    if (QFileInfo(profilePath(name)).isFile())
+        return {};
+    const QStringList names = profileNames();
+    if (names.isEmpty())
+        return QStringLiteral("no profile %1: %2 holds no profiles").arg(name, profilesDirectory());
+    return QStringLiteral("no profile %1. The profiles are: %2").arg(name, names.join(QStringLiteral(", ")));
+}
+
+std::shared_ptr<SettingsStore> SettingsStore::profileStore(const QString& name)
+{
+    if (!validProfileName(name) || isProfile())
+        return {};
+    if (std::shared_ptr<SettingsStore> held = m_profiles.value(name).lock())
+        return held;
+    // The windows of the profile hold it, and it goes with the last one.
+    std::shared_ptr<SettingsStore> made(new SettingsStore(*this, name));
+    m_profiles.insert(name, made);
+    connect(made.get(), &SettingsStore::changed, this, &SettingsStore::profileChanged);
+    return made;
+}
+
+SettingsStore::SettingsStore(SettingsStore& base, const QString& profile)
+    : m_path(base.m_path)
+    , m_overrides(base.m_overrides)
+    , m_base(&base)
+    , m_profile(profile)
+    , m_profilePath(base.profilePath(profile))
+{
+    // Never read from the config file: it holds the base store's document
+    // (loadFile), and never writes it.
+    m_backend = std::make_unique<PhosphorConfig::JsonBackend>(m_path, PhosphorConfig::JsonBackend::Load::Deferred);
+    m_store = std::make_unique<PhosphorConfig::Store>(m_backend.get(), buildSchema());
+    m_profileBackend =
+        std::make_unique<PhosphorConfig::JsonBackend>(m_profilePath, PhosphorConfig::JsonBackend::Load::Deferred);
+    loadFile();
+    m_settings = read();
+    m_publishedProblems = problems();
+    connect(&m_files, &PhosphorFsLoader::WatchedFileSet::filesChanged, this, &SettingsStore::reload);
+    // What the config file changes reaches the profile from the base
+    // store's apply().
+    if (hasGuiApplication())
+        connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &SettingsStore::queueApply);
+    watch();
+}
+
+void SettingsStore::rebase()
+{
+    if (!m_base)
+        return;
+    m_backend->replaceRoot(m_base->m_backend->jsonRootSnapshot());
+    m_backend->clearDirty();
+    m_neverRead = m_base->m_neverRead;
+    apply();
+}
+
+QJsonObject SettingsStore::overlayOverrides() const
+{
+    // Key by key: a command-line override of one key of a group leaves the
+    // profile's other keys of the group.
+    QJsonObject out = m_profileOverlay;
+    for (auto group = m_overrides.begin(); group != m_overrides.end(); ++group) {
+        QJsonObject keys = out.value(group.key()).toObject();
+        const QJsonObject over = group.value().toObject();
+        for (auto key = over.begin(); key != over.end(); ++key)
+            keys.insert(key.key(), key.value());
+        out.insert(group.key(), keys);
+    }
+    return out;
+}
+
+void SettingsStore::loadProfile()
+{
+    QStringList problems;
+    const QJsonObject before = m_profileBackend->jsonRootSnapshot();
+    const bool heldSettings = !before.isEmpty();
+    const QString problem = m_profileBackend->reload();
+    QJsonObject document = m_profileBackend->jsonRootSnapshot();
+    // A link counts as the file it names: a link whose target is gone is no file.
+    if (!QFileInfo(m_profilePath).isFile()) {
+        document = {};
+        problems << QStringLiteral("Profile %1 has no file %2. Its windows use the base config until the file is there")
+                        .arg(m_profile, m_profilePath);
+    } else if (!problem.isEmpty() || (m_profileBackend->blankFile() && heldSettings)) {
+        // As the config file: the last good values stay, also through the
+        // empty file of an editor that saves in place.
+        m_profileBackend->replaceRoot(before);
+        m_profileBackend->clearDirty();
+        document = before;
+        problems << (problem.isEmpty() ? QStringLiteral("%1 is empty").arg(m_profilePath) : problem)
+                + QStringLiteral(". Keeping the last settings of profile %1").arg(m_profile);
+    }
+    const PhosphorConfig::Schema& schema = m_store->schema();
+    QJsonObject overlay;
+    for (auto group = document.begin(); group != document.end(); ++group) {
+        if (group.key() == schema.versionKey)
+            continue;
+        if (!schema.groups.contains(group.key())) {
+            problems << QStringLiteral("Profile %1: unknown setting group %2").arg(m_profile, group.key());
+            continue;
+        }
+        if (!group.value().isObject()) {
+            problems << QStringLiteral("Profile %1: %2 must be an object of settings. Ignoring it")
+                            .arg(m_profile, group.key());
+            continue;
+        }
+        QJsonObject kept;
+        const QJsonObject keys = group.value().toObject();
+        for (auto key = keys.begin(); key != keys.end(); ++key) {
+            const QString name = group.key() + QLatin1Char('.') + key.key();
+            if (!schema.findKey(group.key(), key.key()))
+                problems << QStringLiteral("Profile %1: unknown setting %2").arg(m_profile, name);
+            else if (scopeOf(group.key(), key.key()) == Scope::App)
+                problems << QStringLiteral(
+                                "Profile %1 sets %2, which has one value for all windows. Set it in the "
+                                "config file. Ignoring it")
+                                .arg(m_profile, name);
+            else if (!profileCanSet(group.key(), key.key()))
+                problems << QStringLiteral(
+                                "Profile %1 sets %2, which a profile cannot set in this version of "
+                                "Afterglow. Ignoring it")
+                                .arg(m_profile, name);
+            else
+                kept.insert(key.key(), key.value());
+        }
+        if (!kept.isEmpty())
+            overlay.insert(group.key(), kept);
+    }
+    m_profileOverlay = overlay;
+    for (const QString& text : std::as_const(problems)) {
+        if (!m_profileProblems.contains(text))
+            qCWarning(lcConfig).noquote() << text;
+    }
+    m_profileProblems = problems;
+}
+
+QStringList SettingsStore::problems() const
+{
+    if (!isProfile())
+        return m_fileProblems + m_readProblems;
+    // The base store reports the config file. A read problem that only the
+    // profile brings names the profile.
+    QStringList out = m_profileProblems;
+    const QStringList baseProblems = m_base ? m_base->m_readProblems : QStringList();
+    for (const QString& text : m_readProblems) {
+        if (!baseProblems.contains(text))
+            out << QStringLiteral("Profile %1: %2").arg(m_profile, text);
+    }
+    return out;
+}
+
+QString SettingsStore::writePath(const QString& group, const QString& key) const
+{
+    if (!isProfile() || !profileCanSet(group, key))
+        return base().path();
+    return m_profileOverlay.value(group).toObject().contains(key) ? m_profilePath : base().path();
+}
+
+bool SettingsStore::ensureProfileFile()
+{
+    return isProfile() && ensureFileAt(m_profilePath);
 }
 
 QString modifierText(Qt::KeyboardModifiers modifiers)

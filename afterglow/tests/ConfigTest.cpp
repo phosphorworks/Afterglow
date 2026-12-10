@@ -4746,3 +4746,328 @@ TEST_F(ConfigTest, TheKeybindSnapshotHasEachChordOfAScriptCommandOnceInPortableT
                            portable("Ctrl+Space, T, G")}));
     EXPECT_EQ(snapshot.scripts.value(QStringLiteral("b.other")), QStringList{portable("Ctrl+Alt+O")});
 }
+
+// Profiles (profiles/NAME.json beside the config file).
+
+namespace {
+
+/// Whether @p list names @p group.@p key, or the whole group.
+bool names(const QStringList& list, const QString& group, const QString& key)
+{
+    return list.contains(group + QLatin1Char('.') + key) || list.contains(group + QStringLiteral(".*"));
+}
+
+} // namespace
+
+// Each key of the schema is in exactly one of the two classes, and each entry
+// of the lists names a key or a group of the schema. A new key without a
+// class fails here.
+TEST(Profiles, EachKeyIsInExactlyOneScope)
+{
+    const PhosphorConfig::Schema schema = SettingsStore::schema();
+    const QJsonObject groups = SettingsStore::reference().value(QStringLiteral("groups")).toObject();
+    for (auto group = schema.groups.cbegin(); group != schema.groups.cend(); ++group) {
+        for (const PhosphorConfig::KeyDef& key : group.value()) {
+            const bool window = names(SettingsStore::windowScopeKeys(), group.key(), key.key);
+            const bool app = names(SettingsStore::appScopeKeys(), group.key(), key.key);
+            EXPECT_NE(window, app) << (group.key() + QLatin1Char('.') + key.key).toStdString();
+            const QString scope = groups.value(group.key())
+                                      .toObject()
+                                      .value(key.key)
+                                      .toObject()
+                                      .value(QStringLiteral("scope"))
+                                      .toString();
+            EXPECT_EQ(scope, app ? QStringLiteral("app") : QStringLiteral("window"))
+                << (group.key() + QLatin1Char('.') + key.key).toStdString();
+            EXPECT_EQ(SettingsStore::scopeOf(group.key(), key.key) == SettingsStore::Scope::App, app);
+        }
+    }
+    QStringList entries =
+        SettingsStore::windowScopeKeys() + SettingsStore::appScopeKeys() + SettingsStore::laterProfileKeys();
+    for (const QString& entry : entries) {
+        const qsizetype dot = entry.indexOf(QLatin1Char('.'));
+        ASSERT_GT(dot, 0) << entry.toStdString();
+        const QString group = entry.left(dot), key = entry.mid(dot + 1);
+        EXPECT_TRUE(schema.groups.contains(group)) << entry.toStdString();
+        if (key != QLatin1String("*")) {
+            EXPECT_NE(schema.findKey(group, key), nullptr) << entry.toStdString();
+        }
+    }
+    // The keys that a later version lets a profile set are keys of a window.
+    for (const QString& entry : SettingsStore::laterProfileKeys()) {
+        const qsizetype dot = entry.indexOf(QLatin1Char('.'));
+        EXPECT_EQ(SettingsStore::scopeOf(entry.left(dot), entry.mid(dot + 1)), SettingsStore::Scope::Window);
+        EXPECT_FALSE(SettingsStore::profileCanSet(entry.left(dot), entry.mid(dot + 1)));
+    }
+    EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Font"), QStringLiteral("size")));
+    EXPECT_FALSE(SettingsStore::profileCanSet(QStringLiteral("Font"), QStringLiteral("family")));
+    EXPECT_FALSE(SettingsStore::profileCanSet(QStringLiteral("Window"), QStringLiteral("profile")));
+    EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Window"), QStringLiteral("padding")));
+}
+
+TEST(Profiles, NamesAreThoseOfProjects)
+{
+    for (const char* good : {"work", "a", "Dark_2", "x-y"})
+        EXPECT_TRUE(SettingsStore::validProfileName(QLatin1String(good))) << good;
+    for (const char* bad : {"", "a b", "../x", "a.json", "a/b", "ä"})
+        EXPECT_FALSE(SettingsStore::validProfileName(QString::fromUtf8(bad))) << bad;
+    EXPECT_TRUE(SettingsStore::validProfileName(QString(SettingsStore::MaxProfileName, QLatin1Char('a'))));
+    EXPECT_FALSE(SettingsStore::validProfileName(QString(SettingsStore::MaxProfileName + 1, QLatin1Char('a'))));
+}
+
+// Base, then profile, then -o: a profile overlays the base as -o does, and -o
+// wins over both. A map in the profile replaces the base map whole.
+TEST_F(ConfigTest, AProfileOverlaysTheBaseAndOverridesWin)
+{
+    const QString path = write(QStringLiteral("config.json"),
+                               R"({"Window": {"padding": 4, "blur": true}, "Colors": {"foreground": "#111111"},
+                                   "Terminal": {"env": {"A": "1", "B": "2"}}, "Font": {"size": 12}})");
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("profiles/work.json"),
+          R"({"Window": {"padding": 20, "blur": false}, "Colors": {"foreground": "#222222"},
+              "Terminal": {"env": {"C": "3"}}, "Font": {"size": 15}})");
+    SettingsStore base(path, QJsonObject{{QStringLiteral("Window"), QJsonObject{{QStringLiteral("padding"), 30}}}});
+    const std::shared_ptr<SettingsStore> work = base.profileStore(QStringLiteral("work"));
+    ASSERT_TRUE(work);
+    EXPECT_EQ(work->profile(), QStringLiteral("work"));
+    EXPECT_EQ(&work->base(), &base);
+    EXPECT_TRUE(work->problems().isEmpty()) << work->problems().join(QLatin1Char('\n')).toStdString();
+    const Settings& s = work->settings();
+    EXPECT_EQ(s.window.padding, 30);
+    EXPECT_FALSE(s.window.blur);
+    EXPECT_TRUE(same(s.terminal.defaultForeground, {0x22, 0x22, 0x22}));
+    EXPECT_EQ(s.font.sizePoints, 15.0F);
+    ASSERT_EQ(s.environment.size(), 1u);
+    EXPECT_EQ(s.environment[0].first, "C");
+    // The base keeps its own values, with -o.
+    EXPECT_EQ(base.settings().window.padding, 30);
+    EXPECT_TRUE(base.settings().window.blur);
+    EXPECT_TRUE(same(base.settings().terminal.defaultForeground, {0x11, 0x11, 0x11}));
+    EXPECT_EQ(base.settings().environment.size(), 2u);
+    // Windows with the same profile share one store, and the base has no
+    // store for no profile.
+    EXPECT_EQ(base.profileStore(QStringLiteral("work")), work);
+    EXPECT_FALSE(base.profileStore(QString()));
+    EXPECT_FALSE(work->profileStore(QStringLiteral("work")));
+}
+
+// An app-wide key and a key that a later version gives profiles are ignored,
+// and the problem list names each one.
+TEST_F(ConfigTest, AProfileIgnoresAppWideAndLaterKeys)
+{
+    const QString path = write(QStringLiteral("config.json"), R"({"Font": {"family": "Base Mono"}})");
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("profiles/p.json"),
+          R"({"Control": {"enabled": false}, "Font": {"family": "Other Mono", "size": 14},
+              "Scripts": {"config": {"x": {}}, "cpuBudget": 10}, "Window": {"profile": "q", "nosuch": 1},
+              "Nosuch": {}})");
+    SettingsStore base(path);
+    const auto p = base.profileStore(QStringLiteral("p"));
+    ASSERT_TRUE(p);
+    const QStringList problems = p->problems();
+    for (const char* text : {"Profile p sets Control.enabled, which has one value for all windows",
+                             "Profile p sets Scripts.cpuBudget, which has one value for all windows",
+                             "Profile p sets Window.profile, which has one value for all windows",
+                             "Profile p sets Font.family, which a profile cannot set in this version of Afterglow",
+                             "Profile p sets Scripts.config, which a profile cannot set in this version of Afterglow",
+                             "Profile p: unknown setting Window.nosuch", "Profile p: unknown setting group Nosuch"})
+        EXPECT_TRUE(mentions(problems, QLatin1String(text))) << text << '\n'
+                                                             << problems.join(QLatin1Char('\n')).toStdString();
+    EXPECT_TRUE(p->settings().control.enabled);
+    EXPECT_EQ(p->settings().font.regular.family, std::string("Base Mono"));
+    EXPECT_EQ(p->settings().font.sizePoints, 14.0F);
+    EXPECT_EQ(p->settings().scriptCpuBudget, base.settings().scriptCpuBudget);
+    // The base reports none of them.
+    EXPECT_FALSE(mentions(base.problems(), QStringLiteral("Profile")));
+}
+
+// A value that the profile brings and that is not valid names the profile.
+TEST_F(ConfigTest, AProfilesBadValueNamesTheProfile)
+{
+    const QString path = write(QStringLiteral("config.json"), "{}");
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("profiles/p.json"), R"({"Window": {"padding": "wide"}})");
+    SettingsStore base(path);
+    const auto p = base.profileStore(QStringLiteral("p"));
+    ASSERT_TRUE(p);
+    EXPECT_TRUE(mentions(p->problems(), QStringLiteral("Profile p: ")))
+        << p->problems().join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(p->settings().window.padding, WindowSettings{}.padding);
+}
+
+// A profile without a file gives the base config and a problem entry, and the
+// windows take the profile when its file appears. A file that does not parse
+// keeps the last good values. A change of the base reaches the profile.
+TEST_F(ConfigTest, AProfileFollowsItsFileAndTheBase)
+{
+    const auto app = watchApplication();
+    const QString path = write(QStringLiteral("config.json"), R"({"Window": {"padding": 4}})");
+    SettingsStore base(path);
+    const auto p = base.profileStore(QStringLiteral("late"));
+    ASSERT_TRUE(p);
+    EXPECT_TRUE(mentions(p->problems(), QStringLiteral("Profile late has no file")));
+    EXPECT_EQ(p->settings().window.padding, 4);
+    int changes = 0;
+    QObject::connect(p.get(), &SettingsStore::changed, p.get(), [&] {
+        ++changes;
+    });
+    // The profiles directory and the file appear.
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("profiles/late.json"), R"({"Window": {"padding": 16}})");
+    ASSERT_TRUE(waitUntil([&] {
+        return p->settings().window.padding == 16;
+    }));
+    EXPECT_TRUE(p->problems().isEmpty()) << p->problems().join(QLatin1Char('\n')).toStdString();
+    EXPECT_GE(changes, 1);
+    // The base changes a key that the profile leaves alone.
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": 4, "blur": true}})");
+    ASSERT_TRUE(waitUntil([&] {
+        return p->settings().window.blur;
+    }));
+    EXPECT_EQ(p->settings().window.padding, 16);
+    // A file that does not parse keeps the last good values.
+    write(QStringLiteral("profiles/late.json"), R"({"Window": {"padding": 18)");
+    ASSERT_TRUE(waitUntil([&] {
+        return mentions(p->problems(), QStringLiteral("Keeping the last settings of profile late"));
+    }));
+    EXPECT_EQ(p->settings().window.padding, 16);
+    // So does the empty file of an editor that saves in place.
+    write(QStringLiteral("profiles/late.json"), "");
+    p->reload();
+    EXPECT_EQ(p->settings().window.padding, 16);
+    write(QStringLiteral("profiles/late.json"), R"({"Window": {"padding": 18}})");
+    ASSERT_TRUE(waitUntil([&] {
+        return p->settings().window.padding == 18;
+    }));
+    // A reload of the base reads the profiles too.
+    write(QStringLiteral("profiles/late.json"), R"({"Window": {"padding": 19}})");
+    base.reload();
+    EXPECT_EQ(p->settings().window.padding, 19);
+}
+
+// A write goes to the file that gives the key for the window: the profile
+// file when it sets the key, else the config file.
+TEST_F(ConfigTest, AProfileWritesToTheFileThatGivesTheKey)
+{
+    const QString path = write(QStringLiteral("config.json"), R"({"Window": {"padding": 4}})");
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    const QString file = write(QStringLiteral("profiles/w.json"), R"({"Colors": {"theme": "nord"}})");
+    SettingsStore base(path);
+    const auto w = base.profileStore(QStringLiteral("w"));
+    ASSERT_TRUE(w);
+    EXPECT_EQ(w->writePath(QStringLiteral("Colors"), QStringLiteral("theme")), file);
+    EXPECT_EQ(w->writePath(QStringLiteral("Window"), QStringLiteral("padding")), path);
+    EXPECT_EQ(w->writePath(QStringLiteral("Control"), QStringLiteral("enabled")), path);
+    EXPECT_EQ(base.writePath(QStringLiteral("Colors"), QStringLiteral("theme")), path);
+    ASSERT_TRUE(w->write(QStringLiteral("Colors"), QStringLiteral("theme"), QStringLiteral("dracula")));
+    ASSERT_TRUE(w->write(QStringLiteral("Window"), QStringLiteral("padding"), 9));
+    const QJsonObject profile = QJsonDocument::fromJson(read(file)).object();
+    const QJsonObject config = QJsonDocument::fromJson(read(path)).object();
+    EXPECT_EQ(profile.value(QStringLiteral("Colors")).toObject().value(QStringLiteral("theme")).toString(),
+              QStringLiteral("dracula"));
+    EXPECT_FALSE(profile.contains(QStringLiteral("Window")));
+    EXPECT_EQ(config.value(QStringLiteral("Window")).toObject().value(QStringLiteral("padding")).toInt(), 9);
+    EXPECT_FALSE(config.contains(QStringLiteral("Colors")));
+    EXPECT_EQ(w->settings().window.padding, 9);
+    EXPECT_EQ(base.settings().window.padding, 9);
+    EXPECT_EQ(w->persisted(QStringLiteral("Colors"), QStringLiteral("theme")).toString(), QStringLiteral("dracula"));
+    EXPECT_EQ(w->persisted(QStringLiteral("Window"), QStringLiteral("padding")).toInt(), 9);
+    EXPECT_TRUE(base.persisted(QStringLiteral("Colors"), QStringLiteral("theme")).toString().isEmpty());
+    // The value goes through the validator of the key, as in the config file.
+    write(QStringLiteral("profiles/w.json"), R"({"Colors": {"theme": "dracula", "minimumContrast": 2}})");
+    w->reload();
+    ASSERT_TRUE(w->write(QStringLiteral("Colors"), QStringLiteral("minimumContrast"), 500.0));
+    EXPECT_EQ(QJsonDocument::fromJson(read(file))
+                  .object()
+                  .value(QStringLiteral("Colors"))
+                  .toObject()
+                  .value(QStringLiteral("minimumContrast"))
+                  .toDouble(),
+              21.0);
+    // A profile file that does not parse takes no write.
+    write(QStringLiteral("profiles/w.json"), R"({"Colors": )");
+    EXPECT_FALSE(w->write(QStringLiteral("Colors"), QStringLiteral("theme"), QStringLiteral("nord")));
+    EXPECT_EQ(read(file), QByteArray(R"({"Colors": )"));
+}
+
+// Open Profile File makes the file of a profile that has none.
+TEST_F(ConfigTest, OpenProfileFileMakesAPrivateFile)
+{
+    const OpenUmask umask;
+    const QString path = write(QStringLiteral("config.json"), "{}");
+    SettingsStore base(path);
+    EXPECT_FALSE(base.ensureProfileFile());
+    const auto p = base.profileStore(QStringLiteral("new"));
+    ASSERT_TRUE(p);
+    ASSERT_TRUE(p->ensureProfileFile());
+    const QString file = base.profilePath(QStringLiteral("new"));
+    EXPECT_EQ(file, m_home.path() + QStringLiteral("/profiles/new.json"));
+    QFileInfo info(file);
+    ASSERT_TRUE(info.isFile());
+    EXPECT_EQ(info.permissions() & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+    EXPECT_EQ(QJsonDocument::fromJson(read(file)).object(), QJsonObject());
+}
+
+// The profile names, and the message of a launch with a profile that has
+// no file.
+TEST_F(ConfigTest, ListsTheProfilesAndRefusesAMissingOne)
+{
+    const QString path = write(QStringLiteral("config.json"), "{}");
+    SettingsStore base(path);
+    EXPECT_TRUE(base.profileNames().isEmpty());
+    EXPECT_EQ(base.profileLaunchProblem(QStringLiteral("x")),
+              QStringLiteral("no profile x: %1 holds no profiles").arg(base.profilesDirectory()));
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("profiles/work.json"), "{}");
+    write(QStringLiteral("profiles/dark.json"), "{}");
+    write(QStringLiteral("profiles/bad name.json"), "{}");
+    write(QStringLiteral("profiles/notes.txt"), "");
+    // The suffix is .json in lowercase, as the path of a profile has it.
+    write(QStringLiteral("profiles/Upper.JSON"), "{}");
+    ASSERT_TRUE(QFile::link(m_home.path() + QStringLiteral("/profiles/work.json"),
+                            m_home.path() + QStringLiteral("/profiles/linked.json")));
+    EXPECT_EQ(base.profileNames(),
+              (QStringList{QStringLiteral("dark"), QStringLiteral("linked"), QStringLiteral("work")}));
+    EXPECT_TRUE(base.profileLaunchProblem(QStringLiteral("work")).isEmpty());
+    EXPECT_TRUE(base.profileLaunchProblem(QStringLiteral("linked")).isEmpty());
+    EXPECT_EQ(base.profileLaunchProblem(QStringLiteral("x")),
+              QStringLiteral("no profile x. The profiles are: dark, linked, work"));
+    EXPECT_FALSE(base.profileLaunchProblem(QStringLiteral("../config")).isEmpty());
+    // No store for a name that is not valid, so no path outside profiles/.
+    EXPECT_FALSE(base.profileStore(QStringLiteral("../config")));
+    EXPECT_FALSE(base.profileStore(QStringLiteral("Upper.JSON")));
+}
+
+// A fix in the config file that changes no setting still takes its problem
+// away from the profiles.
+TEST_F(ConfigTest, AProfileDropsAProblemOfTheBaseThatIsGone)
+{
+    const QString path = write(QStringLiteral("config.json"), R"({"Window": {"padding": "wide"}})");
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("profiles/p.json"), R"({"Colors": {"theme": "nord"}})");
+    SettingsStore base(path);
+    const auto p = base.profileStore(QStringLiteral("p"));
+    ASSERT_TRUE(p);
+    EXPECT_TRUE(mentions(base.problems(), QStringLiteral("padding")));
+    EXPECT_FALSE(mentions(p->problems(), QStringLiteral("padding")));
+    // The default value: the settings of the base do not change.
+    write(QStringLiteral("config.json"),
+          QStringLiteral(R"({"Window": {"padding": %1}})").arg(WindowSettings{}.padding).toUtf8());
+    base.reload();
+    EXPECT_FALSE(mentions(base.problems(), QStringLiteral("padding")));
+    EXPECT_FALSE(mentions(p->problems(), QStringLiteral("padding")))
+        << p->problems().join(QLatin1Char('\n')).toStdString();
+}
+
+// Window.profile and QuickTerminal.profile take a profile name.
+TEST_F(ConfigTest, ReadsTheProfilesOfNewWindowsAndTheQuickTerminal)
+{
+    SettingsStore store(write(QStringLiteral("config.json"),
+                              R"({"Window": {"profile": "work"}, "QuickTerminal": {"profile": "drop-down"}})"));
+    EXPECT_EQ(store.settings().window.profile, QStringLiteral("work"));
+    EXPECT_EQ(store.settings().quickTerminal.profile, QStringLiteral("drop-down"));
+    SettingsStore bad(write(QStringLiteral("bad.json"), R"({"Window": {"profile": "a/b"}})"));
+    EXPECT_TRUE(bad.settings().window.profile.isEmpty());
+    EXPECT_TRUE(mentions(bad.problems(), QStringLiteral("Window.profile")))
+        << bad.problems().join(QLatin1Char('\n')).toStdString();
+}
