@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -23,6 +24,58 @@ namespace AfterglowRender {
 
 namespace {
 const QVersionNumber VulkanApi(1, 2);
+
+void combine(std::size_t& seed, std::size_t value) noexcept
+{
+    seed ^= value + 0x9E3779B97F4A7C15ull + (seed << 6) + (seed >> 2);
+}
+
+void combineStyle(std::size_t& seed, const FontStyleSpec& style) noexcept
+{
+    combine(seed, std::hash<std::string>{}(style.family));
+    combine(seed, std::hash<float>{}(style.weight));
+    combine(seed, std::hash<float>{}(style.width));
+    combine(seed, std::hash<float>{}(style.slant));
+}
+
+/// The size that a font set is made at: a hundredth of a point apart.
+float roundedPoints(float points)
+{
+    return float(std::lround(std::clamp(points, FontSpec::MinPoints, FontSpec::MaxPoints) * 100.0f)) / 100.0f;
+}
+} // namespace
+
+std::size_t fontSpecHash(const FontSpec& spec) noexcept
+{
+    std::size_t seed = std::hash<float>{}(spec.sizePoints);
+    combineStyle(seed, spec.regular);
+    combineStyle(seed, spec.bold);
+    combineStyle(seed, spec.italic);
+    combineStyle(seed, spec.boldItalic);
+    for (const std::string& feature : spec.features)
+        combine(seed, std::hash<std::string>{}(feature));
+    combine(seed, spec.features.size());
+    for (const std::string& family : spec.fallbackFamilies)
+        combine(seed, std::hash<std::string>{}(family));
+    combine(seed, spec.fallbackFamilies.size());
+    for (const SymbolMapEntry& entry : spec.symbolMap) {
+        combine(seed, entry.first);
+        combine(seed, entry.last);
+        combine(seed, std::hash<std::string>{}(entry.family));
+    }
+    combine(seed, spec.symbolMap.size());
+    combine(seed, std::size_t(spec.hinting));
+    combine(seed, std::size_t(spec.antialiasing));
+    combine(seed, std::hash<float>{}(spec.cellWidthScale));
+    combine(seed, std::hash<float>{}(spec.cellHeightScale));
+    return seed;
+}
+
+std::size_t GpuDevice::FontKeyHash::operator()(const FontKey& key) const noexcept
+{
+    std::size_t seed = fontSpecHash(key.spec);
+    combine(seed, std::size_t(key.dpr));
+    return seed;
 }
 
 FontResources::FontResources() = default;
@@ -43,6 +96,10 @@ GpuDevice::GpuDevice(const FontSpec& fontSpec, QObject* parent)
     : QObject(parent)
     , m_fontSpec(fontSpec)
 {
+    m_fontPrune.setSingleShot(true);
+    connect(&m_fontPrune, &QTimer::timeout, this, [this] {
+        pruneFonts();
+    });
     m_vulkan.setApiVersion(VulkanApi);
     // QRhi can select Wayland surface color spaces that require instance
     // extensions. QVulkanInstance filters out extensions the loader lacks.
@@ -261,16 +318,7 @@ QRhiTexture* GpuDevice::imageTexture(const AfterglowVt::FramePtr& frame, QRhiRes
 
 void GpuDevice::pruneUnused()
 {
-    // Font sets for a pixel ratio no window uses any more (a window moved to
-    // another screen, a scale that changed).
-    const auto now = std::chrono::steady_clock::now();
-    for (auto it = m_fonts.begin(); it != m_fonts.end();) {
-        if (now - it->second->lastUsed > FontResourcesUnusedFor) {
-            it = m_fonts.erase(it);
-        } else {
-            ++it;
-        }
-    }
+    pruneFonts();
     // QRhi defers the native release until in-flight frames are done with it.
     for (auto it = m_imageTextures.begin(); it != m_imageTextures.end();) {
         if (it->second.frame.expired()) {
@@ -281,22 +329,84 @@ void GpuDevice::pruneUnused()
     }
 }
 
-FontResources& GpuDevice::fontResources(double devicePixelRatio, float sizePoints)
+FontResources& GpuDevice::fontResources(double devicePixelRatio, const FontSpec& spec)
 {
-    FontSpec spec = m_fontSpec;
-    if (sizePoints > 0)
-        spec.sizePoints = std::clamp(sizePoints, FontSpec::MinPoints, FontSpec::MaxPoints);
-    const std::pair<int, int> key{int(std::lround(devicePixelRatio * 100.0)),
-                                  int(std::lround(spec.sizePoints * 100.0f))};
-    auto& slot = m_fonts[key];
-    if (!slot) {
+    FontKey key{int(std::lround(devicePixelRatio * 100.0)), spec};
+    key.spec.sizePoints = roundedPoints(spec.sizePoints);
+    // Gamma is read per frame (the grid's uniforms): it makes no set.
+    key.spec.gamma = 1.0f;
+    auto found = m_fonts.find(key);
+    if (found == m_fonts.end()) {
         // Stored only once the fonts loaded: a throw leaves no half-made entry.
         auto made = std::make_unique<FontResources>();
-        made->fonts = std::make_unique<FontSet>(spec, devicePixelRatio);
-        slot = std::move(made);
+        made->fonts = std::make_unique<FontSet>(key.spec, devicePixelRatio);
+        made->lastUsed = std::chrono::steady_clock::now();
+        found = m_fonts.emplace(std::move(key), std::move(made)).first;
+        // A set that nobody holds goes after its time, also unasked.
+        schedulePrune();
     }
-    slot->lastUsed = std::chrono::steady_clock::now();
-    return *slot;
+    found->second->lastUsed = std::chrono::steady_clock::now();
+    return *found->second;
+}
+
+void GpuDevice::holdFonts(FontResources& res) noexcept
+{
+    ++res.holders;
+}
+
+void GpuDevice::releaseFonts(FontResources& res)
+{
+    res.lastUsed = std::chrono::steady_clock::now();
+    if (--res.holders <= 0) {
+        res.holders = 0;
+        schedulePrune();
+    }
+}
+
+void GpuDevice::setFontsUnusedFor(std::chrono::milliseconds unusedFor)
+{
+    m_fontsUnusedFor = unusedFor;
+    schedulePrune();
+}
+
+void GpuDevice::schedulePrune()
+{
+    // The first set to go decides when the timer fires; pruneFonts() sets it
+    // again for the next.
+    const auto now = std::chrono::steady_clock::now();
+    std::optional<std::chrono::steady_clock::time_point> next;
+    for (const auto& [key, res] : m_fonts) {
+        if (res->holders > 0)
+            continue;
+        const auto due = res->lastUsed + m_fontsUnusedFor;
+        if (!next || due < *next)
+            next = due;
+    }
+    if (!next) {
+        m_fontPrune.stop();
+        return;
+    }
+    const auto wait = std::chrono::ceil<std::chrono::milliseconds>(
+        std::max(*next - now, std::chrono::steady_clock::duration::zero()));
+    // A little later than the time, so that the set is past it.
+    m_fontPrune.start(wait + std::chrono::milliseconds(10));
+}
+
+void GpuDevice::pruneFonts(std::chrono::steady_clock::time_point now)
+{
+    // Sets that no window draws with any more: a window that closed, moved
+    // to another screen or took another font.
+    bool freed = false;
+    for (auto it = m_fonts.begin(); it != m_fonts.end();) {
+        if (it->second->holders <= 0 && now - it->second->lastUsed >= m_fontsUnusedFor) {
+            it = m_fonts.erase(it);
+            freed = true;
+        } else {
+            ++it;
+        }
+    }
+    if (freed || !m_fontPrune.isActive())
+        schedulePrune();
 }
 
 void GpuDevice::prepareAtlases(FontResources& res, QRhiResourceUpdateBatch* updates)
@@ -346,22 +456,16 @@ void GpuDevice::prepareAtlases(FontResources& res, QRhiResourceUpdateBatch* upda
 
 void GpuDevice::setFontSpec(const FontSpec& spec)
 {
+    const bool gammaSame = spec.gamma == m_fontSpec.gamma || (std::isnan(spec.gamma) && std::isnan(m_fontSpec.gamma));
     FontSpec sameGamma = spec;
     sameGamma.gamma = m_fontSpec.gamma;
-    const bool gammaSame = spec.gamma == m_fontSpec.gamma || (std::isnan(spec.gamma) && std::isnan(m_fontSpec.gamma));
-    if (sameGamma == m_fontSpec) {
-        if (gammaSame)
-            return;
-        // Gamma is read per frame (the grid's uniforms): nothing to rebuild.
-        m_fontSpec = spec;
-        Q_EMIT fontsChanged();
+    if (sameGamma == m_fontSpec && gammaSame)
         return;
-    }
+    // The sets of the old font stay while windows draw with them: QRhi
+    // defers the release of their textures until in-flight frames are done.
+    if (sameGamma != m_fontSpec)
+        ++m_fontSerial;
     m_fontSpec = spec;
-    // Textures may still be referenced by in-flight frames; QRhi defers the
-    // actual release until the GPU is done with them.
-    m_fonts.clear();
-    ++m_fontEpoch;
     Q_EMIT fontsChanged();
 }
 
