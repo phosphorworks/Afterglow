@@ -163,12 +163,12 @@ float clampedPoints(double points)
 
 float TerminalWindow::fontPoints() const
 {
-    return m_renderer->fontPoints() > 0 ? m_renderer->fontPoints() : m_device.fontSpec().sizePoints;
+    return m_fontPoints > 0 ? m_fontPoints : m_device.fontSpec().sizePoints;
 }
 
 bool TerminalWindow::hasOwnFontSize() const
 {
-    return m_renderer->fontPoints() > 0;
+    return m_fontPoints > 0;
 }
 
 float TerminalWindow::profileFontPoints() const
@@ -182,41 +182,59 @@ float TerminalWindow::profileFontPoints() const
     return size != m_baseSettings.settings().font.sizePoints ? clampedPoints(size) : 0.0F;
 }
 
-void TerminalWindow::followProfileFontSize()
+const AfterglowRender::FontSpec& TerminalWindow::fontSpec() const
+{
+    return m_renderer->fontSpec();
+}
+
+AfterglowRender::FontResources& TerminalWindow::fontResources()
+{
+    return m_renderer->fonts();
+}
+
+void TerminalWindow::applyFont()
+{
+    // The font of the window's profile, at the window's size. Windows whose
+    // fonts are the same share one font set on the device.
+    AfterglowRender::FontSpec spec = settings().font;
+    spec.sizePoints = fontPoints();
+    // The renderer always has the window's spec, so that a change of the
+    // size of all windows (the device's) is a change here too.
+    if (spec == m_renderer->fontSpec())
+        return;
+    m_renderer->setFontSpec(spec);
+    // The renderer asks the device for this font, and the next layout gives
+    // the panes their new cells (layoutStale()).
+    scheduleRender();
+}
+
+void TerminalWindow::followProfileFont()
 {
     // A size that the user chose for the window stays until a reset.
-    if (m_userFontSize)
-        return;
-    const float size = profileFontPoints();
-    if (size == m_renderer->fontPoints())
-        return;
-    m_renderer->setFontPoints(size);
-    scheduleRender();
+    if (!m_userFontSize)
+        m_fontPoints = profileFontPoints();
+    applyFont();
 }
 
 void TerminalWindow::setFontSize(double points, bool relative)
 {
-    const float size = clampedPoints(relative ? double(fontPoints()) + points : points);
+    m_fontPoints = clampedPoints(relative ? double(fontPoints()) + points : points);
     m_userFontSize = true;
-    if (hasOwnFontSize() && size == m_renderer->fontPoints())
-        return;
-    // The renderer asks the device for fonts of this size, and the next
-    // layout gives the panes their new cells (layoutStale()).
-    m_renderer->setFontPoints(size);
-    scheduleRender();
+    applyFont();
 }
 
 void TerminalWindow::resetFontSize()
 {
     // The size of the window's profile, else the size of all windows.
     m_userFontSize = false;
-    followProfileFontSize();
+    followProfileFont();
 }
 
 void TerminalWindow::setFontSizeOfAll(double points, bool relative)
 {
     // A window with a size of its own, from the user or from its profile,
     // changes from that size. With a size of all, each window takes it.
+    // Each window keeps the family of its profile.
     for (TerminalWindow* window : windows()) {
         if (!window->hasOwnFontSize())
             continue;
@@ -241,7 +259,8 @@ void TerminalWindow::setFontSizeOfAll(double points, bool relative)
 
 void TerminalWindow::resetFontSizeOfAll()
 {
-    // Each window takes the size of its profile, the others Font.size.
+    // Each window takes the font of its profile, the others the Font of the
+    // config file.
     for (TerminalWindow* window : windows())
         window->resetFontSize();
     m_device.setFontSpec(m_baseSettings.settings().font);

@@ -38,6 +38,8 @@
 #include "config/ModifierRemap.h"
 #include "config/Settings.h"
 #include <QSaveFile>
+#include <AfterglowRender/FontSet.h>
+#include <AfterglowRender/GpuDevice.h>
 #include <AfterglowRender/Snapshot.h>
 #include <QApplication>
 #include <QCloseEvent>
@@ -26171,6 +26173,153 @@ TEST_F(NativeWindow, ProfileWindowsOfOneProcessShowTheSettingsOfTheirProfiles)
     const std::optional<PaneInfo> info = control.paneInfo(play->focusedPane()->id());
     ASSERT_TRUE(info);
     EXPECT_EQ(info->profile, QStringLiteral("play"));
+}
+
+// Two windows of one process at the same size draw with the font families
+// of their profiles, each from a font set of its own on the device. Windows
+// with the same font share a set, and the font actions of all windows keep
+// each window's family. A set that no window draws with goes 30 s after its
+// last use, also when no window draws a frame.
+TEST_F(NativeWindow, ProfileWindowsDrawWithTheFontFamiliesOfTheirProfiles)
+{
+    // The config file names a family of its own, whatever the desktop's
+    // fixed-width font is: the sets are told apart by the spec.
+    startWithProfiles(R"({"Colors": {"foreground": "#a0b0c0"}, "Font": {"family": "monospace"}})");
+    if (HasFatalFailure())
+        return;
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/dejavu.json")),
+                           R"({"Font": {"family": "DejaVu Sans Mono", "sizeStep": 3}})"));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/liberation.json")),
+                           R"({"Font": {"family": "Liberation Mono", "features": ["-liga"]}})"));
+    QPointer<TerminalWindow> dejavu = openWith(QStringLiteral("dejavu"));
+    QPointer<TerminalWindow> liberation = openWith(QStringLiteral("liberation"));
+    ASSERT_TRUE(dejavu && liberation);
+    ASSERT_TRUE(waitFor([&] {
+        return dejavu->submittedFrames() > 0 && liberation->submittedFrames() > 0;
+    }));
+    const auto regularPath = [](TerminalWindow* w) {
+        const AfterglowRender::FontSet& fonts = *w->fontResources().fonts;
+        return QString::fromStdString(fonts.face(fonts.primary(AfterglowRender::StyleSlot::Regular)).path);
+    };
+    if (!regularPath(dejavu).contains(QLatin1String("DejaVuSansMono"))
+        || !regularPath(liberation).contains(QLatin1String("LiberationMono")))
+        GTEST_SKIP() << "needs DejaVu Sans Mono and Liberation Mono: " << regularPath(dejavu).toStdString() << ", "
+                     << regularPath(liberation).toStdString();
+
+    // The same size, from the config file, and the families of the profiles.
+    const float start = window->fontPoints();
+    EXPECT_FALSE(dejavu->hasOwnFontSize());
+    EXPECT_FLOAT_EQ(dejavu->fontPoints(), start);
+    EXPECT_FLOAT_EQ(liberation->fontPoints(), start);
+    EXPECT_EQ(dejavu->fontSpec().regular.family, std::string("DejaVu Sans Mono"));
+    EXPECT_EQ(dejavu->fontSpec().bold.family, std::string("DejaVu Sans Mono"));
+    EXPECT_EQ(liberation->fontSpec().regular.family, std::string("Liberation Mono"));
+    EXPECT_EQ(liberation->fontSpec().features, std::vector<std::string>{"-liga"});
+    EXPECT_NE(window->fontSpec().regular.family, std::string("DejaVu Sans Mono"));
+    EXPECT_NE(dejavu->fontResources().fonts->identity(), liberation->fontResources().fonts->identity());
+    EXPECT_NE(dejavu->fontResources().fonts->identity(), window->fontResources().fonts->identity());
+
+    // A second window of the profile shares its set.
+    QPointer<TerminalWindow> dejavu2 = openWith(QStringLiteral("dejavu"));
+    ASSERT_TRUE(dejavu2);
+    ASSERT_TRUE(waitFor([&] {
+        return dejavu2->submittedFrames() > 0;
+    }));
+    EXPECT_EQ(&dejavu2->fontResources(), &dejavu->fontResources());
+
+    // The font actions of all windows change the size and keep the family.
+    // They take the step of the config file, also from a window whose
+    // profile has a step of its own.
+    const float step = float(Settings{}.fontSizeStep);
+    ASSERT_NE(step, 3.0F);
+    const QList<TerminalWindow*> all{window, dejavu.data(), dejavu2.data(), liberation.data()};
+    QList<int> cols, frames;
+    for (TerminalWindow* w : all) {
+        cols << w->focusedPane()->cols();
+        frames << int(w->submittedFrames());
+    }
+    ASSERT_TRUE(dejavu->runAction(dejavu->focusedPane(), Action::FontBiggerAll));
+    // Each window draws its new cells by itself, also the base window,
+    // which follows the size of all windows.
+    EXPECT_TRUE(waitFor([&] {
+        for (qsizetype i = 0; i < all.size(); ++i) {
+            if (int(all[i]->submittedFrames()) <= frames[i] || all[i]->focusedPane()->cols() >= cols[i])
+                return false;
+        }
+        return true;
+    }));
+    EXPECT_FLOAT_EQ(dejavu->fontPoints(), start + step);
+    EXPECT_FLOAT_EQ(liberation->fontPoints(), start + step);
+    EXPECT_EQ(dejavu->fontSpec().regular.family, std::string("DejaVu Sans Mono"));
+    EXPECT_EQ(liberation->fontSpec().regular.family, std::string("Liberation Mono"));
+    ASSERT_EQ(application->control().setFontSize(liberation->focusedPane()->id(), QStringLiteral("14"), true),
+              QString());
+    EXPECT_FLOAT_EQ(dejavu->fontPoints(), 14.0F);
+    EXPECT_EQ(dejavu->fontSpec().regular.family, std::string("DejaVu Sans Mono"));
+    ASSERT_TRUE(liberation->runAction(liberation->focusedPane(), Action::FontResetAll));
+    EXPECT_FLOAT_EQ(dejavu->fontPoints(), start);
+    EXPECT_FLOAT_EQ(liberation->fontPoints(), start);
+    EXPECT_EQ(liberation->fontSpec().regular.family, std::string("Liberation Mono"));
+    for (TerminalWindow* w : {window, dejavu.data(), dejavu2.data(), liberation.data()})
+        ASSERT_TRUE(nextFrame(w));
+
+    // A change of the profile's family reaches its windows.
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/liberation.json")),
+                           R"({"Font": {"family": "DejaVu Sans Mono"}})"));
+    EXPECT_TRUE(waitFor([&] {
+        return liberation->fontSpec().regular.family == "DejaVu Sans Mono";
+    }));
+    ASSERT_TRUE(nextFrame(liberation));
+    EXPECT_EQ(&liberation->fontResources(), &dejavu->fontResources());
+
+    // Only the sets that windows draw with stay: the base font and DejaVu.
+    AfterglowRender::GpuDevice& device = window->device();
+    const auto later = [](std::chrono::milliseconds after) {
+        return std::chrono::steady_clock::now() + after;
+    };
+    device.pruneFonts(later(AfterglowRender::GpuDevice::FontResourcesUnusedFor + std::chrono::seconds(1)));
+    EXPECT_EQ(device.fontSetCount(), 2U);
+
+    // The DejaVu windows close: its set stays for 30 s, then goes.
+    for (QPointer<TerminalWindow>* w : {&dejavu, &dejavu2, &liberation})
+        destroyWindow(*w);
+    ASSERT_TRUE(nextFrame(window));
+    EXPECT_EQ(device.fontSetCount(), 2U);
+    device.pruneFonts(later(AfterglowRender::GpuDevice::FontResourcesUnusedFor - std::chrono::seconds(1)));
+    EXPECT_EQ(device.fontSetCount(), 2U);
+    device.pruneFonts(later(AfterglowRender::GpuDevice::FontResourcesUnusedFor + std::chrono::seconds(1)));
+    EXPECT_EQ(device.fontSetCount(), 1U);
+
+    // The device frees a set without a frame: its own timer, here at 1.5 s.
+    const auto restore = qScopeGuard([&device] {
+        device.setFontsUnusedFor(AfterglowRender::GpuDevice::FontResourcesUnusedFor);
+    });
+    QPointer<TerminalWindow> again = openWith(QStringLiteral("dejavu"));
+    ASSERT_TRUE(again);
+    ASSERT_TRUE(waitFor([&] {
+        return again->submittedFrames() > 0;
+    }));
+    EXPECT_EQ(device.fontSetCount(), 2U);
+    device.setFontsUnusedFor(std::chrono::milliseconds(1500));
+    // A held set stays past its time.
+    QTest::qWait(2000);
+    EXPECT_EQ(device.fontSetCount(), 2U);
+    destroyWindow(again);
+    // The base window draws what the close changes (its activation) first:
+    // until it draws no frame for 200 ms, within the 1.5 s of the set.
+    // After that only the timer can free the set: no window draws a frame.
+    auto shown = window->submittedFrames();
+    for (int i = 0; i < 6; ++i) {
+        QTest::qWait(200);
+        if (window->submittedFrames() == shown)
+            break;
+        shown = window->submittedFrames();
+    }
+    ASSERT_EQ(device.fontSetCount(), 2U);
+    EXPECT_TRUE(waitFor([&] {
+        return device.fontSetCount() == 1U;
+    }));
+    EXPECT_EQ(window->submittedFrames(), shown);
 }
 
 // AFTERGLOW_PROFILE names the profile of the window of a new pane.

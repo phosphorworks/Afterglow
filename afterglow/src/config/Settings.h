@@ -661,8 +661,8 @@ public:
     static const QStringList& windowScopeKeys();
     static const QStringList& appScopeKeys();
     /// The keys of the window scope that a profile cannot set in this
-    /// version: the Font keys other than size, and Scripts.packages and
-    /// Scripts.config. A profile that sets one gets a problem entry.
+    /// version: Scripts.packages and Scripts.config. A profile that sets
+    /// one gets a problem entry.
     static const QStringList& laterProfileKeys();
     /// Whether a profile can set the key now: a key of the window scope
     /// that is not in laterProfileKeys().

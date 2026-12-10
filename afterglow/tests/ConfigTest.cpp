@@ -4800,7 +4800,8 @@ TEST(Profiles, EachKeyIsInExactlyOneScope)
         EXPECT_FALSE(SettingsStore::profileCanSet(entry.left(dot), entry.mid(dot + 1)));
     }
     EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Font"), QStringLiteral("size")));
-    EXPECT_FALSE(SettingsStore::profileCanSet(QStringLiteral("Font"), QStringLiteral("family")));
+    EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Font"), QStringLiteral("family")));
+    EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Font"), QStringLiteral("symbolMap")));
     EXPECT_FALSE(SettingsStore::profileCanSet(QStringLiteral("Window"), QStringLiteral("profile")));
     EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Window"), QStringLiteral("padding")));
 }
@@ -4868,14 +4869,17 @@ TEST_F(ConfigTest, AProfileIgnoresAppWideAndLaterKeys)
     for (const char* text : {"Profile p sets Control.enabled, which has one value for all windows",
                              "Profile p sets Scripts.cpuBudget, which has one value for all windows",
                              "Profile p sets Window.profile, which has one value for all windows",
-                             "Profile p sets Font.family, which a profile cannot set in this version of Afterglow",
                              "Profile p sets Scripts.config, which a profile cannot set in this version of Afterglow",
                              "Profile p: unknown setting Window.nosuch", "Profile p: unknown setting group Nosuch"})
         EXPECT_TRUE(mentions(problems, QLatin1String(text))) << text << '\n'
                                                              << problems.join(QLatin1Char('\n')).toStdString();
     EXPECT_TRUE(p->settings().control.enabled);
-    EXPECT_EQ(p->settings().font.regular.family, std::string("Base Mono"));
+    // The Font keys are the window's.
+    EXPECT_FALSE(mentions(problems, QStringLiteral("Font.")));
+    EXPECT_EQ(p->settings().font.regular.family, std::string("Other Mono"));
+    EXPECT_EQ(p->settings().font.bold.family, std::string("Other Mono"));
     EXPECT_EQ(p->settings().font.sizePoints, 14.0F);
+    EXPECT_EQ(base.settings().font.regular.family, std::string("Base Mono"));
     EXPECT_EQ(p->settings().scriptCpuBudget, base.settings().scriptCpuBudget);
     // The base reports none of them.
     EXPECT_FALSE(mentions(base.problems(), QStringLiteral("Profile")));

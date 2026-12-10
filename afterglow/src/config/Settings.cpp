@@ -3275,17 +3275,8 @@ const QStringList& SettingsStore::appScopeKeys()
 
 const QStringList& SettingsStore::laterProfileKeys()
 {
-    // A font family for each window needs a font set of its own on the GPU
-    // device, and packages need an instance for each config.
-    static const QStringList Keys = [] {
-        QStringList keys;
-        for (const PhosphorConfig::KeyDef& key : buildSchema().groups.value(Font)) {
-            if (key.key != QLatin1String("size"))
-                keys << Font + QLatin1Char('.') + key.key;
-        }
-        keys << QStringLiteral("Scripts.config") << QStringLiteral("Scripts.packages");
-        return keys;
-    }();
+    // Packages need an instance for each config.
+    static const QStringList Keys{QStringLiteral("Scripts.config"), QStringLiteral("Scripts.packages")};
     return Keys;
 }
 

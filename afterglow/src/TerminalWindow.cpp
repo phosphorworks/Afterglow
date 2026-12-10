@@ -320,8 +320,8 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     m_renderer = std::make_unique<AfterglowRender::WindowRenderer>(device, this);
     // No pointer over the window until it moves there (the shader contract's "outside").
     m_renderer->setMousePosition(QPointF(-1, -1));
-    // The Font.size of the profile, before the first size is measured.
-    followProfileFontSize();
+    // The Font of the profile, before the first size is measured.
+    followProfileFont();
 
     const WindowSettings& ws = settings().window;
     // The rows asked for, below the tab bar of the tabs that the window
@@ -629,12 +629,14 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         }
     });
 
-    connect(&m_device, &AfterglowRender::GpuDevice::fontsChanged, this, &TerminalWindow::scheduleRender);
+    // The font of all windows: its size, for a window that follows it, and
+    // its gamma.
+    connect(&m_device, &AfterglowRender::GpuDevice::fontsChanged, this, &TerminalWindow::applyFont);
     connect(m_settings, &SettingsStore::changed, this, &TerminalWindow::applySettings);
     // A new Font.size of the config file can make the profile's own or
     // not, also when the profile's settings stay the same.
     if (m_profileSettings)
-        connect(&m_baseSettings, &SettingsStore::changed, this, &TerminalWindow::followProfileFontSize);
+        connect(&m_baseSettings, &SettingsStore::changed, this, &TerminalWindow::followProfileFont);
     // What the config file could not use: once for the process, not per
     // window. A profile's own problems show once for the profile.
     connect(&m_baseSettings, &SettingsStore::problemsChanged, this, [](const QStringList& problems) {
@@ -3320,8 +3322,7 @@ void TerminalWindow::relayout()
     applyPointerShape();
     m_layoutSize = px;
     m_layoutDpr = dpr;
-    m_layoutFontEpoch = m_device.fontEpoch();
-    m_layoutFontPoints = m_renderer->fontPoints();
+    m_layoutFontSerial = m_renderer->fontSerial();
     // A split, a zoom, a divider or a tab switch: each lays the panes out.
     scheduleSessionLayout();
 }
@@ -3329,7 +3330,7 @@ void TerminalWindow::relayout()
 bool TerminalWindow::layoutStale() const
 {
     return m_layoutSize.isEmpty() || m_renderer->pixelSize() != m_layoutSize || devicePixelRatio() != m_layoutDpr
-        || m_device.fontEpoch() != m_layoutFontEpoch || m_renderer->fontPoints() != m_layoutFontPoints;
+        || m_renderer->fontSerial() != m_layoutFontSerial;
 }
 
 void TerminalWindow::ensureLayout()
@@ -4872,11 +4873,13 @@ bool TerminalWindow::performAction(Action action)
     case Action::FontReset:
         resetFontSize();
         return true;
+    // The step of all windows is that of the config file: a profile's
+    // Font.sizeStep is for its own windows.
     case Action::FontBiggerAll:
-        setFontSizeOfAll(settings().fontSizeStep, true);
+        setFontSizeOfAll(m_baseSettings.settings().fontSizeStep, true);
         return true;
     case Action::FontSmallerAll:
-        setFontSizeOfAll(-settings().fontSizeStep, true);
+        setFontSizeOfAll(-m_baseSettings.settings().fontSizeStep, true);
         return true;
     case Action::FontResetAll:
         resetFontSizeOfAll();
@@ -6560,7 +6563,7 @@ void TerminalWindow::applySettings(const Settings& previous)
 {
     cancelKeyMode();
     const Settings& now = settings();
-    followProfileFontSize();
+    followProfileFont();
     if (now.shaders != previous.shaders || now.shaderParams != previous.shaderParams) {
         applyShaders();
     }
