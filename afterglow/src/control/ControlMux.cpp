@@ -79,6 +79,7 @@ QVariantMap Control::muxSessionMap(const AfterglowMux::SessionInfo& session)
         {QStringLiteral("done"), session.done},
         {QStringLiteral("error"), session.error},
         {QStringLiteral("attention_text"), QString::fromStdString(session.attentionText)},
+        {QStringLiteral("profile"), QString::fromStdString(session.profile)},
     };
 }
 
@@ -123,7 +124,7 @@ void Control::listMuxSessions(MuxReply done)
 }
 
 void Control::newMuxSession(const QString& name, const QString& cwd, const QStringList& command, bool agent,
-                            bool detach, MuxReply done)
+                            bool detach, const std::optional<QString>& profile, MuxReply done)
 {
     if (!name.isEmpty()) {
         if (const QString refused = badSessionName(name); !refused.isEmpty())
@@ -134,9 +135,14 @@ void Control::newMuxSession(const QString& name, const QString& cwd, const QStri
         return done(error, {});
     if (dir.isEmpty())
         dir = QDir::homePath();
-    const Settings& current = m_settings.settings();
-    const LocalDaemon daemon = localDaemon(current);
-    AfterglowMux::SessionOptions options = localSessionOptions(current, dir, command, name);
+    QString profileError;
+    const auto chosen = newSessionProfile(m_settings, profile, &profileError);
+    if (!chosen)
+        return done(profileError, {});
+    // The programs of the session start with the settings of its profile.
+    const Settings current = m_settings.settingsOfProfile(*chosen);
+    const LocalDaemon daemon = localDaemon(m_settings.settings());
+    AfterglowMux::SessionOptions options = localSessionOptions(current, dir, command, name, *chosen);
     options.agent = agent;
     struct Created
     {

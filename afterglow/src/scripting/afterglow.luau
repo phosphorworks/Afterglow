@@ -635,6 +635,7 @@ afterglow = {
             command = list(o.command),
             agent = o.agent,
             detach = o.detach,
+            profile = o.profile,
         }
     end,
     mux_attach = function(name) return { kind = "mux_attach", name = name } end,

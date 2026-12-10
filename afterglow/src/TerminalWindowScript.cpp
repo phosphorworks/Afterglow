@@ -750,19 +750,31 @@ bool TerminalWindow::chooseTheme(Pane* pane)
     return true;
 }
 
+namespace {
+/// The id of the base config in a chooser of the profiles: no profile name.
+const QString NoProfile = QStringLiteral("@none");
+
+/// The items of a chooser of the profiles @p names: the base config first,
+/// then each profile, with "(current)" after @p current.
+QVariantList profileItems(const QStringList& names, const QString& current)
+{
+    QVariantList items{QVariantMap{
+        {QStringLiteral("id"), NoProfile},
+        {QStringLiteral("title"),
+         current.isEmpty() ? TerminalWindow::tr("No profile (current)") : TerminalWindow::tr("No profile")}}};
+    for (const QString& name : names) {
+        items << QVariantMap{
+            {QStringLiteral("id"), name},
+            {QStringLiteral("title"), name == current ? TerminalWindow::tr("%1 (current)").arg(name) : name}};
+    }
+    return items;
+}
+} // namespace
+
 bool TerminalWindow::chooseProfileForNewWindow(Pane* pane)
 {
     const QStringList names = m_baseSettings.profileNames();
     // The base config first: a window of a profile can open one without.
-    // Its id is no profile name.
-    static const QString NoProfile = QStringLiteral("@none");
-    QVariantList items{
-        QVariantMap{{QStringLiteral("id"), NoProfile},
-                    {QStringLiteral("title"), profile().isEmpty() ? tr("No profile (current)") : tr("No profile")}}};
-    for (const QString& name : names) {
-        items << QVariantMap{{QStringLiteral("id"), name},
-                             {QStringLiteral("title"), name == profile() ? tr("%1 (current)").arg(name) : name}};
-    }
     const QPointer<TerminalWindow> self(this);
     const QString error = showScriptDialog(
         QStringLiteral("@profiles"), pane,
@@ -770,7 +782,7 @@ bool TerminalWindow::chooseProfileForNewWindow(Pane* pane)
          {QStringLiteral("title"),
           names.isEmpty() ? tr("New window with profile (no profiles in %1)").arg(m_baseSettings.profilesDirectory())
                           : tr("New window with profile")},
-         {QStringLiteral("items"), items}},
+         {QStringLiteral("items"), profileItems(names, profile())}},
         [self, from = QPointer<Pane>(pane)](const QString& error, const QVariantMap& data) {
             if (!self || !error.isEmpty())
                 return;
@@ -781,6 +793,30 @@ bool TerminalWindow::chooseProfileForNewWindow(Pane* pane)
         });
     if (!error.isEmpty())
         NotificationCenter::instance().showNotice(pane, tr("Could not open a window with a profile"), error);
+    return true;
+}
+
+bool TerminalWindow::chooseProfile(Pane* pane)
+{
+    const QStringList names = m_baseSettings.profileNames();
+    const QPointer<TerminalWindow> self(this);
+    const QString error = showScriptDialog(
+        QStringLiteral("@profiles"), pane,
+        {{QStringLiteral("kind"), QStringLiteral("select")},
+         {QStringLiteral("title"),
+          names.isEmpty() ? tr("Switch profile (no profiles in %1)").arg(m_baseSettings.profilesDirectory())
+                          : tr("Switch profile")},
+         {QStringLiteral("items"), profileItems(names, profile())}},
+        [self](const QString& error, const QVariantMap& data) {
+            if (!self || !error.isEmpty())
+                return;
+            const QString id = data.value(QStringLiteral("id")).toString();
+            // A file that went while the chooser showed gives the base
+            // config until it comes back, as for a window that opens.
+            self->setProfile(id == NoProfile ? QString() : id);
+        });
+    if (!error.isEmpty())
+        NotificationCenter::instance().showNotice(pane, tr("Could not switch the profile"), error);
     return true;
 }
 
@@ -891,8 +927,14 @@ bool TerminalWindow::managePackages(Pane* pane)
                     if (package.permissions.contains(permission))
                         *approved << permission;
             }
-            const auto turn = [self, notice, unwritten, id, approved](bool on) {
-                if (self && !self->m_settings->setPackageEnabled(id, on, on ? approved : std::nullopt))
+            // The question is for the profile of now: a switch of the
+            // profile while it is open writes nothing.
+            const auto turn = [self, notice, unwritten, id, approved, profile = self->profile()](bool on) {
+                if (!self)
+                    return;
+                if (self->profile() != profile)
+                    return notice(tr("The window switched its profile: open Packages… again."));
+                if (!self->m_settings->setPackageEnabled(id, on, on ? approved : std::nullopt))
                     notice(unwritten(on && approved.has_value()));
             };
             if (found->on || package.permissions.isEmpty())
@@ -1081,17 +1123,18 @@ void TerminalWindow::clearScriptPane(const QString& owner, Pane* pane)
     scheduleRender();
 }
 
-void TerminalWindow::clearScriptOwner(const QString& owner)
+void TerminalWindow::clearScriptOwner(const QString& owner, const QString& reason, const QString& message)
 {
-    endScriptKeyMode(owner);
+    // A script that has gone hears nothing of these. One that stops
+    // serving this window hears the reason.
+    endScriptKeyMode(owner, reason);
     applyPaneShaders(m_shaderControls.clearOwner(owner));
-    // The script has gone: it hears nothing of these.
-    endScriptGraphs(QStringLiteral("script_stopped"));
+    endScriptGraphs(reason.isEmpty() ? QStringLiteral("script_stopped") : reason);
     if (m_scriptDialog && m_scriptDialog->owner == owner)
         finishScriptDialog(false, {});
     if (m_scriptMenu && m_scriptMenu->owner == owner)
         m_controller->closeContextMenu();
-    closeOverlays(owner, {}, QStringLiteral("The script stopped"));
+    closeOverlays(owner, {}, message.isEmpty() ? QStringLiteral("The script stopped") : message);
     std::erase_if(m_scriptAppearance, [&](const auto& item) {
         return item.owner == owner;
     });

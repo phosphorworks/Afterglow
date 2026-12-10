@@ -22,7 +22,7 @@ QString expandHome(const QString& path)
 }
 
 QJsonObject sessionLaunch(const Settings& settings, QString directory, const QStringList& command,
-                          const InheritedEnvironment* inherited, const QVariantMap& environment)
+                          const InheritedEnvironment* inherited, const QVariantMap& environment, const QString& profile)
 {
     directory = expandHome(directory);
     if (directory.isEmpty()) {
@@ -33,8 +33,8 @@ QJsonObject sessionLaunch(const Settings& settings, QString directory, const QSt
             directory = expandHome(setting);
     }
     // As TerminalWindow prepares a pane of its session.
-    AfterglowMux::Launch launch =
-        localLaunch(settings, directory.isEmpty() ? QDir::homePath() : directory, command, inherited, environment);
+    AfterglowMux::Launch launch = localLaunch(settings, directory.isEmpty() ? QDir::homePath() : directory, command,
+                                              inherited, environment, profile);
     if (directory.isEmpty())
         launch.workingDirectory.clear();
     return QJsonDocument::fromJson(QByteArray::fromStdString(AfterglowProto::Json::write(AfterglowMux::toJson(launch))))

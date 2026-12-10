@@ -116,6 +116,8 @@ public:
     Q_INVOKABLE void setOpacity(double pane, double opacity);
     /// Ends setOpacity for the window of the pane.
     Q_INVOKABLE void resetOpacity(double pane);
+    /// Gives the window of the pane a profile, "" for the base config.
+    Q_INVOKABLE void setProfile(double pane, const QString& profile);
     Q_INVOKABLE void setUserVar(double pane, const QString& name, const QString& value);
     /// @p signal: a name such as INT or SIGTERM, or a number.
     Q_INVOKABLE void signalProgram(double pane, const QString& signal);

@@ -245,6 +245,10 @@ ScriptHost::Callbacks scriptCallbacks(Control& control)
             const QStringList command = e.value(QStringLiteral("command")).toStringList();
             const bool agent = e.value(QStringLiteral("agent")).toBool();
             const bool detach = e.value(QStringLiteral("detach"), true).toBool();
+            // Absent: the host's choice, Window.profile.
+            const std::optional<QString> profile = e.contains(QStringLiteral("profile"))
+                ? std::optional<QString>(e.value(QStringLiteral("profile")).toString())
+                : std::nullopt;
             const QString newName = e.value(QStringLiteral("new_name")).toString();
             return deferrable(
                 [&](Completion finish) {
@@ -254,7 +258,7 @@ ScriptHost::Callbacks scriptCallbacks(Control& control)
                     if (kind == QLatin1String("mux_sessions")) {
                         control.listMuxSessions(reply);
                     } else if (kind == QLatin1String("mux_new")) {
-                        control.newMuxSession(name, cwd, command, agent, detach, reply);
+                        control.newMuxSession(name, cwd, command, agent, detach, profile, reply);
                     } else if (kind == QLatin1String("mux_attach")) {
                         control.attachMuxSession(name, reply);
                     } else if (kind == QLatin1String("mux_detach")) {
@@ -358,6 +362,9 @@ ScriptHost::Callbacks scriptCallbacks(Control& control)
     c.cleanupPane = [&control](const QString& owner, quint32 pane) {
         control.clearScriptPane(owner, pane);
     };
+    c.cleanupWindow = [&control](const QString& owner, quint32 window) {
+        control.clearScriptWindow(owner, window);
+    };
     c.closeRunWaits = [&control](const QString& owner, const QString& prefix) {
         control.closeRunWaits(owner, prefix);
     };
@@ -443,6 +450,13 @@ void connectScriptEvents(ScriptHost& host, Control& control)
         &control, &Control::muxSessionsChanged, &host,
         [&host](const QVariantList& sessions) {
             host.dispatch(QStringLiteral("on_mux_changed"), 0, {{QStringLiteral("sessions"), sessions}});
+        },
+        Queued);
+    QObject::connect(
+        &control, &Control::windowProfileChanged, &host,
+        [&host](quint32 window, const QString& profile) {
+            host.dispatch(QStringLiteral("on_window_profile_changed"), 0,
+                          {{QStringLiteral("window"), window}, {QStringLiteral("profile"), profile}});
         },
         Queued);
     QObject::connect(

@@ -220,6 +220,9 @@ public:
         /// The link and the fake daemon's end of it, instead of a socket pair.
         int linkFd = -1;
         int daemonFd = -1;
+        /// McpTools::Session::profile and settingsOf.
+        QString profile = {};
+        std::function<Settings(const QString&)> settingsOf = {};
     };
 
     explicit Harness(quint32 startingPane = 0, int eventInterval = 20)
@@ -243,10 +246,11 @@ public:
         m_serverFd = mcp[0];
         m_settings.control.eventInterval = eventInterval;
         m_link = std::make_unique<DaemonLink>(link[0]);
-        m_tools = std::make_unique<McpTools>(*m_link, m_settings,
-                                             McpTools::Session{QStringLiteral("agent"), QStringLiteral("/tmp"),
-                                                               std::nullopt, options.projects, options.connect,
-                                                               startingPane, bool(options.connect)});
+        m_tools =
+            std::make_unique<McpTools>(*m_link, m_settings,
+                                       McpTools::Session{QStringLiteral("agent"), QStringLiteral("/tmp"), std::nullopt,
+                                                         options.projects, options.connect, startingPane,
+                                                         bool(options.connect), options.profile, options.settingsOf});
         m_server = std::make_unique<PhosphorMcp::McpServer>();
         QString problem;
         EXPECT_TRUE(m_tools->addTo(*m_server, &problem)) << problem.toStdString();
@@ -1542,4 +1546,71 @@ TEST(McpToolsProject, AFailedOpenKeepsTheLastPaneOfTheSession)
     const auto closes = h.daemon.callsOf(QStringLiteral("close"));
     ASSERT_EQ(closes.size(), 1);
     EXPECT_EQ(closes.first().args.at(1).toObject().value(QLatin1String("endSession")), QJsonValue(false));
+}
+
+// The session's profile can change while the server runs (afterglow ctl
+// set-profile in its window): list_panes and open_pane read it from the
+// daemon's selectedSession answer at each call, and keep the last one when
+// that call fails. A new pane starts with the settings of the profile.
+TEST(McpToolsProfile, TheToolsFollowTheProfileOfTheSessionNow)
+{
+    QStringList asked;
+    Harness::Options options;
+    options.profile = QStringLiteral("work");
+    // The settings of a profile: a variable that only they give.
+    options.settingsOf = [&asked](const QString& profile) {
+        asked << profile;
+        Settings settings;
+        settings.environment.emplace_back("FROM_PROFILE", profile.toStdString());
+        return settings;
+    };
+    Harness h(options);
+    QString current = QStringLiteral("play");
+    bool selectFails = false;
+    h.daemon.answer = [&](const QString& fn, const QJsonArray&) {
+        if (fn == QLatin1String("selectedSession")) {
+            if (selectFails)
+                return error(AfterglowProto::IpcErrorCode::CallFailed, QStringLiteral("no session"));
+            return reply(
+                QJsonObject{{QStringLiteral("name"), QStringLiteral("renamed")}, {QStringLiteral("profile"), current}});
+        }
+        if (fn == QLatin1String("newTab"))
+            return reply(5);
+        if (fn == QLatin1String("listPanes"))
+            return reply(QJsonArray());
+        return reply(QJsonValue());
+    };
+    const auto profileOf = [&h] {
+        const QJsonObject listed = h.call(QStringLiteral("list_panes"), {});
+        EXPECT_FALSE(listed.value(QLatin1String("isError")).toBool()) << textOf(listed).toStdString();
+        return structured(listed).value(QLatin1String("profile")).toString();
+    };
+    EXPECT_EQ(profileOf(), QStringLiteral("play"));
+    current.clear();
+    EXPECT_EQ(profileOf(), QString());
+    current = QStringLiteral("play");
+    EXPECT_EQ(profileOf(), QStringLiteral("play"));
+    selectFails = true;
+    EXPECT_EQ(profileOf(), QStringLiteral("play"));
+    selectFails = false;
+    // A name that breaks the rule keeps the last one.
+    current = QStringLiteral("a b");
+    EXPECT_EQ(profileOf(), QStringLiteral("play"));
+
+    current = QStringLiteral("dev");
+    const QJsonObject opened = h.call(QStringLiteral("open_pane"), {{QStringLiteral("where"), QStringLiteral("tab")}});
+    ASSERT_FALSE(opened.value(QLatin1String("isError")).toBool()) << textOf(opened).toStdString();
+    EXPECT_EQ(asked, QStringList{QStringLiteral("dev")});
+    const auto tabs = h.daemon.callsOf(QStringLiteral("newTab"));
+    ASSERT_EQ(tabs.size(), 1);
+    bool marked = false, fromProfile = false;
+    for (const QJsonValue& pair : tabs.first().args.at(3).toObject().value(QLatin1String("environment")).toArray()) {
+        const QString name = pair.toArray().at(0).toString(), value = pair.toArray().at(1).toString();
+        if (name == QLatin1String("AFTERGLOW_PROFILE"))
+            marked = value == QLatin1String("dev");
+        if (name == QLatin1String("FROM_PROFILE"))
+            fromProfile = value == QLatin1String("dev");
+    }
+    EXPECT_TRUE(marked) << QJsonDocument(tabs.first().args.at(3).toObject()).toJson().toStdString();
+    EXPECT_TRUE(fromProfile) << QJsonDocument(tabs.first().args.at(3).toObject()).toJson().toStdString();
 }

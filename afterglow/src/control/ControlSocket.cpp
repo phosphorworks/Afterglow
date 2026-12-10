@@ -440,6 +440,12 @@ void ControlApi::resetOpacity(double pane)
         failed(m_control.resetOpacity(*id));
 }
 
+void ControlApi::setProfile(double pane, const QString& profile)
+{
+    if (const auto id = paneId(pane))
+        failed(m_control.setProfile(*id, profile));
+}
+
 void ControlApi::setUserVar(double pane, const QString& name, const QString& value)
 {
     if (const auto id = paneId(pane))

@@ -59,6 +59,11 @@ Commands:
                               '_' first. By default the daemon gives a
                               number that it did not give before.
         --cwd DIR             Start in DIR, not in the current directory.
+        --profile NAME        Give the session profile NAME
+                              (profiles/NAME.json beside the config file).
+                              Its programs start with the settings of the
+                              profile, and a window that shows the session
+                              uses it. By default, Window.profile.
         --detach              Create the session without a window, and
                               print its name.
         --agent               Create an agent session, as afterglow mcp
@@ -84,8 +89,9 @@ Commands:
                               afterglow ctl --session follow it. In a session
                               pane, OLD defaults to the session of that pane.
   ls [--json]                 List the sessions: their state, tabs, panes,
-                              age and agent. --json prints a JSON list of
-                              them, with the programs that run in them.
+                              age, profile and agent. --json prints a JSON
+                              list of them, with the programs that run in
+                              them.
   kill NAME [--force]         End a session and its programs. With
                               Terminal.confirmClose on, it asks first when a
                               program runs. --force does not ask.
@@ -138,6 +144,7 @@ struct NewOptions
     std::optional<QString> cwd;
     bool detach = false;
     bool agent = false; ///< --agent
+    std::optional<QString> profile; ///< --profile
     QStringList command;
     std::optional<std::string> host; ///< --ssh
 };
@@ -284,15 +291,17 @@ int newSession(int argc, char** argv, const std::string& command = "new")
                 o.command << QString::fromLocal8Bit(argv[i]);
             break;
         }
-        if (arg == "--name" || arg == "--cwd") {
+        if (arg == "--name" || arg == "--cwd" || arg == "--profile") {
             if (i + 1 == argc)
                 return usage(arg + " needs a value");
-            if (arg == "--name" ? o.name.has_value() : o.cwd.has_value())
+            if (arg == "--name" ? o.name.has_value() : arg == "--cwd" ? o.cwd.has_value() : o.profile.has_value())
                 return usage(arg + " is given more than once");
             if (arg == "--name")
                 o.name = argv[++i];
-            else
+            else if (arg == "--cwd")
                 o.cwd = QString::fromLocal8Bit(argv[++i]);
+            else
+                o.profile = QString::fromLocal8Bit(argv[++i]);
         } else if (arg == "--detach") {
             o.detach = true;
         } else if (arg == "--agent") {
@@ -325,7 +334,13 @@ int newSession(int argc, char** argv, const std::string& command = "new")
     // No QGuiApplication (runMux): SettingsStore::darkScheme() takes the dark
     // side of a "dark:NAME,light:NAME" theme, whatever the desktop's scheme.
     SettingsStore store;
-    const Settings& settings = store.settings();
+    QString profileError;
+    const auto profile = newSessionProfile(store, o.profile, &profileError);
+    if (!profile)
+        return fail(command, profileError.toStdString());
+    // The session's programs start with the settings of its profile, as
+    // in a window that shows it.
+    const Settings settings = store.settingsOfProfile(*profile);
     AfterglowMux::SessionOptions session;
     std::string name;
     if (o.host) {
@@ -379,6 +394,7 @@ int newSession(int argc, char** argv, const std::string& command = "new")
         session.launch.workingDirectory = cwd.toStdString();
         sessionValues(session, settings, o.command);
         session.agent = o.agent;
+        session.profile = profile->toStdString();
         Reached reached = AfterglowMux::reach(*route, true, signInWaitMs(settings), &error);
         if (!reached.connection)
             return fail(command, error.empty() ? std::string("aglow-mux did not start") : error);
@@ -401,7 +417,7 @@ int newSession(int argc, char** argv, const std::string& command = "new")
         if (!QFileInfo(*directory).isDir())
             return fail(command, "no directory " + printable(directory->toStdString()));
         session = localSessionOptions(settings, *directory, o.command,
-                                      QString::fromStdString(o.name.value_or(std::string())));
+                                      QString::fromStdString(o.name.value_or(std::string())), *profile);
         session.agent = o.agent;
         QString why;
         const QString made = newLocalSession(
@@ -486,18 +502,25 @@ int listSessions(int argc, char** argv)
         return 0;
     }
     std::size_t width = 4;
+    std::size_t profileWidth = 7;
     // As the names print: printable() can make a name of another host longer.
-    for (const auto& s : list)
+    for (const auto& s : list) {
         width = std::max(width, printable(s.name).size());
-    std::printf("%-*s  %-8s  %4s  %5s  %7s  %s\n", int(width), "NAME", "STATE", "TABS", "PANES", "CREATED", "AGENT");
+        profileWidth = std::max(profileWidth, s.profile.size());
+    }
+    std::printf("%-*s  %-8s  %4s  %5s  %7s  %-*s  %s\n", int(width), "NAME", "STATE", "TABS", "PANES", "CREATED",
+                int(profileWidth), "PROFILE", "AGENT");
     for (const auto& s : list) {
         // An agent session, and the connections of agents that it ends with.
         // A word for each row: a blank column would end the line in spaces.
         const std::string agent = !s.agent ? std::string("no")
             : s.bound > 0                  ? "yes, bound to " + std::to_string(s.bound)
                                            : std::string("yes");
-        std::printf("%-*s  %-8s  %4d  %5d  %7s  %s\n", int(width), printable(s.name).c_str(),
-                    s.attached ? "attached" : "detached", s.tabs, s.panes, age(s.created).c_str(), agent.c_str());
+        // A session of the config file shows "-", as a blank column would
+        // shift the words after it for a program that splits the line.
+        std::printf("%-*s  %-8s  %4d  %5d  %7s  %-*s  %s\n", int(width), printable(s.name).c_str(),
+                    s.attached ? "attached" : "detached", s.tabs, s.panes, age(s.created).c_str(), int(profileWidth),
+                    s.profile.empty() ? "-" : s.profile.c_str(), agent.c_str());
     }
     return 0;
 }

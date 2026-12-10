@@ -887,12 +887,14 @@ PhosphorConfig::Schema buildSchema()
                    "Rows of history of each pane that Window.restoreAfterLogout saves, with the screen. 0 saves no "
                    "text: the panes get only a shell. The panes of mux sessions save none, as the session keeps "
                    "them.")),
-        stringKey(QStringLiteral("profile"), {},
-                  QStringLiteral(
-                      "Profile of a new window that opens from outside Afterglow or from the quick terminal, such as "
-                      "a launch from a desktop launcher or a shell. The profile is profiles/NAME.json beside this "
-                      "file. An empty value uses this file alone. A name with no file uses this file "
-                      "alone until the file appears, and the problem list names it.")),
+        stringKey(
+            QStringLiteral("profile"), {},
+            QStringLiteral(
+                "Profile of a new window that opens from outside Afterglow or from the quick terminal, such as "
+                "a launch from a desktop launcher or a shell. The profile is profiles/NAME.json beside this "
+                "file. An empty value uses this file alone. A name with no file uses this file "
+                "alone until the file appears, and the problem list names it. It is also the profile of a new mux "
+                "session that names no profile.")),
     };
     schema.groups[MouseGroup] = {
         enumKey(QStringLiteral("rightClick"), RightClickChoices, d.mouse.rightClick,
@@ -3434,6 +3436,12 @@ QString SettingsStore::profileLaunchProblem(const QString& name) const
     if (names.isEmpty())
         return QStringLiteral("no profile %1: %2 holds no profiles").arg(name, profilesDirectory());
     return QStringLiteral("no profile %1. The profiles are: %2").arg(name, names.join(QStringLiteral(", ")));
+}
+
+Settings SettingsStore::settingsOfProfile(const QString& name)
+{
+    const std::shared_ptr<SettingsStore> store = profileStore(name);
+    return store ? store->settings() : settings();
 }
 
 std::shared_ptr<SettingsStore> SettingsStore::profileStore(const QString& name)

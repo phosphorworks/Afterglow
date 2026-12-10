@@ -243,6 +243,7 @@ const QSet<QString>& freeActions()
         QStringLiteral("open_config"),
         QStringLiteral("open_profile"),
         QStringLiteral("new_window_with_profile"),
+        QStringLiteral("switch_profile"),
         QStringLiteral("choose_theme"),
         QStringLiteral("manage_packages"),
         QStringLiteral("show_urls_open"),
@@ -276,6 +277,7 @@ const QSet<QString>& freeHandlers()
         QStringLiteral("on_result"),
         QStringLiteral("on_config_changed"),
         QStringLiteral("on_overview_changed"),
+        QStringLiteral("on_window_profile_changed"),
         QStringLiteral("on_key_mode_ended"),
         // Only the script's own graphs, which needed no permission, call it.
         QStringLiteral("on_graph_state"),

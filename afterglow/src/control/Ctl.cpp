@@ -153,6 +153,9 @@ any target of the socket. They take no --session or --pane:
   set-opacity N | --reset               set the window's background opacity (0 to 1). A
                                         reload of the config or the profile keeps it.
                                         --reset gives back the configured opacity
+  set-profile NAME | --none             give the pane's window profile NAME, or with --none
+                                        the config file alone, at once. In a mux session,
+                                        the session keeps the profile
   set-user-var NAME=VALUE...            set user variables of the pane, as OSC 1337 SetUserVar
   signal-program SIGNAL                 send SIGNAL (INT, TERM, 9...) to the program in the
                                         foreground of the pane
@@ -294,6 +297,12 @@ public:
     const InheritedEnvironment* sessionEnvironment() const
     {
         return m_environment ? &*m_environment : nullptr;
+    }
+    /// The profile of the selected session, as the daemon's select answer
+    /// gives it: empty for the config file.
+    const QString& sessionProfile() const
+    {
+        return m_profile;
     }
 
     /// @p timeoutMs: -1 waits as long as the call takes (an overlay waits for the user).
@@ -493,6 +502,10 @@ private:
     /// fails the command: a pane started over half of it would be wrong.
     bool selectedSession(const QJsonValue& selected)
     {
+        const QString profile = selected.toObject().value(QStringLiteral("profile")).toString();
+        if (!profile.isEmpty() && !AfterglowMux::validProfileName(profile.toStdString()))
+            return failed(QStringLiteral("the mux daemon sent a session profile that is not a profile name"));
+        m_profile = profile;
         const QJsonValue environment = selected.toObject().value(QStringLiteral("environment"));
         if (environment.isUndefined())
             return true;
@@ -566,6 +579,7 @@ private:
     bool m_daemon = false; ///< the calls go to the mux daemon
     bool m_failed = false; ///< no connection, or no session to act on: reported
     std::optional<InheritedEnvironment> m_environment; ///< sessionEnvironment()
+    QString m_profile; ///< sessionProfile()
 };
 
 QString unescape(const QString& s)
@@ -827,6 +841,7 @@ const QStringList Commands = {
     QStringLiteral("set-colors"),
     QStringLiteral("set-font-size"),
     QStringLiteral("set-opacity"),
+    QStringLiteral("set-profile"),
     QStringLiteral("set-user-var"),
     QStringLiteral("signal-program"),
     QStringLiteral("rename-session"),
@@ -1189,9 +1204,11 @@ int runCtl(int argc, char** argv)
         if (client.toDaemon()) {
             if (!launch.windowOnly.isEmpty())
                 return QStringLiteral("%1 is not for a pane of a mux session").arg(launch.windowOnly);
-            const SettingsStore store;
-            callArgs.append(
-                sessionLaunch(store.settings(), directory, trailing, client.sessionEnvironment(), launch.environment));
+            // The settings of the session's profile, as a window that shows
+            // the session has them.
+            SettingsStore store;
+            callArgs.append(sessionLaunch(store.settingsOfProfile(client.sessionProfile()), directory, trailing,
+                                          client.sessionEnvironment(), launch.environment, client.sessionProfile()));
         } else if (!launch.options.isEmpty()) {
             callArgs.append(launch.options);
         }
@@ -1950,6 +1967,15 @@ int runCtl(int argc, char** argv)
                 return run(QStringLiteral("setOpacity"), {pane, opacity});
             };
         }
+    } else if (command == QLatin1String("set-profile")) {
+        const bool none = takeFlag(QStringLiteral("--none"));
+        if (const auto error = extra(1))
+            return usage(*error);
+        if (none ? !args.isEmpty() : args.size() != 1 || args.first().isEmpty())
+            return usage(QStringLiteral("set-profile takes a profile name, or --none"));
+        act = [&, profile = none ? QString() : args.first()](qint64 pane) {
+            return run(QStringLiteral("setProfile"), {pane, profile});
+        };
     } else if (command == QLatin1String("set-user-var")) {
         if (const auto error = extra(-1))
             return usage(*error);

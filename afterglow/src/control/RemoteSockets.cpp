@@ -151,6 +151,8 @@ RemoteSockets::RemoteSockets(Control& control, ScriptHost& scripts, SettingsStor
     // takes the value of its new window.
     connect(&settings, &SettingsStore::profileChanged, this, &RemoteSockets::applySettings);
     connect(&control, &Control::paneMoved, this, &RemoteSockets::applySettings);
+    // A window that switches its profile takes the value of the new one.
+    connect(&control, &Control::windowProfileChanged, this, &RemoteSockets::applySettings);
 }
 
 RemoteSockets::~RemoteSockets()

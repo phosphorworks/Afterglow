@@ -23,6 +23,10 @@
 
 `afterglow mux new --agent`
 
+- Create a session with a profile:
+
+`afterglow mux new --profile {{name}}`
+
 - Show a session in a window:
 
 `afterglow mux attach {{name}}`

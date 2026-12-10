@@ -62,8 +62,10 @@ void Control::openProject(const QString& name, bool newInstance, const QString& 
         return window && !window->closing() && window->focusedPane();
     };
     // A window of the project comes to the front, of the kind that it
-    // opens into when @p session says one.
-    const auto reuse = [&](std::optional<bool> session) {
+    // opens into when @p session says one. The window of a session keeps
+    // the profile of the session, and says so when the project names
+    // another one.
+    const auto reuse = [&](std::optional<bool> session, const QString& profile = {}) {
         if (newInstance)
             return false;
         for (const auto& window : m_windows) {
@@ -80,6 +82,11 @@ void Control::openProject(const QString& name, bool newInstance, const QString& 
                       {QStringLiteral("reused"), true}};
             if (shows)
                 result.insert(QStringLiteral("session"), window->sessionName());
+            if (shows && !profile.isEmpty() && profile != window->profile()) {
+                const QString warning = sessionKeepsProfile(window->sessionName(), window->profile(), profile);
+                result.insert(QStringLiteral("warnings"), QStringList{warning});
+                notify(window->focusedPane()->id(), QStringLiteral("Project opened with warnings"), warning);
+            }
             return true;
         }
         return false;
@@ -97,7 +104,7 @@ void Control::openProject(const QString& name, bool newInstance, const QString& 
     const bool session = mode.isEmpty()
         ? ProjectStore::opensSession(document) && AfterglowMux::validSessionName(name.toStdString())
         : mode == QLatin1String("session");
-    if (reuse(session))
+    if (reuse(session, ProjectStore::profileOf(document)))
         return answer({});
     if (session)
         return openProjectSession(name, document, newInstance, std::move(done));
@@ -179,26 +186,25 @@ void Control::openProjectSession(const QString& name, const QJsonObject& documen
     // lays them out. The launches come from this thread's settings, once:
     // the restore takes them with their warnings, and looks for no program
     // again.
-    const Settings& settings = m_settings.settings();
+    // A new session keeps the project's profile, and its programs start
+    // with the settings of the profile. One that has no file gives the
+    // config file until its file appears, as for a window.
+    const QString profile = ProjectStore::profileOf(document);
+    const Settings settings = m_settings.settingsOfProfile(profile);
     // The commands are looked for as a window's pane looks for them.
     const QStringList searchPath = launchSearchPath(settings);
     QList<ProjectStore::Launch> launches;
     QStringList warnings;
-    // Until a later version, the window of a mux session uses the config
-    // file. Its saves keep the profile (TerminalWindow::setProjectProfile).
-    const QString profile = ProjectStore::profileOf(document);
-    if (!profile.isEmpty())
-        warnings << QStringLiteral("The window of a mux session uses the config file, not profile %1").arg(profile);
     for (const QJsonObject& leaf : ProjectStore::panes(document))
         launches.append(ProjectStore::launchOf(leaf, warnings, searchPath));
     // A project with no pane: what launchOf gives for none, as the window's.
     QStringList none;
     const ProjectStore::Launch first =
         launches.isEmpty() ? ProjectStore::launchOf({}, none, searchPath) : launches.first();
-    AfterglowMux::SessionOptions options = localSessionOptions(settings, first.cwd, first.command, {});
+    AfterglowMux::SessionOptions options = localSessionOptions(settings, first.cwd, first.command, {}, profile);
     std::vector<AfterglowMux::Launch> others;
     for (qsizetype i = 1; i < launches.size(); ++i)
-        others.push_back(localLaunch(settings, launches[i].cwd, launches[i].command));
+        others.push_back(localLaunch(settings, launches[i].cwd, launches[i].command, nullptr, {}, profile));
     // No window measured the panes: the size of a new window, which then
     // resizes them. localSessionOptions measured it, with the fonts.
     const AfterglowMux::PaneSize size = options.size;
@@ -259,7 +265,16 @@ void Control::openProjectSession(const QString& name, const QJsonObject& documen
             const auto opened = [this, name, profile = ProjectStore::profileOf(document)](
                                     TerminalWindow* window, const QString& session, bool reused, QVariantMap result) {
                 window->setProjectName(name);
-                window->setProjectProfile(profile);
+                // A session that ran keeps its profile, which a save of the
+                // project then writes.
+                if (!profile.isEmpty() && profile != window->profile()) {
+                    const QString warning = sessionKeepsProfile(session, window->profile(), profile);
+                    QStringList warnings = result.value(QStringLiteral("warnings")).toStringList();
+                    warnings << warning;
+                    result.insert(QStringLiteral("warnings"), warnings);
+                    if (window->focusedPane())
+                        notify(window->focusedPane()->id(), QStringLiteral("Project opened with warnings"), warning);
+                }
                 // Its session keeps running when it closes, for the next open.
                 window->keepSessionForProject();
                 if (window->focusedPane())

@@ -82,10 +82,10 @@ MuxClient::ControlAnswer failed(const QString& error, const QString& code = {})
 bool localOnly(const QString& fn)
 {
     static const QStringList Names{
-        QStringLiteral("overlay"),           QStringLiteral("overlayInput"),     QStringLiteral("screenshot"),
-        QStringLiteral("newWindow"),         QStringLiteral("openDirectory"),    QStringLiteral("openProject"),
-        QStringLiteral("saveProject"),       QStringLiteral("projects"),         QStringLiteral("profiles"),
-        QStringLiteral("scriptDiagnostics"), QStringLiteral("clearGraphStrikes")};
+        QStringLiteral("overlay"),           QStringLiteral("overlayInput"),      QStringLiteral("screenshot"),
+        QStringLiteral("newWindow"),         QStringLiteral("openDirectory"),     QStringLiteral("openProject"),
+        QStringLiteral("saveProject"),       QStringLiteral("projects"),          QStringLiteral("profiles"),
+        QStringLiteral("scriptDiagnostics"), QStringLiteral("clearGraphStrikes"), QStringLiteral("setProfile")};
     return Names.contains(fn);
 }
 
@@ -306,6 +306,11 @@ MuxClient::ControlAnswer answerNow(Control& control, TerminalWindow& window, con
     }
     if (fn == QLatin1String("resetOpacity")) {
         if (const QString error = control.resetOpacity(id); !error.isEmpty())
+            return failed(error);
+        return {};
+    }
+    if (fn == QLatin1String("setProfile")) {
+        if (const QString error = control.setProfile(id, args.at(1).toString()); !error.isEmpty())
             return failed(error);
         return {};
     }

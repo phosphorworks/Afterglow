@@ -96,6 +96,12 @@ public:
         /// (DaemonLink::peer): a later daemon may hold another session of
         /// the same name.
         bool endsWithServer = false;
+        /// The profile of the session when the server started
+        /// (SessionOptions::profile), empty for the config file.
+        QString profile = {};
+        /// The settings of a profile (empty: the config file), for the
+        /// programs of new panes. Null: the server's settings for each.
+        std::function<Settings(const QString& profile)> settingsOf = {};
     };
 
     McpTools(DaemonLink& link, const Settings& settings, Session session, QObject* parent = nullptr);
@@ -121,6 +127,8 @@ private:
     // The tools of projects and of the commands of scripts, in McpWorkflows.cpp.
     static QList<PhosphorMcp::McpTool> workflowDefinitions();
     void openProject(PhosphorMcp::McpCall call);
+    /// The launches and steps of @p open from @p document, then its first step.
+    void planProject(const std::shared_ptr<ProjectOpen>& open, const QJsonObject& document);
     /// The next step of @p open, which ends the call after the last one.
     void openNext(const std::shared_ptr<ProjectOpen>& open);
     /// Closes the panes that @p open made, and fails its call with @p text.
@@ -131,10 +139,12 @@ private:
     void failStep(const std::shared_ptr<ProjectOpen>& open, const McpParts::ProjectStep& step,
                   const DaemonLink::Error& error);
     void saveProject(PhosphorMcp::McpCall call);
-    /// Writes project @p name from the session's @p layout and the
-    /// directories of its panes.
+    /// Writes project @p name from the session's @p layout, the
+    /// directories of its panes and its profile now.
     void writeProject(const CallPtr& call, const QString& name, bool overwrite, const QJsonValue& layout,
                       const std::shared_ptr<QHash<quint32, QString>>& directories);
+    void writeProject(const CallPtr& call, const QString& name, bool overwrite, const QJsonValue& layout,
+                      const QHash<quint32, QString>& directories, const QString& profile);
     void listScriptCommands(PhosphorMcp::McpCall call);
     void runScriptCommand(PhosphorMcp::McpCall call);
     /// A connection of its own that selected the session, for the commands
@@ -156,6 +166,13 @@ private:
 
     /// Fails @p call with why the session cannot be used any more, if it cannot.
     bool ended(PhosphorMcp::McpCall& call) const;
+    /// Gives @p next the session's profile now, as the daemon's
+    /// selectedSession answer has it, also after a rename: a window can
+    /// change it (afterglow ctl set-profile). The last known profile when
+    /// the call fails.
+    void withProfile(std::function<void(const QString& profile)> next);
+    /// The settings of @p profile, for the programs of new panes.
+    Settings settingsOf(const QString& profile) const;
 
     void onEvent(const QString& name, const QJsonArray& args);
     /// The link to the daemon closed: lets the daemon end the session first
@@ -168,6 +185,8 @@ private:
     DaemonLink& m_link;
     const Settings m_settings;
     const Session m_session;
+    /// The session's profile, as withProfile() read it last.
+    QString m_profile;
     /// The runs, waits and sends of the tools run, wait and send.
     PaneRuns m_paneRuns;
     /// The panes that closed, for the splits of an open project.

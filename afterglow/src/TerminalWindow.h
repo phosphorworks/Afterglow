@@ -77,7 +77,8 @@ struct WindowOptions
     /// The profile of the window (profiles/NAME.json beside the config
     /// file), empty for the base config. Unset, Application::newWindow
     /// gives the quick terminal QuickTerminal.profile and another window
-    /// Window.profile. The window of a mux session uses the base config.
+    /// Window.profile. The window of a mux session takes the profile of the
+    /// session and ignores this.
     std::optional<QString> profile = {};
     /// A mux session that the window shows (afterglow mux attach, a project
     /// that opens into a session, or panes that break out of one): its tabs
@@ -129,6 +130,14 @@ public:
     {
         return m_settings->profile();
     }
+    /// Gives the window profile @p profile (empty for the base config) at
+    /// once: its settings, its font and its packages. The window of a mux
+    /// session tells the session, which keeps the profile for the next
+    /// window and the programs that start in it. A profile without a file
+    /// gives the base config until its file appears. The panes keep their
+    /// programs and their AFTERGLOW_PROFILE. Emits profileChanged() when
+    /// the profile changes.
+    void setProfile(const QString& profile);
     /// The profile that a window opened from this one takes: this window's,
     /// unset from the quick terminal, whose new windows take Window.profile
     /// as a launch from outside does.
@@ -361,7 +370,10 @@ public:
     QString moveTabOf(Pane* pane, int index);
     /// The cells that fit in the window: a top or bottom dock is as wide.
     QSize gridSize() const;
-    void clearScriptOwner(const QString& owner);
+    /// Ends what @p owner shows in this window. With no @p reason the
+    /// script has gone. Else it stops serving the window: its key mode and
+    /// graphs end with @p reason, and its overlays close with @p message.
+    void clearScriptOwner(const QString& owner, const QString& reason = {}, const QString& message = {});
     /// Removes what script @p owner shows on @p pane: its status, its
     /// overrides, its docks and its overlay.
     void clearScriptPane(const QString& owner, Pane* pane);
@@ -474,12 +486,6 @@ public:
     /// cannot keep (ProjectStore::keepsCommand) saves as the shell, with a
     /// line in @p warnings.
     QJsonObject projectLayout(QStringList* warnings = nullptr) const;
-    /// The profile of the project of a session's window, which its saves
-    /// keep (projectLayout). The window uses the base config.
-    void setProjectProfile(const QString& profile)
-    {
-        m_projectProfile = profile;
-    }
     /// Lays out @p document in this empty window. With @p started, the window
     /// of a new session that shows only those panes, which the session
     /// started for the project's panes, in their order
@@ -683,6 +689,8 @@ Q_SIGNALS:
     /// New Window and New Window with Profile…, for the application: a window in
     /// @p workingDirectory with @p profile (empty for the base config).
     void newWindowRequested(const QString& workingDirectory, const QString& profile);
+    /// setProfile() gave the window @p profile, empty for the base config.
+    void profileChanged(quint32 windowId, const QString& profile);
     void paneCreated(Pane* pane);
     void paneClosing(quint32 pane, quint32 tab, quint32 window);
     void paneMoved(Pane* pane);
@@ -1486,16 +1494,21 @@ private:
     /// asked for. With @p profile, the problems of that profile.
     static void reportProblems(ProblemSource source, const QStringList& problems, bool again = false,
                                const QString& profile = {});
-    /// The profile that the project of a session's window names, which
-    /// the window keeps for a save: the window of a mux session uses the
-    /// base config.
-    QString m_projectProfile;
     /// Gives @p pane, which came from a window of another profile, the
     /// settings of this window that each pane takes.
     void applyPaneSettings(Pane* pane);
     /// New Window with Profile…: a chooser of the profiles, then a window
     /// with the chosen one.
     bool chooseProfileForNewWindow(Pane* pane);
+    /// Switch Profile…: a chooser of the profiles, then setProfile() with
+    /// the chosen one.
+    bool chooseProfile(Pane* pane);
+    /// The connections to the stores of settings(): their changes and the
+    /// problems of the profile. setProfile() makes them again.
+    void connectSettings();
+    QList<QMetaObject::Connection> m_settingsConnections;
+    /// Sends the session the settings of the window, with its profile.
+    void sendSessionSettings();
 
     QRect contentRect(const QRect& paneRect) const;
     /// The grid of @p pane drawn at @p paneRect: what its docks leave, less

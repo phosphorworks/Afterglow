@@ -15,6 +15,10 @@
 
 `afterglow mcp --cwd {{directory}}`
 
+- Give a new session a profile:
+
+`afterglow mcp --profile {{name}}`
+
 - Adopt an existing non-agent session and make it an agent session:
 
 `afterglow mcp --session {{name}} --adopt`

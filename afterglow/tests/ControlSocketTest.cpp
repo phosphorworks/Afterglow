@@ -316,6 +316,19 @@ TEST_F(ControlSocketTest, ProfilesAndTheProfileOfANewWindow)
     EXPECT_EQ(m_askedProfiles[1], std::nullopt);
     // Pane 42 does not exist: Window.profile.
     EXPECT_EQ(m_askedProfiles[2], std::nullopt);
+
+    // setProfile checks the name, then the pane, whose window takes the
+    // profile (NativeWindowTest).
+    const auto setProfile = [&](const QJsonArray& args) {
+        return call(client, QStringLiteral("setProfile"), args).value(QStringLiteral("message")).toString();
+    };
+    EXPECT_EQ(setProfile({42, QStringLiteral("missing")}),
+              QStringLiteral("no profile missing. The profiles are: dark, work"));
+    EXPECT_TRUE(setProfile({42, QStringLiteral("a b")}).startsWith(QStringLiteral("a profile name has")));
+    EXPECT_EQ(setProfile({42, QStringLiteral("work")}), QStringLiteral("no pane 42"));
+    // An empty name: the config file alone.
+    EXPECT_EQ(setProfile({42, QString()}), QStringLiteral("no pane 42"));
+    EXPECT_TRUE(setProfile({42}).contains(QLatin1String("argument count mismatch")));
 }
 
 TEST_F(ControlSocketTest, ScreenshotChecksItsScopeThenFailsWithCodesOfItsOwn)

@@ -183,6 +183,7 @@ void Control::attachWindow(TerminalWindow* window)
         Q_EMIT tabSwitched(window->focusedPane() ? window->focusedPane()->id() : 0, from, to, direction);
     });
     connect(window, &TerminalWindow::overviewChanged, this, &Control::overviewChanged);
+    connect(window, &TerminalWindow::profileChanged, this, &Control::windowProfileChanged);
     connect(window, &TerminalWindow::focusedPaneChanged, this, [this](Pane* p) {
         if (p) {
             Q_EMIT focusChanged(p->id());
@@ -961,6 +962,22 @@ void Control::clearScriptPane(const QString& owner, quint32 id)
     TerminalWindow* window = nullptr;
     if (Pane* pane = find(id, &window))
         window->clearScriptPane(owner, pane);
+}
+
+void Control::clearScriptWindow(const QString& owner, quint32 window)
+{
+    for (const auto& w : std::as_const(m_windows)) {
+        if (!w || w->id() != window)
+            continue;
+        const QPointer<TerminalWindow> shown = w;
+        m_docks.removeIf([&owner, &shown](const DockRecord& r) {
+            return r.owner == owner && r.window == shown;
+        });
+        // The owner runs on in the windows of its profile: it hears why.
+        shown->clearScriptOwner(owner, QStringLiteral("profile_changed"),
+                                QStringLiteral("The window switched to another profile"));
+        return;
+    }
 }
 
 void Control::clearScriptOwner(const QString& owner)

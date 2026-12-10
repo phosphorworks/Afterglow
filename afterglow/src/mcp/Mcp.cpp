@@ -41,7 +41,7 @@ using AfterglowMux::CallTimeoutMs;
 using AfterglowProto::IpcConnection;
 using AfterglowProto::printable;
 
-const char* const Usage = R"(Usage: afterglow mcp [--session NAME] [--adopt] [--cwd DIR]
+const char* const Usage = R"(Usage: afterglow mcp [--session NAME] [--adopt] [--cwd DIR] [--profile NAME]
 
 Runs an MCP server (Model Context Protocol, revision 2026-07-28) on standard
 input and output, for an agent such as Claude Code. The server gives the
@@ -56,6 +56,11 @@ Options:
   --adopt         With --session: use NAME also when it is not an agent
                   session, and make it one. The server never ends it.
   --cwd DIR       Start the first pane in DIR, not in the current directory.
+  --profile NAME  Give a new session profile NAME (profiles/NAME.json
+                  beside the config file): its panes start with the
+                  settings of the profile, and a window that shows it uses
+                  it. By default, Window.profile. A session that runs keeps
+                  its own profile.
 
 With Mcp.endSessionOnExit on (the default), the session ends when the server
 exits, also at SIGINT or SIGKILL. The server reads the settings of the default
@@ -135,6 +140,7 @@ struct Options
     std::optional<QString> session;
     bool adopt = false;
     std::optional<QString> cwd;
+    std::optional<QString> profile;
 };
 
 } // namespace
@@ -148,10 +154,12 @@ int runMcp(int argc, char** argv)
             std::fputs(Usage, stdout);
             return 0;
         }
-        if (arg == QLatin1String("--session") || arg == QLatin1String("--cwd")) {
+        if (arg == QLatin1String("--session") || arg == QLatin1String("--cwd") || arg == QLatin1String("--profile")) {
             if (i + 1 == argc)
                 return usage(arg + QStringLiteral(" needs a value"));
-            std::optional<QString>& value = arg == QLatin1String("--session") ? o.session : o.cwd;
+            std::optional<QString>& value = arg == QLatin1String("--session") ? o.session
+                : arg == QLatin1String("--cwd")                               ? o.cwd
+                                                                              : o.profile;
             if (value)
                 return usage(arg + QStringLiteral(" is given more than once"));
             value = QString::fromLocal8Bit(argv[++i]);
@@ -173,14 +181,39 @@ int runMcp(int argc, char** argv)
     qInstallMessageHandler(writeToStderr);
 
     // Read once, and not kept: a store watches its files, which the server
-    // never reads again.
+    // never reads again. The settings of each profile that the session
+    // takes are read once too (settingsOf).
     Settings settings;
     QString configPath;
+    QString profile;
+    // The settings of a new session: those of its profile.
+    Settings sessionSettings;
+    auto profileSettings = std::make_shared<QHash<QString, Settings>>();
     {
-        const SettingsStore store;
+        SettingsStore store;
         settings = store.settings();
         configPath = store.path();
+        QString why;
+        const auto chosen = newSessionProfile(store, o.profile, &why);
+        if (!chosen)
+            return fail(why);
+        profile = *chosen;
+        sessionSettings = store.settingsOfProfile(profile);
+        // A profile whose file appears later gives its settings then.
+        if (store.profileLaunchProblem(profile).isEmpty())
+            profileSettings->insert(profile, sessionSettings);
+        profileSettings->insert(QString(), settings);
     }
+    const auto settingsOf = [profileSettings](const QString& name) {
+        if (const auto found = profileSettings->constFind(name); found != profileSettings->cend())
+            return *found;
+        SettingsStore store;
+        const Settings read = store.settingsOfProfile(name);
+        // A profile whose file appears later gives its settings then.
+        if (store.profileLaunchProblem(name).isEmpty())
+            profileSettings->insert(name, read);
+        return read;
+    };
     // The daemon starts the first pane in exactly this directory.
     QString directory = o.cwd.value_or(QString());
     if (!directory.startsWith(QLatin1Char('/'))) {
@@ -226,7 +259,7 @@ int runMcp(int argc, char** argv)
                 code->clear();
             return false;
         }
-        AfterglowMux::SessionOptions options = localSessionOptions(settings, directory, {}, wanted);
+        AfterglowMux::SessionOptions options = localSessionOptions(sessionSettings, directory, {}, wanted, profile);
         options.agent = true;
         bool marks = false;
         for (const auto& [variable, value] : options.launch.environment) {
@@ -340,6 +373,15 @@ int runMcp(int argc, char** argv)
     if (!environment)
         return failAndEnd(QStringLiteral("the mux daemon sent a session environment that does not read: %1")
                               .arg(QString::fromStdString(printable(environmentError))));
+    // A session that ran keeps its profile.
+    const std::string kept = (*selected)["profile"].toString();
+    if (!kept.empty() && !AfterglowMux::validProfileName(kept))
+        return failAndEnd(QStringLiteral("the mux daemon sent a session profile that is not a profile name"));
+    if (QString::fromStdString(kept) != profile) {
+        if (o.profile)
+            qCWarning(lcMcp).noquote() << sessionKeepsProfile(name, QString::fromStdString(kept), profile);
+        profile = QString::fromStdString(kept);
+    }
 
     IpcConnection::Error releaseError;
     const int fd = connection.release(&releaseError);
@@ -397,8 +439,9 @@ int runMcp(int argc, char** argv)
         return -1;
     };
     const QString projects = ProjectStore::directoryBeside(configPath);
-    McpTools tools(link, settings,
-                   {name, directory, std::move(*environment), projects, connectDaemon, startingPane, bind});
+    McpTools tools(
+        link, settings,
+        {name, directory, std::move(*environment), projects, connectDaemon, startingPane, bind, profile, settingsOf});
     QString toolError;
     if (!tools.addTo(server, &toolError)) {
         std::fprintf(stderr, "afterglow mcp: a tool is not valid: %s\n", qPrintable(toolError));

@@ -143,6 +143,7 @@ _afterglow_actions() {
         'open_config:open config file'
         'open_profile:open the profile file of the window'
         'new_window_with_profile:open a window with a profile'
+        'switch_profile:switch the profile of the window'
         'choose_theme:choose a theme for the config file'
         'manage_packages:turn packages on and off'
         'show_urls_open:open a url on screen'
@@ -195,6 +196,7 @@ _afterglow_ctl() {
         'set-colors:set colors of the pane'
         'set-font-size:set the font size'
         'set-opacity:set the window'"'"'s background opacity'
+        'set-profile:give the pane'"'"'s window a profile'
         'set-user-var:set user variables of the pane'
         'signal-program:send a signal to the program in the foreground'
         'rename-session:give the mux session of the pane a new name'
@@ -337,6 +339,8 @@ _afterglow_ctl() {
             '*:theme or NAME=COLOR:' ;;
     set-font-size) _arguments $pane '--all[every window]' '1:points, or +N or -N:' ;;
     set-opacity) _arguments $pane '(1)--reset[the configured opacity]' '(--reset)1:opacity from 0 to 1:' ;;
+    # No program runs to list the profile names.
+    set-profile) _arguments $pane '(1)--none[the config file alone]' '(--none)1:profile:' ;;
     set-user-var) _arguments -S $pane '*:NAME=VALUE:' ;;
     signal-program) _arguments $pane '1:signal:(INT TERM HUP KILL QUIT USR1 USR2 STOP CONT TSTP WINCH)' ;;
     window)
@@ -404,6 +408,7 @@ _afterglow_mux() {
         _arguments \
             '--name[the session name]:name:' \
             "$cwd" \
+            '--profile[the profile of the session]:profile:' \
             '--detach[create the session without a window]' \
             '--agent[create an agent session]' \
             "$ssh"
@@ -433,15 +438,16 @@ _afterglow_mux() {
     esac
 }
 
-# afterglow mcp [--session NAME] [--adopt] [--cwd DIR]: $words[1] is mcp.
-# No session name is offered: a completion runs no program but aglow run
-# --complete.
+# afterglow mcp [--session NAME] [--adopt] [--cwd DIR] [--profile NAME]:
+# $words[1] is mcp. No session name or profile name is offered: a completion
+# runs no program but aglow run --complete.
 _afterglow_mcp() {
     _arguments \
         '(- *)'{-h,--help}'[show the usage]' \
         '--session[use or create the session]:session:' \
         '--adopt[with --session, make your own session an agent session]' \
-        '--cwd[start the first pane in the directory]:directory:_directories'
+        '--cwd[start the first pane in the directory]:directory:_directories' \
+        '--profile[the profile of the session]:profile:'
 }
 
 # afterglow pkg COMMAND [ID] ...: $words[1] is pkg. No package ID is offered:

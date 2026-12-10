@@ -116,6 +116,9 @@ protected:
         c.cleanupPane = [this](const QString& owner, quint32 pane) {
             cleanedPanes.append({owner, pane});
         };
+        c.cleanupWindow = [this](const QString& owner, quint32 window) {
+            cleanedWindows.append({owner, window});
+        };
         c.closeRunWaits = [this](const QString& owner, const QString& prefix) {
             closedDialogs << prefix;
             // The window answers the dialog that it closes, as TerminalWindow
@@ -379,6 +382,7 @@ protected:
     std::vector<std::pair<std::uint64_t, std::uint64_t>> droppedWrites;
     QStringList cleaned;
     QList<std::pair<QString, quint32>> cleanedPanes;
+    QList<std::pair<QString, quint32>> cleanedWindows;
     QStringList failedOwners;
     std::function<void(ScriptHost::EffectResult)> pendingReply;
     QString pendingOwner; ///< of the prompt that pendingReply answers
@@ -11979,6 +11983,50 @@ end }
         EXPECT_TRUE(refused[i].startsWith(QLatin1String(reasons[i]))) << i << ": " << refused[i].toStdString();
 }
 
+// mux_new takes the profile of the session, "" for the config file.
+// Without one, the effect has none, and Afterglow chooses (Window.profile,
+// newSessionProfile). on_window_profile_changed reaches the script with the
+// window and its profile, and no pane.
+TEST_F(ScriptHostTest, MuxNewTakesAProfileAndAWindowProfileChangeComes)
+{
+    WRITE(user, QStringLiteral("mux.luau"), R"(
+return {
+    on_bell = function(ev)
+        return {
+            afterglow.mux_new({profile = "work"}),
+            afterglow.mux_new({profile = ""}),
+            afterglow.mux_new(),
+            afterglow.mux_new({profile = 3}),
+            afterglow.mux_new({profile = "a b"}),
+        }
+    end,
+    on_window_profile_changed = function(ev)
+        return afterglow.copy(string.format("%s %d [%s]", tostring(ev.pane), ev.window, ev.profile))
+    end,
+}
+)");
+    host->setEnabled(true);
+    host->dispatch(QStringLiteral("on_bell"), 7);
+    ASSERT_EQ(rec.applied.size(), 3);
+    EXPECT_EQ(rec.applied[0].value(QStringLiteral("profile")), QStringLiteral("work"));
+    EXPECT_EQ(rec.applied[1].value(QStringLiteral("profile")), QString());
+    EXPECT_TRUE(rec.applied[1].contains(QStringLiteral("profile")));
+    EXPECT_FALSE(rec.applied[2].contains(QStringLiteral("profile")));
+    QStringList refused;
+    for (const auto& result : rec.results)
+        if (!result.second.isEmpty())
+            refused << result.second;
+    ASSERT_EQ(refused.size(), 2) << refused.join(QStringLiteral(" | ")).toStdString();
+    EXPECT_EQ(refused[0], QStringLiteral("mux_new: profile must be a string"));
+    EXPECT_EQ(refused[1],
+              QStringLiteral("mux_new: a profile name has 1 to 64 letters, digits, underscores or hyphens"));
+
+    host->dispatch(QStringLiteral("on_window_profile_changed"), 0,
+                   {{QStringLiteral("window"), 4}, {QStringLiteral("profile"), QStringLiteral("play")}});
+    ASSERT_EQ(rec.applied.size(), 4);
+    EXPECT_EQ(rec.applied[3][QStringLiteral("text")], QStringLiteral("nil 4 [play]"));
+}
+
 // mux_new with options that are not a table is an error of the script: a
 // string would otherwise read as no options, and start an unnamed session.
 TEST_F(ScriptHostTest, MuxNewRefusesOptionsThatAreNotATable)
@@ -13752,6 +13800,108 @@ return script
     EXPECT_EQ(logs(QStringLiteral("title")), QStringList{QStringLiteral("title base 12 1,2,3,4/11,12,7,8,9")});
 }
 
+// An instance that does not see every window starts a session of the
+// profile of the window of the event's pane, else of a profile that it
+// serves. on_window_profile_changed reaches the instance of the window.
+TEST_F(ScriptHostTest, AScopedInstanceStartsSessionsOfItsProfiles)
+{
+    ASSERT_TRUE(QDir(user.path()).mkpath(QStringLiteral("scoped")));
+    WRITE(user, QStringLiteral("scoped/package.json"),
+          R"({"id": "scoped", "version": "1.0.0", "api_version": 1, "entry": "main",
+              "modules": {"main": "init.luau"}, "config": {"label": "package"}})");
+    WRITE(user, QStringLiteral("scoped/init.luau"), R"(
+local label = "?"
+return {
+    on_load = function(ev) label = ev.config.label end,
+    on_bell = function(ev) return afterglow.mux_new() end,
+    on_window_profile_changed = function(ev)
+        return {afterglow.log("changed " .. label .. " " .. ev.window .. " " .. ev.profile), afterglow.mux_new()}
+    end,
+}
+)");
+    // Panes 7 and 8 are in window 1, and 9 in window 2.
+    windows << QVariantMap{{QStringLiteral("id"), 1}} << QVariantMap{{QStringLiteral("id"), 2}};
+    const auto label = [](const char* text) {
+        return QVariantMap{
+            {QStringLiteral("scoped"), QVariantMap{{QStringLiteral("label"), QString::fromLatin1(text)}}}};
+    };
+    host->setScriptConfigs(label("a"));
+    host->setWindowProfiles({{1, QString()}, {2, QStringLiteral("work")}},
+                            {{QStringLiteral("work"), ScriptHost::ProfileScripts{label("w"), {}, {}}}});
+    host->setEnabled(true);
+    pump();
+    ASSERT_EQ(host->scopes(QStringLiteral("scoped")).size(), 2);
+    rec.applied.clear();
+    rec.results.clear();
+    host->dispatch(QStringLiteral("on_bell"), 9);
+    host->dispatch(QStringLiteral("on_bell"), 7);
+    host->dispatch(QStringLiteral("on_window_profile_changed"), 0,
+                   {{QStringLiteral("window"), 2}, {QStringLiteral("profile"), QStringLiteral("work")}});
+    pump();
+    QStringList profiles;
+    for (const QVariantMap& effect : std::as_const(rec.applied))
+        if (effect.value(QStringLiteral("kind")) == QLatin1String("mux_new"))
+            profiles << effect.value(QStringLiteral("profile"), QStringLiteral("(none)")).toString();
+    EXPECT_EQ(profiles, (QStringList{QStringLiteral("work"), QString(), QStringLiteral("work")}));
+    QStringList logs;
+    for (const auto& [effect, error] : std::as_const(rec.results))
+        if (effect.value(QStringLiteral("kind")) == QLatin1String("log"))
+            logs << effect.value(QStringLiteral("message")).toString();
+    EXPECT_EQ(logs, QStringList{QStringLiteral("changed w 2 work")});
+
+    // Window 1 switches to work, which window 2 keeps in use: the profiles
+    // and their scopes stay, and the instance of the config file lets go of
+    // window 1 at once. The instance of work keeps window 2.
+    cleanedWindows.clear();
+    host->setWindowProfiles({{1, QStringLiteral("work")}, {2, QStringLiteral("work")}},
+                            {{QStringLiteral("work"), ScriptHost::ProfileScripts{label("w"), {}, {}}}});
+    ASSERT_EQ(cleanedWindows.size(), 1);
+    EXPECT_EQ(cleanedWindows.first().second, 1u);
+    EXPECT_TRUE(cleanedWindows.first().first.startsWith(QLatin1String("scoped@")));
+    // A switch back while a scan waits, to no profile, which the last scan
+    // knew: the instance of work lets go of window 1 at once. The window
+    // then closes, and the scan frees nothing more.
+    cleanedWindows.clear();
+    host->setScriptConfigs(label("b"));
+    host->setWindowProfiles({{1, QString()}, {2, QStringLiteral("work")}},
+                            {{QStringLiteral("work"), ScriptHost::ProfileScripts{label("w"), {}, {}}}});
+    ASSERT_EQ(cleanedWindows.size(), 1);
+    EXPECT_EQ(cleanedWindows.first().second, 1u);
+    const QString work = cleanedWindows.first().first;
+    host->setWindowProfiles({{2, QStringLiteral("work")}},
+                            {{QStringLiteral("work"), ScriptHost::ProfileScripts{label("w"), {}, {}}}});
+    pump();
+    EXPECT_EQ(cleanedWindows, (QList<std::pair<QString, quint32>>{{work, 1u}}));
+
+    // Inside an effect, window 1 opens again and switches to play, which no
+    // scan knows: the scan waits for the effect, and so does the cleanup
+    // of the instance of the config file there.
+    host->setWindowProfiles({{1, QString()}, {2, QStringLiteral("work")}},
+                            {{QStringLiteral("work"), ScriptHost::ProfileScripts{label("w"), {}, {}}}});
+    pump();
+    cleanedWindows.clear();
+    const QHash<QString, ScriptHost::ProfileScripts> both{
+        {QStringLiteral("work"), ScriptHost::ProfileScripts{label("w"), {}, {}}},
+        {QStringLiteral("play"), ScriptHost::ProfileScripts{label("p"), {}, {}}}};
+    std::optional<qsizetype> cleanedInEffect;
+    applyHook = [&](const QVariantMap& e) {
+        if (e.value(QStringLiteral("kind")) == QLatin1String("mux_new") && !cleanedInEffect) {
+            host->setWindowProfiles({{1, QStringLiteral("play")}, {2, QStringLiteral("work")}}, both);
+            cleanedInEffect = cleanedWindows.size();
+        }
+        return ScriptHost::EffectResult{};
+    };
+    host->dispatch(QStringLiteral("on_bell"), 9);
+    pump();
+    ASSERT_TRUE(cleanedInEffect.has_value());
+    EXPECT_EQ(*cleanedInEffect, 0);
+    ASSERT_EQ(cleanedWindows.size(), 1);
+    EXPECT_EQ(cleanedWindows.first().second, 1u);
+    EXPECT_NE(cleanedWindows.first().first, work);
+    EXPECT_TRUE(cleanedWindows.first().first.startsWith(QLatin1String("scoped@")));
+    applyHook = nullptr;
+}
+
 // The instances follow a change of settings with one scan, once the config
 // file and the profiles both have it. An instance that stops serving an
 // open window loads again. A package that does not read keeps its
@@ -13888,6 +14038,25 @@ return script
     EXPECT_EQ(cleanedPanes.first().second, 9u);
     EXPECT_NE(cleanedPanes.first().first, first);
     EXPECT_TRUE(cleanedPanes.first().first.startsWith(QLatin1String("scoped@")));
+
+    // Window 2 switches to a profile with the same package settings: the
+    // same instance serves it, and keeps what it shows there.
+    cleanedPanes.clear();
+    host->setWindowProfiles({{1, QString()}, {2, QStringLiteral("twin")}},
+                            {{QStringLiteral("inherit"), ScriptHost::ProfileScripts{label("c"), {}, {}}},
+                             {QStringLiteral("twin"), ScriptHost::ProfileScripts{label("c"), {}, {}}}});
+    pump();
+    EXPECT_TRUE(cleanedWindows.isEmpty());
+    // Window 2 switches to no profile, which the last scan knew: the
+    // instance of the profiles lets go of the window at once, before the
+    // queued scan and the events of the switch, while the instances of the
+    // profiles wait for a window that opens soon.
+    host->setWindowProfiles({{1, QString()}, {2, QString()}}, {});
+    EXPECT_EQ(cleanedWindows, (QList<std::pair<QString, quint32>>{{first, 2u}}));
+    pump();
+    EXPECT_EQ(cleanedWindows, (QList<std::pair<QString, quint32>>{{first, 2u}}));
+    EXPECT_TRUE(cleanedPanes.isEmpty());
+    cleanedWindows.clear();
 
     // A Scripts.config entry of a profile that names no script, and one for
     // a single file, which runs with the options of the config file.
