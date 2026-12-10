@@ -468,6 +468,16 @@ QRectF gridOf(TerminalWindow* window, Pane* pane)
     const QRect global = window->accessiblePaneRect(pane);
     return QRectF(window->mapFromGlobal(global.topLeft()), global.size());
 }
+// A copy drag of @p data that moves to @p at. Qt 6.12 takes the position as a
+// QPointF and deprecates the QPoint constructor, the only one of Qt 6.11.
+QDragMoveEvent copyDragMoveAt(const QPointF& at, const QMimeData* data)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+    return QDragMoveEvent(at, Qt::CopyAction, data, Qt::NoButton, Qt::NoModifier);
+#else
+    return QDragMoveEvent(at.toPoint(), Qt::CopyAction, data, Qt::NoButton, Qt::NoModifier);
+#endif
+}
 void clickRight(QWindow* window, const QPointF& at)
 {
     mouseAt(window, QEvent::MouseButtonPress, at, Qt::RightButton, Qt::RightButton);
@@ -4678,6 +4688,18 @@ struct TouchSequence : QTest::QTouchEventSequence
         : QTouchEventSequence(window, touchscreen(), false)
     {
     }
+    // A TouchCancel of every point, as QTouchEventSequence::cancel() of
+    // Qt 6.12 sends it. Qt 6.11 has no such function.
+    void cancel()
+    {
+        QThread::msleep(1);
+        QWindowSystemInterface::handleTouchCancelEvent<QWindowSystemInterface::SynchronousDelivery>(targetWindow,
+                                                                                                    device);
+        QCoreApplication::processEvents();
+        // A TouchCancel can only be followed by a TouchBegin, so start over.
+        previousPoints.clear();
+        points.clear();
+    }
 };
 // One finger on a touchscreen.
 struct Finger
@@ -5763,7 +5785,7 @@ TEST_F(NativeWindow, DroppedTextPastesIntoThePane)
     QMimeData mime;
     mime.setText(QStringLiteral("dropped words"));
     // The desktop drops only where a move of the drag was accepted.
-    QDragMoveEvent move(gridOf(window, right).center(), Qt::CopyAction, &mime, Qt::NoButton, Qt::NoModifier);
+    QDragMoveEvent move = copyDragMoveAt(gridOf(window, right).center(), &mime);
     QCoreApplication::sendEvent(window, &move);
     EXPECT_TRUE(move.isAccepted());
     QDropEvent drop(gridOf(window, right).center(), Qt::CopyAction, &mime, Qt::NoButton, Qt::NoModifier, QEvent::Drop);
@@ -5876,7 +5898,7 @@ TEST_F(NativeWindow, DropsThatAPaneRefusesPasteNothing)
     // A drag with neither text nor URLs: its move is refused on its types.
     QMimeData picture;
     picture.setData(QStringLiteral("image/png"), QByteArray("not read"));
-    QDragMoveEvent overRight(gridOf(window, right).center(), Qt::CopyAction, &picture, Qt::NoButton, Qt::NoModifier);
+    QDragMoveEvent overRight = copyDragMoveAt(gridOf(window, right).center(), &picture);
     QCoreApplication::sendEvent(window, &overRight);
     EXPECT_FALSE(overRight.isAccepted());
     EXPECT_FALSE(dropOnRight(picture, Qt::CopyAction));
