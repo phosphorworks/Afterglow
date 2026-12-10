@@ -292,7 +292,14 @@ Application::Application(InstanceSocket& socket, const QString& configPath, cons
         return m_scripts.runCommand(command, pane, source);
     });
     m_control.setScriptDiagnostics([this] {
-        return m_scripts.diagnostics();
+        QSet<QString> used;
+        for (const TerminalWindow* window : TerminalWindow::windows())
+            used.insert(window->profile());
+        QVariantList rows = m_scripts.diagnostics();
+        // While scripts are off, no package loads in any window.
+        if (m_scripts.isEnabled())
+            rows << noWindowRows(rows, used, m_settings);
+        return rows;
     });
     m_control.setGraphStrikeClearer([this](QStringList& cleared) {
         return m_scripts.clearGraphStrikes(&cleared);
@@ -311,6 +318,9 @@ Application::Application(InstanceSocket& socket, const QString& configPath, cons
     m_scripts.setStateDirectory(QFileInfo(m_settings.path()).absolutePath() + QStringLiteral("/state/scripts"));
     // After the command socket, whose slot for the same settings runs first.
     followScriptSettings(m_scripts, m_settings);
+    // A profile gives the packages of its windows their own config.
+    connect(&m_settings, &SettingsStore::changed, this, &Application::updateScriptProfiles);
+    connect(&m_settings, &SettingsStore::profileChanged, this, &Application::updateScriptProfiles);
     // One notice for the bundled packages that this install or upgrade
     // brings, which are off (workspace#121, D2).
     if (scriptDirectories == ScriptDirectories::System) {
@@ -630,6 +640,8 @@ Application::~Application()
     for (TerminalWindow* window : TerminalWindow::windows())
         window->keepSessionOnClose();
     // Windows render on the device and the chrome uses the QML engine.
+    // Their closes do not move the scripts from instance to instance.
+    m_quitting = true;
     qDeleteAll(TerminalWindow::windows());
     // The scripts go before Control: its callbacks into them must not outlive them.
     m_control.setScriptCommandRunner({});
@@ -693,6 +705,24 @@ void Application::bindShortcuts()
     m_boundQuickShortcut = seq;
 }
 
+void Application::updateScriptProfiles()
+{
+    if (m_quitting)
+        return;
+    // A window that closes has left the list already (~TerminalWindow).
+    QHash<quint32, QString> windows;
+    QHash<QString, ScriptHost::ProfileScripts> profiles;
+    for (const TerminalWindow* window : TerminalWindow::windows()) {
+        const QString profile = window->profile();
+        if (profile.isEmpty())
+            continue;
+        windows.insert(window->id(), profile);
+        if (!profiles.contains(profile))
+            profiles.insert(profile, profileScripts(window->settings()));
+    }
+    m_scripts.setWindowProfiles(windows, profiles);
+}
+
 TerminalWindow* Application::newWindow(const WindowOptions& asked)
 {
     // A window that no other window opens takes the profile that the
@@ -707,6 +737,9 @@ TerminalWindow* Application::newWindow(const WindowOptions& asked)
         return nullptr;
     TerminalWindow* const window = made.release();
     m_control.attachWindow(window);
+    // Before the events of its panes, which are queued.
+    updateScriptProfiles();
+    connect(window, &QObject::destroyed, this, &Application::updateScriptProfiles);
     // `afterglow ctl` for the session: the calls that only this window can
     // answer, which the daemon passes it.
     if (options.session) {

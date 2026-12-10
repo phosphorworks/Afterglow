@@ -1241,7 +1241,11 @@ PhosphorConfig::Schema buildSchema()
              "the result in ev.config of on_load and on_config_changed. A change does not load the script again. "
              "An entry that is not an object, or that has more than %1 KiB of JSON, is ignored. A null option is "
              "ignored, so the package's own value stays. afterglow ctl scripts reports an ID that names no "
-             "loaded script.")
+             "loaded script. Windows whose profiles give a package the same other options, leader or command "
+             "key bindings share an instance of their own. So do windows whose profiles turn on a package that the "
+             "configuration file turns off. A change of these options, of the leader or of the "
+             "command key bindings of a profile gives its windows another instance, which starts with no stored "
+             "state. A change of the configuration file can do the same for a profile that takes them from it.")
              .arg(Settings::MaxScriptConfigBytes / 1024)},
         {QStringLiteral("packages"), QVariantMap{}, QMetaType::QVariantMap,
          QStringLiteral(
@@ -1252,7 +1256,10 @@ PhosphorConfig::Schema buildSchema()
              "turned it on with afterglow pkg enable or Packages…. A script or package in a scripts directory "
              "loads unless its entry is off. A change loads or stops the script at once. afterglow ctl scripts "
              "lists the packages that are off as available, and those that need approval as needs-approval. It "
-             "reports an entry that turns on an ID that no script or package has as unused-package.")},
+             "reports an entry that turns on an ID that no script or package has as unused-package. An entry with "
+             "only permissions approves them and does not turn the package on. A profile "
+             "turns packages on and off for its windows. It reads only enabled, and the permissions are those of "
+             "the configuration file.")},
         {QStringLiteral("packageIndexes"), packageIndexList(d.scriptPackageIndexes), QMetaType::QVariantList,
          QStringLiteral(
              "The package indexes, in the order that Afterglow reads them. Each entry is an object with a name and "
@@ -1876,17 +1883,73 @@ bool SettingsStore::write(const QString& group, const QString& key, const QVaria
     return true;
 }
 
-bool SettingsStore::setPackageEnabled(const QString& id, bool enabled, const std::optional<QStringList>& permissions)
+bool SettingsStore::setPackageEnabled(const QString& id, bool enabled, const std::optional<QStringList>& permissions,
+                                      bool inProfile)
 {
     const QString group = QStringLiteral("Scripts");
     const QString key = QStringLiteral("packages");
-    QVariantMap all = persisted(group, key).toMap();
+    // Writes @p fields into the entry of the config file, and keeps its
+    // other fields.
+    const auto writeBase = [&](const QVariantMap& fields) {
+        QVariantMap all = base().persisted(group, key).toMap();
+        QVariantMap entry = all.value(id).toMap();
+        for (auto it = fields.cbegin(); it != fields.cend(); ++it)
+            entry.insert(it.key(), it.value());
+        all.insert(id, entry);
+        return base().write(group, key, all);
+    };
+    QVariantMap approval;
+    if (permissions)
+        approval.insert(QStringLiteral("permissions"), *permissions);
+    // The profile file as it is now decides where enabled goes, as in write().
+    if (isProfile())
+        loadProfile();
+    if (!isProfile() || (!inProfile && writePath(group, key) != m_profilePath)) {
+        approval.insert(QStringLiteral("enabled"), enabled);
+        return writeBase(approval);
+    }
+    // A profile file that cannot take the write refuses before the config
+    // file changes. A commit of the profile file that fails after the
+    // approval leaves the approval in the config file. A profile file that
+    // went since the check of its name comes back private.
+    if (profileRefusesWrite(QStringLiteral("Scripts.packages")) || !ensureProfileFile())
+        return false;
+    // The permissions go to the config file, which alone approves them,
+    // with the entry's enabled as it is there.
+    if (!approval.isEmpty() && !writeBase(approval))
+        return false;
+    // A profile that does not set Scripts.packages yet starts from the
+    // states of the config file, which its windows have now. One that
+    // sets it keeps its entries as they are, without permissions.
+    const bool sets = m_profileOverlay.value(group).toObject().contains(key);
+    QVariantMap all;
+    if (sets) {
+        all = persisted(group, key).toMap();
+        for (auto it = all.begin(); it != all.end();) {
+            QVariantMap fields = it.value().toMap();
+            // An entry that held only permissions sets nothing, as
+            // loadProfile() reads it.
+            if (it.value().typeId() == QMetaType::QVariantMap && fields.remove(QStringLiteral("permissions"))
+                && fields.isEmpty()) {
+                it = all.erase(it);
+                continue;
+            }
+            if (it.value().typeId() == QMetaType::QVariantMap)
+                it.value() = fields;
+            ++it;
+        }
+    } else {
+        const QVariantMap from = base().persisted(group, key).toMap();
+        for (auto it = from.cbegin(); it != from.cend(); ++it) {
+            const QVariant on = it.value().toMap().value(QStringLiteral("enabled"));
+            if (on.typeId() == QMetaType::Bool)
+                all.insert(it.key(), QVariantMap{{QStringLiteral("enabled"), on}});
+        }
+    }
     QVariantMap entry = all.value(id).toMap();
     entry.insert(QStringLiteral("enabled"), enabled);
-    if (permissions)
-        entry.insert(QStringLiteral("permissions"), *permissions);
     all.insert(id, entry);
-    return write(group, key, all);
+    return writeProfile(group, key, all);
 }
 
 QString Settings::packageIndexProblem(const QString& name, const QString& url)
@@ -1909,18 +1972,44 @@ bool SettingsStore::ensureFile()
     return ensureFileAt(base().path());
 }
 
-bool SettingsStore::writeProfile(const QString& group, const QString& key, const QVariant& value)
+QHash<QString, bool> SettingsStore::profilePackageStates(const QString& name) const
 {
-    const QString name = group + QLatin1Char('.') + key;
+    QHash<QString, bool> states;
+    if (profileLaunchProblem(name).size())
+        return states;
+    PhosphorConfig::JsonBackend file(profilePath(name), PhosphorConfig::JsonBackend::Load::Deferred);
+    const bool read = file.reload().isEmpty();
+    // Never written: the destructor flushes a dirty document.
+    file.clearDirty();
+    if (!read)
+        return states;
+    const QJsonObject packages =
+        file.jsonRootSnapshot().value(ScriptsGroup).toObject().value(QStringLiteral("packages")).toObject();
+    for (auto it = packages.begin(); it != packages.end(); ++it)
+        if (const QJsonValue on = it.value().toObject().value(QStringLiteral("enabled")); on.isBool())
+            states.insert(it.key(), on.toBool());
+    return states;
+}
+
+bool SettingsStore::profileRefusesWrite(const QString& name)
+{
     // loadProfile() kept the last good document of a file that does not
     // parse or that an editor empties: a write would replace what the user
-    // is editing.
-    if (m_profileBackend->loadFailed() || m_profileBackend->blankFile()) {
-        qCWarning(lcConfig).noquote() << "not writing" << name << "until" << m_profilePath
-                                      << "can be read and holds a JSON object";
-        apply();
+    // is editing. An empty file that held no settings, as after a touch,
+    // takes the write.
+    if (!m_profileBackend->loadFailed()
+        && !(m_profileBackend->blankFile() && !m_profileBackend->jsonRootSnapshot().isEmpty()))
         return false;
-    }
+    qCWarning(lcConfig).noquote() << "not writing" << name << "until" << m_profilePath
+                                  << "can be read and holds a JSON object";
+    apply();
+    return true;
+}
+
+bool SettingsStore::writeProfile(const QString& group, const QString& key, const QVariant& value)
+{
+    if (profileRefusesWrite(group + QLatin1Char('.') + key))
+        return false;
     // Through the validator of the key, as a write of the config file. A
     // value equal to the default still goes in: in a profile, it wins over
     // the config file.
@@ -2907,17 +2996,31 @@ Settings SettingsStore::read()
     s.scriptPackages.clear();
     s.scriptPackagePermissions.clear();
     {
+        // The entries of a profile that sets the key, else those of the
+        // config file, whose problem the config file reports.
+        const bool profileEntries =
+            m_base && m_profileOverlay.value(ScriptsGroup).toObject().contains(QStringLiteral("packages"));
         const QVariantMap packages =
             objectEntries(ScriptsGroup, QStringLiteral("packages"), QStringLiteral("enabled: true or false"));
         for (auto it = packages.cbegin(); it != packages.cend(); ++it) {
             const QVariant enabled = it.value().toMap().value(QStringLiteral("enabled"));
+            // An entry with no enabled only approves permissions: a
+            // profile turns the package on.
             if (enabled.typeId() == QMetaType::Bool)
                 s.scriptPackages.insert(it.key(), enabled.toBool());
-            else
+            else if (enabled.isValid())
                 problem(QStringLiteral("Scripts.packages.%1.enabled must be true or false. Ignoring it").arg(it.key()));
             const QVariant approved = it.value().toMap().value(QStringLiteral("permissions"));
-            if (!approved.isValid())
+            if (!approved.isValid()) {
+                // A profile cannot approve permissions: only enabled counts.
+                if (!enabled.isValid())
+                    problem((profileEntries
+                                 ? QStringLiteral("Scripts.packages.%1 sets no enabled. Ignoring it")
+                                 : QStringLiteral("Scripts.packages.%1 sets neither enabled nor permissions. "
+                                                  "Ignoring it"))
+                                .arg(it.key()));
                 continue;
+            }
             // A list of names. Another value approves nothing: the package
             // asks again.
             const QVariantList list = approved.toList();
@@ -3093,6 +3196,10 @@ Settings SettingsStore::read()
             qCWarning(lcConfig).noquote() << p;
     }
     m_readProblems = problems;
+    // Only the config file approves permissions: a profile turns packages
+    // on and off.
+    if (m_base)
+        s.scriptPackagePermissions = m_base->m_settings.scriptPackagePermissions;
     return s;
 }
 
@@ -3273,13 +3380,6 @@ const QStringList& SettingsStore::appScopeKeys()
     return Keys;
 }
 
-const QStringList& SettingsStore::laterProfileKeys()
-{
-    // Packages need an instance for each config.
-    static const QStringList Keys{QStringLiteral("Scripts.config"), QStringLiteral("Scripts.packages")};
-    return Keys;
-}
-
 SettingsStore::Scope SettingsStore::scopeOf(const QString& group, const QString& key)
 {
     const QString name = group + QLatin1Char('.') + key;
@@ -3290,7 +3390,7 @@ SettingsStore::Scope SettingsStore::scopeOf(const QString& group, const QString&
 
 bool SettingsStore::profileCanSet(const QString& group, const QString& key)
 {
-    return scopeOf(group, key) == Scope::Window && !laterProfileKeys().contains(group + QLatin1Char('.') + key);
+    return scopeOf(group, key) == Scope::Window;
 }
 
 bool SettingsStore::validProfileName(const QString& name)
@@ -3444,12 +3544,31 @@ void SettingsStore::loadProfile()
                                 "Profile %1 sets %2, which has one value for all windows. Set it in the "
                                 "config file. Ignoring it")
                                 .arg(m_profile, name);
-            else if (!profileCanSet(group.key(), key.key()))
-                problems << QStringLiteral(
-                                "Profile %1 sets %2, which a profile cannot set in this version of "
-                                "Afterglow. Ignoring it")
-                                .arg(m_profile, name);
-            else
+            else if (name == QLatin1String("Scripts.packages") && key.value().isObject()) {
+                // Only the config file approves permissions.
+                QJsonObject packages = key.value().toObject();
+                for (auto entry = packages.begin(); entry != packages.end();) {
+                    QJsonObject fields = entry.value().toObject();
+                    if (!entry.value().isObject() || !fields.contains(QLatin1String("permissions"))) {
+                        ++entry;
+                        continue;
+                    }
+                    problems << QStringLiteral(
+                                    "Profile %1 sets Scripts.packages.%2.permissions. Only the config file approves "
+                                    "permissions. Ignoring it")
+                                    .arg(m_profile, entry.key());
+                    fields.remove(QLatin1String("permissions"));
+                    // An entry that held only permissions sets nothing: its
+                    // one problem is the one above.
+                    if (fields.isEmpty()) {
+                        entry = packages.erase(entry);
+                        continue;
+                    }
+                    entry.value() = fields;
+                    ++entry;
+                }
+                kept.insert(key.key(), packages);
+            } else
                 kept.insert(key.key(), key.value());
         }
         if (!kept.isEmpty())

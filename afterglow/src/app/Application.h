@@ -166,6 +166,9 @@ private:
 
     void bindShortcuts();
     void quitWhenNoWindowsRemain();
+    /// Gives the script host the profile of each window, and the script
+    /// settings of each profile in use (ScriptHost::setWindowProfiles).
+    void updateScriptProfiles();
     /// Starts or stops the session monitor as Window.restoreAfterLogout says.
     void followRestore();
     /// The snapshot of the windows: up to @p historyRows of each pane.
@@ -228,6 +231,7 @@ private:
     std::unique_ptr<RestoreStore> m_restore;
     QString m_restoreKey;
     bool m_restoreHeld = false;
+    bool m_quitting = false; ///< ~Application closes the windows: no script scans
     SessionEndWatch* m_sessionEnd = nullptr;
 };
 

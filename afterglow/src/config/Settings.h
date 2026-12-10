@@ -453,9 +453,9 @@ struct Settings
     /// is off for a package of the library and on for a script of a
     /// scripts directory.
     QHash<QString, bool> scriptPackages;
-    /// Scripts.packages.<id>.permissions: the permissions of each package
-    /// that the user approved when they turned it on
-    /// (ScriptHost::setPackagePermissions). Sparse: an ID that it does not
+    /// Scripts.packages.<id>.permissions of the config file, also in the
+    /// settings of a profile: the permissions of each package that the
+    /// user approved (ScriptHost::setPackagePermissions). Sparse: an ID that it does not
     /// name has none.
     QHash<QString, QStringList> scriptPackagePermissions;
     /// The largest entry of Scripts.config, in bytes of compact JSON, as a package's config.json.
@@ -660,12 +660,7 @@ public:
     /// one of the two lists.
     static const QStringList& windowScopeKeys();
     static const QStringList& appScopeKeys();
-    /// The keys of the window scope that a profile cannot set in this
-    /// version: Scripts.packages and Scripts.config. A profile that sets
-    /// one gets a problem entry.
-    static const QStringList& laterProfileKeys();
-    /// Whether a profile can set the key now: a key of the window scope
-    /// that is not in laterProfileKeys().
+    /// Whether a profile can set the key: a key of the window scope.
     static bool profileCanSet(const QString& group, const QString& key);
 
     /// The longest name of a profile, in characters.
@@ -765,9 +760,20 @@ public:
     bool write(const QString& group, const QString& key, const QVariant& value);
     /// Writes Scripts.packages.<id>.enabled and keeps the other fields of
     /// the entry, as write() does. With @p permissions, also writes the
-    /// permissions that the user approved. False when the file cannot be
-    /// written.
-    bool setPackageEnabled(const QString& id, bool enabled, const std::optional<QStringList>& permissions = {});
+    /// permissions that the user approved, always to the config file. A
+    /// profile store writes enabled to the profile file when the profile
+    /// file, as it is now, sets Scripts.packages or @p inProfile is true,
+    /// else to the config file. A profile that does not set the key yet
+    /// starts from the enabled states of the config file. The profile file
+    /// never gets permissions. False when a file cannot be written: a
+    /// profile file that does not parse refuses before the config file
+    /// changes.
+    bool setPackageEnabled(const QString& id, bool enabled, const std::optional<QStringList>& permissions = {},
+                           bool inProfile = false);
+    /// The packages that profile @p name turns on and off in its own file,
+    /// as loadProfile() reads them: enabled of each entry that has a
+    /// boolean one. Empty when the file has none or cannot be read.
+    QHash<QString, bool> profilePackageStates(const QString& name) const;
     /// Writes Scripts.packageIndexes, each entry an object with a name and a
     /// URL. The caller starts from persisted(), so that an entry that read()
     /// leaves out stays in the file. False when the file cannot be written.
@@ -816,6 +822,9 @@ private:
     void loadProfile();
     /// Writes @p group.@p key to the profile file, which sets it.
     bool writeProfile(const QString& group, const QString& key, const QVariant& value);
+    /// True, with a warning that names @p name, when the profile file must
+    /// not be written now: it does not parse, or an editor emptied it.
+    bool profileRefusesWrite(const QString& name);
     /// ensureFile() for the file at @p path.
     static bool ensureFileAt(const QString& path);
     /// The base store applied its document: a profile store takes it.

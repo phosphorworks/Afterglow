@@ -289,6 +289,12 @@ Pane* Control::find(quint32 id, TerminalWindow** window) const
     return nullptr;
 }
 
+quint32 Control::paneWindow(quint32 id) const
+{
+    TerminalWindow* window = nullptr;
+    return find(id, &window) && window ? window->id() : 0;
+}
+
 PaneInfo Control::describe(TerminalWindow* w, Pane* p, bool facts, bool cmdline)
 {
     PaneInfo info;
@@ -946,6 +952,15 @@ void Control::closeOverlays(const QString& owner, const QString& message)
     for (auto window : m_windows)
         if (window)
             window->closeOverlays(owner, {}, message);
+}
+
+void Control::clearScriptPane(const QString& owner, quint32 id)
+{
+    // The records are of window areas, which stay in the old window: the
+    // owner still undocks them through the pane.
+    TerminalWindow* window = nullptr;
+    if (Pane* pane = find(id, &window))
+        window->clearScriptPane(owner, pane);
 }
 
 void Control::clearScriptOwner(const QString& owner)

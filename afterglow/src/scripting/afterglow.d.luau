@@ -238,6 +238,9 @@ export type ShaderInstance = {
     instance: string, shader: string, kind: ("pack" | "graph")?, graph: number?, layer: string,
     parameters: { ShaderParameter }, values: {[string]: number | boolean | string},
 }
+-- An effect on a pane of a window that the instance of a package does not
+-- serve fails with code out_of_scope: the profile of that window, or the
+-- configuration file, gives the package other settings or turns it off.
 export type OperationError = { code: string, message: string }
 export type SceneState = {
     tab_id: number, sample_ms: number, history_rows: number, history_normalized: number,
@@ -522,7 +525,7 @@ declare afterglow: {
     -- input, until the program exits.
     -- Result data: {exit_code: number, stdout: string, truncated: boolean}. exit_code is -1
     -- when the status is unknown. stdout holds at most 1 MiB of the program's bytes.
-    -- Errors: invalid_effect, rate_limited, no_pane, busy, spawn_failed, canceled (no data).
+    -- Errors: invalid_effect, rate_limited, no_pane, out_of_scope, busy, spawn_failed, canceled (no data).
     -- The overlay takes the focus: of several at once, the last one opened has it.
     overlay: (pane: PaneRef, command: string | { string }, options: OverlayOptions?) -> Effect,
     status: (pane: PaneRef, text: string?, tab_title: string?) -> Effect,

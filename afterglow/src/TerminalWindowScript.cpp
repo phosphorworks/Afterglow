@@ -835,17 +835,34 @@ bool TerminalWindow::managePackages(Pane* pane)
                                  "the ID. Choose it to turn the entry off.")}};
     const QPointer<TerminalWindow> self(this);
     const QPointer<Pane> guard(pane);
+    // The states of the window's profile. A profile that sets
+    // Scripts.packages takes the change, else the config file.
+    const QString file = writtenFile(m_settings->writePath(QStringLiteral("Scripts"), QStringLiteral("packages")),
+                                     m_baseSettings.path());
     const QString error = showScriptDialog(
         QStringLiteral("@packages"), pane,
         {{QStringLiteral("kind"), QStringLiteral("select")},
-         {QStringLiteral("title"), tr("Packages: choose one to turn it on or off")},
+         {QStringLiteral("title"), tr("Packages: choose one to turn it on or off (writes %1)").arg(file)},
          {QStringLiteral("items"), items}},
-        [self, guard, scan, missing](const QString& error, const QVariantMap& data) {
+        [self, guard, scan, missing, file](const QString& error, const QVariantMap& data) {
             const QString id = data.value(QStringLiteral("id")).toString();
             if (!self || !error.isEmpty() || id.isEmpty())
                 return;
             const auto notice = [guard](const QString& body) {
                 NotificationCenter::instance().showNotice(guard, tr("Could not change the package"), body);
+            };
+            // The file of now: an edit of the profile while the list was
+            // open can move the key. An approval also goes to the config
+            // file.
+            const auto unwritten = [self, file](bool approval) {
+                const QString now = self
+                    ? writtenFile(self->m_settings->writePath(QStringLiteral("Scripts"), QStringLiteral("packages")),
+                                  self->m_baseSettings.path())
+                    : file;
+                return approval && self && now != writtenFile(self->m_baseSettings.path(), self->m_baseSettings.path())
+                    ? tr("Scripts.packages could not be written to %1 or %2.")
+                          .arg(writtenFile(self->m_baseSettings.path(), self->m_baseSettings.path()), now)
+                    : tr("Scripts.packages could not be written to %1.").arg(now);
             };
             // Again: the files and the config can have changed while the
             // list was open.
@@ -857,7 +874,7 @@ bool TerminalWindow::managePackages(Pane* pane)
                 // An entry that turns on nothing: the choice turns it off.
                 if (missing(now).contains(id)) {
                     if (!self->m_settings->setPackageEnabled(id, false, std::nullopt))
-                        notice(tr("Scripts.packages could not be written to the config file."));
+                        notice(unwritten(false));
                     return;
                 }
                 return notice(tr("The package %1 is gone.").arg(id));
@@ -874,9 +891,9 @@ bool TerminalWindow::managePackages(Pane* pane)
                     if (package.permissions.contains(permission))
                         *approved << permission;
             }
-            const auto turn = [self, notice, id, approved](bool on) {
+            const auto turn = [self, notice, unwritten, id, approved](bool on) {
                 if (self && !self->m_settings->setPackageEnabled(id, on, on ? approved : std::nullopt))
-                    notice(tr("Scripts.packages could not be written to the config file."));
+                    notice(unwritten(on && approved.has_value()));
             };
             if (found->on || package.permissions.isEmpty())
                 return turn(!found->on);
@@ -1045,6 +1062,22 @@ void TerminalWindow::applyPaneShaders(const QList<quint32>& panes)
         return p.readsMouse();
     });
     updateAudioCapture();
+    scheduleRender();
+}
+
+void TerminalWindow::clearScriptPane(const QString& owner, Pane* pane)
+{
+    // Its shaders, graphs and key mode stayed in the old window. The rest
+    // came with the pane.
+    if (PaneOverlay* overlay = pane->overlay(); overlay && overlay->owner() == owner)
+        overlay->cancel(QStringLiteral("The pane moved to a window of another instance"));
+    // Its drag and hover on the docks of the pane end first.
+    dropDockPointer(pane, owner);
+    eraseDocks(owner, pane);
+    std::erase_if(m_scriptAppearance, [&](const auto& item) {
+        return item.owner == owner && item.pane == pane;
+    });
+    updateChrome();
     scheduleRender();
 }
 

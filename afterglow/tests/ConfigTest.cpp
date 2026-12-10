@@ -4782,8 +4782,7 @@ TEST(Profiles, EachKeyIsInExactlyOneScope)
             EXPECT_EQ(SettingsStore::scopeOf(group.key(), key.key) == SettingsStore::Scope::App, app);
         }
     }
-    QStringList entries =
-        SettingsStore::windowScopeKeys() + SettingsStore::appScopeKeys() + SettingsStore::laterProfileKeys();
+    QStringList entries = SettingsStore::windowScopeKeys() + SettingsStore::appScopeKeys();
     for (const QString& entry : entries) {
         const qsizetype dot = entry.indexOf(QLatin1Char('.'));
         ASSERT_GT(dot, 0) << entry.toStdString();
@@ -4793,12 +4792,9 @@ TEST(Profiles, EachKeyIsInExactlyOneScope)
             EXPECT_NE(schema.findKey(group, key), nullptr) << entry.toStdString();
         }
     }
-    // The keys that a later version lets a profile set are keys of a window.
-    for (const QString& entry : SettingsStore::laterProfileKeys()) {
-        const qsizetype dot = entry.indexOf(QLatin1Char('.'));
-        EXPECT_EQ(SettingsStore::scopeOf(entry.left(dot), entry.mid(dot + 1)), SettingsStore::Scope::Window);
-        EXPECT_FALSE(SettingsStore::profileCanSet(entry.left(dot), entry.mid(dot + 1)));
-    }
+    EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Scripts"), QStringLiteral("packages")));
+    EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Scripts"), QStringLiteral("config")));
+    EXPECT_FALSE(SettingsStore::profileCanSet(QStringLiteral("Scripts"), QStringLiteral("enabled")));
     EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Font"), QStringLiteral("size")));
     EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Font"), QStringLiteral("family")));
     EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Font"), QStringLiteral("symbolMap")));
@@ -4852,16 +4848,19 @@ TEST_F(ConfigTest, AProfileOverlaysTheBaseAndOverridesWin)
     EXPECT_FALSE(work->profileStore(QStringLiteral("work")));
 }
 
-// An app-wide key and a key that a later version gives profiles are ignored,
-// and the problem list names each one.
-TEST_F(ConfigTest, AProfileIgnoresAppWideAndLaterKeys)
+// An app-wide key and the permissions of a package are ignored, and the
+// problem list names each one.
+TEST_F(ConfigTest, AProfileIgnoresAppWideKeysAndPermissions)
 {
-    const QString path = write(QStringLiteral("config.json"), R"({"Font": {"family": "Base Mono"}})");
+    const QString path = write(
+        QStringLiteral("config.json"),
+        R"({"Font": {"family": "Base Mono"}, "Scripts": {"packages": {"a": {"enabled": true, "permissions": ["ui"]}}}})");
     ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
     write(QStringLiteral("profiles/p.json"),
           R"({"Control": {"enabled": false}, "Font": {"family": "Other Mono", "size": 14},
-              "Scripts": {"config": {"x": {}}, "cpuBudget": 10}, "Window": {"profile": "q", "nosuch": 1},
-              "Nosuch": {}})");
+              "Scripts": {"config": {"x": {"n": 2}}, "cpuBudget": 10,
+                          "packages": {"a": {"enabled": false}, "b": {"enabled": true, "permissions": ["exec"]}}},
+              "Window": {"profile": "q", "nosuch": 1}, "Nosuch": {}})");
     SettingsStore base(path);
     const auto p = base.profileStore(QStringLiteral("p"));
     ASSERT_TRUE(p);
@@ -4869,7 +4868,7 @@ TEST_F(ConfigTest, AProfileIgnoresAppWideAndLaterKeys)
     for (const char* text : {"Profile p sets Control.enabled, which has one value for all windows",
                              "Profile p sets Scripts.cpuBudget, which has one value for all windows",
                              "Profile p sets Window.profile, which has one value for all windows",
-                             "Profile p sets Scripts.config, which a profile cannot set in this version of Afterglow",
+                             "Profile p sets Scripts.packages.b.permissions. Only the config file approves permissions",
                              "Profile p: unknown setting Window.nosuch", "Profile p: unknown setting group Nosuch"})
         EXPECT_TRUE(mentions(problems, QLatin1String(text))) << text << '\n'
                                                              << problems.join(QLatin1Char('\n')).toStdString();
@@ -4881,6 +4880,14 @@ TEST_F(ConfigTest, AProfileIgnoresAppWideAndLaterKeys)
     EXPECT_EQ(p->settings().font.sizePoints, 14.0F);
     EXPECT_EQ(base.settings().font.regular.family, std::string("Base Mono"));
     EXPECT_EQ(p->settings().scriptCpuBudget, base.settings().scriptCpuBudget);
+    // The packages and their config are the window's. The permissions are
+    // those of the config file alone.
+    EXPECT_FALSE(mentions(problems, QStringLiteral("Scripts.config")));
+    EXPECT_EQ(p->settings().scriptConfigs, (QVariantMap{{QStringLiteral("x"), QVariantMap{{QStringLiteral("n"), 2}}}}));
+    EXPECT_EQ(p->settings().scriptPackages,
+              (QHash<QString, bool>{{QStringLiteral("a"), false}, {QStringLiteral("b"), true}}));
+    EXPECT_EQ(p->settings().scriptPackagePermissions,
+              (QHash<QString, QStringList>{{QStringLiteral("a"), {QStringLiteral("ui")}}}));
     // The base reports none of them.
     EXPECT_FALSE(mentions(base.problems(), QStringLiteral("Profile")));
 }
@@ -4897,6 +4904,163 @@ TEST_F(ConfigTest, AProfilesBadValueNamesTheProfile)
     EXPECT_TRUE(mentions(p->problems(), QStringLiteral("Profile p: ")))
         << p->problems().join(QLatin1Char('\n')).toStdString();
     EXPECT_EQ(p->settings().window.padding, WindowSettings{}.padding);
+}
+
+// A package turned on for a profile: enabled goes to the profile file, which
+// starts from the states of the config file, and the permissions go to the
+// config file. Without inProfile, a profile that does not set
+// Scripts.packages writes the config file.
+TEST_F(ConfigTest, APackageOfAProfileIsOnInTheProfileAndApprovedInTheConfigFile)
+{
+    const QString path =
+        write(QStringLiteral("config.json"),
+              R"({"Scripts": {"packages": {"a": {"enabled": true, "permissions": ["ui"]}, "c": {"enabled": false}}}})");
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("profiles/p.json"), "{}");
+    write(QStringLiteral("profiles/q.json"), "{}");
+    SettingsStore base(path);
+    const auto p = base.profileStore(QStringLiteral("p"));
+    const auto q = base.profileStore(QStringLiteral("q"));
+    ASSERT_TRUE(p && q);
+    ASSERT_TRUE(p->setPackageEnabled(QStringLiteral("b"), true, QStringList{QStringLiteral("exec")}, true));
+    const QJsonObject profile =
+        QJsonDocument::fromJson(read(m_home.filePath(QStringLiteral("profiles/p.json")))).object();
+    EXPECT_EQ(profile.value(QStringLiteral("Scripts")).toObject().value(QStringLiteral("packages")).toObject(),
+              QJsonObject({{QStringLiteral("a"), QJsonObject{{QStringLiteral("enabled"), true}}},
+                           {QStringLiteral("b"), QJsonObject{{QStringLiteral("enabled"), true}}},
+                           {QStringLiteral("c"), QJsonObject{{QStringLiteral("enabled"), false}}}}));
+    // The config file approves b, and does not turn it on.
+    const QJsonObject packages = QJsonDocument::fromJson(read(path))
+                                     .object()
+                                     .value(QStringLiteral("Scripts"))
+                                     .toObject()
+                                     .value(QStringLiteral("packages"))
+                                     .toObject();
+    EXPECT_EQ(packages.value(QStringLiteral("b")).toObject(),
+              QJsonObject({{QStringLiteral("permissions"), QJsonArray{QStringLiteral("exec")}}}));
+    EXPECT_FALSE(base.settings().scriptPackages.contains(QStringLiteral("b")));
+    EXPECT_FALSE(mentions(base.problems(), QStringLiteral("Scripts.packages")));
+    EXPECT_TRUE(p->settings().scriptPackages.value(QStringLiteral("b")));
+    EXPECT_EQ(p->settings().scriptPackagePermissions.value(QStringLiteral("b")), QStringList{QStringLiteral("exec")});
+    // Now the profile sets the key: a change of p goes to its file.
+    ASSERT_TRUE(p->setPackageEnabled(QStringLiteral("a"), false));
+    EXPECT_FALSE(p->settings().scriptPackages.value(QStringLiteral("a")));
+    EXPECT_TRUE(base.settings().scriptPackages.value(QStringLiteral("a")));
+    // q does not set it: Packages… in a window of q writes the config file.
+    ASSERT_TRUE(q->setPackageEnabled(QStringLiteral("c"), true));
+    EXPECT_TRUE(base.settings().scriptPackages.value(QStringLiteral("c")));
+    EXPECT_TRUE(q->settings().scriptPackages.value(QStringLiteral("c")));
+    EXPECT_FALSE(p->settings().scriptPackages.value(QStringLiteral("c")));
+    EXPECT_FALSE(QJsonDocument::fromJson(read(m_home.filePath(QStringLiteral("profiles/q.json"))))
+                     .object()
+                     .contains(QStringLiteral("Scripts")));
+}
+
+// setPackageEnabled reads the profile file as it is now: an edit that no
+// reload has read yet stays, and decides where enabled goes. A profile file
+// that does not parse refuses before the config file takes the approval.
+TEST_F(ConfigTest, APackageWriteOfAProfileKeepsEditsAndRefusesABrokenFile)
+{
+    const QString path = write(QStringLiteral("config.json"), R"({"Scripts": {"packages": {"a": {"enabled": true}}}})");
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("profiles/p.json"), "{}");
+    SettingsStore base(path);
+    const auto p = base.profileStore(QStringLiteral("p"));
+    ASSERT_TRUE(p);
+    // No reload reads this edit before the write.
+    write(QStringLiteral("profiles/p.json"),
+          R"({"Window": {"padding": 9}, "Scripts": {"packages": {"x": {"enabled": "yes", "note": 1}}}})");
+    ASSERT_TRUE(p->setPackageEnabled(QStringLiteral("b"), true));
+    const QJsonObject profile =
+        QJsonDocument::fromJson(read(m_home.filePath(QStringLiteral("profiles/p.json")))).object();
+    EXPECT_EQ(profile.value(QStringLiteral("Window")).toObject().value(QStringLiteral("padding")).toInt(), 9);
+    EXPECT_EQ(
+        profile.value(QStringLiteral("Scripts")).toObject().value(QStringLiteral("packages")).toObject(),
+        QJsonObject({{QStringLiteral("x"),
+                      QJsonObject{{QStringLiteral("enabled"), QStringLiteral("yes")}, {QStringLiteral("note"), 1}}},
+                     {QStringLiteral("b"), QJsonObject{{QStringLiteral("enabled"), true}}}}));
+    EXPECT_FALSE(base.settings().scriptPackages.contains(QStringLiteral("b")));
+
+    // An entry that held only permissions goes with the next write.
+    write(QStringLiteral("profiles/p.json"), R"({"Scripts": {"packages": {"x": {"permissions": ["exec"]}}}})");
+    ASSERT_TRUE(p->setPackageEnabled(QStringLiteral("b"), false));
+    EXPECT_EQ(QJsonDocument::fromJson(read(m_home.filePath(QStringLiteral("profiles/p.json"))))
+                  .object()
+                  .value(QStringLiteral("Scripts"))
+                  .toObject()
+                  .value(QStringLiteral("packages"))
+                  .toObject(),
+              QJsonObject({{QStringLiteral("b"), QJsonObject{{QStringLiteral("enabled"), false}}}}));
+    // An empty file that held no settings, as after a touch, takes a write.
+    write(QStringLiteral("profiles/t.json"), "");
+    const auto t = base.profileStore(QStringLiteral("t"));
+    ASSERT_TRUE(t);
+    EXPECT_TRUE(t->setPackageEnabled(QStringLiteral("b"), true, {}, true));
+    EXPECT_TRUE(t->settings().scriptPackages.value(QStringLiteral("b")));
+
+    write(QStringLiteral("profiles/p.json"), "{not json");
+    const QByteArray before = read(path);
+    EXPECT_FALSE(p->setPackageEnabled(QStringLiteral("c"), true, QStringList{QStringLiteral("exec")}, true));
+    EXPECT_EQ(read(path), before);
+}
+
+// An entry that sets neither enabled nor permissions is a problem. In a
+// profile, an entry that held only permissions has the one problem of its
+// permissions.
+TEST_F(ConfigTest, AnEntryOfScriptsPackagesWithNoFieldIsAProblem)
+{
+    const QString path = write(QStringLiteral("config.json"), R"({"Scripts": {"packages": {"a": {"enable": true}}}})");
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("profiles/p.json"), R"({"Scripts": {"packages": {"b": {"permissions": ["exec"]}}}})");
+    SettingsStore base(path);
+    EXPECT_TRUE(mentions(base.problems(), QStringLiteral("Scripts.packages.a sets neither enabled nor permissions")));
+    const auto p = base.profileStore(QStringLiteral("p"));
+    ASSERT_TRUE(p);
+    EXPECT_TRUE(mentions(p->problems(), QStringLiteral("Profile p sets Scripts.packages.b.permissions")));
+    EXPECT_FALSE(mentions(p->problems(), QStringLiteral("Scripts.packages.b sets neither")));
+    // A profile that does not set the key: the problem is the config
+    // file's, which reports it once, not as one of the profile.
+    write(QStringLiteral("profiles/q.json"), "{}");
+    const auto q = base.profileStore(QStringLiteral("q"));
+    ASSERT_TRUE(q);
+    EXPECT_FALSE(mentions(q->problems(), QStringLiteral("Scripts.packages.a sets no enabled")));
+}
+
+// ctl scripts lists the packages that a profile with no open window turns
+// on, unless an instance still serves the profile in its unload delay.
+TEST_F(ConfigTest, APackageOfAProfileWithNoWindowHasANoWindowRow)
+{
+    const QString path = write(QStringLiteral("config.json"), "{}");
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("profiles/p.json"),
+          R"({"Scripts": {"packages": {"on": {"enabled": true}, "off": {"enabled": false}, "left": {"enabled": true},
+            "typo": {"enabled": true}, "loose": {"enabled": true}}}})");
+    write(QStringLiteral("profiles/q.json"), R"({"Scripts": {"packages": {"on": {"enabled": true}}}})");
+    SettingsStore base(path);
+    // left still runs for p in its unload delay, and the config file's
+    // instance of base runs.
+    write(QStringLiteral("profiles/r.json"), R"({"Scripts": {"packages": {"base": {"enabled": true}}}})");
+    // on is a package that is off in the config file. No script has typo.
+    // loose is a single-file script, which a profile does not turn on.
+    const QVariantList hostRows{QVariantMap{{QStringLiteral("id"), QStringLiteral("on")},
+                                            {QStringLiteral("status"), QStringLiteral("available")}},
+                                QVariantMap{{QStringLiteral("id"), QStringLiteral("loose")},
+                                            {QStringLiteral("path"), QStringLiteral("/s/loose.luau")},
+                                            {QStringLiteral("status"), QStringLiteral("off")}},
+                                QVariantMap{{QStringLiteral("id"), QStringLiteral("left")},
+                                            {QStringLiteral("scope"), QStringLiteral("ab")},
+                                            {QStringLiteral("profiles"), QStringList{QStringLiteral("p")}}},
+                                QVariantMap{{QStringLiteral("id"), QStringLiteral("base")},
+                                            {QStringLiteral("scope"), QString()},
+                                            {QStringLiteral("profiles"), QStringList{QString()}}}};
+    const QVariantList rows = noWindowRows(hostRows, {QStringLiteral("q")}, base);
+    ASSERT_EQ(rows.size(), 2);
+    const QVariantMap row = rows[0].toMap();
+    EXPECT_EQ(row.value(QStringLiteral("id")).toString(), QStringLiteral("on"));
+    EXPECT_EQ(row.value(QStringLiteral("status")).toString(), QStringLiteral("no-window"));
+    EXPECT_EQ(row.value(QStringLiteral("profiles")).toStringList(), QStringList{QStringLiteral("p")});
+    EXPECT_EQ(rows[1].toMap().value(QStringLiteral("id")).toString(), QStringLiteral("typo"));
+    EXPECT_EQ(rows[1].toMap().value(QStringLiteral("status")).toString(), QStringLiteral("unused-package"));
 }
 
 // A profile without a file gives the base config and a problem entry, and the

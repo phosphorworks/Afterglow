@@ -22,6 +22,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -93,6 +94,10 @@ public:
         std::function<EffectResult(const QString& owner, const QVariantMap&, std::function<void(EffectResult)>)>
             applyOwned;
         std::function<void(const QString& owner)> cleanup;
+        /// What @p owner shows on @p pane (status, overrides, docks,
+        /// overlay): the pane moved to a window that the owner does not
+        /// serve.
+        std::function<void(const QString& owner, quint32 pane)> cleanupPane;
         /// A handler of the owner failed: whatever it holds must not trap the user.
         std::function<void(const QString& owner)> failed;
         /// Closes the dialogs and the overlays that the owner opened with
@@ -108,6 +113,9 @@ public:
         /// Whether the pane exists, without building its record. Without
         /// it, the host asks paneInfo.
         std::function<bool(quint32 pane)> paneExists;
+        /// The ID of the window of the pane, 0 when there is no such pane.
+        /// Without it, the host asks paneInfo.
+        std::function<quint32(quint32 pane)> paneWindow;
         /// Whether a window shows mux session @p name, or opens to show it:
         /// mux_attach of such a session opens no window, and is not
         /// structural. Without it, mux_attach always is.
@@ -375,14 +383,20 @@ public:
     /// frame_rate timer does, with the same drops. A test hook.
     void graphFrameTick(std::uint64_t graph);
 
-    /// The loaded scripts' ids. A test hook; users see diagnostics().
+    /// The loaded scripts' ids, one for each instance. A test hook; users
+    /// see diagnostics().
     QStringList scriptIds() const;
     QVariantList diagnostics() const;
-    /// Whether a script stopped running after repeated failures. A test hook.
+    /// Whether a script stopped running after repeated failures: its first
+    /// instance, that of the config file. A test hook.
     bool isDisabled(const QString& id) const;
     /// The commands of the running scripts: by script, and in a script
-    /// the manifest's by name, then those of set_commands by name.
+    /// the manifest's by name, then those of set_commands by name. A
+    /// command of several instances of a package is in the list once.
     QList<ScriptCommand> commands() const;
+    /// The commands of the instances that serve window @p window, in the
+    /// order of commands().
+    QList<ScriptCommand> commandsFor(quint32 window) const;
     void setCommandLimits(const CommandLimits& limits)
     {
         m_limits = limits;
@@ -399,7 +413,53 @@ public:
         /// The chords of each script command, by "<script id>.<command>":
         /// its single keys, then its sequences and key table chords.
         QHash<QString, QStringList> scripts;
+        bool operator==(const KeybindSnapshot&) const = default;
     };
+    /// What the windows of a profile give packages: the Scripts.config,
+    /// Scripts.packages and key bindings of the profile.
+    struct ProfileScripts
+    {
+        QVariantMap configs;
+        QHash<QString, bool> packageStates;
+        KeybindSnapshot keybinds;
+        bool operator==(const ProfileScripts&) const = default;
+    };
+    /// The profiles of the windows. @p windows has each window with a
+    /// profile, and @p profiles the script settings of each of their
+    /// profiles. A window that is not in @p windows uses the config file.
+    ///
+    /// A package runs one instance for each different config that the
+    /// windows give it: its Scripts.config entry, Keybinds.leader and the
+    /// chords of its commands. The windows with the config of the config
+    /// file share the instance of the config file, which runs while the
+    /// config file turns the package on. Each other instance runs while a
+    /// window that it serves is open, and for ScopeUnloadDelayMs after the
+    /// last one closed. An instance that does not serve every window sees
+    /// only its windows. A single-file script runs once and sees every
+    /// window. A window of a profile that the host did not know scans
+    /// again now, so that the first events of the window reach its
+    /// instance. Another change scans again once the event loop runs, with
+    /// the settings of the config file and of the profiles of that time.
+    /// An instance that stops serving a window that stays open loads
+    /// again, so that what it showed in that window goes.
+    void setWindowProfiles(const QHash<quint32, QString>& windows, const QHash<QString, ProfileScripts>& profiles);
+    /// How long the instance of a profile runs after the last window of
+    /// the profile closed: a window that opens again soon keeps it.
+    static constexpr int ScopeUnloadDelayMs = 5000;
+    /// For tests: a shorter ScopeUnloadDelayMs.
+    void setScopeUnloadDelay(int ms)
+    {
+        m_scopeUnloadDelayMs = ms;
+    }
+    /// Profiles whose last window closed wait for their unload delay. A
+    /// test hook.
+    bool profilesWaitToUnload() const
+    {
+        return !m_leftProfiles.isEmpty();
+    }
+    /// The scopes of the instances of script @p id: empty for the instance
+    /// of the config file, else the key of its config. A test hook.
+    QStringList scopes(const QString& id) const;
     /// Whether an event of @p handler states news that no later call of it
     /// tells again: past the callback limit or the CPU budget, its call
     /// waits instead of being dropped. on_config_changed, on_mux_changed
@@ -423,15 +483,9 @@ public:
     /// Scripts.config: an object of options for each script or package ID.
     /// Each option replaces the one of the same name in the package's
     /// config (a shallow merge) in ev.config.
-    void setScriptConfigs(const QVariantMap& configs)
-    {
-        m_scriptConfigs = configs;
-    }
+    void setScriptConfigs(const QVariantMap& configs);
     /// The key bindings that ev.keybinds gives.
-    void setKeybinds(const KeybindSnapshot& keybinds)
-    {
-        m_keybinds = keybinds;
-    }
+    void setKeybinds(const KeybindSnapshot& keybinds);
     /// Scripts.allowAgentSessions: whether mux_new can start an agent session.
     void setAllowAgentSessions(bool allowed)
     {
@@ -476,9 +530,29 @@ private:
     struct Script;
     using ScriptPtr = std::shared_ptr<Script>;
 
+    /// The scope of an instance of a package, and the config of its windows.
+    struct InstanceScope
+    {
+        QString key; ///< empty for the config file
+        QVariantMap config;
+        KeybindSnapshot keybinds;
+    };
+    /// The instances that package @p id needs: the config file's when it
+    /// turns the package on, then one for each other config that the
+    /// profiles of the windows give it. @p onByDefault: the state of a
+    /// package that Scripts.packages does not name. Fills m_profileScopes
+    /// and m_baseScopes for @p id.
+    QList<InstanceScope> scopesOf(const QString& id, bool onByDefault);
+    /// Whether the instance of the config file of @p id serves every window.
+    bool baseSeesAll(const QString& id) const;
+    QString stateDirectoryOf(const QString& scope) const;
+    /// When the profiles whose last window closed have waited
+    /// ScopeUnloadDelayMs: scans again without their instances.
+    void scheduleScopeExpiry();
     /// @p grant: what the script may do, which afterglow.host reports.
+    /// @p scope: the scope of an instance of a package.
     ScriptPtr load(const QString& path, const QByteArray& source, const PermissionGrant& grant,
-                   const ScriptPackage* package = nullptr) const;
+                   const ScriptPackage* package = nullptr, const InstanceScope& scope = {}) const;
     /// The call that runs now, which its effects belong to.
     struct CallContext
     {
@@ -513,10 +587,43 @@ private:
     void acceptGraphSpec(std::uint64_t graph, const ScriptGraphSpec& spec);
     GraphDevice graphDevice() const;
     AfterglowRender::GraphCompiler& graphCompiler();
-    QVariantMap state() const;
+    /// The terminal snapshot, as @p viewer sees it: only its windows, and
+    /// their tabs and panes. All of it with no viewer.
+    QVariantMap state(const Script* viewer = nullptr) const;
+    /// @p snapshot as @p viewer sees it.
+    QVariantMap view(QVariantMap snapshot, const Script& viewer) const;
     QVariantMap effectiveConfig(const Script& script) const;
-    /// ev.keybinds of script @p scriptId: the leader, and its commands' chords by command name.
-    QVariantMap keybindsEvent(const QString& scriptId) const;
+    /// ev.keybinds of @p script: the leader, and its commands' chords by command name.
+    QVariantMap keybindsEvent(const Script& script) const;
+    /// The scope of the instance of @p id that serves window @p window:
+    /// empty for the instance of the config file, nullopt for none.
+    std::optional<QString> windowScope(const QString& id, quint32 window) const;
+    /// Whether @p script serves window @p window.
+    bool sees(const Script& script, quint32 window) const;
+    /// A pane of @p effect (its pane or its target) in a window that
+    /// @p script does not serve, 0 for none.
+    quint32 outsidePane(const Script& script, const QVariantMap& effect) const;
+    /// The window of @p pane, 0 for none.
+    quint32 paneWindow(quint32 pane) const;
+    /// The instance of @p id that runs a command for @p pane: the one that
+    /// serves its window. Without a pane, the instance of the config file,
+    /// else the first. @p outside: an instance of @p id runs, but none
+    /// serves the window of the pane.
+    ScriptPtr instanceFor(const std::vector<ScriptPtr>& scripts, const QString& id, quint32 pane,
+                          bool* outside = nullptr) const;
+    /// Scans again now, or after the scan that runs.
+    void rescanSoon();
+    /// Scans again once the event loop runs: several changes of one
+    /// settings change give one scan.
+    void rescanQueued();
+    /// Profiles are in use, or wait for their unload delay.
+    bool profilesInUse() const
+    {
+        return !m_profiles.isEmpty() || !m_leftProfiles.isEmpty();
+    }
+    /// A profile whose windows @p script serves, for a window that it
+    /// opens without a pane: empty for the instance of the config file.
+    QString servedProfile(const Script& script) const;
     /// Tells watchMuxSessions whether a running script handles on_mux_changed, when that changed.
     void updateMuxWatch();
     /// @p counted: whether it counts toward MaxResultsPerSecond.
@@ -561,7 +668,19 @@ private:
     /// Stops a script at run time and withdraws what it contributes.
     /// @p reason ends its runs.
     void disable(const ScriptPtr& script, const QString& reason);
-    void announceCommands(const QList<ScriptCommand>& before);
+    /// The commands of each instance, and which windows each instance
+    /// serves: the palette of a window changes when one of them changes.
+    struct CommandsSnapshot
+    {
+        /// The owner of each instance, whether it sees every window, and
+        /// its commands.
+        QList<std::tuple<QString, bool, QList<ScriptCommand>>> instances;
+        QHash<QString, QHash<QString, QString>> profileScopes;
+        QSet<QString> baseScopes;
+        bool operator==(const CommandsSnapshot&) const = default;
+    };
+    CommandsSnapshot commandsSnapshot() const;
+    void announceCommands(const CommandsSnapshot& before);
     /// Ends the run @p handle of @p script. @p message goes to its stderr.
     /// @p waiting: its handler may still wait. What it waits for then
     /// stops, and it resumes once with "cancelled", in a later pass of the
@@ -671,6 +790,33 @@ private:
     int m_cpuBudgetMs = DefaultCpuBudgetMs;
     QVariantMap m_scriptConfigs;
     KeybindSnapshot m_keybinds;
+    /// setWindowProfiles(): the windows with a profile, and the script
+    /// settings of each profile in use.
+    QHash<quint32, QString> m_windowProfiles;
+    QHash<QString, ProfileScripts> m_profiles;
+    /// The profiles of the windows that closed last, for the events of
+    /// their panes that come after the close. The oldest goes past 256.
+    QHash<quint32, QString> m_closedWindowProfiles;
+    std::deque<quint32> m_closedWindows;
+    /// Profiles whose last window closed: their settings, and when
+    /// (m_clock, the real clock: the unload timer runs on it).
+    QHash<QString, std::pair<ProfileScripts, qint64>> m_leftProfiles;
+    int m_scopeUnloadDelayMs = ScopeUnloadDelayMs;
+    bool m_scopeTimerDue = false;
+    bool m_rescanQueued = false; ///< rescanQueued() posted its scan
+    int m_applyDepth = 0; ///< applyEffect() calls that have not returned
+    /// The window of each pane, as the events last told, so that a move
+    /// tells where the pane came from.
+    QHash<quint32, quint32> m_paneWindows;
+    bool m_paneWindowsSeeded = false; ///< m_paneWindows took the panes of the first state()
+    /// Follows m_paneWindows for an event of @p pane, and frees what the
+    /// instances showed on a pane that moved out of their windows.
+    void followPane(const QString& handler, quint32 pane);
+    /// What the last scan gave each profile: the scope of each package that
+    /// is on for it. A package that is off has no entry.
+    QHash<QString, QHash<QString, QString>> m_profileScopes;
+    /// The packages whose instance of the config file runs.
+    QSet<QString> m_baseScopes;
     bool m_allowAgentSessions = false;
     bool m_muxWatched = false; ///< what watchMuxSessions was told last
     quint64 m_nextRun = 0;
