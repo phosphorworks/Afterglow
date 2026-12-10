@@ -19,7 +19,7 @@ set -g __afterglow_actions swap_left swap_right swap_up swap_down rotate_panes_c
     select_all clear_screen clear_scrollback save_scrollback reset notify_on_finish monitor_activity monitor_silence toggle_read_only focus_left focus_right focus_up focus_down equalize_splits \
     toggle_pane_zoom toggle_sync_input resize_left resize_right resize_up resize_down font_bigger font_smaller font_reset font_bigger_all font_smaller_all font_reset_all \
     scroll_page_up scroll_page_down scroll_top scroll_bottom jump_prompt_up jump_prompt_down search \
-    command_palette show_menu show_tab_menu reload_config open_config choose_theme manage_packages show_urls_open show_urls_copy unicode_input
+    command_palette show_menu show_tab_menu reload_config open_config open_profile new_window_with_profile choose_theme manage_packages show_urls_open show_urls_copy unicode_input
 
 # Prints the arguments, one on each line, and nothing when there are none.
 function __afterglow_print
@@ -54,7 +54,7 @@ function __afterglow_window
                 set -l rest (string escape -- $argv[(math $i + 1)..])
                 complete -C (string join ' ' -- $rest "$cur")
                 return
-            case -d --working-directory --title --config -o --override --class
+            case -d --working-directory --title --profile --config -o --override --class
                 if test $i -eq $n
                     # The cursor is at the option's value.
                     switch $argv[$i]
@@ -92,9 +92,9 @@ function __afterglow_window
     end
     # The options without their values, for --title=x.
     set -l given (string replace -r -- '=.*' '' $argv)
-    # --quick-terminal takes no -e, -d, --title or --hold.
+    # --quick-terminal takes no -e, -d, --title, --hold or --profile.
     set -l quick (contains -- --quick-terminal $given; and echo 1)
-    set -l window (string match -r -- '^(-d|--working-directory|--title|--hold)$' $given)
+    set -l window (string match -r -- '^(-d|--working-directory|--title|--hold|--profile)$' $given)
     if test -z "$quick"
         contains -- -d $given; or contains -- --working-directory $given
         or set -a offer -d\t'Start in the directory' --working-directory\t'Start in the directory'
@@ -102,6 +102,7 @@ function __afterglow_window
             --execute\t'Run the rest of the command line instead of the shell'
         contains -- --title $given; or set -a offer --title\t'Give the window a title'
         contains -- --hold $given; or set -a offer --hold\t'Keep the window open after the program exits'
+        contains -- --profile $given; or set -a offer --profile\t'Open the window with the profile'
     end
     test -z "$quick" -a -z "$window"; and set -a offer --quick-terminal\t'Show or hide the quick terminal'
     contains -- --config $given; or set -a offer --config\t'Read settings from the file'
@@ -163,7 +164,7 @@ function __afterglow_ctl
                 rename-session\t'Give the mux session of the pane a new name' window\t"Change the pane's window" \
                 signal\t'Set a shader signal' notify\t'Show a desktop notification' \
                 scripts\t'Show script diagnostics' open-directory\t'Open a directory' \
-                projects\t'List saved projects' save-project\t'Save the window layout' \
+                projects\t'List saved projects' profiles\t'List the profiles' save-project\t'Save the window layout' \
                 open-project\t'Open a saved project' action\t'Run a keybind action or start a script command' \
                 watch\t'Print events' overlay\t'Run a command over the pane and print its result' \
                 screenshot\t'Save the pane, its tab or its window as PNG'
@@ -185,7 +186,7 @@ function __afterglow_ctl
                     complete -C (string join ' ' -- $rest "$cur")
                 end
                 return
-            case --pane --cwd --layout --direction --cells --pages --prompt --env --var --stdin-text --size --timeout --tail --until --pattern --quiet-ms --wait-text --arg --socket --capture --title -w --width -h --height --position
+            case --pane --cwd --layout --direction --cells --pages --prompt --env --var --stdin-text --size --timeout --tail --until --pattern --quiet-ms --wait-text --arg --socket --profile --capture --title -w --width -h --height --position
                 # The options after --layout are those of overlay. Elsewhere they are no option of ctl.
                 if test $command = overlay; or not contains -- $argv[$i] --capture --title -w --width -h --height --position
                     if test $i -eq $n
@@ -274,7 +275,7 @@ function __afterglow_ctl
             return
     end
     # set-colors --all sets every pane: no --pane with it.
-    if not contains -- $command ls watch scripts projects open-directory open-project new-window
+    if not contains -- $command ls watch scripts projects profiles open-directory open-project new-window
         contains -- --pane $argv; or begin; test $command = set-colors; and contains -- --all $argv; end
         or set -a offer --pane\t'The pane'
     end
@@ -327,6 +328,7 @@ function __afterglow_ctl
             set -a offer (__afterglow_launch_offer $argv)
             # new-window reads no pane, and takes the focus.
             test $command = new-window; and set offer (string match -v -r -- '^--(no-focus|stdin-text|stdin-ansi)' $offer)
+            test $command = new-window; and not contains -- --profile $argv; and set -a offer --profile\t'The profile of the window'
             test $command = new-tab; and test -n "$session"
             and set offer (string match -v -r -- '^--(var|hold|no-focus|stdin-text|stdin-ansi)' $offer)
         case focus

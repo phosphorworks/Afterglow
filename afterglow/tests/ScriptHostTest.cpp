@@ -6264,6 +6264,43 @@ end}
               QStringLiteral("/tmp"));
 }
 
+// The profile of new_window goes to the host, which checks that it has a
+// file. Without it, a window from an event of a pane names that pane, whose
+// window gives the profile. Only new_window takes it, and a script cannot
+// name the pane itself.
+TEST_F(ScriptHostTest, NewWindowTakesAProfileOrThePaneOfTheEvent)
+{
+    WRITE(user, QStringLiteral("profiles.luau"), R"(
+return {on_bell=function(ev) return {
+ afterglow.new_window("",nil,{profile="work"}),
+ afterglow.new_window(),
+ afterglow.new_window("",nil,{profile=3}),
+ afterglow.new_tab(ev.pane,"",nil,{profile="work"}),
+ afterglow.new_window("",nil,{from=2})
+} end}
+)");
+    host->setEnabled(true);
+    host->dispatch(QStringLiteral("on_bell"), 7);
+    ASSERT_EQ(rec.applied.size(), 2u);
+    const QVariantMap named = rec.applied[0][QStringLiteral("options")].toMap();
+    EXPECT_EQ(named.value(QStringLiteral("profile")).toString(), QStringLiteral("work"));
+    EXPECT_FALSE(named.contains(QStringLiteral("from")));
+    const QVariantMap plain = rec.applied[1][QStringLiteral("options")].toMap();
+    EXPECT_FALSE(plain.contains(QStringLiteral("profile")));
+    EXPECT_EQ(plain.value(QStringLiteral("from")).toUInt(), 7u);
+    ASSERT_EQ(rec.results.size(), 5u);
+    QStringList errors;
+    for (const auto& result : rec.results) {
+        if (!result.second.isEmpty())
+            errors << result.second;
+    }
+    EXPECT_EQ(errors.size(), 3) << errors.join(QLatin1Char('\n')).toStdString();
+    EXPECT_TRUE(errors.join(QLatin1Char('\n')).contains(QStringLiteral("profile must be a string")))
+        << errors.join(QLatin1Char('\n')).toStdString();
+    EXPECT_TRUE(errors.join(QLatin1Char('\n')).contains(QStringLiteral("Unknown launch option profile")));
+    EXPECT_TRUE(errors.join(QLatin1Char('\n')).contains(QStringLiteral("Unknown launch option from")));
+}
+
 TEST_F(ScriptHostTest, InvalidLaunchAndEnvironmentOptionsNeverReachHost)
 {
     WRITE(user, QStringLiteral("bad-options.luau"), R"(

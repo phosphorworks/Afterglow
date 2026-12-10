@@ -141,6 +141,8 @@ _afterglow_actions() {
         'show_tab_menu:open the menu of the current tab'
         'reload_config:reload config'
         'open_config:open config file'
+        'open_profile:open the profile file of the window'
+        'new_window_with_profile:open a window with a profile'
         'choose_theme:choose a theme for the config file'
         'manage_packages:turn packages on and off'
         'show_urls_open:open a url on screen'
@@ -202,6 +204,7 @@ _afterglow_ctl() {
         'scripts:show script diagnostics'
         'open-directory:open a directory'
         'projects:list saved projects'
+        'profiles:list the profiles'
         'save-project:save the window layout'
         'open-project:open a saved project'
         'action:run a keybind action or start a script command'
@@ -316,7 +319,8 @@ _afterglow_ctl() {
         _arguments $pane '1:target pane ID (0 for new-window, and for new-tab in its own window):' \
             '2:placement:(left right up down new-tab new-window)' ;;
     new-tab) _arguments $pane '--cwd[working directory]:directory:_directories' "${paneLaunch[@]}" ;;
-    new-window) _arguments '--cwd[working directory]:directory:_directories' "${launch[@]:0:3}" ;;
+    new-window) _arguments '--cwd[working directory]:directory:_directories' '--profile[the profile of the window]:profile:' \
+        "${launch[@]:0:3}" ;;
     overlay)
         _arguments $pane '--capture[where the result comes from]:capture:(stdout file none)' \
             '--cwd[working directory]:directory:_directories' '--title[the pane title while the command runs]:title:' \
@@ -357,7 +361,7 @@ _afterglow_ctl() {
     action) _arguments $pane '1:action:_afterglow_actions' ;;
     watch) _arguments '--text-changes[print textChanged too]' ;;
     scripts) _arguments '--clear-strikes[remove the render graph strikes of every script]' ;;
-    projects) ;;
+    projects|profiles) ;;
     *) _arguments $pane ;;
     esac
 }
@@ -574,7 +578,7 @@ _afterglow() {
         _describe -t subcommands 'subcommand' subcommands
         return
     fi
-    # --quick-terminal takes no -e, -d, --title or --hold. Each of the last
+    # --quick-terminal takes no -e, -d, --title, --hold or --profile. Each of the last
     # options is the whole command line, so it comes only first, and nothing
     # follows it.
     local word
@@ -595,7 +599,8 @@ _afterglow() {
         '(-e --execute --quick-terminal)'{-e,--execute}'[run the rest of the command line instead of the shell]:*::command:_normal' \
         '(--quick-terminal)--title=[give the window a title]:title:' \
         '(--quick-terminal)--hold[keep the window open after the program exits]' \
-        '(-d --working-directory -e --execute --title --hold)--quick-terminal[show or hide the quick terminal]' \
+        '(--quick-terminal)--profile=[open the window with the profile]:profile:' \
+        '(-d --working-directory -e --execute --title --hold --profile)--quick-terminal[show or hide the quick terminal]' \
         '--config=[read settings from the file]:config file:_files' \
         '*'{-o+,--override=}'[override a setting (Group.key=value)]:setting:' \
         '--class=[Wayland app id for window rules]:app id:' \

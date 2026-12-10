@@ -54,7 +54,11 @@ export type MenuItem = {
 -- The options of afterglow.read_bytes. records and max_output need inflate.
 export type ReadBytesOptions = { offset: number?, length: number?, inflate: "zlib"?, records: "u32le"?,
     max_output: number?, timeout_ms: number? }
-export type LaunchOptions = { cwd: string?, env: {[string]: string | false}?, size: number? }
+-- profile: new_window only. The profile of the window, which must have a file. An empty string opens a
+-- window with no profile. Without it, a window from an event of a pane takes the profile of the pane's
+-- window. A window from an event of a pane of the quick terminal, or from an event without a pane,
+-- takes Window.profile.
+export type LaunchOptions = { cwd: string?, env: {[string]: string | false}?, size: number?, profile: string? }
 
 export type Pane = {
     id: number,
@@ -76,6 +80,7 @@ export type Pane = {
     session: string?, -- mux session name for a session pane
     session_host: string?, -- ssh destination of that session's daemon, "" for this computer
     session_pane: number?, -- daemon's stable pane ID for a session pane
+    profile: string, -- the profile of the pane's window, "" for the base config
 }
 
 export type MuxSession = {
@@ -99,7 +104,9 @@ export type Overview = { open: boolean, highlighted: number, cards: { number } }
 -- of that session's daemon, "" for this computer. agent: that session is an agent session.
 export type Window = { id: number, project: string, project_directory: string, focused: boolean, active_tab: number,
     active_pane: number, overview: Overview, session: string, session_host: string, agent: boolean, cols: number,
-    rows: number }
+    rows: number,
+    profile: string, -- the window's profile, "" for the base config
+}
 export type Tab = {
     id: number, window: number, index: number, title: string, active: boolean, active_pane: number,
     sync_input: boolean, -- what the user types goes to all of its panes (toggle_sync_input)

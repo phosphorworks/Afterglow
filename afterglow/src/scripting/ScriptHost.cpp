@@ -3101,9 +3101,18 @@ void ScriptHost::applyEffect(const ScriptPtr& script, const QVariantMap& raw, qu
                     const auto size = it.value().toDouble();
                     if (!number(it.value()) || !std::isfinite(size) || size <= 0 || size >= 1)
                         error = QStringLiteral("size must be a fraction between zero and one");
+                } else if (it.key() == QLatin1String("profile") && kind == QLatin1String("new_window")) {
+                    // The profile of the new window, which must have a file.
+                    // An empty string gives the config file alone.
+                    if (it.value().typeId() != QMetaType::QString)
+                        error = QStringLiteral("profile must be a string");
                 } else if (it.key() != QLatin1String("env"))
                     error = QStringLiteral("Unknown launch option %1").arg(it.key());
             }
+            // Without a profile, a new window from an event of a pane takes
+            // the profile of the pane's window.
+            if (kind == QLatin1String("new_window") && !options.contains(QStringLiteral("profile")) && eventPane)
+                options.insert(QStringLiteral("from"), eventPane);
         }
         if (launch || kind == QLatin1String("exec")) {
             QVariantMap env;

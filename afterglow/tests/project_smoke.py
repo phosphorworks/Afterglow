@@ -101,6 +101,32 @@ with tempfile.TemporaryDirectory(prefix='afterglow-t3-') as tmp:
             wait(lambda: 'PROJECT_COMMAND_OK' in screen(result['pane_ids']['command']))
             wait(lambda: 'exited with status 7' in screen(result['pane_ids']['command']))
             check(len(panes()) == before + 2)
+            # Profiles: afterglow --profile from outside opens a window of the
+            # running process with the profile, whose panes get
+            # AFTERGLOW_PROFILE. A project keeps the profile of its window
+            # through a save, an open and a save again.
+            (conf / 'profiles').mkdir()
+            (conf / 'profiles/work.json').write_text(json.dumps({'Window': {'padding': 18}}))
+            check(ctl('profiles').split() == ['work'])
+            check(s.launch('--profile', 'missing') != 0)
+            windows = {p['window'] for p in panes()}
+            check(s.launch('--profile', 'work') == 0)
+            launched = wait(lambda: next((p for p in panes() if p['window'] not in windows), None))
+            check(launched['profile'] == 'work', launched)
+            wait(lambda: 'T3>' in screen(launched['id']))
+            ctl('send-text', '--pane', launched['id'], 'echo "PROFILE=<$AFTERGLOW_PROFILE>"\\n')
+            wait(lambda: 'PROFILE=<work>' in screen(launched['id']))
+            ctl('save-project', 'withprofile', '--pane', launched['id'])
+            check(json.loads((conf / 'projects/withprofile.json').read_text())['profile'] == 'work')
+            check('profile' not in json.loads((conf / 'projects/dev.json').read_text()))
+            again = json.loads(ctl('open-project', 'withprofile', '--new'))
+            reopened = next(iter(again['pane_ids'].values()))
+            check(next(p for p in panes() if p['id'] == reopened)['profile'] == 'work')
+            ctl('save-project', 'withprofile', '--pane', reopened, '--overwrite')
+            check(json.loads((conf / 'projects/withprofile.json').read_text())['profile'] == 'work')
+            other = int(ctl('new-window', '--profile', 'work'))
+            check(next(p for p in panes() if p['id'] == other)['profile'] == 'work')
+            check('no profile missing' in s.failing_ctl('new-window', '--profile', 'missing'))
             # A saved project remains usable across complete application restart.
             s.stop()
             s.start('Afterglow project restored probe')
@@ -109,7 +135,7 @@ with tempfile.TemporaryDirectory(prefix='afterglow-t3-') as tmp:
             check(not restarted['reused'] and len(restarted['pane_ids']) == 3)
             wait(lambda: 'T3>' in screen(restarted['pane_ids'][str(first)]))
             check(identity(restarted['pane_ids'][str(first)]) != oldpid)
-            print('PASS: live transfer/swap/detach preserves PTYs and reports moves to scripts; save, duplicate protection, running-project reuse, fresh identities/processes, nested ratios/titles/directories/focus, invalid-file isolation, missing directory/command recovery, held failure output, restart restoration')
+            print('PASS: live transfer/swap/detach preserves PTYs and reports moves to scripts; save, duplicate protection, running-project reuse, fresh identities/processes, nested ratios/titles/directories/focus, invalid-file isolation, missing directory/command recovery, held failure output, restart restoration, profiles from outside and through a project')
         except Exception:
             print(s.log_text(5000), file=sys.stderr)
             raise
