@@ -16,7 +16,7 @@ vec2 phWindow(vec2 p) {
     return vec2(uTerminalRect.x + p.x, uWindowSize.y - uTerminalRect.y - p.y);
 }
 
-// Clamp to this pane, not the full backing texture, so a neighbouring
+// Clamp to this pane, not the full backing texture, so a neighboring
 // pane's letters cannot bleed into a halo at a shared edge.
 vec4 phText(vec2 p) {
     if (any(lessThan(p, vec2(0.5))) || any(greaterThan(p, iResolution - 0.5)))
@@ -24,7 +24,7 @@ vec4 phText(vec2 p) {
     return terminalTexel(terminalUv(p));
 }
 
-// Light on dark glass, coloured pigment on pale glass. Preserve opacity.
+// Light on dark glass, colored pigment on pale glass. Preserve opacity.
 vec4 phIlluminate(vec4 c, vec3 tint, float strength) {
     strength = clamp(strength, 0.0, 0.8);
     if (phLight())

@@ -120,7 +120,7 @@ TEST(Terminal, ScrollingFeedsHistory)
 
 TEST(Terminal, LinesThatLeaveTheHistoryReleaseTheirStyles)
 {
-    // Each line has a colour of its own. Only the lines still kept (three in
+    // Each line has a color of its own. Only the lines still kept (three in
     // the history, three on the screen above the empty cursor row) hold one,
     // before and after a reflow, whether a line was plain or not.
     Term t(10, 4, 3);
@@ -1061,7 +1061,7 @@ TEST(Terminal, ReloadKeepsTheProgramsCursorAndColours)
     EXPECT_EQ(t.t.defaultForeground(), (Rgb{0x33, 0x33, 0x33}));
     EXPECT_EQ(t.t.defaultBackground(), (Rgb{0x01, 0x02, 0x03}));
     // The stack moved to the new configuration too: a pop brings back the
-    // program's red and no colour of the old configuration.
+    // program's red and no color of the old configuration.
     t.feed("\x1b[#Q");
     EXPECT_EQ(t.t.paletteColor(1), (Rgb{0xff, 0x00, 0x00}));
     EXPECT_EQ(t.t.paletteColor(2), (Rgb{0x22, 0x22, 0x22}));
@@ -1971,7 +1971,7 @@ TEST(Terminal, OutOfRangeColoursAreIgnored)
 TEST(Terminal, MalformedPrivateCsiLeavesTheNextSgrIntact)
 {
     // In kitty before 0.49.0, ESC [ ? : left the parser in a state where
-    // later SGR colours were ignored.
+    // later SGR colors were ignored.
     for (std::string_view bad :
          {"\x1b[?:", "\x1b[?:m", "\x1b[?:;:5h", "\x1b[?::::::::::::::::::::::::::::::::m", "\x1b[?:\x1b[?:"}) {
         Term t(10, 2);
@@ -2213,7 +2213,7 @@ TEST(Terminal, ALimitThatLeavesOutOnlyBlankRowsCutsNothing)
     EXPECT_TRUE(truncated);
 }
 
-// set-colors of afterglow ctl: the OSCs of a program's colours, from the
+// set-colors of afterglow ctl: the OSCs of a program's colors, from the
 // host, and only those, with no query.
 TEST(Terminal, TheHostSetsAndResetsColoursByName)
 {
@@ -2241,7 +2241,7 @@ TEST(Terminal, TheHostSetsAndResetsColoursByName)
     EXPECT_EQ(*Terminal::colorOscOf("color1", Rgb{0xff, 0, 0x10}), "4;1;#ff0010");
     for (const char* bad : {"color256", "color01", "color-1", "colour1", "bg"})
         EXPECT_FALSE(Terminal::colorOscOf(bad, Rgb{})) << bad;
-    // Only colours, and no query, which would answer the program.
+    // Only colors, and no query, which would answer the program.
     EXPECT_FALSE(t.t.applyColorOsc("4;1;?"));
     EXPECT_FALSE(t.t.applyColorOsc("52;c;aGk="));
     EXPECT_FALSE(t.t.applyColorOsc("0;title"));

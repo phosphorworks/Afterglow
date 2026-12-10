@@ -40,8 +40,8 @@ float tiltSize(float aspect, float f, mat3 r)
 }
 
 // The pane as a plane at the focal distance, turned by yaw and pitch around its
-// centre. Returns where the ray through uv meets it, in the pane's own uv, and
-// the distance along the ray in t (1 at the centre of a flat pane).
+// center. Returns where the ray through uv meets it, in the pane's own uv, and
+// the distance along the ray in t (1 at the center of a flat pane).
 vec2 tiltSource(vec2 uv, out float t)
 {
     float aspect = iResolution.x / iResolution.y;
@@ -52,7 +52,7 @@ vec2 tiltSource(vec2 uv, out float t)
     vec3 ray = vec3(s, f);
     // A ray beyond the plane's horizon meets it behind the eye, or never. It
     // takes the limit from this side: far beyond the far edge, where its
-    // neighbours are. The map is bilinear between its grid points, so a jump
+    // neighbors are. The map is bilinear between its grid points, so a jump
     // back towards the screen there would put cells in the empty space.
     float dn = max(dot(ray, r[2]), 1e-3);
     t = dot(centre, r[2]) / dn;
@@ -61,8 +61,8 @@ vec2 tiltSource(vec2 uv, out float t)
     return clamp(0.5 + 0.5 * p / tiltSize(aspect, f, r), -2.0, 3.0);
 }
 
-// Adds light to a premultiplied colour. Alpha rises to cover the light, so
-// the light shows over a translucent window. The colour itself passes as it
+// Adds light to a premultiplied color. Alpha rises to cover the light, so
+// the light shows over a translucent window. The color itself passes as it
 // comes, also brighter than its alpha (Bloom's glow before this pack).
 vec4 addLight(vec4 color, vec3 light)
 {
@@ -94,7 +94,7 @@ vec4 pTerminal(vec2 uv)
 
     vec4 color = terminalTexel(source);
     // The far side is darker, as a screen turned from the light. A flat screen
-    // (t is 1) keeps its colour.
+    // (t is 1) keeps its color.
     float shade = clamp(1.0 - 0.35 * (t - 1.0), 0.45, 1.0);
     // A lit rim along the screen's edge, a few canvas pixels wide. It lights
     // the edge against the space around the screen, so it fades where the

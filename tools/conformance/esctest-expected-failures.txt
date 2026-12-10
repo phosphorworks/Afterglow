@@ -17,7 +17,7 @@ test_DECRQM_ANSI_SRM
 test_DECRQM_DEC_DECHEBM
 test_DECRQM_DEC_DECNRCM
 
-# Xcms device-independent colour spaces (CIE*, TekHVC) and xterm's display-gamma rgbi results.
+# Xcms device-independent color spaces (CIE*, TekHVC) and xterm's display-gamma rgbi results.
 test_ChangeColor_CIELab
 test_ChangeColor_CIELuv
 test_ChangeColor_CIEXYZ
@@ -33,7 +33,7 @@ test_ChangeDynamicColor_CIExyY
 test_ChangeDynamicColor_RGBI
 test_ChangeDynamicColor_TekHVC
 
-# OSC 5/105 special colours (bold/underline/blink colouring), which afterglow does not use.
+# OSC 5/105 special colors (bold/underline/blink coloring), which afterglow does not use.
 test_ChangeSpecialColor_CIELab
 test_ChangeSpecialColor_CIELuv
 test_ChangeSpecialColor_CIEXYZ

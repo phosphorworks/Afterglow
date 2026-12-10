@@ -211,7 +211,7 @@ class ITerminalHost
 {
 public:
     virtual ~ITerminalHost() = default;
-    /// Bytes the terminal answers with (device reports, colour queries).
+    /// Bytes the terminal answers with (device reports, color queries).
     virtual void writeToPty(std::string_view bytes) = 0;
     virtual void titleChanged(std::string_view)
     {
@@ -433,17 +433,17 @@ struct TerminalOptions
         {0x55, 0xff, 0xff},
         {0xff, 0xff, 0xff},
     }};
-    /// Cursor colour; unset follows the foreground.
+    /// Cursor color; unset follows the foreground.
     std::optional<Rgb> cursorColor;
     /// Text under a block cursor; unset takes the background.
     std::optional<Rgb> cursorTextColor;
-    /// Selection colours; unset ones invert the cell. OSC 17/19 override them.
+    /// Selection colors; unset ones invert the cell. OSC 17/19 override them.
     std::optional<Rgb> selectionForeground;
     std::optional<Rgb> selectionBackground;
-    /// Bold text in colours 0-7 draws in their bright versions, 8-15.
+    /// Bold text in colors 0-7 draws in their bright versions, 8-15.
     bool boldIsBright = false;
     /// Lowest contrast ratio (1-21) between text and its background; text
-    /// below it is lightened or darkened when drawn. 1 leaves colours alone.
+    /// below it is lightened or darkened when drawn. 1 leaves colors alone.
     double minimumContrast = 1.0;
     /// Characters that end a word for double-click selection, besides spaces.
     std::u32string wordBoundaries{DefaultWordBoundaries};
@@ -502,11 +502,11 @@ public:
     void stopDownload();
 
     /// Applies new defaults to a running terminal (live config reload, or
-    /// the settings of a window that shows a session). The colours change
+    /// the settings of a window that shows a session). The colors change
     /// under what programs set: a palette entry, the default foreground or
     /// the default background that still has its configured value takes the
     /// new one, also in the XTPUSHCOLORS stack, and one that a program set
-    /// (OSC 4/10/11/12/17/19, OSC 21) stays. A program's colour that equals
+    /// (OSC 4/10/11/12/17/19, OSC 21) stays. A program's color that equals
     /// the configured one counts as configured. The cursor shape and blink a
     /// program chose stay unless the configured ones changed.
     void setOptions(const TerminalOptions& options);
@@ -515,9 +515,9 @@ public:
     /// (boldIsBright, minimumContrast, wordBoundaries and bidi), the width
     /// that clusterWidth() gives an East Asian Ambiguous character
     /// (ambiguousWide), and the scrollback, which drops the oldest history
-    /// rows. A replica's colours, cursor, modes, cell widths and images are
+    /// rows. A replica's colors, cursor, modes, cell widths and images are
     /// its writer's: setOptions would replace them with the configured ones,
-    /// reset colours and report to the program. graphicsQuota is only kept
+    /// reset colors and report to the program. graphicsQuota is only kept
     /// in options(): the writer's quota decides which images a replica
     /// holds. On a terminal that parses, bidi also decides whether the
     /// directional controls that come next stay as cells. Nothing when none
@@ -589,7 +589,7 @@ public:
     /// Changes when what text(), textSince() and the screen show could
     /// differ: cells written or erased (also with the same text), rows
     /// moved, the history, the size, the cursor's place, the active screen
-    /// and the viewport. Titles, colours, modes, replies and shell marks
+    /// and the viewport. Titles, colors, modes, replies and shell marks
     /// alone leave it. A cursor that moves away and back between two reads
     /// counts as no change.
     std::uint64_t contentGeneration() const noexcept;
@@ -708,7 +708,7 @@ public:
         return m_contexts;
     }
 
-    /// Sets or resets colours as a program does with OSC 4, 10, 11, 12, 17
+    /// Sets or resets colors as a program does with OSC 4, 10, 11, 12, 17
     /// and 19, and OSC 104, 110, 111, 112, 117 and 119: for the host
     /// (`afterglow ctl set-colors`). @p payload is the text of the OSC
     /// without ESC ] and its end, such as "4;1;#ff0000" or "110". The
@@ -716,9 +716,9 @@ public:
     /// nothing done, for another OSC and for a query, which would answer the
     /// program.
     bool applyColorOsc(std::string_view payload);
-    /// A colour by the names of kitty's get-colors and set-colors:
+    /// A color by the names of kitty's get-colors and set-colors:
     /// foreground, background, cursor, selection_foreground,
-    /// selection_background, and color0 to color255. Unset for a colour that
+    /// selection_background, and color0 to color255. Unset for a color that
     /// follows another (the cursor the text, the selection the inverse).
     struct NamedColor
     {
@@ -726,10 +726,10 @@ public:
         std::optional<Rgb> rgb;
     };
     std::vector<NamedColor> namedColors() const;
-    /// The payload of applyColorOsc() that sets the colour of NamedColor
+    /// The payload of applyColorOsc() that sets the color of NamedColor
     /// @p name to @p rgb. Nothing for another name.
     static std::optional<std::string> colorOscOf(std::string_view name, Rgb rgb);
-    /// The payloads that give each colour back its configured value.
+    /// The payloads that give each color back its configured value.
     static std::vector<std::string> colorResetOscs();
     Rgb paletteColor(int index) const noexcept
     {
@@ -743,14 +743,14 @@ public:
     {
         return m_defaultBg;
     }
-    /// Protocol override or configured cursor colour; null uses the foreground.
+    /// Protocol override or configured cursor color; null uses the foreground.
     const Rgb* cursorColor() const noexcept
     {
         if (m_protocolColors.cursorDynamic)
             return nullptr;
         return m_hasCursorColor ? &m_cursorColor : (m_options.cursorColor ? &*m_options.cursorColor : nullptr);
     }
-    /// An OSC 21 transparent background colour. @c opacity is 0 to 1, or
+    /// An OSC 21 transparent background color. @c opacity is 0 to 1, or
     /// negative (-1) for the window's opacity ('@' with a value below 0).
     struct TransparentColor
     {
@@ -765,7 +765,7 @@ public:
     {
         return m_protocolColors.bell ? &*m_protocolColors.bell : nullptr;
     }
-    /// Text colour under a block cursor, if configured.
+    /// Text color under a block cursor, if configured.
     const Rgb* cursorTextColor() const noexcept
     {
         if (m_protocolColors.cursorTextSet)
@@ -835,9 +835,9 @@ public:
     /// the blank rows and line feeds that the end of the text trims.
     std::string text(TextScope scope, std::size_t maxBytes, bool* truncated, const TextFormat& format) const;
     /// The text of @p selection, on the active screen, as HTML: a <pre>
-    /// in @p fontFamily (then monospace) and the default colours, with a
-    /// span for each run of another colour or attribute. Colours resolve
-    /// through the palette and the default colours that show now; inverse
+    /// in @p fontFamily (then monospace) and the default colors, with a
+    /// span for each run of another color or attribute. Colors resolve
+    /// through the palette and the default colors that show now; inverse
     /// swaps them, and invisible text takes its background. Rows join and
     /// trim as Selection::text joins them. Empty when the selection is not
     /// valid. @p truncated: the text stopped at @p maxBytes, after a whole
@@ -856,7 +856,7 @@ public:
             return std::nullopt;
         return std::pair{m_outputStart.row, (m_outputEnd.valid ? m_outputEnd : cursorMark()).row};
     }
-    /// Selection colours: set by OSC 17/19, else configured; unset ones invert the cell.
+    /// Selection colors: set by OSC 17/19, else configured; unset ones invert the cell.
     const Rgb* selectionForeground() const noexcept
     {
         if (m_protocolColors.selectionFgDynamic)
@@ -898,7 +898,7 @@ public:
     /// While a full-screen program has the alternate screen, only the main
     /// screen's history goes, as the program owns what is shown. The screen
     /// is erased as ED 2 erases it, under the program's settings: cells it
-    /// protected with SPA stay, its background colour fills, and with origin
+    /// protected with SPA stay, its background color fills, and with origin
     /// mode on, home is the top left of its margins.
     void clearScreenAndHistory();
     /// The user's Clear Scrollback: the history of the primary screen goes,
@@ -1080,7 +1080,7 @@ private:
     Modes m_modes;
     /// DECSCL conformance level, 1 (VT100) to 5 (VT500).
     int m_conformance = 5;
-    /// Which erases honour protected cells: the last of DECSCA (DEC) and
+    /// Which erases honor protected cells: the last of DECSCA (DEC) and
     /// SPA (ISO) to protect something decides.
     enum class Protection : std::uint8_t {
         Off,
@@ -1190,7 +1190,7 @@ private:
         std::array<std::optional<TransparentColor>, 8> transparent;
     } m_protocolColors;
 
-    /// XTPUSHCOLORS / kitty's OSC 30001: saved palettes and dynamic colours.
+    /// XTPUSHCOLORS / kitty's OSC 30001: saved palettes and dynamic colors.
     struct SavedColors
     {
         std::array<Rgb, 256> palette;

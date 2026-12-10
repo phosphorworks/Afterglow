@@ -98,14 +98,14 @@ public:
     GlyphCache();
 
     /// Looks up or rasterises a glyph. @p cellSpan is the cluster's width in
-    /// cells, used to fit colour bitmaps. Allocates additional pages as needed; allocation failures throw.
+    /// cells, used to fit color bitmaps. Allocates additional pages as needed; allocation failures throw.
     /// @p scale16 is the size in sixteenths of the base size (16 is 1:1),
     /// for scaled text (OSC 66, double-size lines).
     const GlyphEntry* glyph(FontSet& fonts, int face, std::uint32_t glyphId, int cellSpan, int scale16 = 16,
                             bool allowSubpixel = true);
 
     /// An icon (a Nerd Font symbol in the Private Use Area) fitted to
-    /// @p cellSpan cells: sized to the line, shrunk if too wide, and centred.
+    /// @p cellSpan cells: sized to the line, shrunk if too wide, and centered.
     /// The entry's left is from the start of its cells and its top from the
     /// baseline, as for other glyphs.
     const GlyphEntry* icon(FontSet& fonts, int face, std::uint32_t glyphId, int cellSpan, bool allowSubpixel = true);

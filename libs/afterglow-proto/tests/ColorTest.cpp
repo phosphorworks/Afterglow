@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// OKLCH and CIE LAB colours. The expected values come from the sample code
-// and the gamut mapping of CSS Color 4, which give the example colour of the
+// OKLCH and CIE LAB colors. The expected values come from the sample code
+// and the gamut mapping of CSS Color 4, which give the example color of the
 // specification exactly. kitty 0.50 agrees on OKLCH inside sRGB. Its LAB
 // conversion differs, and the tests say where.
 
@@ -17,7 +17,7 @@ namespace {
 
 using Rgb = std::array<int, 3>;
 
-/// The colour of @p spec, or {-1, -1, -1} when it is refused.
+/// The color of @p spec, or {-1, -1, -1} when it is refused.
 Rgb parsed(const std::string& spec)
 {
     std::uint8_t r = 1, g = 2, b = 3;
@@ -54,7 +54,7 @@ TEST(WideGamutColor, ColorsOutsideSrgbAreMappedAndNotClipped)
     EXPECT_EQ(parsed("oklch(0.7 0.4 25)"), Rgb({255, 86, 85}));
     // kitty: (239, 233, 0).
     EXPECT_EQ(parsed("oklch(0.9 0.3 110)"), Rgb({232, 232, 0}));
-    // kitty clips to the same colour here: the clipped colour is less than
+    // kitty clips to the same color here: the clipped color is less than
     // one just noticeable difference away, so CSS keeps it too.
     EXPECT_EQ(parsed("oklch(0.5 0.3 264)"), Rgb({0, 54, 255}));
     // kitty: pure red.
@@ -139,7 +139,7 @@ TEST(WideGamutColor, ReadsTheSpellingsOfKittyAndCss)
 
 TEST(WideGamutColor, AnAlphaIsReadAndIgnored)
 {
-    // As kitty 0.50 does: terminal colours have no alpha. CSS also allows
+    // As kitty 0.50 does: terminal colors have no alpha. CSS also allows
     // no space around the '/', which kitty refuses.
     const Rgb want{113, 100, 11};
     for (const char* spec : {"oklch(0.5 0.1 100 / 0.5)", "oklch(0.5 0.1 100/0.5)", "oklch(0.5 0.1 100 / 50%)",
@@ -198,7 +198,7 @@ TEST(WideGamutColor, ParseColorSpecTakesThem)
     EXPECT_EQ(Rgb({r, g, b}), Rgb({255, 128, 0}));
 }
 
-// A colour as settings, themes and the control calls take it: hex as CSS
+// A color as settings, themes and the control calls take it: hex as CSS
 // and kitty read it, blanks around it gone, no alpha, and the rest as
 // parseColorSpec.
 TEST(SettingColor, ReadsHexAsCssAndTheRestAsColorSpecs)
@@ -219,7 +219,7 @@ TEST(SettingColor, ReadsHexAsCssAndTheRestAsColorSpecs)
     EXPECT_EQ(setting("#123456789"), Rgb({0x12, 0x45, 0x78}));
     EXPECT_EQ(setting("#ffff80800000"), Rgb({255, 128, 0}));
     EXPECT_EQ(setting(" \t#fff\n "), Rgb({255, 255, 255}));
-    // Qt's #AARRGGBB has an alpha, which these colours do not have.
+    // Qt's #AARRGGBB has an alpha, which these colors do not have.
     EXPECT_EQ(setting("#1e1e2eff"), Refused);
     for (const char* spec : {"", "   ", "#", "#ff", "#12345", "#1234567890123", "#ggg", "# fff", "fff"}) {
         EXPECT_EQ(setting(spec), Refused) << spec;

@@ -3,7 +3,7 @@
 //
 // Plain Overview: the flat overview of flat_overview.glsl with no gradient
 // and no halo. The rim of the highlighted pane takes the theme's cursor
-// colour.
+// color.
 
 #define OVERVIEW_TINT(t) uThemeCursorColor.rgb
 

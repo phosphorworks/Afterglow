@@ -5,7 +5,7 @@
 // example packs CRT Curve and Tilt, move the pointer the way their pictures
 // move the content, in the pane chain and in the window chain. A pane of black and white cells, as a
 // checkerboard, goes through the pack offscreen. At each pixel of the
-// picture, the cell that the map gives must have the colour drawn there.
+// picture, the cell that the map gives must have the color drawn there.
 
 #include "GpuTestDevice.h"
 #include "shaders/ShaderLibrary.h"

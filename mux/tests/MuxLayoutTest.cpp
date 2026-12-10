@@ -119,7 +119,7 @@ TEST(MuxLayout, AClosedPaneLeavesItsPlaceToTheOtherSide)
 
 // The panes beside a pane, as a window finds them: of the panes on that
 // side, the lowest sum of four times the distance along it and the distance
-// of the centres across it. 0 at the edge, and never a pane of another tab.
+// of the centers across it. 0 at the edge, and never a pane of another tab.
 TEST(MuxLayout, NeighborsFollowTheSplitsOfTheTab)
 {
     const Layout layout = twoTabs();

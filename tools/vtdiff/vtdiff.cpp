@@ -81,7 +81,7 @@ struct CellView
 {
     std::u32string text;
     int width = 1;
-    // Colours: 0 default, then a palette index + 1, or 0x1000000 | RGB.
+    // Colors: 0 default, then a palette index + 1, or 0x1000000 | RGB.
     std::uint32_t fg = 0, bg = 0, underlineColor = 0;
     std::uint16_t attrs = 0; ///< AfterglowVt::Attr bits, Protected left out
     int underline = 0; ///< AfterglowVt::UnderlineStyle order, as GhosttySgrUnderline
@@ -359,7 +359,7 @@ private:
             | ((f & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) ? Attr::Strikethrough : 0)
             | ((f & GHOSTTY_STYLE_FLAG_OVERLINE) ? Attr::Overline : 0));
         v.underline = (f & GHOSTTY_STYLE_UNDERLINE_MASK) >> GHOSTTY_STYLE_UNDERLINE_SHIFT;
-        // An erased cell can hold only a background colour, with no style:
+        // An erased cell can hold only a background color, with no style:
         // Afterglow gives the same cell a style with that background.
         if (content == GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE) {
             std::uint8_t index = 0;

@@ -168,7 +168,7 @@ std::string Daemon::remoteCall(const IpcRequest& request, pid_t caller)
         if (!session.listener)
             return failed(request, "remote socket " + session.token + " has no forward");
         // Nothing to cancel: the forward was never added, or the client
-        // cancelled it after its remoteSocketForwarded got no answer in time.
+        // canceled it after its remoteSocketForwarded got no answer in time.
         closeSshSocket(session,
                        "the ssh server refused the forward of the socket, or Afterglow did not confirm it in time");
         session.answer = {{}, Remote::Error::Forward};

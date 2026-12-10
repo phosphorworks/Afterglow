@@ -294,10 +294,10 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
     // Where the cursor is drawn: its cell, or a point on its glide there.
     const QPointF cellPos(s.cursorX * cw, s.cursorY * ch);
     const QPointF cursorPos = p.cursorPosition.value_or(cellPos);
-    // Text under a block cursor takes the background colour once it has arrived.
+    // Text under a block cursor takes the background color once it has arrived.
     const bool cursorSettled = (cursorPos - cellPos).manhattanLength() < 0.5;
     bool recolorUnderCursor = blockCursor && cursorSettled;
-    // Cells under extra block cursors and their text colour, sorted by cell
+    // Cells under extra block cursors and their text color, sorted by cell
     // index: a few entries, looked up by binary search.
     std::vector<std::pair<std::size_t, std::uint32_t>> extraBlocks;
     if (drawExtraCursors) {
@@ -329,7 +329,7 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
         && (s.lineSize(s.cursorY) != AfterglowVt::LineSize::Single || s.at(s.cursorX, s.cursorY).mcScale != 0)) {
         recolorUnderCursor = false;
     }
-    // The colour of text and decorations in cell (x, y), which a settled block
+    // The color of text and decorations in cell (x, y), which a settled block
     // cursor or an extra block cursor replaces.
     auto colorAt = [&](int x, int y, std::uint32_t color) {
         if (recolorUnderCursor && y == s.cursorY && x >= s.cursorX && x < s.cursorX + cursorSpan)
@@ -436,7 +436,7 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
     // fonts (the context), the blink phase of a row with blinking text, the
     // hovered link of a row with links, and the hover range of the hover
     // row. The cursor's row under a settled block cursor and rows with extra
-    // block cursors take the cursors' text colour: they build each time. A
+    // block cursors take the cursors' text color: they build each time. A
     // row that a scroll moved has the stamp of a row at another place: it
     // copies that row's instances, moved by whole rows. On a pane whose top
     // is not on a whole pixel, the moved positions could round differently,
@@ -794,8 +794,8 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
     for (int y = 0; y < drawRows; ++y)
         layerRow(y, 1, textRow);
 
-    // Decorations, in the colour the cell's text is drawn in (a block cursor
-    // recolours both), and hidden with blinking text in its off phase.
+    // Decorations, in the color the cell's text is drawn in (a block cursor
+    // recolors both), and hidden with blinking text in its off phase.
     auto decorationRow = [&](int y) {
         const float rowTop = oy + float(y * ch);
         const AfterglowVt::LineSize lineSize = s.lineSize(y);
@@ -978,7 +978,7 @@ QColor toColor(std::uint32_t rgba)
     return QColor::fromRgb(int(rgba & 0xFF), int((rgba >> 8) & 0xFF), int((rgba >> 16) & 0xFF), int(rgba >> 24));
 }
 
-/// The clear colour premultiplied, as everything is drawn premultiplied.
+/// The clear color premultiplied, as everything is drawn premultiplied.
 QColor premultipliedClear(std::uint32_t rgba)
 {
     const int a = int(rgba >> 24);
@@ -1128,7 +1128,7 @@ QImage WindowRenderer::readbackImage(QRhiReadbackResult& readback, bool yUp, boo
         image = std::move(image).flipped(Qt::Vertical);
     }
     if (opaque) {
-        // A surface without alpha shows the stored colours and ignores alpha.
+        // A surface without alpha shows the stored colors and ignores alpha.
         const bool word = image.format() == QImage::Format_ARGB32_Premultiplied;
         for (int y = 0; y < image.height(); ++y) {
             uchar* line = image.scanLine(y);
@@ -1486,7 +1486,7 @@ std::unique_ptr<QRhiGraphicsPipeline> WindowRenderer::makeGridPipeline(QRhiRende
     if (blend == GridBlend::Subpixel) {
         // The fragment emits per-channel coverage (including text opacity).
         // out.rgb = foreground * coverage + background * (1 - coverage).
-        // Keep the opaque destination alpha. Equal-colour runs share a draw.
+        // Keep the opaque destination alpha. Equal-color runs share a draw.
         targetBlend.srcColor = QRhiGraphicsPipeline::ConstantColor;
         targetBlend.dstColor = QRhiGraphicsPipeline::OneMinusSrcColor;
         targetBlend.colorWrite = QRhiGraphicsPipeline::R | QRhiGraphicsPipeline::G | QRhiGraphicsPipeline::B;
@@ -2828,8 +2828,8 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
                 track.focused = pane.params.focused;
             }
             // Only a move sets the previous rectangle and the age: a shape or
-            // colour change right after a jump keeps "where it was before it
-            // last moved". Colour and shape keep their own previous values.
+            // color change right after a jump keeps "where it was before it
+            // last moved". Color and shape keep their own previous values.
             if (cursor != track.cursor) {
                 track.previous = track.cursor;
                 track.cursor = cursor;
@@ -3058,14 +3058,14 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
     // Leaves the content scissor set, for the rest of the range.
     auto drawBackgrounds = [&](const DrawRange& range) {
         // The pane's default background comes first and replaces what is
-        // under it: blended over the translucent clear colour, its alpha
+        // under it: blended over the translucent clear color, its alpha
         // would compound (0.9 over 0.9 is 0.99).
         cb->setScissor(scissor(range.scissor));
         cb->setGraphicsPipeline(gridPipelines->fill.get());
         cb->draw(4, 1, 0, range.first);
         cb->setScissor(scissor(range.content));
         // Kitty images below INT32_MIN/2 go between the pane fill and the
-        // cell backgrounds, which cover them where a cell has its own colour.
+        // cell backgrounds, which cover them where a cell has its own color.
         if (drawImages(range, ImageDraw::Layer::UnderCells))
             cb->setGraphicsPipeline(gridPipelines->fill.get());
         // Cell backgrounds replace the pane fill too, including transparent
@@ -3075,7 +3075,7 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
     };
     auto drawSpan = [&](std::uint32_t from, std::uint32_t to) {
         // Preserve glyph order (including overlaps and combining marks),
-        // batching ordinary instances and equal-colour subpixel glyphs.
+        // batching ordinary instances and equal-color subpixel glyphs.
         while (from < to) {
             const Instance& first = m_frame[from];
             const bool lcd = first.kind == std::uint32_t(InstanceKind::SubpixelGlyph);

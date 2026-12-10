@@ -422,7 +422,7 @@ bool ShaderProgram::loadObj(const QByteArray& data, ShaderGeometry& geometry, QS
         const auto fields = line.split(' ');
         const auto type = fields.front();
         if (type == "v" || type == "vn" || type == "vt") {
-            // v x y z, with an optional w or an RGB vertex colour (ignored);
+            // v x y z, with an optional w or an RGB vertex color (ignored);
             // vn x y z; vt u, with optional v and w (w ignored).
             const qsizetype count = fields.size() - 1;
             if (type == "v" && count != 3 && count != 4 && count != 6)
@@ -556,7 +556,7 @@ std::shared_ptr<ShaderProgram> ShaderProgram::compile(const ShaderProgramSource&
 std::shared_ptr<ShaderProgram> ShaderProgram::compile(const ShaderProgramSource& source, const GraphSpec& graph,
                                                       QString* error)
 {
-    // PostChain draws the pass that writes "out" on targets with one colour
+    // PostChain draws the pass that writes "out" on targets with one color
     // attachment and no depth: a mesh or a second output there fails
     // pipeline creation. The passes of the graph carry their own.
     if (!source.geometry.vertexCode.isEmpty() || source.depthOutput) {
@@ -579,7 +579,7 @@ std::shared_ptr<ShaderProgram> ShaderProgram::compile(const ShaderProgramSource&
 std::shared_ptr<ShaderProgram> ShaderProgram::compileStage(const ShaderProgramSource& source, QString* error,
                                                            bool bufferPass)
 {
-    // PostChain draws a final pass on targets with one colour attachment and
+    // PostChain draws a final pass on targets with one color attachment and
     // no depth: a mesh or a second output there fails pipeline creation.
     if (!bufferPass && (!source.geometry.vertexCode.isEmpty() || source.depthOutput)) {
         if (error)

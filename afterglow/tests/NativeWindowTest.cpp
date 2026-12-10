@@ -1155,7 +1155,7 @@ TEST_F(NativeWindow, ScreenshotsShowThePaneItsTabAndItsWindow)
 {
     Capture capture(directory, QStringLiteral("capture.conf"), window);
     Control& control = capture.control;
-    // Two panes side by side, each filled with its own background colour.
+    // Two panes side by side, each filled with its own background color.
     Pane* left = window->focusedPane();
     PaneLaunchOptions launch;
     launch.command = catWithoutEcho();
@@ -3428,7 +3428,7 @@ int reportedColumn(QWindow* window, const QString& reports, const QPointF& at)
 TEST_F(NativeWindow, AClickOnABentPaneReachesTheCellDrawnThere)
 {
     // CRT Curve bends each pane: content near the edges is drawn closer to
-    // the centre, so a click there must reach a column further out. Its
+    // the center, so a click there must reach a column further out. Its
     // pointer map (pPointerMap) moves the click the same way.
     constexpr double Curvature = 0.3;
     const QString reports = directory.filePath(QStringLiteral("reports"));
@@ -3459,7 +3459,7 @@ TEST_F(NativeWindow, AClickOnABentPaneReachesTheCellDrawnThere)
     auto column = [&](double x) {
         return int(std::floor((x - grid.left()) / cell.width())) + 1;
     };
-    // The centre does not move. Towards the right edge, the drawn column is
+    // The center does not move. Towards the right edge, the drawn column is
     // the bent one, well past the one that the layout has there.
     for (const double share : {0.5, 0.8, 0.88}) {
         const QPointF at(grid.left() + grid.width() * share, grid.center().y());
@@ -3508,7 +3508,7 @@ TEST_F(NativeWindow, AClickThroughABentWindowReachesThePaneDrawnThere)
     Pane* left = window->focusedPane();
     ASSERT_NE(left, nullptr);
     // Three panes: the left half, and two quarters at the right, so the
-    // middle divider is off the centre, where the bend moves it.
+    // middle divider is off the center, where the bend moves it.
     const QString middleReports = directory.filePath(QStringLiteral("middle"));
     const QString rightReports = directory.filePath(QStringLiteral("right"));
     PaneLaunchOptions launch;
@@ -4362,7 +4362,7 @@ void selectWholeScreen(Pane* pane)
 {
     selectCells(pane, 0, 0, pane->cols() - 1, pane->rows() - 1);
 }
-// The centre of cell (@p col, @p row) of @p pane, in window logical pixels.
+// The center of cell (@p col, @p row) of @p pane, in window logical pixels.
 QPointF cellCentre(TerminalWindow* window, Pane* pane, int col, int row)
 {
     const QRectF grid = gridOf(window, pane);
@@ -6457,7 +6457,7 @@ void writeTestPack(const QTemporaryDir& directory, const QString& pack, const QB
 TEST_F(NativeWindow, EventSeedsReachThePixelsOfEveryPaneThatSeesTheEvent)
 {
     // Probe packs paint seeds, each in three channels of growing precision:
-    // two seeds give one colour with a chance of about 2^-24. The pane pack
+    // two seeds give one color with a chance of about 2^-24. The pane pack
     // paints the top half of each pane: the seeds of the last cursor move,
     // focus change and set of signal 0. The pane effects pack paints the
     // bottom half of each card with the seed of its pulse, while one runs.
@@ -10144,7 +10144,7 @@ TEST_F(NativeWindow, TabActionsOfAPaneActOnItsTabWithoutShowingItAndScriptsOpenI
 // afterglow.menu, through Control as ScriptControl routes it: the context
 // menu at the dock click before it, or at the cursor, with the script's rows.
 // A click and the keys choose an item, and the script gets its id and title.
-// A menu that closes with nothing chosen answers cancelled.
+// A menu that closes with nothing chosen answers canceled.
 TEST_F(NativeWindow, AScriptMenuOpensAtTheClickAndGivesTheChosenItem)
 {
     auto* chrome = window->findChild<ChromeController*>();
@@ -15732,7 +15732,7 @@ TEST_F(NativeWindow, ADownloadsSaveDialogMovesWithItsPaneWhenItsWindowCloses)
     // The save dialog of a download waits over its pane's window. The pane
     // moves to another window, and its first window closes: the dialog
     // moves too, with the name that the user typed in it, and is not
-    // cancelled. The default run tests the widget dialog of Qt, and a run
+    // canceled. The default run tests the widget dialog of Qt, and a run
     // with --platform-theme kde the native KDE dialog, which moves by a
     // hide and a show.
     if (const std::string why = untypableDialog(); !why.empty())
@@ -15834,7 +15834,7 @@ TEST_F(NativeWindow, ADownloadsSaveDialogMovesWithItsPaneTwice)
 
 TEST_F(NativeWindow, ADownloadsSaveDialogGoesWithItsPanesWindow)
 {
-    // The pane closes with its window: its dialog is cancelled, and saves
+    // The pane closes with its window: its dialog is canceled, and saves
     // nothing. Two paths cancel it, and each one alone passes this test:
     // the dialog keeper, when the window's surface goes with the pane
     // still in it, and the pane's destroyed signal, which
@@ -21359,7 +21359,7 @@ return {
     const QString screen = screenOf(pane);
     EXPECT_TRUE(screen.contains(QStringLiteral("\nthere remote far %1\nstatus=0").arg(pane->id())))
         << screen.toStdString();
-    // The session ended with its `afterglow ssh`: the daemon cancelled the
+    // The session ended with its `afterglow ssh`: the daemon canceled the
     // forward, and what is left where its link was refuses connections.
     const auto refusesAll = [&remote] {
         const QStringList entries = QDir(remote).entryList(QDir::System | QDir::Files);
@@ -25602,7 +25602,7 @@ TEST_F(NativeWindow, AHeldKeyTurnsEachToggleOnce)
     EXPECT_TRUE(pane->readOnly());
 }
 
-// Copy as HTML puts the selection on the clipboard as HTML with its colours,
+// Copy as HTML puts the selection on the clipboard as HTML with its colors,
 // and as text. The menu offers it while the pane has a selection.
 TEST_F(NativeWindow, CopyAsHtmlPutsTheColorsOnTheClipboard)
 {

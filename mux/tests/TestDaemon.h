@@ -795,7 +795,7 @@ inline std::string argumentsOf(pid_t pid)
 }
 #endif
 
-/// A grey PNG of @p width by @p height, with the CRCs that libpng checks.
+/// A gray PNG of @p width by @p height, with the CRCs that libpng checks.
 inline std::string greyPng(std::uint32_t width, std::uint32_t height)
 {
     const auto be = [](std::uint32_t v) {

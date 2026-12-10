@@ -313,7 +313,7 @@ std::string hex(Rgb c)
 }
 } // namespace
 
-// The HTML of a selection: a <pre> in the font and the default colours, a
+// The HTML of a selection: a <pre> in the font and the default colors, a
 // span for each run of another style, the markup characters escaped, and
 // the rows joined and trimmed as the text joins them.
 TEST(Selection, HtmlKeepsTheColorsAndAttributes)

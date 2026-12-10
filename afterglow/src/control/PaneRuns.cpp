@@ -206,7 +206,7 @@ quint64 PaneRuns::addWait(std::unique_ptr<PaneRequest> request, quint32 pane, bo
     if (holds)
         m_held.insert(pane);
     Wait& added = *m_waits.emplace(serial, std::move(wait)).first->second;
-    // A call that the client cancelled already ends here, at once.
+    // A call that the client canceled already ends here, at once.
     added.request->onCancelled([this, serial] {
         endWait(serial);
     });

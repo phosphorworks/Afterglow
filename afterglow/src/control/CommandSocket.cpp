@@ -37,7 +37,7 @@ static_assert(ScriptHost::MaxCommandArgs == int(AfterglowProto::Run::MaxArgs)
               && ScriptHost::MaxCommandArgLength == int(AfterglowProto::Run::MaxArgLength)
               && ScriptHost::MaxCommandCwdLength == int(AfterglowProto::Run::MaxCwdLength));
 
-/// The exit status of a run that its client cancelled, as for SIGINT.
+/// The exit status of a run that its client canceled, as for SIGINT.
 constexpr int Cancelled = 130;
 /// The UTF-16 units of one stdout or stderr event: a run's text in parts, so
 /// that no event line comes near the client's frame limit.

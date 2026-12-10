@@ -370,7 +370,7 @@ AfterglowRender::WindowRenderer::Pane::Overlay::Popup popupLook(const Settings& 
     popup.title = title;
     popup.roundedCorners = settings.window.popupCorners == WindowSettings::PopupCorners::Rounded;
     popup.bidi = settings.terminal.bidi;
-    // The settings': the popup border for the line, the text colour for the title.
+    // The settings': the popup border for the line, the text color for the title.
     popup.borderColor = settings.window.popupBorderColor;
     popup.titleColor = AfterglowRender::packRgba(settings.terminal.defaultForeground);
     popup.dim = float(settings.window.popupDim);

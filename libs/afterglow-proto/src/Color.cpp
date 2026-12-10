@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// OKLCH and CIE LAB, as kitty takes them in colour settings and escape codes,
+// OKLCH and CIE LAB, as kitty takes them in color settings and escape codes,
 // converted with the sample code and the gamut mapping of CSS Color 4
 // (https://www.w3.org/TR/css-color-4/#color-conversion-code and
-// #css-gamut-mapping). kitty 0.50 clips a colour outside sRGB where its
+// #css-gamut-mapping). kitty 0.50 clips a color outside sRGB where its
 // documentation names this mapping, and its LAB conversion gives lab(10 0 0)
 // as a middle gray: the CSS results are the reference here.
 
@@ -103,7 +103,7 @@ Vec3 decode(Vec3 v)
 
 bool inGamut(const Vec3& srgb)
 {
-    // Rounding in the matrices puts a colour on the edge a hair outside.
+    // Rounding in the matrices puts a color on the edge a hair outside.
     constexpr double Tolerance = 1e-9;
     for (double v : srgb) {
         // Written so that NaN is outside.
@@ -125,7 +125,7 @@ double deltaEOK(const Vec3& a, const Vec3& b)
     return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
-/// CSS Color 4 gamut mapping of an OKLCH colour into sRGB (encoded, 0-1).
+/// CSS Color 4 gamut mapping of an OKLCH color into sRGB (encoded, 0-1).
 Vec3 gamutMap(double l, double c, double h)
 {
     if (l >= 1)
@@ -246,13 +246,13 @@ bool parseValue(std::string_view token, double& value, Unit& unit)
     return std::isfinite(value);
 }
 
-/// An OKLCH colour (L 0-1, C, H in degrees) in 8-bit sRGB, with the gamut
+/// An OKLCH color (L 0-1, C, H in degrees) in 8-bit sRGB, with the gamut
 /// mapping. The values are finite.
 void oklchToSrgb(double l, double c, double h, std::uint8_t& r, std::uint8_t& g, std::uint8_t& b)
 {
     // The gamut search takes a step for each halving of C, so a program could
-    // make each colour of an escape code cost hundreds of steps. A C past
-    // this is past every display, and no LAB colour with a and b inside
+    // make each color of an escape code cost hundreds of steps. A C past
+    // this is past every display, and no LAB color with a and b inside
     // +-125 comes near it.
     constexpr double MaxChroma = 4;
     h = std::fmod(h, 360.0);
@@ -261,14 +261,14 @@ void oklchToSrgb(double l, double c, double h, std::uint8_t& r, std::uint8_t& g,
     store(gamutMap(std::clamp(l, 0.0, 1.0), std::clamp(c, 0.0, MaxChroma), h), r, g, b);
 }
 
-/// A CIE LAB colour (D50, L 0-100, as CSS has it) in 8-bit sRGB, with the
+/// A CIE LAB color (D50, L 0-100, as CSS has it) in 8-bit sRGB, with the
 /// same gamut mapping. The values are not NaN, but a and b can be infinite:
 /// a percentage of the largest double is.
 void labToSrgb(double l, double a, double bAxis, std::uint8_t& r, std::uint8_t& g, std::uint8_t& b)
 {
     l = std::clamp(l, 0.0, 100.0);
     // The cubes below overflow for a or b past about 1e105. Scaling both
-    // keeps the hue, and the colour is far outside sRGB all the same.
+    // keeps the hue, and the color is far outside sRGB all the same.
     constexpr double MaxAxis = 1000;
     constexpr double Largest = std::numeric_limits<double>::max();
     a = std::clamp(a, -Largest, Largest);
@@ -292,7 +292,7 @@ void labToSrgb(double l, double a, double bAxis, std::uint8_t& r, std::uint8_t& 
         store(srgb, r, g, b);
         return;
     }
-    // Outside sRGB: the same mapping, from the colour's OKLCH.
+    // Outside sRGB: the same mapping, from the color's OKLCH.
     const Vec3 oklab = linearToOklab(linear);
     const double hue = std::atan2(oklab[2], oklab[1]) * 180.0 / std::numbers::pi;
     oklchToSrgb(oklab[0], std::hypot(oklab[1], oklab[2]), hue, r, g, b);
@@ -302,7 +302,7 @@ void labToSrgb(double l, double a, double bAxis, std::uint8_t& r, std::uint8_t& 
 
 bool parseWideGamutColor(std::string_view spec, std::uint8_t& r, std::uint8_t& g, std::uint8_t& b)
 {
-    // Long enough for any spelling with spaces; a longer spec is no colour.
+    // Long enough for any spelling with spaces; a longer spec is no color.
     if (spec.size() > 256)
         return false;
     while (!spec.empty() && isSpace(spec.front()))
@@ -319,7 +319,7 @@ bool parseWideGamutColor(std::string_view spec, std::uint8_t& r, std::uint8_t& g
     const std::string_view body = spec.substr(open + 1, spec.size() - open - 2);
     // Three values apart by spaces or commas, as kitty reads them, then an
     // alpha as "/ 0.5" or a fourth value, which kitty ignores: terminal
-    // colours have none.
+    // colors have none.
     std::array<double, 4> values{};
     std::array<Unit, 4> units{};
     std::size_t count = 0;

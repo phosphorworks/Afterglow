@@ -14,7 +14,7 @@ namespace {
 
 /// Pixel writes one image may make. '$' repaints a band from its start, so
 /// without a limit a short string could repaint the same pixels forever.
-/// Encoders write each pixel once per colour pass that sets it.
+/// Encoders write each pixel once per color pass that sets it.
 constexpr std::size_t MaxPaint = 4 * SixelMaxPixels;
 
 std::uint32_t percentRgb(int r, int g, int b)
@@ -196,7 +196,7 @@ bool decodeSixel(std::string_view data, int p2, std::uint32_t background, SixelP
                 ++i;
             }
         } else if (c == '#') {
-            // Colour: # Pc (select) or # Pc ; Pu ; Px ; Py ; Pz (define and select).
+            // Color: # Pc (select) or # Pc ; Pu ; Px ; Py ; Pz (define and select).
             ++i;
             int params[5] = {0, 0, 0, 0, 0};
             const int n = readParams(data, i, params, 5);

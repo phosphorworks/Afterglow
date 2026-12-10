@@ -17,10 +17,10 @@
 // contrast.
 //
 // Notes:
-//  - The frame holds sRGB-encoded, premultiplied colour; light is computed in
+//  - The frame holds sRGB-encoded, premultiplied color; light is computed in
 //    linear space and encoded back. Light takes the frame's alpha, so the
 //    volume fades with a translucent window like its background does.
-//  - Text is told from background by colour, and by alpha only when the
+//  - Text is told from background by color, and by alpha only when the
 //    background really is translucent (uBackgroundColor.a), so an opaque
 //    window works too.
 //  - The cursor and text-clearance sizes are in cells, so they hold across
@@ -172,9 +172,9 @@ vec4 pTerminal(vec2 uv)
     if (all(lessThanEqual(fx, vec3(0.0)))) {
         return tex;
     }
-    // The transfer functions work on straight colour; the added light is
+    // The transfer functions work on straight color; the added light is
     // premultiplied by the frame's alpha. The ember core and the wake head can
-    // pass 1: clamp the straight colour there, as an opaque target would, so
+    // pass 1: clamp the straight color there, as an opaque target would, so
     // rgb never exceeds alpha in a translucent window.
     vec4 linear = toLinearPremultiplied(tex);
     return toSrgbPremultiplied(vec4(min(linear.rgb + fx * tex.a, vec3(tex.a)), tex.a));

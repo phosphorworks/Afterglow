@@ -169,7 +169,7 @@ def png(width, height, depth, colour, raw, extra=b""):
 
 
 def png_rgba(width, height, rgba):
-    """An 8-bit RGBA PNG of one colour, RGBA."""
+    """An 8-bit RGBA PNG of one color, RGBA."""
     return png(width, height, 8, 6, b"".join(b"\0" + bytes(rgba) * width for _ in range(height)))
 
 
@@ -256,8 +256,8 @@ def png_of_rows(width, height, row):
 
 
 def jpeg_rotated(tiff=None):
-    """A grey baseline JPEG, 8 pixels wide and 16 high, with EXIF orientation 6 (turn it a quarter clockwise),
-    or with the TIFF block TIFF. Its top block is 128 grey, its bottom block lighter (about 159)."""
+    """A gray baseline JPEG, 8 pixels wide and 16 high, with EXIF orientation 6 (turn it a quarter clockwise),
+    or with the TIFF block TIFF. Its top block is 128 gray, its bottom block lighter (about 159)."""
     def segment(marker, body):
         return b"\xff" + bytes([marker]) + struct.pack(">H", len(body) + 2) + body
     exif = segment(0xE1, b"Exif\0\0" + (tiff_orientation(6) if tiff is None else tiff))
@@ -273,8 +273,8 @@ def jpeg_rotated(tiff=None):
 
 
 def jpeg_without_tables():
-    """A grey baseline JPEG of one block without a DHT segment, as a Motion JPEG frame: its scan is coded
-    with the tables of Annex K of the JPEG standard. It is about 159 grey."""
+    """A gray baseline JPEG of one block without a DHT segment, as a Motion JPEG frame: its scan is coded
+    with the tables of Annex K of the JPEG standard. It is about 159 gray."""
     def segment(marker, body):
         return b"\xff" + bytes([marker]) + struct.pack(">H", len(body) + 2) + body
     quant = segment(0xDB, b"\x00" + bytes([8] * 64))
@@ -496,7 +496,7 @@ def main():
 
         red, green, blue, white, clear = (255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255), (255, 255, 255, 255), (0, 0, 0, 0)
 
-        # The canvas of a GIF starts transparent, as in kitty and browsers: the background colour of the
+        # The canvas of a GIF starts transparent, as in kitty and browsers: the background color of the
         # global table does not fill what the first frame does not cover. The pixels are in RGB order.
         code, sent, err = show("background.gif", gif(2, 1, 2, [{"rect": (0, 0, 1, 1), "indices": [0]}]))
         check(code == 0 and len(sent) == 1, err, len(sent))
@@ -671,7 +671,7 @@ def main():
         check(code == 0 and len(sent) == 1 and pixels(sent[0]) == [red, blue], err, sent and pixels(sent[0]))
         print("BMP gap and top-down rows: passed", flush=True)
 
-        # A PNG with a depth that its colour type does not take is refused; a valid one goes as it is.
+        # A PNG with a depth that its color type does not take is refused; a valid one goes as it is.
         code, sent, err = show("bad.png", png(1, 1, 4, 2, b"\0\0\0"))
         check(code == 1 and not sent and "cannot decode the image" in err and not_crashed(err), code, err)
         valid = png(1, 1, 8, 2, b"\0\x01\x02\x03")
@@ -692,7 +692,7 @@ def main():
               code, err, sent and sent[0]["keys"])
         print("a damaged PNG is not sent as it is: passed", flush=True)
 
-        # Colour: a JPEG and a WebP with an ICC profile convert to sRGB; so does a PNG that aglow decodes
+        # Color: a JPEG and a WebP with an ICC profile convert to sRGB; so does a PNG that aglow decodes
         # (mirrored). One that goes as it is keeps its profile, for the terminal (Pillow's rounding: within 1).
         for name, data, size, want in (("adobe.jpg", JPEG_ADOBE, 64, (66, 151, 202, 255)),
                                        ("adobe.webp", WEBP_ADOBE, 16, (66, 151, 203, 255))):
@@ -708,7 +708,7 @@ def main():
         check(code == 0 and len(sent) == 1 and sent[0]["keys"].get("f") != "100", err)
         got = pixels(sent[0])
         # Mirrored, its first pixel is the file's second: (10, 200, 30) in Adobe RGB, a green outside sRGB
-        # that clips to (0, 201, 0). Its second is (100, 150, 200), the colour of the JPEG and the WebP. The
+        # that clips to (0, 201, 0). Its second is (100, 150, 200), the color of the JPEG and the WebP. The
         # values are those of Pillow's ImageCms.profileToProfile from ADOBE_ICC to its sRGB profile.
         check(near(got[0], (0, 201, 0, 255)) and near(got[1], (66, 151, 203, 255)), got)
         print("ICC profiles convert to sRGB: passed", flush=True)

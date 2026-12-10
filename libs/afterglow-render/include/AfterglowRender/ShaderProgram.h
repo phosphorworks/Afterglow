@@ -183,7 +183,7 @@ struct alignas(16) TerminalPaneCard
     float source[4]{}; ///< uv rectangle in the card's source
     std::int32_t tab[4]{}; ///< tab, source (0 input, 1 tab, 2 atlas), index in tab
     float life[4]{}; ///< opening progress, the edge it opened from, context progress, context
-    float pulse[4]{}; ///< pulse progress, effect, palette colour; the context before the last change
+    float pulse[4]{}; ///< pulse progress, effect, palette color; the context before the last change
     float seeds[4]{}; ///< seeds in [0, 1) of its opening, its last context change and its pulse; 0
 };
 static_assert(sizeof(TerminalPaneCard) == 96);
@@ -245,7 +245,7 @@ struct ShaderProgramSource
     std::array<QString, MaxShaderImages> imagePaths;
 };
 
-/// Sparse per-instance overrides: parameters and colours are applied while
+/// Sparse per-instance overrides: parameters and colors are applied while
 /// packing frame uniforms, images when PostChain binds the textures.
 struct ShaderParameterValues
 {

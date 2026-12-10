@@ -7,7 +7,7 @@
 // one client speaks both. Only the daemon gives the layout call, the options
 // prompt and enter of paste, and the option endSession of close.
 //
-// The daemon answers the calls on panes, text, keys, colours, user
+// The daemon answers the calls on panes, text, keys, colors, user
 // variables, signals and layout itself, with its own pane IDs, also while
 // no window shows the session; a window that shows it moves the panes that
 // the daemon places, and finds the neighbors of a pane in its own sizes.
@@ -118,7 +118,7 @@ bool windowCall(std::string_view fn)
 /// names one, and a window's control target (Control::MaxUserVarName).
 constexpr std::size_t MaxUserVarName = AfterglowVt::ITerminalHost::MaxUserVarName;
 
-/// A colour as a window's control target reads it (Themes::rgbFromName).
+/// A color as a window's control target reads it (Themes::rgbFromName).
 std::optional<AfterglowVt::Rgb> colorNamed(std::string_view name)
 {
     AfterglowVt::Rgb rgb;
@@ -558,7 +558,7 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
         if (args.size() != 3 || !args[1].isObject() || !args[2].isBool()) {
             return ipcError(request.id, IpcErrorCode::InvalidArg, "setColors takes (pane, colors, reset)");
         }
-        // Every colour first, as a window reads them: a bad one sets none.
+        // Every color first, as a window reads them: a bad one sets none.
         std::vector<std::string> payloads =
             args[2].toBool() ? AfterglowVt::Terminal::colorResetOscs() : std::vector<std::string>();
         for (const auto& [name, value] : args[1].toObject()) {

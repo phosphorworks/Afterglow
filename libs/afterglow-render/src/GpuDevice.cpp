@@ -228,7 +228,7 @@ QRhiTexture* GpuDevice::imageTexture(const AfterglowVt::FramePtr& frame, QRhiRes
     if (it != m_imageTextures.end()) {
         m_imageTextures.erase(it);
     }
-    // Only whole RGBA frames reach the GPU: the snapshot colours indexed ones.
+    // Only whole RGBA frames reach the GPU: the snapshot colors indexed ones.
     if (frame->indexed() || frame->width == 0 || frame->height == 0
         || frame->rgba.size() != std::size_t(frame->width) * frame->height * 4) {
         if (!std::exchange(m_imageFormatWarned, true))
@@ -326,7 +326,7 @@ void GpuDevice::prepareAtlases(FontResources& res, QRhiResourceUpdateBatch* upda
             // One entry per new region, not their bounding box across shelves.
             // Each entry carries an image of its region only: QRhi reserves
             // staging memory for an entry's whole source image, so 32 entries
-            // over a 4096 px colour page would ask for 2 GiB.
+            // over a 4096 px color page would ask for 2 GiB.
             std::vector<QRhiTextureUploadEntry> entries;
             entries.reserve(dirty.size());
             for (const QRect& rect : dirty) {

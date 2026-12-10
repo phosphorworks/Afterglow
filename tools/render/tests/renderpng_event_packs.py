@@ -23,7 +23,7 @@ from pathlib import Path
 
 COLUMNS, ROWS = 40, 12
 SKIP = 77
-# Two panes with text and colours, so a pack that moves or dims a pane shows.
+# Two panes with text and colors, so a pack that moves or dims a pane shows.
 STREAM = (b"\x1b[?25l\x1b[41m red \x1b[0m plain text \x1b[32mgreen\x1b[0m\r\n" + b"0123456789 abcdefghij\r\n" * 6
           + b"\x1b[44m blue \x1b[0m end")
 

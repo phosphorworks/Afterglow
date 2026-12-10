@@ -10,6 +10,6 @@
 #include <terminal_panes.glsl>
 
 vec4 pTerminal(vec2 uv) {
-    // Premultiplied colours blend linearly: a translucent pane stays as translucent.
+    // Premultiplied colors blend linearly: a translucent pane stays as translucent.
     return mix(overlayHostTexel(uv), terminalTexel(uv), overlayTransitionProgress());
 }

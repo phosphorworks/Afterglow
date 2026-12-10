@@ -777,7 +777,7 @@ std::string Resizer::operator()(const std::string& rgba) const
     const std::size_t newWidth = std::size_t(m_newWidth);
     const std::size_t rowFloats = newWidth * 4;
     // Premultiplied while filtering, so that transparent pixels lend no
-    // colour to their neighbours. Across first, one source row at a time
+    // color to their neighbors. Across first, one source row at a time
     // into a window of the rows that the output row being made reads: the
     // taps only move down, so no row is filtered twice.
     std::vector<float> window(m_window * rowFloats);

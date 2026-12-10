@@ -78,7 +78,7 @@ private:
 // the one before left, a graphic control extension that applies to the next
 // frame only, LZW streams with no leading clear code or with a clear deferred
 // past a full table, and a canvas that starts transparent: the background
-// colour of the global table is not used. Frames are clipped to the logical
+// color of the global table is not used. Frames are clipped to the logical
 // screen, and a logical screen with an empty side is refused.
 class GifDecoder
 {
@@ -153,7 +153,7 @@ GifDecoder::Raster GifDecoder::raster(const Palette& palette, const Rect& rect, 
     if (m_in.truncated()) {
         return Raster::Cut;
     }
-    // GIF89a takes 2 as the least code size, also for an image of two colours.
+    // GIF89a takes 2 as the least code size, also for an image of two colors.
     if (minCode < 2 || minCode > 8) {
         return Raster::Corrupt;
     }
@@ -335,7 +335,7 @@ bool GifDecoder::run(const FrameSink& sink, std::string& error, std::string& war
     m_width = m_in.u16();
     m_height = m_in.u16();
     const auto flags = m_in.byte();
-    m_in.byte(); // the index of the background colour
+    m_in.byte(); // the index of the background color
     m_in.byte(); // the pixel aspect ratio
     if (m_in.truncated()) {
         error = "the GIF is truncated";

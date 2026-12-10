@@ -3,7 +3,7 @@
 #include <terminal_multipass.glsl>
 #include "scene.glsl"
 vec3 chamber(vec2 uv) {
-    // Centred, aspect-corrected, y up.
+    // Centered, aspect-corrected, y up.
     vec2 p=(uv-0.5)*vec2(uWindowSize.x/uWindowSize.y,-1.0);
     float t=sceneTime();
     vec3 cyan=vec3(0.015,0.12,0.20),violet=vec3(0.11,0.015,0.20);

@@ -16,7 +16,7 @@
 // file, and returns flatTabs(uv) from its pTerminal(). Afterglow looks for
 // pTerminal() in the pack's own file, so this file cannot define it. For a
 // line down the edge between the tabs, the pack
-// first defines TAB_SEAM_TINT(t), the line's colour from the top of the
+// first defines TAB_SEAM_TINT(t), the line's color from the top of the
 // window (0) to the bottom (1), and declares the parameters seam, seamWidth,
 // glow and reach.
 //

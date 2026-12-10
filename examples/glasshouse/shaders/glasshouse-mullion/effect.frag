@@ -38,7 +38,7 @@ vec4 pTerminal(vec2 uv)
     }
     vec4 c = terminalTexel(terminalUv(pixel + bend));
     if (ringGlow > 0.0 && !w.ink) {
-        // A touch of colour fringing in the bent glass.
+        // A touch of color fringing in the bent glass.
         c.r = terminalTexel(terminalUv(pixel + bend * 1.15)).r;
         c.b = terminalTexel(terminalUv(pixel + bend * 0.85)).b;
     }
@@ -78,7 +78,7 @@ vec4 pTerminal(vec2 uv)
 
     if (edge < 1e3) {
         float came = 1.0 - smoothstep(p_came - 0.5, p_came + 0.5, edge);
-        // Half the moulding; the divider is its centre line.
+        // Half the moulding; the divider is its center line.
         vec3 moulding = ghMoulding(w, 0.5 + 0.5 * edge / p_came);
         c = mix(c, vec4(moulding, 1.0), came);
         vec3 gold = w.ink ? w.leaf : w.keyline;

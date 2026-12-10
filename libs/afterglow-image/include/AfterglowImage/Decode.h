@@ -9,7 +9,7 @@
 
 // The image decoders of aglow and aglow-mux: PNG and APNG (libpng), JPEG
 // (libjpeg-turbo), WebP (libwebp), and GIF, BMP, TIFF and netPBM, which this
-// library reads itself, with Little CMS for the colour conversion to sRGB.
+// library reads itself, with Little CMS for the color conversion to sRGB.
 // No Qt. The four libraries are built in from pinned archives, and they
 // still parse what a remote program sends: aglow and aglow-mux call
 // decode() only in a child process with limits on its memory and CPU time.
@@ -97,7 +97,7 @@ enum class PngFrames {
 /// as a still image with a warning. A WebP that is cut short has no frame,
 /// because its container must be whole. Other still images set no warning:
 /// a JPEG whose data ends early or holds a bad marker gives its picture,
-/// with grey where the data is missing, as browsers show it. Throws
+/// with gray where the data is missing, as browsers show it. Throws
 /// std::bad_alloc when the memory for a frame is not there. A still lossy
 /// WebP with alpha is the exception: libwebp reports a corrupt alpha chunk
 /// as a lack of memory, so there the error says that the WebP is corrupt.

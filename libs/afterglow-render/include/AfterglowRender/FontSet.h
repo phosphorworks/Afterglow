@@ -98,10 +98,10 @@ struct FontMetrics
     int cellWidth = 0;
     int cellHeight = 0;
     int baseline = 0; ///< from the cell top
-    int underlinePosition = 0; ///< from the cell top, centre of the line
+    int underlinePosition = 0; ///< from the cell top, center of the line
     int underlineThickness = 1;
     int strikethroughPosition = 0;
-    /// Added to text glyphs' x so they stay centred in widened (or narrowed) cells.
+    /// Added to text glyphs' x so they stay centered in widened (or narrowed) cells.
     int glyphOffsetX = 0;
 };
 
@@ -110,7 +110,7 @@ struct Face
     FT_Face ft = nullptr;
     hb_font_t* hb = nullptr;
     bool color = false;
-    /// Bitmap-only fonts (colour emoji strikes) are scaled at rasterisation.
+    /// Bitmap-only fonts (color emoji strikes) are scaled at rasterisation.
     bool scalable = true;
     std::string path;
 };
@@ -165,7 +165,7 @@ public:
     bool hasGlyph(int index, char32_t cp) const noexcept;
 
     /// Face to draw @p cp with in @p slot: the primary face when it has the
-    /// glyph, otherwise a fontconfig fallback. @p preferColor asks for colour
+    /// glyph, otherwise a fontconfig fallback. @p preferColor asks for color
     /// emoji (emoji presentation, VS16).
     int faceFor(char32_t cp, StyleSlot slot, bool preferColor);
 
@@ -203,7 +203,7 @@ private:
     std::array<std::vector<int>, 4> m_fallbackFaces; ///< the spec's fallback families, loaded
     std::array<std::vector<int>, 4> m_symbolFaces; ///< per symbol map entry; -1 when not installed
     /// Every installed font in fontconfig's order for a slot (index slot * 2
-    /// + colour), sorted once: sorting per missing character took
+    /// + color), sorted once: sorting per missing character took
     /// milliseconds each.
     std::array<FcFontSet*, 8> m_fallbackOrder{};
     std::vector<hb_feature_t> m_features;

@@ -285,7 +285,7 @@ bool ChromeLayer::initialize()
     if (!m_root && !m_failed) {
         completeScene();
     }
-    // completeScene may have initialised it already, through sceneCreated.
+    // completeScene may have initialized it already, through sceneCreated.
     if (m_initialized || m_failed || !m_root) {
         return m_initialized;
     }

@@ -5,8 +5,8 @@
 // corners. pPointerMap gives the mouse the same bend, so a click lands on the
 // cell drawn under the pointer, not on the cell that the layout has there.
 
-// Where the content shown at uv comes from: a barrel bend around the centre,
-// stronger towards the edges. The content moves in towards the centre, so the
+// Where the content shown at uv comes from: a barrel bend around the center,
+// stronger towards the edges. The content moves in towards the center, so the
 // canvas near its edges, most at the corners, shows nothing and stays dark.
 vec2 crtWarp(vec2 uv)
 {

@@ -3,7 +3,7 @@
 
 import QtQuick
 
-// The dimmed backdrop behind a centred overlay. A click on it dismisses the
+// The dimmed backdrop behind a centered overlay. A click on it dismisses the
 // overlay, the same as Escape.
 Rectangle {
     id: scrim

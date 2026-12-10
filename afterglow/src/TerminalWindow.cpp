@@ -3399,7 +3399,7 @@ void TerminalWindow::renderNow()
         addPaneShading(shading, shown, multiple && p != m_focused, overrides);
         if (PaneMotion& pm = motion(p); pm.bell.isAnimating()) {
             pm.bell.advance();
-            // A colour the program set (OSC 21) wins over the theme's: the
+            // A color the program set (OSC 21) wins over the theme's: the
             // program that shows, an overlay's over its host.
             const auto& snap = inputPane(p)->snapshot();
             const HighlightColors& colors = m_settings.settings().colors;
@@ -4988,7 +4988,7 @@ void TerminalWindow::updateChrome()
     m_controller->setTabContexts(tabContexts);
     m_controller->setTabColors(tabColors);
 
-    // Status colours from the palette's bright green, yellow and red.
+    // Status colors from the palette's bright green, yellow and red.
     const auto& pal = m_settings.settings().terminal.basePalette;
     m_controller->setStatusColors(QColor(pal[10].r, pal[10].g, pal[10].b), QColor(pal[11].r, pal[11].g, pal[11].b),
                                   QColor(pal[9].r, pal[9].g, pal[9].b));

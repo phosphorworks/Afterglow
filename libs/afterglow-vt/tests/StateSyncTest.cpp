@@ -331,7 +331,7 @@ std::string rgba(int w, int h, std::uint8_t r, std::uint8_t g, std::uint8_t b)
     return px;
 }
 
-/// A placeholder cell of image @p id (its low 8 bits in the 256-colour
+/// A placeholder cell of image @p id (its low 8 bits in the 256-color
 /// foreground) at row @p row and column @p col of the image.
 std::string placeholderCell(std::uint32_t id, int row, int col)
 {
@@ -477,7 +477,7 @@ TEST(StateSync, ViewOptionsLeaveTheReplicaAsItsWriter)
     ASSERT_EQ(differs(p.source, p.replica), "");
     ASSERT_EQ(p.replica.primaryScreen().historySize(), 9u);
     ASSERT_EQ(p.replica.clusterWidth(U"\u03b1"), 1);
-    // A reload of the window: other colours and cursor too, which stay the
+    // A reload of the window: other colors and cursor too, which stay the
     // writer's. The history that the replica keeps follows the window, as the
     // writer's daemon sends as much as the window keeps.
     TerminalOptions o = withScrollback(2);
@@ -2127,7 +2127,7 @@ TEST(StateSync, RandomOutputStaysEqual)
         "\x1b_Ga=a,i=%d,s=3,q=2\x1b\\",
         "\x1b_Ga=d,d=A,q=2\x1b\\",
         "\x1bPq#1;2;100;0;0#1~~\x1b\\",
-        // The colours that programs set, reset, save and restore.
+        // The colors that programs set, reset, save and restore.
         "\x1b]21;transparent_background_color1=red@-1\x1b\\",
         "\x1b]21;transparent_background_color2=#102030@0.5\x1b\\",
         "\x1b]21;transparent_background_color%d=#a0b0c0\x1b\\",

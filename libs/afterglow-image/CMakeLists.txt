@@ -3,7 +3,7 @@
 
 # The image decoders of aglow and aglow-mux (no Qt): libpng, libjpeg-turbo
 # (the TurboJPEG 3 API) and libwebp, GIF, BMP, TIFF and netPBM readers of its
-# own, and Little CMS for the colour conversion to sRGB. The four libraries
+# own, and Little CMS for the color conversion to sRGB. The four libraries
 # are built from the archives that cmake/AfterglowDependencies.cmake pins, as
 # static libraries, and not taken from the system: a static aglow then runs
 # on a remote host whatever image libraries that host has, and both programs
@@ -208,7 +208,7 @@ function(afterglow_add_libjpeg_turbo)
     set(AFTERGLOW_LIBJPEG_TURBO_SOURCE_DIR "${libjpeg-turbo_SOURCE_DIR}" PARENT_SCOPE)
 endfunction()
 
-# Little CMS from its own sources (src/*.c): the colour conversion of images
+# Little CMS from its own sources (src/*.c): the color conversion of images
 # with an ICC profile or a cICP chunk to sRGB. Its plugins are not built.
 # Without pthreads it takes no locks: the decoding process converts one
 # image at a time, from one thread.

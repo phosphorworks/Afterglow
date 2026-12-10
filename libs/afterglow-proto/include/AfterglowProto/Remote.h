@@ -67,7 +67,7 @@ struct Pruned
 };
 /// Removes the sockets in @p directory that belong to @p owner, are named
 /// *.sock and that no process holds. They are left over from sessions that
-/// ended: sshd leaves the file of a forward that was cancelled. Where the
+/// ended: sshd leaves the file of a forward that was canceled. Where the
 /// kernel lists the bound sockets (/proc/net/unix on Linux), a socket there
 /// stays without a connection to it: one that sshd has bound but does not
 /// listen on yet is live. Elsewhere, and for a socket that the list does not

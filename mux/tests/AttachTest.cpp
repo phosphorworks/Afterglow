@@ -1068,7 +1068,7 @@ TEST(MuxAttach, ASlowWindowGetsFewerFramesAndMissesNothing)
     // The window reads nothing while the program writes much more than the
     // window of a channel: the daemon's frame waits, and newer output goes
     // in the next one.
-    // Wide rows of many colours: far more state than the 4 MiB window of the
+    // Wide rows of many colors: far more state than the 4 MiB window of the
     // channel, so a frame has to wait for credit.
     ASSERT_TRUE(w.resize(400, 50));
     // The program says when it wrote it all: the window reads nothing
@@ -3796,7 +3796,7 @@ TEST(MuxControl, AnSshSessionOfASessionPaneGetsASocketOfTheDaemon)
                   + " remote sessions already");
 
     // The sockets end with the process of `afterglow ssh`, and their
-    // forwards are cancelled with the options that reach the shared
+    // forwards are canceled with the options that reach the shared
     // connection. The process is the agent's, and still runs.
     endProcess(process);
     EXPECT_TRUE(waitFor([&] {
@@ -3809,7 +3809,7 @@ TEST(MuxControl, AnSshSessionOfASessionPaneGetsASocketOfTheDaemon)
     EXPECT_FALSE(ctl.call("remoteSocketForwarded", Json::Array{token}));
     EXPECT_EQ(ctl.error.message, "no remote socket " + token + ": its session has ended");
 
-    // A forward that failed: the socket closes, and nothing is cancelled.
+    // A forward that failed: the socket closes, and nothing is canceled.
     process = agent.spawn();
     ASSERT_GT(process, 0);
     const auto failing = open(AfterglowProto::ProtocolVersion);
@@ -4978,7 +4978,7 @@ TEST(MuxAttach, ADownloadWithoutAWindowIsRefused)
     EXPECT_FALSE(contains(w.screen(), "eHl6dw")) << w.screen();
 }
 
-// The colours, user variables and signals of a session's panes are the
+// The colors, user variables and signals of a session's panes are the
 // daemon's: it has their terminals and programs, also without a window. The
 // window's font, opacity and state need a window.
 TEST(MuxControl, TheDaemonSetsColoursVariablesAndSignals)
@@ -5001,7 +5001,7 @@ TEST(MuxControl, TheDaemonSetsColoursVariablesAndSignals)
     EXPECT_EQ(color("color1"), "\"#ff0010\"");
     EXPECT_EQ(color("background"), "\"#010203\"");
     EXPECT_EQ(color("cursor"), "null");
-    // As a window reads a colour: "#fff" is white as in CSS and kitty, not
+    // As a window reads a color: "#fff" is white as in CSS and kitty, not
     // f0f0f0 as XParseColor reads it, and blanks around it go.
     ASSERT_TRUE(
         ctl.call("setColors", Json::Array{pane, Json::Object{{"color5", " #fff "}, {"color6", "#123456789"}}, false}))
@@ -5010,7 +5010,7 @@ TEST(MuxControl, TheDaemonSetsColoursVariablesAndSignals)
     EXPECT_EQ(color("color6"), "\"#124578\"");
     EXPECT_FALSE(ctl.call("setColors", Json::Array{pane, Json::Object{{"color5", "#1e1e2eff"}}, false}));
     EXPECT_EQ(ctl.error.message, "#1e1e2eff is no color");
-    // A bad colour or name sets none.
+    // A bad color or name sets none.
     const std::string color2 = color("color2");
     EXPECT_FALSE(
         ctl.call("setColors", Json::Array{pane, Json::Object{{"color2", "#00ff00"}, {"color3", "nope"}}, false}));
@@ -5075,7 +5075,7 @@ TEST(MuxControl, TheDaemonSetsColoursVariablesAndSignals)
     }
 }
 
-// A window that shows the pane sees what the daemon sets: the colours in the
+// A window that shows the pane sees what the daemon sets: the colors in the
 // next frame, and a user variable as the call of the program's terminal.
 TEST(MuxControl, TheWindowSeesTheColoursAndVariablesThatTheDaemonSets)
 {

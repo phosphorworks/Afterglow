@@ -80,7 +80,7 @@ std::string apc(std::string_view keys, std::string_view payload = {})
     return s;
 }
 
-/// A sixel image of one colour, @p width pixels wide and @p bands six-pixel
+/// A sixel image of one color, @p width pixels wide and @p bands six-pixel
 /// bands tall.
 std::string sixel(int width, int bands)
 {
@@ -726,7 +726,7 @@ TEST(Graphics, BothColumnsAndRowsKeepTheAspectAndTheOffsetsAddNoCells)
     // kitty's spec: with c and r "the image is letterboxed/pillarboxed to
     // prevent distortion", and X, Y are "not added to the number of
     // rows/columns". A 20x10 image in 4x4 cells of 10x20: 40x80 of room, so
-    // it is 40x20, centred 30 pixels down.
+    // it is 40x20, centered 30 pixels down.
     Term t(20, 10);
     t.t.feed("\x1b[2;3H");
     t.t.feed(apc("a=T,f=32,s=20,v=10,i=1,c=4,r=4,X=5,Y=5,q=2", base64Encode(rgba(20, 10, 0, 0, 0))));
@@ -2594,7 +2594,7 @@ TEST(Graphics, FeatureQueryEchoesWhatIsSupported)
     t.t.feed(apc("a=q,i=31,e=T,U=1,C=1"));
     EXPECT_EQ(t.host.written, "\x1b_Gi=31,e=T,C=1,U=1;OK\x1b\\");
     t.host.written.clear();
-    // A frame takes no indexed colour (f=8): f is left out.
+    // A frame takes no indexed color (f=8): f is left out.
     t.t.feed(apc("a=q,i=32,e=f,r=1,X=1,f=8"));
     EXPECT_EQ(t.host.written, "\x1b_Gi=32,e=f,r=1,X=1;OK\x1b\\");
     t.host.written.clear();

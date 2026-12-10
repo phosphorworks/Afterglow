@@ -263,7 +263,7 @@ public:
     /// time. Read access and Control.enabled are checked again as the answer
     /// goes out. A refusal returns its error at once with @p code: denied,
     /// busy past MaxScreenshots, or no_pane. Else @p reply gets the answer
-    /// once, also with the code not_shown, failed or cancelled.
+    /// once, also with the code not_shown, failed or canceled.
     /// With @p agentSession, for a pane of an agent session that the
     /// daemon passed on: the session's read access holds, which the daemon
     /// checked, and the window's Control.allowReadText is not asked.
@@ -311,7 +311,7 @@ public:
     /// takes the same options.
     QString paste(quint32 pane, const QString& text, QString* code = nullptr, bool atPrompt = false,
                   bool enter = false);
-    /// Honours Control.allowReadText, except with @p agentSession: a pane of
+    /// Honors Control.allowReadText, except with @p agentSession: a pane of
     /// an agent session that the daemon passed on, whose read access the
     /// daemon keeps whatever the window's settings say.
     /// @p format: plain, or with styles, wrap markers or the cursor (not for
@@ -421,9 +421,9 @@ public:
     /// at once, else empty, and @p done gets the daemon's words for a
     /// failure, or empty, later, once.
     QString renameSession(quint32 pane, const QString& name, std::function<void(const QString& error)> done);
-    /// The colours of @p pane by the names of Terminal::namedColors.
+    /// The colors of @p pane by the names of Terminal::namedColors.
     QString colors(quint32 pane, QVariantMap& out);
-    /// Sets the colours of @p colors (a name to a colour as a theme writes
+    /// Sets the colors of @p colors (a name to a color as a theme writes
     /// it) on @p pane as its program would, after the configured ones come
     /// back with @p reset. Not for a session pane, whose daemon has its
     /// terminal: that refusal sets @p code to SessionPaneCode.

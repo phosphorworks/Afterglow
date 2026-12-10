@@ -5,7 +5,7 @@
 // tab being left comes from previousTabTexel(); both keep running. Every
 // style shows the old tab exactly as the window did at progress 0 and the new
 // one at progress 1. The cube and the page flip share one camera:
-//   0 cube       the tabs are neighbouring faces of a box that turns
+//   0 cube       the tabs are neighboring faces of a box that turns
 //   1 page flip  the old tab lifts off its edge like a page
 //   2 shatter    the old tab breaks into shards that fall in a wave
 //   3 slide      the tabs slide past each other, the old one sinking back

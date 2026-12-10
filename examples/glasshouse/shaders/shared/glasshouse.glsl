@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The Glasshouse look, shared by the glasshouse packs. The colours are the
+// The Glasshouse look, shared by the glasshouse packs. The colors are the
 // Glasshouse theme's two worlds (Dsaquel/dots, themes/glasshouse). The dark
 // world lights effects additively; the light world inks them on in sepia and
 // gold leaf. The world follows the terminal's background.

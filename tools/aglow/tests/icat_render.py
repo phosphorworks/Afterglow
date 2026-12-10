@@ -49,7 +49,7 @@ def png(width, height, colour_at):
 
 
 def gif(width, height, colours):
-    """One solid frame for each colour, 0.2 s apart, looping."""
+    """One solid frame for each color, 0.2 s apart, looping."""
     palette = b"".join(bytes(c) for c in colours) + b"\0\0\0" * (4 - len(colours))
     out = b"GIF89a" + struct.pack("<HHBBB", width, height, 0xF1, 0, 0) + palette
     out += b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00"
@@ -176,7 +176,7 @@ def main():
         # Red on the left, blue on the right, a green square in the top left corner.
         (root / "still.png").write_bytes(png(8 * cell_width, 4 * cell_height, lambda x, y: (
             GREEN if x < cell_width and y < cell_height else RED if x < 4 * cell_width else BLUE)))
-        # Centred: 16 columns of space before the 8 of the image.
+        # Centered: 16 columns of space before the 8 of the image.
         left = 16 * cell_width
         stream = icat(str(root / "still.png"))
         check(b"f=100" in stream, "a PNG that needs no change goes as it is")
@@ -236,7 +236,7 @@ def main():
         check(frames == 2, "two frames after the first", frames)
         middle = (18 * cell_width + 2 * cell_width, cell_height)
         for frame, colour in ((1, RED), (2, GREEN), (3, BLUE)):
-            # Stop the animation on one frame: each frame must hold its own colour.
+            # Stop the animation on one frame: each frame must hold its own color.
             shown = render(f"frame{frame}", stream + f"\x1b_Ga=a,i=7,s=1,c={frame},q=2\x1b\\".encode())
             check(near(shown[middle[1]][middle[0]], colour), frame, shown[middle[1]][middle[0]])
         print("animated GIF sent as frames: passed", flush=True)

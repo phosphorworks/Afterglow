@@ -2251,7 +2251,7 @@ bool StateReader::apply(Terminal& t, std::string_view frame, std::string* error)
     bool touched = false;
     bool imagesTouched = false;
     // The sections that change what the text reads (contentGeneration()):
-    // the other ones give titles, colours, marks and images.
+    // the other ones give titles, colors, marks and images.
     bool content = false;
     m_screenChanged = false;
     m_pageCame = false;

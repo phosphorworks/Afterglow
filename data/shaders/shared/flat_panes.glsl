@@ -19,9 +19,9 @@
 // that it wants to change, includes this file, and returns flatPanes(uv)
 // from its pTerminal(). Afterglow looks for pTerminal() in the pack's own
 // file, so this file cannot define it. The macros:
-//   PANE_CONTEXT_TINT(context)  the line's colour for a paneContext() value
+//   PANE_CONTEXT_TINT(context)  the line's color for a paneContext() value
 //                               (required)
-//   PANE_EDGE_TINT(pixel, r)    the colour of the rim of a pane that opens or
+//   PANE_EDGE_TINT(pixel, r)    the color of the rim of a pane that opens or
 //                               closes, at a window pixel of its rectangle r
 //   PANE_RIM                    that rim's strength, 0 to 1 (default 0: none)
 //   PANE_GLOW, PANE_REACH       the strength of the halo inside a rim, and how
@@ -63,7 +63,7 @@ bool inside(vec2 p, vec4 r) {
 }
 
 // A window pixel clamped half a pixel inside r, so the linear sampler takes
-// nothing from the neighbouring pane or divider.
+// nothing from the neighboring pane or divider.
 vec2 clampToRect(vec2 pixel, vec4 r) {
     return clamp(pixel, r.xy + 0.5, r.xy + r.zw - 0.5);
 }
@@ -120,7 +120,7 @@ vec4 opening(int i, vec4 r, vec2 pixel, vec4 color) {
     return drawRim(color, PANE_EDGE_TINT(pixel, r), rimDistance(pixel, r), p_rimWidth, PANE_RIM * energy, PANE_REACH, PANE_GLOW * energy);
 }
 
-// Scripts' pulses, in the palette colour that the script chose. A shake
+// Scripts' pulses, in the palette color that the script chose. A shake
 // reads the input again, so pulses come before the context lines, which then
 // still mark a shaking pane.
 vec4 pulse(int i, vec4 r, vec2 pixel, vec4 color) {
@@ -130,13 +130,13 @@ vec4 pulse(int i, vec4 r, vec2 pixel, vec4 color) {
     vec3 tint = panePulseColor(i);
     float energy = fading(p);
     if (effect == 1) {
-        // A ring of light that sweeps out from the pane's centre.
+        // A ring of light that sweeps out from the pane's center.
         float radius = length(r.zw) * 0.55 * (1.0 - pow(1.0 - p, 3.0));
         float band = max(min(r.z, r.w) * 0.05, 2.0);
         float k = (length(pixel - r.xy - r.zw * 0.5) - radius) / band;
         color = addLight(color, tint * exp(-k * k) * (1.0 - p) * 0.8 * max(color.a, 0.5));
     } else if (effect == 2) {
-        // The rim in the pulse's colour, and a faint light over the pane.
+        // The rim in the pulse's color, and a faint light over the pane.
         color = addLight(color, tint * energy * mix(0.25, 0.08, PANE_HALO) * max(color.a, 0.5));
         color = drawRim(color, tint, rimDistance(pixel, r), p_rimWidth, energy, PANE_REACH, PANE_HALO * energy);
     } else if (effect == 3) {
@@ -155,8 +155,8 @@ vec4 contextMark(int i, vec4 r, vec2 pixel, vec4 color) {
     bool away = context != 0;
     int previous = panePreviousContext(i);
     float q = smoothstep(0.0, 1.0, p);
-    // A pane that returns here fades its line out in the colour it had.
-    // Between two contexts, the line stays and changes colour.
+    // A pane that returns here fades its line out in the color it had.
+    // Between two contexts, the line stays and changes color.
     vec3 tint = away ? PANE_CONTEXT_TINT(context) : PANE_CONTEXT_TINT(previous);
     if (away && previous != 0) tint = mix(PANE_CONTEXT_TINT(previous), tint, q);
     float present = away ? 1.0 : 1.0 - q;

@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // The Phosphor spectrum, for the Phosphor packs and for packs that want the
-// same look: the four brand colours (cyan, blue, purple, rose) as one
+// same look: the four brand colors (cyan, blue, purple, rose) as one
 // gradient. The rim that carries it is in rim.glsl, which this file includes.
 //
 // This file is part of each pack that includes it. Read no clock and no event
 // age here: the pack would then render continuously.
 //
 // A pack that includes this file declares these parameters:
-//   followTheme  bool   take the colours from the terminal palette
+//   followTheme  bool   take the colors from the terminal palette
 //   stop0-stop3  color  the gradient, from its start to its end
 
 #ifndef PHOSPHOR_SPECTRUM_GLSL
@@ -17,7 +17,7 @@
 
 #include <rim.glsl>
 
-// The gradient's colours, sRGB. With followTheme they are the theme's bright
+// The gradient's colors, sRGB. With followTheme they are the theme's bright
 // cyan, blue, magenta and red, so a palette from a wallpaper carries through.
 vec3 spectrumStop(int i) {
     if (p_followTheme > 0.5) {
@@ -36,7 +36,7 @@ vec3 spectrum(float t) {
     return mix(c, spectrumStop(3), clamp((t - 0.68) / 0.32, 0.0, 1.0));
 }
 
-// The colour that marks where a pane's shell runs (paneContext()): cyan for
+// The color that marks where a pane's shell runs (paneContext()): cyan for
 // a remote host, rose for an elevated user, purple for a container.
 vec3 spectrumContext(int context) {
     return context == 2 ? spectrumStop(3) : context == 3 ? spectrumStop(2) : spectrumStop(0);

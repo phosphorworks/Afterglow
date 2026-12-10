@@ -110,7 +110,7 @@
 "+q544E"
 "$qm"
 
-# Colour values (OSC 4, 10-12, 17, 19 and 21)
+# Color values (OSC 4, 10-12, 17, 19 and 21)
 "oklch(0.7 0.1 200)"
 "lab(50 60 40)"
 "oklch("

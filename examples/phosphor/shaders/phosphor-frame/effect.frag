@@ -17,7 +17,7 @@ vec4 pTerminal(vec2 uv) {
     vec2 bend = direction * (front * 14.0 + wake * 5.0) * scale;
     vec2 coord = clamp(pixel + bend, vec2(0.5), iResolution - 0.5);
     vec4 c = terminalTexel(terminalUv(coord));
-    // The pulse crosses actual content for an instant, with a narrow colour
+    // The pulse crosses actual content for an instant, with a narrow color
     // fringe; it settles back to exact terminal pixels as the front passes.
     vec2 fringe = direction * (front * 2.3 + wake * 0.5) * scale;
     c.r = terminalTexel(terminalUv(clamp(coord + fringe, vec2(0.5), iResolution - 0.5))).r;

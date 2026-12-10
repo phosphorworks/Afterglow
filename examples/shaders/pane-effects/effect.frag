@@ -14,16 +14,16 @@
 // passes through a portal. Two portal styles:
 //   0 ring    a ring sweeps out across the pane, refracting the text at its
 //             edge, and closes back in when the pane returns
-//   1 vortex  a black hole opens at the pane's centre, the text spirals into
+//   1 vortex  a black hole opens at the pane's center, the text spirals into
 //             it, and comes back out of it; it turns the other way when the
 //             pane returns
-// While the pane is away, a soft frame in the context's colour marks it: the
+// While the pane is away, a soft frame in the context's color marks it: the
 // theme's bright cyan for a remote host, bright red for an elevated user,
-// bright magenta for a container. The frame fades out in that colour when
+// bright magenta for a container. The frame fades out in that color when
 // the pane returns.
 //
 // Scripts play pulses over a pane with afterglow.pulse(): a portal ring, a
-// flash or a shake, in a palette colour.
+// flash or a shake, in a palette color.
 
 #include <terminal_panes.glsl>
 
@@ -33,15 +33,15 @@ vec4 backdrop() {
     return vec4(uBackgroundColor.rgb * 0.35, 1.0) * uBackgroundColor.a;
 }
 
-// Adds light to a premultiplied colour. Alpha rises to cover the light, so
-// the colour stays valid over a translucent window.
+// Adds light to a premultiplied color. Alpha rises to cover the light, so
+// the color stays valid over a translucent window.
 vec4 addLight(vec4 color, vec3 light) {
     float a = clamp(max(color.a, max(light.r, max(light.g, light.b))), 0.0, 1.0);
     return vec4(min(color.rgb + light, vec3(a)), a);
 }
 
 // A window pixel clamped half a pixel inside r, so the linear sampler takes
-// nothing from the neighbouring pane or divider.
+// nothing from the neighboring pane or divider.
 vec2 clampToRect(vec2 pixel, vec4 r) {
     return clamp(pixel, r.xy + 0.5, r.xy + r.zw - 0.5);
 }
@@ -105,7 +105,7 @@ vec4 hingeStyle(vec2 pixel, vec2 uv) {
         vec2 source;
         float facing;
         // Only inside its own place: where perspective carries the turned plane
-        // over a neighbour, the neighbour (at the glass) hides it.
+        // over a neighbor, the neighbor (at the glass) hides it.
         if (inside(pixel, r) && hinge(pixel, r, edge, angle, source, facing)) {
             return terminalTexel(clampToRect(source, r) / iResolution) * vec4(vec3(mix(1.0, facing, p_shading)), 1.0);
         }
@@ -166,7 +166,7 @@ vec4 tubeStyle(vec2 pixel, vec2 uv) {
     return color;
 }
 
-// A ring sweeping out from the pane's centre, refracting what it crosses.
+// A ring sweeping out from the pane's center, refracting what it crosses.
 vec4 portalRing(vec2 pixel, vec4 r, float p, vec3 tint, vec4 color, bool outward) {
     vec2 center = r.xy + r.zw * 0.5;
     float reach = length(r.zw) * 0.55;
@@ -210,7 +210,7 @@ vec2 turned(vec2 v, float angle) {
     return vec2(v.x * c + v.y * s, v.y * c - v.x * s);
 }
 
-// The pane falling into a black hole at its centre and coming back out. The
+// The pane falling into a black hole at its center and coming back out. The
 // hole opens, the text spirals into it, and midway only the hole shows, with
 // its disc flaring. Then the text spirals back out and the hole closes.
 // spin is 1 or -1, the way it turns. The progress is the only clock, so the
@@ -227,14 +227,14 @@ vec4 vortex(vec2 pixel, vec4 r, float p, vec3 tint, float spin) {
     float depth = fall * fall;
 
     // A point at radius a (in reaches) falls as a body from rest does:
-    // a^1.5 shrinks at a constant rate, so the centre goes first and the text
+    // a^1.5 shrinks at a constant rate, so the center goes first and the text
     // stretches along the radius. At a pull of 1 the corners arrive: past it,
     // only the hole shows, and the turn below changes sign unseen.
     float pull = 1.7 * depth;
     float inner = pow(dist / reach, 1.5);
     float from = pow(inner + pull, 2.0 / 3.0);
     // 1 where the text is as it was, toward 0 where it is squeezed around
-    // the hole, too fine for the sampler: there it takes the portal's colour
+    // the hole, too fine for the sampler: there it takes the portal's color
     // and goes dark.
     float squeeze = pow((inner + 1e-6) / (inner + pull + 1e-6), 2.0 / 3.0);
     // The inside turns faster. Coming out, it unwinds from the other side,
@@ -288,12 +288,12 @@ vec4 contextMarks(vec2 pixel, vec4 color) {
         if (!inside(pixel, r)) continue;
         bool away = context != 0;
         int previous = panePreviousContext(i);
-        // Returning home closes the ring in the theme's cursor colour.
+        // Returning home closes the ring in the theme's cursor color.
         vec3 tint = away ? contextColor(context) : uThemeCursorColor.rgb;
         vec3 was = previous != 0 ? contextColor(previous) : tint;
         // The portal: the vortex takes the pane in and gives it back. When the
-        // pane returns, it turns the other way, in the colour of the place
-        // that the pane leaves. The ring opens from the pane's centre as it
+        // pane returns, it turns the other way, in the color of the place
+        // that the pane leaves. The ring opens from the pane's center as it
         // leaves, and closes back to it as it returns.
         if (p < 1.0 && p_portal > 0.0) {
             vec4 through = int(p_portalStyle + 0.5) == 1 ? vortex(pixel, r, p, away ? tint : was, away ? 1.0 : -1.0)
@@ -301,7 +301,7 @@ vec4 contextMarks(vec2 pixel, vec4 color) {
             color = mix(color, through, p_portal);
         }
         // The frame grows in as the pane leaves and fades as it returns, in
-        // the colour it had. Between two contexts it stays and changes colour.
+        // the color it had. Between two contexts it stays and changes color.
         // It is at the pane's edge, not on the text that the portal moves.
         float q = smoothstep(0.0, 1.0, p);
         vec3 frameTint = away ? mix(was, tint, q) : was;

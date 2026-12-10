@@ -21,7 +21,7 @@
 #define DRIFT_W1     0.0037 // ~28 min period
 #define DRIFT_W2     0.0029 // ~36 min period
 
-// === COLOUR ===
+// === COLOR ===
 // Four-stop gradient, t in [0, 1], in linear light. The stops are those of
 // the other Phosphor packs: spectrumStop().
 vec3 fluxGradient(float t)

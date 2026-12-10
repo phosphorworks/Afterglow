@@ -164,8 +164,8 @@ struct MulticellParams
     std::uint8_t width = 1; ///< cells per scale step, 1-7
     std::uint8_t num = 0; ///< fractional scale, 0-15
     std::uint8_t den = 0;
-    std::uint8_t valign = 0; ///< 0 top, 1 bottom, 2 centre
-    std::uint8_t halign = 0; ///< 0 left, 1 right, 2 centre
+    std::uint8_t valign = 0; ///< 0 top, 1 bottom, 2 center
+    std::uint8_t halign = 0; ///< 0 left, 1 right, 2 center
     int columns() const
     {
         return scale * width;

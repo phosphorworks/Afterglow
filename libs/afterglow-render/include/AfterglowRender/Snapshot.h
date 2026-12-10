@@ -65,7 +65,7 @@ struct SearchHighlight
 };
 
 /// What the renderer needs from one terminal, copied under the terminal lock
-/// so shaping and drawing run without holding it. Colours are resolved.
+/// so shaping and drawing run without holding it. Colors are resolved.
 struct AFTERGLOWRENDER_EXPORT PaneSnapshot
 {
     /// A number no other snapshot object has had, for renderer caches: an
@@ -152,15 +152,15 @@ struct AFTERGLOWRENDER_EXPORT PaneSnapshot
     /// Bumped by every capture, so renderers can reuse work for unchanged snapshots.
     std::uint64_t version = 0;
 
-    /// The 256-colour palette, for shaders.
+    /// The 256-color palette, for shaders.
     std::array<std::uint32_t, 256> palette{};
 
     /// Kitty graphics placements in the viewport, in pixels from cell (0, 0).
-    /// Their frames are RGBA: capture() gives indexed frames their colours.
+    /// Their frames are RGBA: capture() gives indexed frames their colors.
     std::vector<AfterglowVt::VisiblePlacement> images;
 
     /// An indexed frame in indexColors. A frame keeps its RGBA frame, and so
-    /// its texture, until the colours change or no placement shows it.
+    /// its texture, until the colors change or no placement shows it.
     struct ColoredFrame
     {
         std::weak_ptr<const AfterglowVt::ImageFrame> source;
@@ -168,7 +168,7 @@ struct AFTERGLOWRENDER_EXPORT PaneSnapshot
         std::uint64_t seen = 0; ///< the version of the last capture that showed it
     };
     std::unordered_map<const AfterglowVt::ImageFrame*, ColoredFrame> coloredFrames;
-    /// The colours of the 256 indices that coloredFrames are in.
+    /// The colors of the 256 indices that coloredFrames are in.
     std::array<std::uint32_t, 256> indexColors{};
 
     /// DEC line size per captured row.
@@ -194,10 +194,10 @@ struct AFTERGLOWRENDER_EXPORT PaneSnapshot
 
     /// Copies the visible screen of @p terminal.
     /// @param selection drawn when valid for the active screen: in the OSC 17
-    ///        and 19 selection colours when set, otherwise with the cell's
-    ///        colours swapped. A selected cell shows the selection, not a
+    ///        and 19 selection colors when set, otherwise with the cell's
+    ///        colors swapped. A selected cell shows the selection, not a
     ///        search match.
-    /// @param search matches drawn in their highlight colours.
+    /// @param search matches drawn in their highlight colors.
     /// @param extraRows rows below the viewport to capture as well, for
     ///        scrolling by part of a row; clamped to the scrollback offset.
     /// @param reorder applies bidirectional reordering (applyBidi()).

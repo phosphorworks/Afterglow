@@ -460,7 +460,7 @@ int FontSet::findFallback(char32_t cp, bool color, StyleSlot slot)
                 continue;
             }
             // Bitmap fonts (PCF and friends) cannot shape complex scripts or
-            // scale; only colour emoji strikes are worth a bitmap fallback.
+            // scale; only color emoji strikes are worth a bitmap fallback.
             FcBool scalable = FcTrue;
             FcPatternGetBool(set->fonts[i], FC_SCALABLE, 0, &scalable);
             if (!scalable && !isColor) {

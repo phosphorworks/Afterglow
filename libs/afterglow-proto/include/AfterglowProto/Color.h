@@ -15,7 +15,7 @@
 #include <string_view>
 #include <utility>
 
-/// Colour specs as OSC 4, 10-12, 17, 19 and kitty's colour control (OSC 21)
+/// Color specs as OSC 4, 10-12, 17, 19 and kitty's color control (OSC 21)
 /// take them: X11 specs, and kitty's OKLCH and CIE LAB. Also as a client
 /// reads them from its command line, and as settings and themes read names.
 namespace AfterglowProto {
@@ -25,9 +25,9 @@ namespace AfterglowProto {
 /// commas, L as a number or a percentage, a hue in degrees or with the CSS
 /// angle units, "none" for 0. A percentage of C is of 0.4, and of a and b of
 /// 125, as in CSS. An alpha ("/ 0.5", or a fourth value) is read and
-/// ignored, as kitty does: terminal colours have none. The colour comes out
+/// ignored, as kitty does: terminal colors have none. The color comes out
 /// in 8-bit sRGB. One outside sRGB is brought in with the gamut mapping of
-/// CSS Color 4: chroma goes down until the clipped colour is less than one
+/// CSS Color 4: chroma goes down until the clipped color is less than one
 /// just noticeable difference (deltaE OK 0.02) away. On failure @p r, @p g
 /// and @p b are left as they were.
 bool parseWideGamutColor(std::string_view spec, std::uint8_t& r, std::uint8_t& g, std::uint8_t& b);
@@ -39,7 +39,7 @@ struct ColorValue
     std::uint8_t r, g, b;
 };
 
-// The X11 colour names, lowercase and sorted, for binary search.
+// The X11 color names, lowercase and sorted, for binary search.
 inline constexpr std::pair<std::string_view, ColorValue> ColorNames[] = {
 #include "ColorNames.inc"
 };
@@ -47,7 +47,7 @@ static_assert(std::is_sorted(std::begin(ColorNames), std::end(ColorNames), [](co
     return a.first < b.first;
 }));
 
-/// The longest colour name: a longer spec is no name, and is not copied to look it up.
+/// The longest color name: a longer spec is no name, and is not copied to look it up.
 inline constexpr std::size_t MaxColorName = [] {
     std::size_t longest = 0;
     for (const auto& entry : ColorNames) {
@@ -126,9 +126,9 @@ bool parseColorTriple(std::string_view spec, std::uint8_t& r, std::uint8_t& g, s
 
 } // namespace detail
 
-/// Reads an X11 colour spec: "rgb:r/g/b" (1-4 hex digits each, scaled),
+/// Reads an X11 color spec: "rgb:r/g/b" (1-4 hex digits each, scaled),
 /// "rgbi:r/g/b" (intensities), "#rgb", "#rrggbb", "#rrrgggbbb",
-/// "#rrrrggggbbbb", or an X11 colour name in any case. The device-independent
+/// "#rrrrggggbbbb", or an X11 color name in any case. The device-independent
 /// CIE and TekHVC spaces of Xcms are not supported. kitty's "oklch(...)" and
 /// "lab(...)" are (parseWideGamutColor). On failure @p r, @p g and @p b are
 /// left as they were.
@@ -174,13 +174,13 @@ inline bool parseColorSpec(std::string_view spec, std::uint8_t& r, std::uint8_t&
     return ok;
 }
 
-/// Reads a colour as settings, themes and the control calls take it (in
+/// Reads a color as settings, themes and the control calls take it (in
 /// the window, and in the mux daemon for its sessions): blanks around it
 /// go, and "#rgb", "#rrggbb", "#rrrgggbbb" and "#rrrrggggbbbb" read as CSS
 /// and kitty read them, so that "#fff" is white, where XParseColor, which
 /// the escape codes follow, reads f0f0f0. Each component widens to 16 bits
 /// and back to 8 as QColor does. Eight digits, Qt's #AARRGGBB, are no
-/// colour: these colours have no alpha. The rest as parseColorSpec(): X11
+/// color: these colors have no alpha. The rest as parseColorSpec(): X11
 /// names, rgb:, rgbi:, OKLCH and LAB. On failure @p r, @p g and @p b are
 /// left as they were.
 bool parseSettingColor(std::string_view spec, std::uint8_t& r, std::uint8_t& g, std::uint8_t& b);

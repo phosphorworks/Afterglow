@@ -200,7 +200,7 @@ struct Layout
     /// The pane beside @p pane on @p side in its tab, as a window finds it
     /// (SplitTree::neighbor) with the ratios of the splits: of the panes
     /// on that side, the one with the lowest sum of four times its distance
-    /// along the side and the distance of its centre across it. 0 at the
+    /// along the side and the distance of its center across it. 0 at the
     /// edge, and when no tab holds @p pane. A window measures the distances
     /// in pixels: @p width and @p height are the size of @p pane in the
     /// same units (its cells times their pixels), and the tab scales to it.

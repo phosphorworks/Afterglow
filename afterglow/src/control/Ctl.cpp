@@ -1789,7 +1789,7 @@ int runCtl(int argc, char** argv)
                 return 0;
             }
             // As kitten @ get-colors: one "name #rrggbb" line each, the
-            // named colours first. One that follows another has none.
+            // named colors first. One that follows another has none.
             QStringList names{QStringLiteral("foreground"), QStringLiteral("background"), QStringLiteral("cursor"),
                               QStringLiteral("selection_foreground"), QStringLiteral("selection_background")};
             for (int i = 0; i < 256; ++i)
@@ -1807,7 +1807,7 @@ int runCtl(int argc, char** argv)
         if (const auto error = extra(-1))
             return usage(*error);
         // NAME=COLOR words, and at most one theme: a name or a file. The
-        // words' colours go over the theme's.
+        // words' colors go over the theme's.
         QJsonObject colors;
         QStringList themes;
         QJsonObject given;

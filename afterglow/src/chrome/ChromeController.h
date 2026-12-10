@@ -361,7 +361,7 @@ public:
     /// Asks whether to paste text a shell would run line by line.
     void askPaste(const QString& preview, int lines, int hiddenBytes = 0);
 
-    /// The colour that dims the window behind a prompt.
+    /// The color that dims the window behind a prompt.
     QColor scrimColor() const
     {
         return QColor(0, 0, 0, 0x59);

@@ -194,7 +194,7 @@ ImageFrame scaleFrame(const ImageFrame& in, std::uint32_t width, std::uint32_t h
                 for (std::uint32_t i = 0; i < tx.count; ++i) {
                     const double w = wy * (spanX ? 1.0 : tx.weight[i]);
                     const std::uint8_t* p = row + std::size_t(tx.first + i) * 4;
-                    // Weighted by alpha, so transparent pixels lend no colour.
+                    // Weighted by alpha, so transparent pixels lend no color.
                     const double a = p[3] / 255.0 * w;
                     acc[0] += p[0] * a;
                     acc[1] += p[1] * a;

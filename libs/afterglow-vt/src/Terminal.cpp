@@ -279,7 +279,7 @@ bool parseNumber(std::string_view s, double& out)
     return !s.empty() && parsed.ec == std::errc{} && parsed.ptr == s.data() + s.size() && std::isfinite(out);
 }
 
-/// A colour spec (X11, OKLCH or LAB), as the protocol library reads it.
+/// A color spec (X11, OKLCH or LAB), as the protocol library reads it.
 bool parseColorSpec(std::string_view spec, Rgb& out)
 {
     return AfterglowProto::parseColorSpec(spec, out.r, out.g, out.b);
@@ -626,9 +626,9 @@ namespace {
 /// and kitty's DECCARA, which takes every SGR code.
 void applySgr(Style& s, const Params& p, int from)
 {
-    // Reads an extended colour (38/48/58) starting at index i; returns the
+    // Reads an extended color (38/48/58) starting at index i; returns the
     // index of the last parameter consumed. A component above 255 leaves the
-    // colour unchanged rather than wrapping to another one.
+    // color unchanged rather than wrapping to another one.
     auto palette = [](int index, Color& out) {
         if (index <= 255) {
             out = Color::palette(std::uint8_t(index));
@@ -740,7 +740,7 @@ void applySgr(Style& s, const Params& p, int from)
         case 38:
         case 48:
         case 58: {
-            // One call: the compiler then puts the colour parser inline.
+            // One call: the compiler then puts the color parser inline.
             Color& out = v == 38 ? s.fg : v == 48 ? s.bg : s.underlineColor;
             i = extendedColor(i, out);
             break;
@@ -862,7 +862,7 @@ void Terminal::changeRectAttributes(const Params& p, bool reverse)
         !reverse && p.count > 4 ? std::optional<SgrChange>(std::in_place, p, 4) : std::nullopt;
     StyleTable& styles = m_active->styles();
     ++m_contentWrites; // the cells change in place
-    // Neighbouring cells mostly share a style: one lookup per run of them,
+    // Neighboring cells mostly share a style: one lookup per run of them,
     // not per cell, since a rectangle can be the whole screen.
     std::uint32_t lastOld = 0;
     std::uint32_t lastNew = 0;
@@ -924,13 +924,13 @@ void Terminal::setOptions(const TerminalOptions& options)
         store.setFileTransfer(options.graphicsFileTransfer);
     }
     // A reload changes settings unrelated to the cursor too (scrollback,
-    // colours): the shape a program chose stays unless the configured one changed.
+    // colors): the shape a program chose stays unless the configured one changed.
     const bool cursorChanged =
         options.cursorShape != m_options.cursorShape || options.cursorBlink != m_options.cursorBlink;
-    // The colours a program set stay, as they do when a window with another
+    // The colors a program set stay, as they do when a window with another
     // theme shows a session: only those that still have the configured
     // value move to the new one, in the stack too, so that a pop brings back
-    // no colour of the old configuration. The cursor and selection colours
+    // no color of the old configuration. The cursor and selection colors
     // that no program set read the options.
     const auto before = buildPalette(m_options.basePalette);
     const auto after = buildPalette(options.basePalette);
@@ -1584,7 +1584,7 @@ void Terminal::printCodepoints(const char32_t* cps, std::size_t n)
                    && !tail->hasGrapheme() && !tail->isSpacerHead() && !tail->isMulticell()
                    && ((c.width() == 1 && tail->width() == 1) || (c.width() == 2 && tail->isTail()))) {
             // A wide character over two narrow cells, or over one wide
-            // character: no neighbour changes, so the pair is written in place.
+            // character: no neighbor changes, so the pair is written in place.
             scr.styles().release(c.styleId());
             scr.styles().release(tail->styleId());
             c = Cell{};
@@ -3180,7 +3180,7 @@ void Terminal::csiDispatch(const Params& p, const Intermediates& inter, std::uin
         case 's':
             saveDecModes(p);
             return;
-        case 'S': { // XTSMGRAPHICS: Pi (1 colours, 2 sixel geometry) ; Pa (1 read, 2 reset, 3 set, 4 max)
+        case 'S': { // XTSMGRAPHICS: Pi (1 colors, 2 sixel geometry) ; Pa (1 read, 2 reset, 3 set, 4 max)
             char buf[48];
             int n = 0;
             // Both values are fixed: a reset gives the current value, a set
@@ -4248,7 +4248,7 @@ void Terminal::finishCommand(int exitCode)
 namespace {
 
 /// The SGR parameters that set @p style from the default, from "0". With
-/// @p colons, extended colours take the colon form (ITU T.416), as DECRQSS
+/// @p colons, extended colors take the colon form (ITU T.416), as DECRQSS
 /// reports them in xterm; else the semicolon form, which more programs read.
 std::string sgrParameters(const Style& style, bool colons)
 {
@@ -4845,7 +4845,7 @@ std::string Terminal::selectionHtml(const Selection& selection, std::u32string_v
         const std::string spanBefore = span;
         const bool joinsNext = !r.block && row.wrapped && a < last;
         // The blanks at the end of a line go, as in the text, unless they
-        // show a colour.
+        // show a color.
         if (!joinsNext)
             while (c1 >= c0 && (row.at(c1).isEmpty() || row.at(c1).codepoint() == U' ')
                    && css(scr.styles().get(row.at(c1).styleId())).empty())
@@ -4981,7 +4981,7 @@ void Terminal::programExited()
 void Terminal::reportDeviceAttributes()
 {
     // VT500 level with what afterglow implements: sixel (4), selective erase
-    // (6), colour (22), rectangular editing (28) and clipboard access (52).
+    // (6), color (22), rectangular editing (28) and clipboard access (52).
     reply("\x1b[?65;4;6;22;28;52c");
 }
 
@@ -5020,7 +5020,7 @@ void Terminal::deviceStatusReport(const Params& p, bool priv)
         case 85: // multiple sessions: not supported
             reply("\x1b[?83n");
             return;
-        case 996: // the colour theme: dark or light
+        case 996: // the color theme: dark or light
             reportTheme(true);
             return;
         case 998: // visibility
@@ -5184,7 +5184,7 @@ std::optional<std::string> Terminal::colorOscOf(std::string_view name, Rgb rgb)
     if (name.starts_with("color") && name.size() > 5 && name.size() <= 8) {
         const std::string_view digits = name.substr(5);
         int index = -1;
-        // No sign and no leading zero: color007 is no colour.
+        // No sign and no leading zero: color007 is no color.
         if ((digits.size() == 1 || digits[0] != '0')
             && std::from_chars(digits.data(), digits.data() + digits.size(), index).ec == std::errc{}
             && std::to_string(index).size() == digits.size() && index >= 0 && index < 256) {
@@ -5265,7 +5265,7 @@ void Terminal::oscCommand(std::string_view payload, bool bel)
         }
         break;
     case 113: // reset the pointer's foreground, background, and the
-    case 114: // Tektronix colours: afterglow has none of them to reset
+    case 114: // Tektronix colors: afterglow has none of them to reset
     case 115:
     case 116:
     case 118:
@@ -5484,7 +5484,7 @@ void Terminal::oscCommand(std::string_view payload, bool bel)
         Rgb& target = num == 17 ? m_selectionBg : m_selectionFg;
         bool& has = num == 17 ? m_hasSelectionBg : m_hasSelectionFg;
         if (rest == "?") {
-            // Unset: the configured colour, else the inverse of the defaults, as drawn.
+            // Unset: the configured color, else the inverse of the defaults, as drawn.
             const Rgb* current = num == 17 ? selectionBackground() : selectionForeground();
             const Rgb value = current ? *current : (num == 17 ? m_defaultFg : m_defaultBg);
             reply(formatColorReply(num == 17 ? "17;" : "19;", value, bel));
@@ -5506,10 +5506,10 @@ void Terminal::oscCommand(std::string_view payload, bool bel)
     case 555:
         m_host.flash();
         break;
-    case 30001: // kitty: push colours
+    case 30001: // kitty: push colors
         pushColors(0);
         break;
-    case 30101: // kitty: pop colours
+    case 30101: // kitty: pop colors
         popColors(0);
         break;
     case 110:
@@ -6482,7 +6482,7 @@ void Terminal::oscColorControl(std::string_view args, bool bel)
         const auto value = reset ? std::string_view{} : field.substr(equal + 1);
         const bool query = value == "?";
         const auto at = value.find('@');
-        // Parsed only for a key that sets a colour: a query, a reset or an
+        // Parsed only for a key that sets a color: a query, a reset or an
         // unknown key has no use for it, and an OKLCH value costs a gamut
         // search.
         Rgb parsed;
@@ -6578,7 +6578,7 @@ void Terminal::oscColorControl(std::string_view args, bool bel)
 
 void Terminal::oscColor(int which, std::string_view spec, bool bel)
 {
-    // OSC 10;fg;bg;cursor: each further argument targets the next colour.
+    // OSC 10;fg;bg;cursor: each further argument targets the next color.
     std::size_t pos = 0;
     for (int target = which; target <= 12 && pos <= spec.size(); ++target) {
         const auto next = spec.find(';', pos);

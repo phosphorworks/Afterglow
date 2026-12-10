@@ -161,7 +161,7 @@ vec4 paneTexel(int pane, vec2 uv) {
     vec4 source = uPaneCards[pane].source;
     int kind = uPaneCards[pane].tab.y;
     // Stay half a texel inside the card: the sampler filters linearly, so a
-    // sample on the card's edge would take in the neighbouring pane or tile.
+    // sample on the card's edge would take in the neighboring pane or tile.
     ivec2 size = kind == 1 ? textureSize(uTabImage, 0) : kind == 2 ? textureSize(uTabAtlas, 0) : textureSize(uTerminal, 0);
     vec2 inset = min(0.5 / max(vec2(size), vec2(1.0)), source.zw * 0.5);
     vec2 at = clamp(source.xy + clamp(uv, 0.0, 1.0) * source.zw, source.xy + inset, source.xy + source.zw - inset);
@@ -260,8 +260,8 @@ float overlayTransitionSeed() {
 vec4 overlayHostTexel(vec2 uv) {
     // Stay half a pixel inside the pane, as paneTexel() does: the sampler
     // filters linearly, so a sample on the pane's edge or past it would take
-    // in a divider or the next pane. A pixel centre inside the pane is a texel
-    // centre of the image, so it reads exactly that texel.
+    // in a divider or the next pane. A pixel center inside the pane is a texel
+    // center of the image, so it reads exactly that texel.
     vec2 inset = min(vec2(0.5), uTerminalRect.zw * 0.5);
     vec2 at = clamp(uTerminalRect.xy + uv * uTerminalRect.zw, uTerminalRect.xy + inset,
                     uTerminalRect.xy + uTerminalRect.zw - inset);

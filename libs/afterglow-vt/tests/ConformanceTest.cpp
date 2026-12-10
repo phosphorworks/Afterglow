@@ -3,7 +3,7 @@
 
 // The VT features esctest exercises, checked without the suite: reports and
 // queries, rectangles, column editing, protection, reverse wrap, modes,
-// colours and their stacks, character sets, VT52 and key modifiers. Also
+// colors and their stacks, character sets, VT52 and key modifiers. Also
 // kitty's extensions of them: DECCARA with every SGR code, and SGR 221 and
 // 222.
 
@@ -485,7 +485,7 @@ TEST(Conformance, ConfiguredSelectionAndCursorTextColours)
     t.feed("\x1b]17;?\x07\x1b]21;selection_background=?;cursor_text=?\x07");
     EXPECT_EQ(t.take(),
               "\x1b]17;rgb:2020/4040/6060\x07\x1b]21;selection_background=rgb:20/40/60;cursor_text=rgb:01/02/03\x07");
-    // Programs override the configured colour, and resetting returns to it.
+    // Programs override the configured color, and resetting returns to it.
     t.feed("\x1b]17;#ffffff\x07");
     EXPECT_EQ(t.t.selectionBackground()->r, 0xff);
     t.feed("\x1b]117\x07");

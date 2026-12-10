@@ -1429,7 +1429,7 @@ AfterglowRender::ShaderProgramPtr ShaderLibrary::configure(const QString& key, c
     };
     const ShaderInfo info = m_index->find(ref);
     // A default image that did not load fails the pack, unless the config names another one.
-    // Images, colours and scalars number their slots apart: only an image owns an image slot.
+    // Images, colors and scalars number their slots apart: only an image owns an image slot.
     for (const auto& p : info.parameters) {
         if ((p.type != QLatin1String("image") && p.type != QLatin1String("texture")) || p.slot < 0
             || p.slot >= AfterglowRender::MaxShaderImages || overrides.contains(p.id))
@@ -1488,7 +1488,7 @@ AfterglowRender::ShaderProgramPtr ShaderLibrary::configure(const QString& key, c
                 return fail(error);
             values.imageMask |= std::uint8_t(1u << p.slot);
         } else if (p.type == QLatin1String("color")) {
-            // A colour that does not parse was rejected above and gave the pack's default.
+            // A color that does not parse was rejected above and gave the pack's default.
             const QColor c(v.toString());
             if (p.slot < 16 && c.isValid()) {
                 float* out = &values.colors[std::size_t(p.slot) * 4];

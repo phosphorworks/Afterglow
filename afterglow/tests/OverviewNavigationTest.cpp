@@ -58,20 +58,20 @@ TEST(OverviewNavigation, InsideATabAnArrowGoesWhereTheFocusActionsGo)
 
 TEST(OverviewNavigation, AnArrowGoesOnToTheNextTabInTheGridOfTabs)
 {
-    // Three tabs of one pane: two in the first row, and the third centred
+    // Three tabs of one pane: two in the first row, and the third centered
     // below them. Their indexes need not start at 0.
     const std::vector<OverviewCard> cards{{Whole, 3}, {Whole, 4}, {Whole, 5}};
     EXPECT_EQ(overviewNeighbor(cards, 0, Neighbor::Right, Window), 1);
     EXPECT_EQ(overviewNeighbor(cards, 1, Neighbor::Left, Window), 0);
     EXPECT_EQ(overviewNeighbor(cards, 0, Neighbor::Down, Window), 2);
     EXPECT_EQ(overviewNeighbor(cards, 1, Neighbor::Down, Window), 2);
-    // Both tabs of the first row are as far from the centred one: the first wins.
+    // Both tabs of the first row are as far from the centered one: the first wins.
     EXPECT_EQ(overviewNeighbor(cards, 2, Neighbor::Up, Window), 0);
     // No tab there: the highlight stays.
     EXPECT_EQ(overviewNeighbor(cards, 0, Neighbor::Left, Window), -1);
     EXPECT_EQ(overviewNeighbor(cards, 0, Neighbor::Up, Window), -1);
     EXPECT_EQ(overviewNeighbor(cards, 2, Neighbor::Down, Window), -1);
-    // The centred tab overlaps both columns: nothing lies wholly beside it.
+    // The centered tab overlaps both columns: nothing lies wholly beside it.
     EXPECT_EQ(overviewNeighbor(cards, 2, Neighbor::Left, Window), -1);
     EXPECT_EQ(overviewNeighbor(cards, 2, Neighbor::Right, Window), -1);
 }

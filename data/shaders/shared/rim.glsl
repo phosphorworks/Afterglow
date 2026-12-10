@@ -19,20 +19,20 @@ float rimDistance(vec2 pixel, vec4 r) {
     return min(min(pixel.x - r.x, r.x + r.z - pixel.x), min(pixel.y - r.y, r.y + r.w - pixel.y));
 }
 
-// Adds light to a premultiplied colour. Alpha rises to cover the light, so
-// the colour stays valid over a translucent window.
+// Adds light to a premultiplied color. Alpha rises to cover the light, so
+// the color stays valid over a translucent window.
 vec4 addLight(vec4 color, vec3 light) {
     float a = clamp(max(color.a, max(light.r, max(light.g, light.b))), 0.0, 1.0);
     return vec4(min(color.rgb + light, vec3(a)), a);
 }
 
-// Blends a premultiplied colour toward an opaque one: a line that covers the
+// Blends a premultiplied color toward an opaque one: a line that covers the
 // text under it, where addLight() would only brighten it.
 vec4 coverWith(vec4 color, vec3 paint, float amount) {
     return mix(color, vec4(paint, 1.0), clamp(amount, 0.0, 1.0));
 }
 
-// Draws a rim over a premultiplied colour, `inside` pixels from the edge of
+// Draws a rim over a premultiplied color, `inside` pixels from the edge of
 // its rectangle (rimDistance()): a line `width` pixels wide that covers what
 // is under it by `line`, and a halo of strength `halo` that reaches `reach`
 // pixels in. Nothing outside the rectangle.

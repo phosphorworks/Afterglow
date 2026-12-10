@@ -89,9 +89,9 @@ class ScriptHost;
 class ShaderLibrary;
 struct ScriptCommand;
 
-/// How a popup overlay looks with @p settings: the popup border colour for
+/// How a popup overlay looks with @p settings: the popup border color for
 /// its border line (when @p border) with Window.popupCorners, the text
-/// colour for @p title (UTF-8) in Terminal.bidi's order, and Colors.popupDim
+/// color for @p title (UTF-8) in Terminal.bidi's order, and Colors.popupDim
 /// over the pane around it.
 AfterglowRender::WindowRenderer::Pane::Overlay::Popup popupLook(const Settings& settings, bool border,
                                                                 const std::string& title);
@@ -1322,7 +1322,7 @@ private:
     void preparePane(Pane* pane, const QRect& layoutRect, AfterglowRender::FrameBuilder::PaneParams& params,
                      bool& holding, bool& animating);
     void applySettings(const Settings& previous);
-    /// The search highlight colours (Colors.searchMatch and the rest) for @p pane.
+    /// The search highlight colors (Colors.searchMatch and the rest) for @p pane.
     void applySearchColors(Pane* pane);
     void applyShaders();
     void applyWindowEffects();
@@ -1475,7 +1475,7 @@ private:
     /// when the drop ends. False, with no drag, when the selection has no text.
     bool dragSelectionText(Pane* pane);
     void copySelection(bool toClipboard);
-    /// Copy as HTML (copy_html): the selection as HTML with its colours, and
+    /// Copy as HTML (copy_html): the selection as HTML with its colors, and
     /// as text. False without a selection.
     bool copySelectionAsHtml();
     /// Copies @p pane's new selection where Terminal.copyOnSelect says.
@@ -1554,7 +1554,7 @@ private:
     QPoint m_lastMouseCell{-1, -1};
     QPointer<Pane> m_lastMousePane; ///< the pane m_lastMouseCell is in
     bool m_windowFocused = false;
-    /// Some pane drew a translucent background (a cell colour or a script's
+    /// Some pane drew a translucent background (a cell color or a script's
     /// opacity). It stays set, so content cannot rebuild the swapchain over and over.
     bool m_contentTranslucent = false;
 
@@ -1905,7 +1905,7 @@ private:
     std::unordered_map<const Pane*, OverlayFade> m_overlayFades;
     CurveCache m_overlayCurve;
     /// The unfocused dim (when @p dim) and the dividers of a pane drawn at
-    /// @p shown, as the window draws them for the current tab: colour
+    /// @p shown, as the window draws them for the current tab: color
     /// rectangles for the renderer, not a PaneOverlay.
     void addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>& shading, const QRect& shown, bool dim,
                         const QVariantMap& overrides) const;

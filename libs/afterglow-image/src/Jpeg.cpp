@@ -125,7 +125,7 @@ bool decodeJpeg(std::string_view bytes, const FrameSink& sink, const Options&, s
     const std::size_t pixels = std::size_t(width) * std::size_t(height);
     std::vector<unsigned char> rgba(pixels * 4);
     // A warning (data that ends early, a bad marker) still gives the
-    // picture, with grey where the data is missing, as browsers show it.
+    // picture, with gray where the data is missing, as browsers show it.
     // TurboJPEG also calls it a warning when a fatal error came after one,
     // and then rows are missing. In RGBA each decoded pixel has alpha 255,
     // and the buffer starts as zeros, so the last pixel tells whether the

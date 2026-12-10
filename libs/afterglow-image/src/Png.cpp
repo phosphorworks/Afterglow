@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// PNG through libpng's simplified API, which takes every colour type and
+// PNG through libpng's simplified API, which takes every color type and
 // depth and gives 8-bit RGBA with straight alpha. libpng reads no APNG: each
 // frame of one goes to it as a PNG of its own, made of the chunks of the file
 // that libpng reads for its pixels and the frame's data, and this file draws
@@ -102,8 +102,8 @@ bool isColorChunk(std::string_view type)
 }
 
 /// A chunk before the image data that libpng's simplified API reads for
-/// RGBA: the palette, its transparency and the colour chunks (not iCCP,
-/// which it does not read), unless the converter applies the colour space.
+/// RGBA: the palette, its transparency and the color chunks (not iCCP,
+/// which it does not read), unless the converter applies the color space.
 bool readsChunk(std::string_view type, bool colorKnown)
 {
     return type == "PLTE" || type == "tRNS" || (!colorKnown && type != "iCCP" && isColorChunk(type));
@@ -113,7 +113,7 @@ constexpr std::string_view Signature("\x89PNG\r\n\x1a\n", 8);
 
 /// Decodes the default image (IDAT) of the PNG @p bytes, also of an APNG,
 /// whose IHDR says @p width by @p height. With @p colorKnown, it goes to
-/// libpng without its colour chunks.
+/// libpng without its color chunks.
 bool decodeStill(std::string_view bytes, int width, int height, bool colorKnown, const FrameSink& sink,
                  std::string& error)
 {
@@ -152,7 +152,7 @@ struct Animation
     bool defaultIsFrame = false;
     /// The chunks before the image data that each frame's PNG takes:
     /// readsChunk(), the first of each type, no larger than the largest
-    /// that is valid (a PLTE of 256 colours). Any other would cost its size
+    /// that is valid (a PLTE of 256 colors). Any other would cost its size
     /// again in each frame.
     std::string header;
 };
@@ -396,9 +396,9 @@ Probe probePng(std::string_view bytes, int& width, int& height)
 ColorSpace pngColorSpace(std::string_view bytes)
 {
     ColorSpace space;
-    // The colour types 0 and 4 are grey.
+    // The color types 0 and 4 are gray.
     space.grey = (at(bytes, 25) & 2) == 0;
-    // The colour chunks come before the image data.
+    // The color chunks come before the image data.
     forEachPngChunk(bytes, [&](std::string_view type, std::string_view data, std::string_view) {
         if (type == "IDAT")
             return false;

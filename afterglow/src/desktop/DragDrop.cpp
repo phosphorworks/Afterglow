@@ -970,7 +970,7 @@ struct DragDrop::State : std::enable_shared_from_this<DragDrop::State>
                 DragTrees::instance().finish(temporary);
             temporary.reset();
         }
-        // A reset during exec() cancelled the drag and ended the protocol.
+        // A reset during exec() canceled the drag and ended the protocol.
         // o names the action that the drop took, so that a source deletes
         // its files only after a move. kitty sends no o, and clients that
         // follow kitty ignore it.

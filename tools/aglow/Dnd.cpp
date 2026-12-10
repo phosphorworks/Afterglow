@@ -997,7 +997,7 @@ void Dnd::render()
     std::string out = "\x1b[?2026h\x1b[H\x1b[2J";
     int y = 0;
     using Marks = std::vector<std::pair<std::string_view, std::string_view>>;
-    // Wraps @p raw at spaces, counting cells, and colours the first match of
+    // Wraps @p raw at spaces, counting cells, and colors the first match of
     // each mark on a line.
     auto paragraph = [&](std::string_view raw, const Marks& marks = {}) {
         const std::string text = printable(raw);
