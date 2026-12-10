@@ -123,7 +123,7 @@ The `exec`, `read_file` and `read_bytes` helpers use the task name as the reques
 So their results also reach `on_result` when you do not wait for them.
 
 A helper that takes a pane uses the event's pane when the pane is `nil`.
-Some events have no pane: `on_load`, `on_unload`, `on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_key_mode_ended`, and a command that runs without a pane.
+Some events have no pane: `on_load`, `on_unload`, `on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_window_profile_changed`, `on_key_mode_ended`, and a command that runs without a pane.
 `on_timer`, `on_file_changed` and results also have no pane when the handler that started them had none.
 The [typed declarations](../afterglow/src/scripting/afterglow.d.luau) mark the other events whose `pane` can be `nil`.
 In these events, such an effect fails with `invalid_effect`.
@@ -269,7 +269,7 @@ As a result, such a run that waits for each of more than 128 lines in a second d
 Wait for each line only when `ev.source` is `shell` or `remote`.
 Do not wait for each line when `ev.source` is `control`, because `afterglow ctl action` also starts runs with that source.
 `on_load`, `on_key`, `on_dock_click`, `on_dock_hover` and `on_dock_layout` calls do not count toward a handler call limit.
-`on_config_changed`, `on_mux_changed`, `on_overview_changed` and `on_key_mode_ended` calls do not count either. No later call tells their news again.
+`on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_window_profile_changed` and `on_key_mode_ended` calls do not count either. No later call tells their news again.
 `run_command` calls do not count either. The [command limits](#command-limits) bound them.
 The `start`, `end` and `cancel` calls of `on_dock_drag` do not count either.
 An `on_dock_click` from an accessibility client's press counts, because a client can press without a limit.
@@ -312,7 +312,7 @@ These calls wait:
   So the call that waits gets the newest event, and a watcher's `exists` is that of the last change.
   When the script cancels the timer or the watcher while its call waits, the call does not run.
 - `on_key`, and the clicks, hovers, layouts and the `start`, `end` and `cancel` calls of dock events.
-- `on_config_changed`, `on_mux_changed`, `on_overview_changed` and `on_key_mode_ended`. A later call does not tell their news again.
+- `on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_window_profile_changed` and `on_key_mode_ended`. A later call does not tell their news again.
   An `on_config_changed` that waited gets `ev.config` and `ev.keybinds` as they are when its handler starts.
 - The start of a command run, and the cleanup of a run that ended.
 - An event that comes after the script has time again, but before the calls that wait have run. It runs after them, with a new snapshot.
@@ -434,12 +434,14 @@ A program can set a title or a variable faster than Afterglow delivers the event
 Do not use user variables to send a sequence of messages.
 
 `run_command(command, ev)` handles the script's [commands](#commands).
-`on_load`, `on_unload`, `on_config_changed`, `on_mux_changed`, `on_overview_changed` and `on_key_mode_ended` handle lifecycle, daemon and window changes.
+`on_load`, `on_unload`, `on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_window_profile_changed` and `on_key_mode_ended` handle lifecycle, daemon and window changes.
 They have no pane.
 `on_mux_changed` runs when the list of sessions of the mux daemon of this computer changes (`ev.sessions`). See [mux sessions](#mux-sessions).
 `on_overview_changed` runs when a window's pane overview opens or closes. A move of the highlight does not send it.
 It has `ev.window`, `ev.open`, `ev.highlighted` and `ev.cards`, as the [pane overview](#pane-overview) gives them.
 A window that closes with its overview open sends it with `ev.open` false and no cards.
+`on_window_profile_changed` runs when a window switches to another [profile](PROFILES.md#switch-the-profile-of-a-window). It has `ev.window` and `ev.profile`, which is empty for no profile. It goes to the scripts that serve the window after the switch.
+A package instance that served the window before the switch loses what it showed there. Its key mode and graphs end with the reason `profile_changed`.
 `on_key_mode_ended` runs when the script's key mode ends for another cause than its own `end_key_mode` (see [key modes](#key-modes)).
 Handlers and `metadata` must be fields of the table that the script returns.
 Afterglow does not read them through a metatable.
@@ -1313,6 +1315,7 @@ When the key mode ends for another cause than the script's own `end_key_mode`, t
 | `end_key` | The user pressed the `end_script_key_mode` key |
 | `error` | A handler of the script failed, also in the cleanup of a run that ended |
 | `overview` | The mode started while the pane overview was open, and the overview closed |
+| `profile_changed` | The window switched to another profile, and this instance no longer serves it |
 | `replaced` | The script started a key mode in another window |
 | `window_closed` | The window of the mode closed |
 
@@ -1559,6 +1562,7 @@ They do not reach a daemon of another host.
 | `command` | The program of the first pane, as for `split`. The default is the shell. |
 | `agent` | `true` starts an [agent session](MUX.md#agent-sessions). It needs `Scripts.allowAgentSessions`. The default is `false`. |
 | `detach` | `false` shows the session in a window. The default is `true`: the session runs with no window. |
+| `profile` | The [profile](PROFILES.md#mux-sessions) of the session, or `""` for no profile. The default is `Window.profile`. A package instance that does not see every window uses the profile of the window of the event's pane, else one of the profiles that it serves. A profile that has no file fails the effect with `operation_failed`, and the error lists the profiles. |
 
 An option of another type, or a name that breaks the rule, refuses the effect with `invalid_effect`. Such an effect uses no budget.
 `mux_new` with options that are not a table is an error of the handler.
@@ -1582,6 +1586,7 @@ Each session in `sessions`, and in `ev.sessions` of `on_mux_changed`, has these 
 | `panes` | The number of panes |
 | `jobs` | The programs that run in the foreground of its panes. The programs choose these names, so show them as plain text. |
 | `agent` | True for an [agent session](MUX.md#agent-sessions) |
+| `profile` | The profile of the session, or empty for no profile |
 | `bound` | The number of connections that the session ends with |
 | `blocked`, `working`, `done`, `error` | The number of panes in each program status state (OSC 7501), by the newest status record of each pane. A pane in the state `idle` counts in none. |
 | `attention_text` | The status text of the first blocked pane that has a text. Without a blocked pane, the text of the first pane in the state `error` that has one. Else empty. At most 128 bytes. |
@@ -1707,7 +1712,7 @@ A script that defines `on_graph_state(ev)` gets the changes of its graphs: `ev.g
 
 | State | Reasons |
 | --- | --- |
-| `ended` | `released`, `run_ended`, `pane_closed`, `pane_moved`, `window_closed`, `gpu_time` |
+| `ended` | `released`, `run_ended`, `pane_closed`, `pane_moved`, `window_closed`, `profile_changed`, `gpu_time` |
 | `suspended` | `gpu_time` (the graph took too much GPU time), `memory` (after a resize, its targets do not fit `Shaders.graphMemory`) |
 | `running` | `memory`: the targets fit again. `updated`: a `graph_update` started the graph again after a suspension for GPU time |
 | `reset` | `released_gpu`: the window freed its GPU resources, and the targets and buffers start as zeros |
@@ -1812,7 +1817,7 @@ The [typed declarations](../afterglow/src/scripting/afterglow.d.luau) give the s
 | `afterglow.signals` | `(pane: PaneRef, values: { SignalValue }, scope: ("pane" \| "tab" \| "window")?) -> Effect` |
 | `afterglow.log` | `(message: string) -> Effect` |
 | `afterglow.mux_sessions` | `() -> Effect` |
-| `afterglow.mux_new` | `(options: { name: string?, cwd: string?, command: (string \| { string })?, agent: boolean?, detach: boolean? }?) -> Effect` |
+| `afterglow.mux_new` | `(options: { name: string?, cwd: string?, command: (string \| { string })?, agent: boolean?, detach: boolean?, profile: string? }?) -> Effect` |
 | `afterglow.mux_attach` | `(name: string) -> Effect` |
 | `afterglow.mux_detach` | `(name: string) -> Effect` |
 | `afterglow.mux_rename` | `(name: string, new_name: string) -> Effect` |

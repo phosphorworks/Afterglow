@@ -46,7 +46,7 @@ The client sets that directory, usually to the directory of the project.
 ## Command line
 
 ```
-afterglow mcp [--session NAME] [--adopt] [--cwd DIR]
+afterglow mcp [--session NAME] [--adopt] [--cwd DIR] [--profile NAME]
 ```
 
 | Option | Function |
@@ -54,6 +54,7 @@ afterglow mcp [--session NAME] [--adopt] [--cwd DIR]
 | `--session NAME` | Use session `NAME`, or create it. Without this option, the server creates a session with a new name. |
 | `--adopt` | With `--session`: use `NAME` also when it is not an agent session, and make it one. The server never ends that session. The session needs `Control.allowAdopt`, also an agent session that an agent started. |
 | `--cwd DIR` | Start the first pane of a new session in `DIR`. The default is the working directory. |
+| `--profile NAME` | Give a new session the [profile](PROFILES.md#mux-sessions) `NAME`. The default is `Window.profile`. When the session of `--session` already runs with another profile, the server keeps that profile and writes a warning on standard error. The server reads the file of each profile once, when the file exists. |
 
 The name of a new session is `mcp-`, the name of the directory of the first pane, `-` and 8 random hexadecimal digits.
 The directory of the first pane is `DIR` of `--cwd`, else the working directory.
@@ -122,7 +123,7 @@ Each result has a short text and the same data as structured content.
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `list_panes` | None | `session`, and for each pane `id`, `tab`, `title`, `cwd`, `command`, `cols`, `rows`, `shell`, `input` and `last_exit` |
+| `list_panes` | None | `session`, `profile` (the profile of the session, `""` for no profile), and for each pane `id`, `tab`, `title`, `cwd`, `command`, `cols`, `rows`, `shell`, `input` and `last_exit` |
 | `open_pane` | `where` (`tab` or `split`), `pane`, `direction`, `cwd`, `argv`, `env` | `pane`, the ID of the new pane |
 | `run` | `pane`, `command`, `timeout_ms`, `tail_lines` | `status`, `exit_code`, `exit_codes`, `duration_ms`, `output`, `truncated`, `notes` |
 | `wait` | `pane`, `until` (`finished`, `text`, `quiet` or `closed`), `pattern`, `quiet_ms`, `timeout_ms`, `tail_lines` | As `run`, and `matched` and `match` |
@@ -163,7 +164,8 @@ It then starts in the directory of the server, which is `--cwd`, else its workin
 `where` `split` splits `pane` on the side of `direction`, which is `left`, `right` (the default), `up` or `down`.
 
 The new pane runs `argv`, or your shell with shell integration.
-The server prepares the program with the settings of your config file, as `afterglow ctl --session` does.
+The server prepares the program with the settings of your config file and the profile of the session, as `afterglow ctl --session` does.
+Before it opens a pane, the server asks the daemon for the profile of the session, so a switch of the profile in a window applies to the next pane.
 `env` sets variables for the program. A string sets a variable, and `false` removes it.
 `cwd` is an absolute directory, `~`, or a directory that starts with `~/`.
 Without `cwd`, a pane with `pane` starts where `Window.workingDirectory` says.
@@ -326,6 +328,7 @@ Thus two closes at the same time never end the session without `end_session` tru
 It reads the project from `projects/` beside the config file that the server read, as `afterglow ctl open-project` does (see [project files](PROJECTS.md#project-files)).
 The project opens into this session also when it has `"session": true`.
 It opens no window, and it changes no other session and no window of yours.
+The panes use the profile of the session. When the project names another profile, the session keeps its profile, and `warnings` says so.
 
 The tabs of the project come after the tabs of the session.
 Each pane runs the command of the project in its directory, or your shell, as a window starts it.
@@ -360,6 +363,7 @@ It needs no window, because the mux daemon keeps the layout of the session.
 | `title` | The title that you gave the pane in a window |
 
 The project has `"session": true`, as the save of a window of a mux session of this computer has.
+It has the `"profile"` of the session when the session has one.
 Thus Switch Project opens it into a mux session.
 
 A saved project of the name stays, and the tool fails, unless `overwrite` is true.

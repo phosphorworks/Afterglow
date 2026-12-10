@@ -79,6 +79,7 @@ A held key also runs these actions once:
 
 - `new_tab`
 - `new_window`
+- `new_window_with_profile`
 - `split_right`
 - `split_down`
 - `split_left`
@@ -96,6 +97,8 @@ A held key also runs these actions once:
 - `show_last_visited_output`
 - `save_scrollback`
 - `open_config`
+- `open_profile`
+- `switch_profile`
 - `choose_theme`
 - `manage_packages`
 - `reload_config`

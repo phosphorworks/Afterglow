@@ -156,7 +156,9 @@ Saved IDs are labels. Each launch maps them to new runtime IDs.
 A save writes the profile of the window, and no `profile` for a window without one, so the next save keeps it.
 A project that names a profile with no file opens with the configuration file, a notice and a problem entry.
 The window takes the profile when its file is there.
-A project that opens into a mux session uses the configuration file, and gives a warning. A save of that window keeps its `profile`.
+A project that opens into a new mux session gives the session its `profile`.
+A project that opens into a session that runs keeps the profile of the session, and gives a warning when the project names another one (see [mux sessions](PROFILES.md#mux-sessions)).
+A save of the window of a session writes the profile of the session.
 
 ## Commands and recovery
 
