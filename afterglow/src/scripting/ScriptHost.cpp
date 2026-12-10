@@ -11,6 +11,7 @@
 #include "ScriptState.h"
 #include "../config/Keybinds.h"
 #include "MuxProtocol.h"
+#include <QScopeGuard>
 #include <QCryptographicHash>
 #include <QJsonDocument>
 
@@ -49,6 +50,13 @@ using PhosphorScripting::LuauEngine;
 
 namespace {
 
+/// The key of the load errors and the memos of the instance of @p path with
+/// scope @p scope: the path itself for the instance of the config file.
+QString scopedPath(const QString& path, const QString& scope)
+{
+    return scope.isEmpty() ? path : path + QLatin1Char('#') + scope;
+}
+
 /// Measures a handler call on the CPU time of the thread that runs it, as the
 /// watchdog does with WatchdogClock::ThreadCpu: time that the system gives to
 /// other programs does not count. Wall time when the thread's CPU clock cannot
@@ -85,6 +93,19 @@ struct ScriptHost::Script
 {
     QString id;
     QString owner;
+    /// Empty for the instance of the config file. Else the key of the
+    /// config that the windows of the instance give its package.
+    QString scope;
+    /// Of an instance with a scope: its Scripts.config entry and the key
+    /// bindings of its windows. The instance of the config file reads the
+    /// host's, which change while it runs.
+    QVariantMap scopeConfig;
+    KeybindSnapshot scopeKeybinds;
+    /// Where its state file is: a directory of its own for each scope.
+    QString stateDirectory;
+    /// It serves every window: a single file, or the instance of the config
+    /// file while no window gives its package another config or turns it off.
+    bool seesAll = true;
     /// The number in owner: the high bits of the IDs of the render graphs
     /// that it makes, so that a graph ID names its script.
     quint64 number = 0;
@@ -907,9 +928,30 @@ void ScriptHost::setPackageStates(const QHash<QString, bool>& states, const QHas
         return;
     m_packageStates = states;
     m_approved = approved;
-    // Only a scan knows which packages the change loads or stops. A change
-    // that a scan's own effects made (reload_config in on_load) waits for
-    // that scan to return, as setEnabled does.
+    // Only a scan knows which packages the change loads or stops. With
+    // profiles, the profiles take the change after the config file: one
+    // scan once both have it.
+    if (profilesInUse())
+        rescanQueued();
+    else
+        rescanSoon();
+}
+
+void ScriptHost::rescanQueued()
+{
+    if (!m_enabled || m_rescanQueued)
+        return;
+    m_rescanQueued = true;
+    QTimer::singleShot(0, this, [this] {
+        m_rescanQueued = false;
+        rescanSoon();
+    });
+}
+
+void ScriptHost::rescanSoon()
+{
+    // A change that a scan's own effects made (reload_config in on_load)
+    // waits for that scan to return, as setEnabled does.
     if (!m_enabled)
         return;
     if (m_scanning)
@@ -919,6 +961,253 @@ void ScriptHost::setPackageStates(const QHash<QString, bool>& states, const QHas
         });
     else
         reload();
+}
+
+void ScriptHost::setScriptConfigs(const QVariantMap& configs)
+{
+    if (configs == m_scriptConfigs)
+        return;
+    m_scriptConfigs = configs;
+    // The windows of a profile share the instance of the config file only
+    // while they give its package the same config. The profiles take the
+    // change after the config file: one scan once both have it.
+    if (profilesInUse())
+        rescanQueued();
+}
+
+void ScriptHost::setKeybinds(const KeybindSnapshot& keybinds)
+{
+    if (keybinds == m_keybinds)
+        return;
+    m_keybinds = keybinds;
+    if (profilesInUse())
+        rescanQueued();
+}
+
+void ScriptHost::setWindowProfiles(const QHash<quint32, QString>& windows,
+                                   const QHash<QString, ProfileScripts>& profiles)
+{
+    // A window that closed keeps its profile for the events of its panes
+    // that come after the close.
+    for (auto it = m_windowProfiles.cbegin(); it != m_windowProfiles.cend(); ++it) {
+        if (windows.contains(it.key()))
+            continue;
+        if (!m_closedWindowProfiles.contains(it.key()))
+            m_closedWindows.push_back(it.key());
+        m_closedWindowProfiles.insert(it.key(), it.value());
+        while (m_closedWindows.size() > 256) {
+            m_closedWindowProfiles.remove(m_closedWindows.front());
+            m_closedWindows.pop_front();
+        }
+    }
+    m_windowProfiles = windows;
+    // The panes that were there before the host heard of them, once. The
+    // events keep the list from then on: a move that has not been told yet
+    // keeps the window that it came from.
+    if (!std::exchange(m_paneWindowsSeeded, true) && m_callbacks.state)
+        for (const QVariant& pane : m_callbacks.state().value(QStringLiteral("panes")).toList())
+            m_paneWindows.insert(pane.toMap().value(QStringLiteral("id")).toUInt(),
+                                 pane.toMap().value(QStringLiteral("window")).toUInt());
+    if (profiles == m_profiles)
+        return;
+    // The instances of a profile whose last window closed wait a moment: a
+    // window of the profile that opens soon keeps them.
+    for (auto it = m_profiles.cbegin(); it != m_profiles.cend(); ++it)
+        if (!profiles.contains(it.key()))
+            m_leftProfiles.insert(it.key(), {it.value(), m_clock.elapsed()});
+    // A window of a profile that no scan knows: its instance loads now, so
+    // that the first events of its panes reach it.
+    bool unknown = false;
+    for (auto it = profiles.cbegin(); it != profiles.cend(); ++it) {
+        unknown = unknown || (!m_profiles.contains(it.key()) && !m_leftProfiles.contains(it.key()));
+        m_leftProfiles.remove(it.key());
+    }
+    m_profiles = profiles;
+    scheduleScopeExpiry();
+    // Inside an effect (new_window), the scan waits for the effect to end.
+    // The events of the new window that come before it reach no instance:
+    // the on_load of its instance sees its panes. So no package instance
+    // sees every window until the scan says which ones it does.
+    if (unknown && m_applyDepth == 0) {
+        rescanSoon();
+    } else {
+        if (unknown)
+            for (const ScriptPtr& s : m_scripts)
+                if (s->package)
+                    s->seesAll = false;
+        rescanQueued();
+    }
+}
+
+void ScriptHost::scheduleScopeExpiry()
+{
+    if (m_leftProfiles.isEmpty() || m_scopeTimerDue)
+        return;
+    qint64 first = std::numeric_limits<qint64>::max();
+    for (const auto& left : std::as_const(m_leftProfiles))
+        first = std::min(first, left.second);
+    m_scopeTimerDue = true;
+    const qint64 wait = std::max<qint64>(0, first + m_scopeUnloadDelayMs - m_clock.elapsed());
+    QTimer::singleShot(int(wait) + 1, this, [this] {
+        m_scopeTimerDue = false;
+        const qint64 now = m_clock.elapsed();
+        const qsizetype before = m_leftProfiles.size();
+        m_leftProfiles.removeIf([&](const auto& left) {
+            return now - left.value().second >= m_scopeUnloadDelayMs;
+        });
+        if (m_leftProfiles.size() != before)
+            rescanQueued();
+        scheduleScopeExpiry();
+    });
+}
+
+QStringList ScriptHost::scopes(const QString& id) const
+{
+    QStringList out;
+    for (const ScriptPtr& s : m_scripts)
+        if (s->id == id && !s->retiring)
+            out << s->scope;
+    return out;
+}
+
+QList<ScriptHost::InstanceScope> ScriptHost::scopesOf(const QString& id, bool onByDefault)
+{
+    // What makes the config of an instance: its Scripts.config entry,
+    // which ev.config gives, and the leader and chords that ev.keybinds gives.
+    const QString prefix = id + QLatin1Char('.');
+    const auto key = [&](const QVariantMap& configs, const KeybindSnapshot& keybinds) {
+        QVariantMap chords;
+        for (auto it = keybinds.scripts.cbegin(); it != keybinds.scripts.cend(); ++it)
+            if (it.key().startsWith(prefix))
+                chords.insert(it.key(), it.value());
+        // No entry and an empty one give the same options.
+        const QVariantMap config{{QStringLiteral("config"), configs.value(id).toMap()},
+                                 {QStringLiteral("leader"), keybinds.leader},
+                                 {QStringLiteral("chords"), chords}};
+        return QString::fromLatin1(
+            QCryptographicHash::hash(QJsonDocument::fromVariant(config).toJson(QJsonDocument::Compact),
+                                     QCryptographicHash::Sha256)
+                .toHex()
+                .left(16));
+    };
+    QList<InstanceScope> scopes;
+    const bool baseOn = m_packageStates.value(id, onByDefault);
+    const QString base = key(m_scriptConfigs, m_keybinds);
+    if (baseOn) {
+        scopes << InstanceScope{};
+        m_baseScopes.insert(id);
+    }
+    const auto add = [&](const QString& profile, const ProfileScripts& settings) {
+        if (!settings.packageStates.value(id, onByDefault))
+            return;
+        const QString own = key(settings.configs, settings.keybinds);
+        if (baseOn && own == base) {
+            m_profileScopes[profile].insert(id, QString());
+            return;
+        }
+        m_profileScopes[profile].insert(id, own);
+        if (std::none_of(scopes.cbegin(), scopes.cend(), [&own](const InstanceScope& scope) {
+                return scope.key == own;
+            }))
+            scopes << InstanceScope{own, settings.configs.value(id).toMap(), settings.keybinds};
+    };
+    // By name, so that the order of the instances does not change.
+    QStringList names = m_profiles.keys();
+    names.sort();
+    for (const QString& name : std::as_const(names))
+        add(name, m_profiles.value(name));
+    QStringList left = m_leftProfiles.keys();
+    left.sort();
+    for (const QString& name : std::as_const(left))
+        add(name, m_leftProfiles.value(name).first);
+    return scopes;
+}
+
+bool ScriptHost::baseSeesAll(const QString& id) const
+{
+    // A profile in its unload delay still has panes whose late events go
+    // to its own instance.
+    const auto serves = [&](const QString& profile) {
+        const auto scopes = m_profileScopes.constFind(profile);
+        return scopes != m_profileScopes.cend() && scopes->contains(id) && scopes->value(id).isEmpty();
+    };
+    for (auto it = m_profiles.cbegin(); it != m_profiles.cend(); ++it)
+        if (!serves(it.key()))
+            return false;
+    for (auto it = m_leftProfiles.cbegin(); it != m_leftProfiles.cend(); ++it)
+        if (!serves(it.key()))
+            return false;
+    return true;
+}
+
+QString ScriptHost::servedProfile(const Script& script) const
+{
+    if (script.scope.isEmpty())
+        return {};
+    // The profiles in use first, then those in their unload delay.
+    for (const QStringList& group : {m_profiles.keys(), m_leftProfiles.keys()}) {
+        QStringList names = group;
+        names.sort();
+        for (const QString& name : std::as_const(names))
+            if (m_profileScopes.value(name).value(script.id, QStringLiteral("-")) == script.scope)
+                return name;
+    }
+    return {};
+}
+
+QString ScriptHost::stateDirectoryOf(const QString& scope) const
+{
+    return scope.isEmpty() ? m_stateDirectory : m_stateDirectory + QStringLiteral("/scopes/") + scope;
+}
+
+std::optional<QString> ScriptHost::windowScope(const QString& id, quint32 window) const
+{
+    const auto open = m_windowProfiles.constFind(window);
+    const QString profile = open != m_windowProfiles.cend() ? *open : m_closedWindowProfiles.value(window);
+    // A closed window of a profile whose instances went: no instance
+    // served it.
+    if (open == m_windowProfiles.cend() && !profile.isEmpty() && !m_profiles.contains(profile)
+        && !m_leftProfiles.contains(profile))
+        return std::nullopt;
+    // A window without a profile, or of a profile that the host does not
+    // know, uses the config file.
+    if (!profile.isEmpty() && (m_profiles.contains(profile) || m_leftProfiles.contains(profile))) {
+        const auto scopes = m_profileScopes.constFind(profile);
+        if (scopes == m_profileScopes.cend() || !scopes->contains(id))
+            return std::nullopt;
+        return scopes->value(id);
+    }
+    if (m_baseScopes.contains(id))
+        return QString();
+    return std::nullopt;
+}
+
+quint32 ScriptHost::outsidePane(const Script& script, const QVariantMap& effect) const
+{
+    if (script.seesAll)
+        return 0;
+    // The pane of the effect, and the pane that a move or the overview targets.
+    for (const char* key : {"pane", "target"}) {
+        const quint32 pane = effect.value(QLatin1String(key)).toUInt();
+        if (pane && paneExists(pane) && !sees(script, paneWindow(pane)))
+            return pane;
+    }
+    return 0;
+}
+
+bool ScriptHost::sees(const Script& script, quint32 window) const
+{
+    if (script.seesAll)
+        return true;
+    const std::optional<QString> scope = windowScope(script.id, window);
+    return scope && *scope == script.scope;
+}
+
+quint32 ScriptHost::paneWindow(quint32 pane) const
+{
+    if (m_callbacks.paneWindow)
+        return m_callbacks.paneWindow(pane);
+    return m_callbacks.paneInfo ? m_callbacks.paneInfo(pane).value(QStringLiteral("window")).toUInt() : 0;
 }
 
 void ScriptHost::setStateDirectory(const QString& directory)
@@ -1456,6 +1745,13 @@ QStringList ScriptHost::performScan(const QStringList& directories)
     m_turnedOff.clear();
     const auto wasSuperseded = std::exchange(m_superseded, {});
     m_stateFailures.clear();
+    // The scopes of a package change as the scan reaches it: until then,
+    // events and effects of its instances use those of the last scan.
+    const auto lastProfileScopes = m_profileScopes;
+    // Before the scan changes the scope maps: which windows each instance
+    // serves is part of what a palette shows.
+    const CommandsSnapshot before = commandsSnapshot();
+    QSet<QString> scopedIds;
     QHash<QString, QString> supersededIds; // path -> the id it lost, for the warning
     auto supersede = [&](const QString& path, const QString& id, const QString& holder) {
         m_superseded.insert(path, holder);
@@ -1533,12 +1829,24 @@ QStringList ScriptHost::performScan(const QStringList& directories)
                 // The ID of a package is the name of its folder: a manifest
                 // that names another fails to load.
                 const QString id = folder.fileName();
-                if (library && !m_packageStates.value(id, false))
-                    m_available.insert(manifest, id);
-                else if (!library && !m_packageStates.value(id, true))
-                    m_turnedOff.insert(manifest, id);
-                else
+                // On for the config file or for the profile of a window.
+                const auto on = [&](const QHash<QString, bool>& states) {
+                    return states.value(id, !library);
+                };
+                const bool used = on(m_packageStates)
+                    || std::any_of(m_profiles.cbegin(), m_profiles.cend(),
+                                   [&](const ProfileScripts& profile) {
+                                       return on(profile.packageStates);
+                                   })
+                    || std::any_of(m_leftProfiles.cbegin(), m_leftProfiles.cend(), [&](const auto& left) {
+                                      return on(left.first.packageStates);
+                                  });
+                if (used)
                     candidates << manifest;
+                else if (library)
+                    m_available.insert(manifest, id);
+                else
+                    m_turnedOff.insert(manifest, id);
                 if (library)
                     libraryManifests.insert(manifest);
             }
@@ -1624,92 +1932,150 @@ QStringList ScriptHost::performScan(const QStringList& directories)
                     failure = QStringLiteral("The symbolic link points to %1, which does not exist")
                                   .arg(link.symLinkTarget());
             }
-            // A package's load also reads its stored state.
-            QByteArray stamp = QCryptographicHash::hash(source, QCryptographicHash::Sha256);
-            if (isPackage) {
-                const QFileInfo state(QDir(m_stateDirectory).filePath(package.id + QStringLiteral(".json")));
-                stamp += QByteArray::number(state.exists() ? state.size() : -1) + ':'
-                    + QByteArray::number(state.lastModified().toMSecsSinceEpoch());
+            // A package runs an instance for each config that the windows
+            // give it, a single file one. In reverse: the list is reversed
+            // below, and the instance of the config file comes first.
+            // A package that does not read keeps the instances that it has:
+            // its ID is the name of its directory, which read() checks.
+            const QString packageId = isPackage ? QFileInfo(path).absoluteDir().dirName() : QString();
+            if (isPackage && !scopedIds.contains(packageId)) {
+                scopedIds.insert(packageId);
+                m_baseScopes.remove(packageId);
+                for (auto& ids : m_profileScopes)
+                    ids.remove(packageId);
             }
-            auto same = std::find_if(m_scripts.begin(), m_scripts.end(), [&](const ScriptPtr& s) {
-                return s->path == path && s->source == source;
-            });
-            const auto memo = m_memos.constFind(path);
-            const bool known = memo != m_memos.cend() && memo->stamp == stamp;
-            ScriptPtr script;
-            if (!failure.isEmpty()) {
-                m_loadErrors[path] = failure;
+            // A broken copy that another copy overrides has one row.
+            const bool overridden = !failure.isEmpty() && holders.contains(packageId);
+            QList<InstanceScope> scopes = isPackage && !overridden
+                ? scopesOf(packageId, !libraryManifests.contains(path))
+                : QList<InstanceScope>{};
+            if (scopes.isEmpty())
+                scopes << InstanceScope{};
+            if (!failure.isEmpty())
                 qCWarning(lcScripts).noquote() << path << loggable(failure, MaxLogCharacters);
-            } else if (same != m_scripts.end()) {
-                script = *same;
-            } else if (known && !memo->error.isEmpty()) {
-                m_loadErrors[path] = memo->error; // unchanged and still broken
-                if (memo->state)
-                    m_stateFailures.insert(path);
-                // A broken edit of a superseded script: still superseded.
-                if (!memo->id.isEmpty() && holders.contains(memo->id))
-                    supersede(path, memo->id, holders.value(memo->id));
-                memos.insert(path, *memo);
-            } else if (known && holders.contains(memo->id)) {
-                supersede(path, memo->id, holders.value(memo->id)); // unchanged and still superseded
-                memos.insert(path, *memo);
-                continue;
-            } else {
-                script = load(path, source, grant, isPackage ? &package : nullptr);
-                if (script && isPackage && !package.unchanged()) {
-                    // A checkout changed files while the read went from one to the
-                    // next: this is a mix of two revisions, whose migration must
-                    // not be saved. Its on_load effects have not applied. No memo:
-                    // the same bytes can load once they are all one revision.
-                    script = nullptr;
-                    m_loadErrors[path] = QStringLiteral("The package changed while it loaded. It loads again");
-                    // Read again now, once: a package that was not watched before
-                    // this scan has its watches only from now on. A change during
-                    // the next read then reaches the watch.
-                    if (!m_rereads.contains(path)) {
-                        rereads.insert(path);
-                        QTimer::singleShot(0, this, [this] {
-                            reload();
+            for (auto scope = scopes.crbegin(); scope != scopes.crend(); ++scope) {
+                const QString key = scopedPath(path, scope->key);
+                const QString stateDirectory = stateDirectoryOf(scope->key);
+                // A package's load also reads its stored state.
+                QByteArray stamp = QCryptographicHash::hash(source, QCryptographicHash::Sha256);
+                if (isPackage) {
+                    const QFileInfo state(QDir(stateDirectory).filePath(package.id + QStringLiteral(".json")));
+                    stamp += QByteArray::number(state.exists() ? state.size() : -1) + ':'
+                        + QByteArray::number(state.lastModified().toMSecsSinceEpoch());
+                }
+                // An instance that stops serving a window that stays open
+                // loads again: what it showed in that window goes with the
+                // old instance.
+                bool lost = false;
+                for (auto open = m_profiles.cbegin(); isPackage && !lost && open != m_profiles.cend(); ++open) {
+                    const auto last = lastProfileScopes.constFind(open.key());
+                    if (last == lastProfileScopes.cend() || !last->contains(packageId)
+                        || last->value(packageId) != scope->key)
+                        continue;
+                    const auto now = m_profileScopes.constFind(open.key());
+                    lost = now == m_profileScopes.cend() || !now->contains(packageId)
+                        || now->value(packageId) != scope->key;
+                }
+                auto same =
+                    lost ? m_scripts.end() : std::find_if(m_scripts.begin(), m_scripts.end(), [&](const ScriptPtr& s) {
+                        return s->path == path && s->source == source && s->scope == scope->key;
+                    });
+                const auto memo = m_memos.constFind(key);
+                const bool known = memo != m_memos.cend() && memo->stamp == stamp;
+                ScriptPtr script;
+                if (!failure.isEmpty()) {
+                    // A scope with an instance keeps it as last-good. The
+                    // others share one failed row.
+                    const bool kept =
+                        !lost && std::any_of(m_scripts.cbegin(), m_scripts.cend(), [&](const ScriptPtr& s) {
+                            return s->path == path && s->scope == scope->key;
                         });
+                    m_loadErrors[kept ? key : path] = failure;
+                } else if (same != m_scripts.end()) {
+                    script = *same;
+                } else if (known && !memo->error.isEmpty()) {
+                    m_loadErrors[key] = memo->error; // unchanged and still broken
+                    if (memo->state)
+                        m_stateFailures.insert(key);
+                    // A broken edit of a superseded script: still superseded.
+                    if (!memo->id.isEmpty() && holders.contains(memo->id) && holders.value(memo->id) != path)
+                        supersede(path, memo->id, holders.value(memo->id));
+                    memos.insert(key, *memo);
+                } else if (known && holders.contains(memo->id) && holders.value(memo->id) != path) {
+                    supersede(path, memo->id, holders.value(memo->id)); // unchanged and still superseded
+                    memos.insert(key, *memo);
+                    break;
+                } else {
+                    script = load(path, source, grant, isPackage ? &package : nullptr, *scope);
+                    if (script && isPackage && !package.unchanged()) {
+                        // A checkout changed files while the read went from one to the
+                        // next: this is a mix of two revisions, whose migration must
+                        // not be saved. Its on_load effects have not applied. No memo:
+                        // the same bytes can load once they are all one revision.
+                        script = nullptr;
+                        m_loadErrors[key] = QStringLiteral("The package changed while it loaded. It loads again");
+                        // Read again now, once: a package that was not watched before
+                        // this scan has its watches only from now on. A change during
+                        // the next read then reaches the watch.
+                        if (!m_rereads.contains(path)) {
+                            rereads.insert(path);
+                            QTimer::singleShot(0, this, [this] {
+                                reload();
+                            });
+                        }
+                    } else if (!script) {
+                        memos.insert(key, {stamp, {}, m_loadErrors.value(key), m_stateFailures.contains(key)});
                     }
-                } else if (!script) {
-                    memos.insert(path, {stamp, {}, m_loadErrors.value(path), m_stateFailures.contains(path)});
                 }
-            }
-            stamps.insert(path, stamp);
-            if (!script) {
-                if (isPackage && m_stateFailures.contains(path)) {
-                    // Fixing or removing the state file retries the package.
-                    // The file exists: its own watch sees an edit, a
-                    // replacement and a removal, and the writes of other
-                    // packages to the directory do not rescan.
-                    watched << QDir(m_stateDirectory).filePath(package.id + QStringLiteral(".json"));
+                stamps.insert(key, stamp);
+                if (!script) {
+                    if (isPackage && m_stateFailures.contains(key)) {
+                        // Fixing or removing the state file retries the package.
+                        // The file exists: its own watch sees an edit, a
+                        // replacement and a removal, and the writes of other
+                        // packages to the directory do not rescan.
+                        watched << QDir(stateDirectory).filePath(package.id + QStringLiteral(".json"));
+                    }
+                    // A broken edit keeps its last working instance and
+                    // resources. Not one that lost a window: what it showed
+                    // there goes, and it could not clear it.
+                    const auto old = std::find_if(m_scripts.begin(), m_scripts.end(), [&](const ScriptPtr& s) {
+                        return s->path == path && s->scope == scope->key;
+                    });
+                    if (old == m_scripts.end() || lost)
+                        continue;
+                    script = *old;
                 }
-                // A broken edit keeps its last working instance and resources.
-                const auto old = std::find_if(m_scripts.begin(), m_scripts.end(), [&](const ScriptPtr& s) {
-                    return s->path == path;
-                });
-                if (old == m_scripts.end())
-                    continue;
-                script = *old;
+                // A file's ID is known once it loaded (metadata.id): one that
+                // Scripts.packages turns off goes before it runs a handler.
+                if (!isPackage && !m_packageStates.value(script->id, true)) {
+                    m_turnedOff.insert(path, script->id);
+                    break;
+                }
+                if (const auto holder = holders.constFind(script->id); holder != holders.cend() && *holder != path) {
+                    supersede(path, script->id, *holder);
+                    // A broken edit of a superseded script keeps its error for diagnostics.
+                    memos.insert(key, {stamp, script->id, m_loadErrors.value(key), m_stateFailures.contains(key)});
+                    break;
+                }
+                holders.insert(script->id, path);
+                loaded.push_back(script);
             }
-            // A file's ID is known once it loaded (metadata.id): one that
-            // Scripts.packages turns off goes before it runs a handler.
-            if (!isPackage && !m_packageStates.value(script->id, true)) {
-                m_turnedOff.insert(path, script->id);
-                continue;
-            }
-            if (const auto holder = holders.constFind(script->id); holder != holders.cend()) {
-                supersede(path, script->id, *holder);
-                // A broken edit of a superseded script keeps its error for diagnostics.
-                memos.insert(path, {stamp, script->id, m_loadErrors.value(path), m_stateFailures.contains(path)});
-                continue;
-            }
-            holders.insert(script->id, path);
-            loaded.push_back(script);
         }
         std::reverse(loaded.begin(), loaded.end());
     }
+    // A package that the scan did not reach has no instance now, and a
+    // profile that is gone serves nothing.
+    m_baseScopes.removeIf([&](const QString& id) {
+        return !scopedIds.contains(id);
+    });
+    m_profileScopes.removeIf([&](const auto& profile) {
+        return !m_profiles.contains(profile.key()) && !m_leftProfiles.contains(profile.key());
+    });
+    for (auto& ids : m_profileScopes)
+        ids.removeIf([&](const auto& entry) {
+            return !scopedIds.contains(entry.key());
+        });
     m_memos = std::move(memos);
     m_rereads = std::move(rereads);
     // Commit migrations only for the selected replacement, after compilation and
@@ -1718,26 +2084,28 @@ QStringList ScriptHost::performScan(const QStringList& directories)
         auto& script = *it;
         if (script->migrateState) {
             ScriptState::Snapshot committed;
-            const auto error = ScriptState(m_stateDirectory)
+            const auto error = ScriptState(script->stateDirectory)
                                    .write(script->id, script->stateVersion, script->storage.revision,
                                           script->storage.value, committed);
             if (!error.isEmpty()) {
-                m_loadErrors[script->path] = error;
+                const QString key = scopedPath(script->path, script->scope);
+                m_loadErrors[key] = error;
                 // Remembered as a failure of the stored state, so that a rescan
                 // does not load and migrate the same package again. The state
                 // file is part of the stamp: fixing it retries.
-                m_memos.insert(script->path, {stamps.value(script->path), script->id, error, true});
+                m_memos.insert(key, {stamps.value(key), script->id, error, true});
                 // Fixing the state file, or removing it, retries the migration.
-                watched << QDir(m_stateDirectory).filePath(script->id + QStringLiteral(".json"));
+                watched << QDir(script->stateDirectory).filePath(script->id + QStringLiteral(".json"));
                 qCWarning(lcScripts).noquote() << script->id << "migration not committed:" << error;
                 // The live instance keeps running: the one at this path, or
                 // the one with this id that a higher-priority path replaced.
                 auto old = std::find_if(m_scripts.begin(), m_scripts.end(), [&](const ScriptPtr& s) {
-                    return s->path == script->path;
+                    return s->path == script->path && s->scope == script->scope;
                 });
                 if (old == m_scripts.end()) {
                     old = std::find_if(m_scripts.begin(), m_scripts.end(), [&](const ScriptPtr& s) {
-                        return s->id == script->id && std::find(loaded.begin(), loaded.end(), s) == loaded.end();
+                        return s->id == script->id && s->scope == script->scope
+                            && std::find(loaded.begin(), loaded.end(), s) == loaded.end();
                     });
                 }
                 if (old == m_scripts.end()) {
@@ -1760,13 +2128,15 @@ QStringList ScriptHost::performScan(const QStringList& directories)
             qCWarning(lcScripts) << it.key() << "uses the id" << supersededIds.value(it.key()) << "of" << it.value()
                                  << "and is not loaded";
     }
-    const QList<ScriptCommand> before = commands();
     const auto previous = m_scripts;
     for (const auto& script : previous) {
         if (std::find(loaded.begin(), loaded.end(), script) == loaded.end())
             retire(script);
     }
     m_scripts = std::move(loaded);
+    // The windows of each instance follow the profiles of now.
+    for (const ScriptPtr& script : m_scripts)
+        script->seesAll = !script->package || (script->scope.isEmpty() && baseSeesAll(script->id));
     // Before on_load: a script that changed can make graphs in it.
     pruneGraphStrikes();
     // A package's packs exist before its on_load effects run, which may use them.
@@ -1786,13 +2156,13 @@ QStringList ScriptHost::performScan(const QStringList& directories)
             } else {
                 emitOwned(script, QStringLiteral("on_load"),
                           QVariantMap{{QStringLiteral("config"), effectiveConfig(*script)},
-                                      {QStringLiteral("keybinds"), keybindsEvent(script->id)}},
+                                      {QStringLiteral("keybinds"), keybindsEvent(*script)}},
                           0);
             }
         }
     }
     // Once for the whole scan: its on_load effects and disables announce nothing.
-    if (outer && commands() != before)
+    if (outer && commandsSnapshot() != before)
         Q_EMIT commandsChanged();
     for (const ScriptPtr& s : m_scripts) {
         watched << s->path; // editors that save in place change only the file
@@ -1813,10 +2183,19 @@ QStringList ScriptHost::performScan(const QStringList& directories)
     return watched;
 }
 
-void ScriptHost::announceCommands(const QList<ScriptCommand>& before)
+ScriptHost::CommandsSnapshot ScriptHost::commandsSnapshot() const
+{
+    CommandsSnapshot snapshot{{}, m_profileScopes, m_baseScopes};
+    for (const ScriptPtr& s : m_scripts)
+        if (!s->disabled && !s->retiring)
+            snapshot.instances.append({s->owner, s->seesAll, s->commands});
+    return snapshot;
+}
+
+void ScriptHost::announceCommands(const CommandsSnapshot& before)
 {
     // A scan announces its change once, at its end.
-    if (!m_scanning && commands() != before)
+    if (!m_scanning && commandsSnapshot() != before)
         Q_EMIT commandsChanged();
 }
 
@@ -1835,7 +2214,7 @@ void ScriptHost::publishPackageShaders()
 
 void ScriptHost::disable(const ScriptPtr& script, const QString& reason)
 {
-    const QList<ScriptCommand> before = commands();
+    const CommandsSnapshot before = commandsSnapshot();
     script->disabled = true;
     script->disabledReason = reason;
     retire(script);
@@ -1857,8 +2236,10 @@ void ScriptHost::updateMuxWatch()
 }
 
 ScriptHost::ScriptPtr ScriptHost::load(const QString& path, const QByteArray& source, const PermissionGrant& grant,
-                                       const ScriptPackage* package) const
+                                       const ScriptPackage* package, const InstanceScope& scope) const
 {
+    // The errors of an instance of a profile are its own.
+    const QString key = scopedPath(path, scope.key);
     auto script = std::make_shared<Script>();
     script->path = path;
     script->source = source;
@@ -1880,7 +2261,7 @@ ScriptHost::ScriptPtr ScriptHost::load(const QString& path, const QByteArray& so
     host += "})})";
     if (!script->engine->init(&error) || !script->engine->runPrelude(QStringLiteral("@afterglow"), m_prelude, &error)
         || !script->engine->runPrelude(QStringLiteral("@afterglow"), host, &error)) {
-        m_loadErrors[path] = error;
+        m_loadErrors[key] = error;
         qCWarning(lcScripts) << "cannot start the script engine:" << error;
         return nullptr;
     }
@@ -1916,7 +2297,7 @@ ScriptHost::ScriptPtr ScriptHost::load(const QString& path, const QByteArray& so
             error = ScriptPackage::locate(package->modules, error);
         // A script's own error (its module code calls error()) can be of any length and hold anything.
         error = loggable(error, MaxLogCharacters);
-        m_loadErrors[path] = error;
+        m_loadErrors[key] = error;
         qCWarning(lcScripts).noquote() << path << "did not load:" << error;
         return nullptr;
     }
@@ -1924,7 +2305,7 @@ ScriptHost::ScriptPtr ScriptHost::load(const QString& path, const QByteArray& so
     const QVariantMap meta = script->engine->moduleField(script->module, QStringLiteral("metadata")).toMap();
     script->id = package ? package->id : str(meta, "id");
     if (package && !str(meta, "id").isEmpty() && str(meta, "id") != package->id) {
-        m_loadErrors[path] = QStringLiteral("Entry metadata id differs from manifest");
+        m_loadErrors[key] = QStringLiteral("Entry metadata id differs from manifest");
         qCWarning(lcScripts) << path << "entry metadata id differs from manifest";
         return nullptr;
     }
@@ -1932,10 +2313,15 @@ ScriptHost::ScriptPtr ScriptHost::load(const QString& path, const QByteArray& so
         script->id = QFileInfo(path).completeBaseName();
     }
     if (!validScriptId(script->id)) {
-        m_loadErrors[path] = QStringLiteral("The script id %1 must be %2").arg(loggable(script->id, 64), ScriptIdRule);
-        qCWarning(lcScripts).noquote() << path << m_loadErrors.value(path);
+        m_loadErrors[key] = QStringLiteral("The script id %1 must be %2").arg(loggable(script->id, 64), ScriptIdRule);
+        qCWarning(lcScripts).noquote() << path << m_loadErrors.value(key);
         return nullptr;
     }
+    script->scope = scope.key;
+    script->scopeConfig = scope.config;
+    script->scopeKeybinds = scope.keybinds;
+    script->stateDirectory = stateDirectoryOf(scope.key);
+    script->seesAll = !package || (scope.key.isEmpty() && baseSeesAll(script->id));
     static quint64 nextOwner = 0;
     script->number = ++nextOwner;
     script->owner = script->id + QLatin1Char('@') + QString::number(script->number);
@@ -1958,8 +2344,8 @@ ScriptHost::ScriptPtr ScriptHost::load(const QString& path, const QByteArray& so
     if (error.isEmpty())
         error = remoteCommandsProblem(script->commands, grant);
     if (!error.isEmpty()) {
-        m_loadErrors[path] = loggable(error, MaxLogCharacters);
-        qCWarning(lcScripts).noquote() << path << m_loadErrors.value(path);
+        m_loadErrors[key] = loggable(error, MaxLogCharacters);
+        qCWarning(lcScripts).noquote() << path << m_loadErrors.value(key);
         return nullptr;
     }
     for (ScriptCommand& command : script->commands)
@@ -1982,7 +2368,7 @@ ScriptHost::ScriptPtr ScriptHost::load(const QString& path, const QByteArray& so
                                {QStringLiteral("libraries"), package->libraries},
                                {QStringLiteral("home"), QDir::homePath()},
                                {QStringLiteral("config"), mergedConfig}};
-        error = ScriptState(m_stateDirectory).read(script->id, script->storage);
+        error = ScriptState(script->stateDirectory).read(script->id, script->storage);
         if (error.isEmpty() && script->storage.version > script->stateVersion)
             error = QStringLiteral("Stored state is newer than this package");
         if (error.isEmpty() && script->storage.version > 0 && script->storage.version < script->stateVersion) {
@@ -2007,20 +2393,19 @@ ScriptHost::ScriptPtr ScriptHost::load(const QString& path, const QByteArray& so
         // Read or migrated, the error came from the stored state: fixing or
         // removing its file retries the package.
         if (!error.isEmpty())
-            m_stateFailures.insert(path);
+            m_stateFailures.insert(key);
         if (error.isEmpty() && script->engine->hasFunction(script->module, QStringLiteral("on_load"))) {
             const QVariantMap storage{
                 {QStringLiteral("value"), script->storage.value},
                 {QStringLiteral("version"), script->stateVersion},
                 {QStringLiteral("revision"), script->storage.revision + (script->migrateState ? 1 : 0)}};
-            const auto initialized =
-                script->invoke(QStringLiteral("on_load"),
-                               {QVariantMap{{QStringLiteral("terminal"), state()},
-                                            {QStringLiteral("package"), script->packageInfo},
-                                            {QStringLiteral("config"), mergedConfig},
-                                            {QStringLiteral("keybinds"), keybindsEvent(script->id)},
-                                            {QStringLiteral("storage"), storage}}},
-                               CommandCallTimeoutMs, &script->initialFlowsBefore);
+            const auto initialized = script->invoke(QStringLiteral("on_load"),
+                                                    {QVariantMap{{QStringLiteral("terminal"), state(script.get())},
+                                                                 {QStringLiteral("package"), script->packageInfo},
+                                                                 {QStringLiteral("config"), mergedConfig},
+                                                                 {QStringLiteral("keybinds"), keybindsEvent(*script)},
+                                                                 {QStringLiteral("storage"), storage}}},
+                                                    CommandCallTimeoutMs, &script->initialFlowsBefore);
             if (initialized.status != LuauEngine::CallStatus::Ok)
                 error = QStringLiteral("Initialization failed: ")
                     + ScriptPackage::locate(package->modules, initialized.message);
@@ -2029,21 +2414,27 @@ ScriptHost::ScriptPtr ScriptHost::load(const QString& path, const QByteArray& so
             script->initialFlowsAfter = script->flowCount();
         }
         if (!error.isEmpty()) {
-            m_loadErrors[path] = loggable(error, MaxLogCharacters);
-            qCWarning(lcScripts).noquote() << path << m_loadErrors.value(path);
+            m_loadErrors[key] = loggable(error, MaxLogCharacters);
+            qCWarning(lcScripts).noquote() << path << m_loadErrors.value(key);
             return nullptr;
         }
     }
-    qCInfo(lcScripts).noquote() << "loaded" << script->id << "from" << path;
+    if (scope.key.isEmpty())
+        qCInfo(lcScripts).noquote() << "loaded" << script->id << "from" << path;
+    else
+        qCInfo(lcScripts).noquote() << "loaded" << script->id << "for the windows of config" << scope.key << "from"
+                                    << path;
     return script;
 }
 
 QVariantList ScriptHost::packageSuggestions() const
 {
     QVariantList out;
+    QSet<QString> seen; // a package with an instance for each profile suggests once
     for (const ScriptPtr& s : m_scripts) {
-        if (s->disabled)
+        if (s->disabled || seen.contains(s->id))
             continue;
+        seen.insert(s->id);
         for (auto it = s->suggests.cbegin(); it != s->suggests.cend(); ++it) {
             out.append(QVariantMap{{QStringLiteral("package"), s->id},
                                    {QStringLiteral("key"), it.key()},
@@ -2066,50 +2457,77 @@ QVariantList ScriptHost::diagnostics() const
 {
     QVariantList result;
     QSet<QString> active;
+    // The profiles whose windows an instance serves. An empty name stands
+    // for the windows without a profile.
+    const auto served = [this](const Script& script) {
+        QStringList names;
+        if (script.scope.isEmpty())
+            names << QString();
+        const auto add = [&](const QString& profile) {
+            const auto scopes = m_profileScopes.constFind(profile);
+            if (!script.package
+                || (scopes != m_profileScopes.cend() && scopes->contains(script.id)
+                    && scopes->value(script.id) == script.scope))
+                names << profile;
+        };
+        QStringList profiles = m_profiles.keys() + m_leftProfiles.keys();
+        profiles.sort();
+        for (const QString& profile : std::as_const(profiles))
+            add(profile);
+        return names;
+    };
     for (const auto& script : m_scripts) {
-        active.insert(script->path);
-        result << QVariantMap{{QStringLiteral("id"), script->id},
-                              {QStringLiteral("name"), script->name},
-                              {QStringLiteral("path"), script->path},
-                              {QStringLiteral("version"), script->packageInfo.value(QStringLiteral("version"))},
-                              {QStringLiteral("full_trust"), script->grant.fullTrust},
-                              {QStringLiteral("permissions"), script->grant.permissions},
-                              {QStringLiteral("status"),
-                               script->disabled                          ? QStringLiteral("disabled")
-                                   : m_loadErrors.contains(script->path) ? QStringLiteral("last-good")
-                                                                         : QStringLiteral("active")},
-                              // A newer edit that does not load says so first. A disabled
-                              // script also says why, and a later result does not hide it.
-                              {QStringLiteral("error"),
-                               m_loadErrors.contains(script->path) || !script->disabled
-                                   ? m_loadErrors.value(script->path)
-                                   : script->disabledReason},
-                              {QStringLiteral("disabled_reason"), script->disabledReason},
-                              {QStringLiteral("graph_strike"), graphStrike(script->id)},
-                              {QStringLiteral("calls"), script->calls},
-                              {QStringLiteral("handler_errors"), script->handlerErrors},
-                              {QStringLiteral("effect_errors"), script->effectErrors},
-                              {QStringLiteral("last_error"), script->lastError},
-                              {QStringLiteral("last_call_ms"), script->lastCallNs / 1e6},
-                              {QStringLiteral("max_call_ms"), script->maxCallNs / 1e6},
-                              {QStringLiteral("total_call_ms"), script->totalCallNs / 1e6},
-                              {QStringLiteral("cpu_ms"), cpuUsed(*script) / 1e6},
-                              {QStringLiteral("dropped_callbacks"), script->droppedCallbacks},
-                              {QStringLiteral("delayed_callbacks"), script->delayedCallbacks},
-                              {QStringLiteral("dropped_effects"), script->droppedEffects},
-                              {QStringLiteral("dropped_results"), script->droppedResults},
-                              {QStringLiteral("graph_frames"),
-                               QVariantMap{{QStringLiteral("rate_limited"), script->graphFramesLimited},
-                                           {QStringLiteral("bytes_limited"), script->graphFrameBytesLimited},
-                                           {QStringLiteral("dropped"), script->graphFramesDropped}}},
-                              {QStringLiteral("waiting"),
-                               script->engine->moduleField(script->module, QStringLiteral("__waiting")).toInt()}};
+        const QString key = scopedPath(script->path, script->scope);
+        active.insert(key);
+        result << QVariantMap{
+            {QStringLiteral("id"), script->id},
+            {QStringLiteral("name"), script->name},
+            {QStringLiteral("path"), script->path},
+            {QStringLiteral("scope"), script->scope},
+            {QStringLiteral("profiles"), served(*script)},
+            {QStringLiteral("version"), script->packageInfo.value(QStringLiteral("version"))},
+            {QStringLiteral("full_trust"), script->grant.fullTrust},
+            {QStringLiteral("permissions"), script->grant.permissions},
+            {QStringLiteral("status"),
+             script->disabled                 ? QStringLiteral("disabled")
+                 : m_loadErrors.contains(key) ? QStringLiteral("last-good")
+                                              : QStringLiteral("active")},
+            // A newer edit that does not load says so first. A disabled
+            // script also says why, and a later result does not hide it.
+            {QStringLiteral("error"),
+             m_loadErrors.contains(key) || !script->disabled ? m_loadErrors.value(key) : script->disabledReason},
+            {QStringLiteral("disabled_reason"), script->disabledReason},
+            {QStringLiteral("graph_strike"), graphStrike(script->id)},
+            {QStringLiteral("calls"), script->calls},
+            {QStringLiteral("handler_errors"), script->handlerErrors},
+            {QStringLiteral("effect_errors"), script->effectErrors},
+            {QStringLiteral("last_error"), script->lastError},
+            {QStringLiteral("last_call_ms"), script->lastCallNs / 1e6},
+            {QStringLiteral("max_call_ms"), script->maxCallNs / 1e6},
+            {QStringLiteral("total_call_ms"), script->totalCallNs / 1e6},
+            {QStringLiteral("cpu_ms"), cpuUsed(*script) / 1e6},
+            {QStringLiteral("dropped_callbacks"), script->droppedCallbacks},
+            {QStringLiteral("delayed_callbacks"), script->delayedCallbacks},
+            {QStringLiteral("dropped_effects"), script->droppedEffects},
+            {QStringLiteral("dropped_results"), script->droppedResults},
+            {QStringLiteral("graph_frames"),
+             QVariantMap{{QStringLiteral("rate_limited"), script->graphFramesLimited},
+                         {QStringLiteral("bytes_limited"), script->graphFrameBytesLimited},
+                         {QStringLiteral("dropped"), script->graphFramesDropped}}},
+            {QStringLiteral("waiting"),
+             script->engine->moduleField(script->module, QStringLiteral("__waiting")).toInt()}};
     }
-    for (auto it = m_loadErrors.begin(); it != m_loadErrors.end(); ++it)
-        if (!active.contains(it.key()))
-            result << QVariantMap{{QStringLiteral("path"), it.key()},
-                                  {QStringLiteral("status"), QStringLiteral("failed")},
-                                  {QStringLiteral("error"), it.value()}};
+    for (auto it = m_loadErrors.begin(); it != m_loadErrors.end(); ++it) {
+        if (active.contains(it.key()))
+            continue;
+        // The instance of a profile: path#scope.
+        const qsizetype mark = it.key().lastIndexOf(QLatin1Char('#'));
+        const bool scoped = mark > 0 && it.key().left(mark).endsWith(QLatin1String("/package.json"));
+        result << QVariantMap{{QStringLiteral("path"), scoped ? it.key().left(mark) : it.key()},
+                              {QStringLiteral("scope"), scoped ? it.key().mid(mark + 1) : QString()},
+                              {QStringLiteral("status"), QStringLiteral("failed")},
+                              {QStringLiteral("error"), it.value()}};
+    }
     // A package of the library: the folder of its manifest is in a library directory.
     const auto fromLibrary = [this](const QString& path) {
         const QString parent = QDir::cleanPath(QFileInfo(path).absoluteDir().absolutePath() + QStringLiteral("/.."));
@@ -2194,6 +2612,43 @@ QVariantList ScriptHost::diagnostics() const
                 {QStringLiteral("error"),
                  QStringLiteral("Scripts.config has options for %1, but no loaded script has that ID").arg(it.key())}};
     }
+    // The same for the Scripts.config of the profiles in use, for the IDs
+    // that the config file does not name: those have their row above. A
+    // single-file script runs with the config of the config file: other
+    // options of a profile do nothing.
+    QStringList names = m_profiles.keys();
+    names.sort();
+    for (const QString& name : std::as_const(names)) {
+        const QVariantMap configs = m_profiles.value(name).configs;
+        for (auto it = configs.cbegin(); m_enabled && it != configs.cend(); ++it) {
+            const bool loaded = std::any_of(m_scripts.cbegin(), m_scripts.cend(), [&](const ScriptPtr& s) {
+                return s->id == it.key();
+            });
+            const bool single = loaded && std::none_of(m_scripts.cbegin(), m_scripts.cend(), [&](const ScriptPtr& s) {
+                                    return s->id == it.key() && s->package;
+                                });
+            if (single && it.value() != m_scriptConfigs.value(it.key())) {
+                result << QVariantMap{
+                    {QStringLiteral("id"), it.key()},
+                    {QStringLiteral("status"), QStringLiteral("unused-config")},
+                    {QStringLiteral("profiles"), QStringList{name}},
+                    {QStringLiteral("error"),
+                     QStringLiteral("Scripts.config of profile %1 has options for %2, which is a single file and runs "
+                                    "with the options of the configuration file")
+                         .arg(name, it.key())}};
+                continue;
+            }
+            if (m_scriptConfigs.contains(it.key()) || loaded)
+                continue;
+            result << QVariantMap{
+                {QStringLiteral("id"), it.key()},
+                {QStringLiteral("status"), QStringLiteral("unused-config")},
+                {QStringLiteral("profiles"), QStringList{name}},
+                {QStringLiteral("error"),
+                 QStringLiteral("Scripts.config of profile %1 has options for %2, but no loaded script has that ID")
+                     .arg(name, it.key())}};
+        }
+    }
     return result;
 }
 
@@ -2210,11 +2665,71 @@ bool ScriptHost::isDisabled(const QString& id) const
 QList<ScriptCommand> ScriptHost::commands() const
 {
     QList<ScriptCommand> out;
+    QSet<QString> listed; // the IDs of the scripts whose commands are in the list
     for (const ScriptPtr& s : m_scripts) {
-        if (!s->disabled && !s->retiring)
+        // The instance of the config file comes first: the others of its
+        // package add commands that set_commands gave them alone.
+        if (s->disabled || s->retiring)
+            continue;
+        if (!listed.contains(s->id)) {
+            out.append(s->commands);
+            listed.insert(s->id);
+            continue;
+        }
+        for (const ScriptCommand& command : s->commands)
+            if (std::none_of(out.cbegin(), out.cend(), [&](const ScriptCommand& c) {
+                    return c.script == command.script && c.name == command.name;
+                }))
+                out.append(command);
+    }
+    return out;
+}
+
+QList<ScriptCommand> ScriptHost::commandsFor(quint32 window) const
+{
+    QList<ScriptCommand> out;
+    for (const ScriptPtr& s : m_scripts) {
+        if (!s->disabled && !s->retiring && sees(*s, window))
             out.append(s->commands);
     }
     return out;
+}
+
+ScriptHost::ScriptPtr ScriptHost::instanceFor(const std::vector<ScriptPtr>& scripts, const QString& id, quint32 pane,
+                                              bool* outside) const
+{
+    // A disabled script is retired for good, but stays in the list until its
+    // file changes: it is found, so that the refusal can say why.
+    std::vector<ScriptPtr> found;
+    for (const ScriptPtr& s : scripts)
+        if (s->id == id && (!s->retiring || s->disabled))
+            found.push_back(s);
+    if (outside)
+        *outside = false;
+    if (found.empty())
+        return nullptr;
+    if (pane) {
+        const quint32 window = paneWindow(pane);
+        for (const ScriptPtr& s : found)
+            if (sees(*s, window))
+                return s;
+        // A pane that has closed has no window: the instance of the config file runs.
+        if (window) {
+            if (outside)
+                *outside = true;
+            return nullptr;
+        }
+    }
+    // Without a window: the instance of the config file, else an instance
+    // of a profile that runs. A disabled one only so that the refusal says
+    // why.
+    for (const ScriptPtr& s : found)
+        if (s->scope.isEmpty() && !s->disabled)
+            return s;
+    for (const ScriptPtr& s : found)
+        if (!s->disabled)
+            return s;
+    return found.front();
 }
 
 quint64 ScriptHost::startCommand(const CommandRequest& request, CommandSink sink, QString* error, bool* unknown)
@@ -2228,12 +2743,19 @@ quint64 ScriptHost::startCommand(const CommandRequest& request, CommandSink sink
     };
     // Copied: a reload during the call must not free the script under it.
     const std::vector<ScriptPtr> scripts = m_scripts;
-    // A disabled script is retired for good, but stays in the list until its
-    // file changes: it is found, so that the refusal can say why.
-    const auto found = std::find_if(scripts.begin(), scripts.end(), [&](const ScriptPtr& s) {
-        return s->id == request.script && (!s->retiring || s->disabled);
-    });
-    const ScriptPtr script = found == scripts.end() ? nullptr : *found;
+    // The instance that serves the window of the pane.
+    bool outside = false;
+    const ScriptPtr script = instanceFor(scripts, request.script, request.pane, &outside);
+    if (outside) {
+        const quint32 window = paneWindow(request.pane);
+        return refuse(
+            windowScope(request.script, window)
+                ? QStringLiteral("The instance of %1 for the window of pane %2 did not load. See afterglow ctl "
+                                 "scripts")
+                      .arg(request.script)
+                      .arg(request.pane)
+                : QStringLiteral("%1 is off in the window of pane %2").arg(request.script).arg(request.pane));
+    }
     const auto command = script ? std::find_if(script->commands.cbegin(), script->commands.cend(),
                                                [&](const ScriptCommand& c) {
                                                    return c.name == request.command;
@@ -2304,7 +2826,7 @@ quint64 ScriptHost::startCommand(const CommandRequest& request, CommandSink sink
               // It ended while it waited: a cancel, its time limit, a client that left.
               if (!script || script->disabled || script->retiring || !script->runs.count(handle))
                   return;
-              ev.insert(QStringLiteral("terminal"), state());
+              ev.insert(QStringLiteral("terminal"), state(script.get()));
               QVariantMap record;
               if (pane) {
                   record = eventPane(pane);
@@ -2416,7 +2938,7 @@ void ScriptHost::finishRun(const ScriptPtr& script, quint64 handle, int status, 
                                    return;
                                }
                                // The result events of the effects that it waited for, as a result has them.
-                               QVariantMap context{{QStringLiteral("terminal"), state()}};
+                               QVariantMap context{{QStringLiteral("terminal"), state(script.get())}};
                                if (pane)
                                    context.insert(QStringLiteral("pane"), eventPane(pane));
                                call(script, QStringLiteral("__cancel_run"), {QString::number(handle), reason, context},
@@ -2518,8 +3040,35 @@ void ScriptHost::dispatchTo(const QString& owner, const QString& handler, quint3
     }
 }
 
+void ScriptHost::followPane(const QString& handler, quint32 pane)
+{
+    if (!pane)
+        return;
+    if (handler == QLatin1String("on_pane_closed")) {
+        m_paneWindows.remove(pane);
+        return;
+    }
+    const quint32 window = paneWindow(pane);
+    if (!window)
+        return;
+    const quint32 from = std::exchange(m_paneWindows[pane], window);
+    if (!from || from == window || !m_callbacks.cleanupPane || !profilesInUse())
+        return;
+    // The owners first: the cleanup must not run over a list that changes.
+    QStringList owners;
+    for (const ScriptPtr& script : m_scripts)
+        if (!script->seesAll && sees(*script, from) && !sees(*script, window))
+            owners << script->owner;
+    for (const QString& owner : std::as_const(owners))
+        m_callbacks.cleanupPane(owner, pane);
+}
+
 void ScriptHost::dispatch(const QString& handler, quint32 pane, QVariantMap event)
 {
+    // A pane changes window only by a move.
+    if (handler == QLatin1String("on_pane_created") || handler == QLatin1String("on_pane_moved")
+        || handler == QLatin1String("on_pane_closed"))
+        followPane(handler, pane);
     // Copied: a reload during a call must not free the script under it. The
     // snapshot is built only when some script handles the event and has room
     // in its callback budget, because terminal output can raise events
@@ -2528,17 +3077,32 @@ void ScriptHost::dispatch(const QString& handler, quint32 pane, QVariantMap even
     // An event that no later call tells again is not dropped: past the CPU
     // budget it waits in defer, as on_dock_layout does.
     const bool waits = waitingEvent(handler);
+    const bool closedPane = event.contains(QStringLiteral("pane")); // a record the sender keeps
+    // The window of the event: of its pane, or the one it names (an
+    // overview). An instance hears only the events of its windows. Looked
+    // up once, for the first instance that does not see every window.
+    std::optional<quint32> window;
+    const auto inView = [&](const Script& s) {
+        if (s.seesAll || (!pane && !event.contains(QStringLiteral("window"))))
+            return true;
+        if (!window)
+            window = !pane   ? event.value(QStringLiteral("window")).toUInt()
+                : closedPane ? event.value(QStringLiteral("pane")).toMap().value(QStringLiteral("window")).toUInt()
+                             : paneWindow(pane);
+        // A pane that closed before its event came has no window: only an
+        // instance that sees every window hears it.
+        return *window && sees(s, *window);
+    };
     std::vector<ScriptPtr> targets;
     for (const ScriptPtr& s : m_scripts) {
-        if (!s->disabled && !s->retiring && s->handles(handler) && (waits || admitCallback(*s)))
+        if (!s->disabled && !s->retiring && s->handles(handler) && inView(*s) && (waits || admitCallback(*s)))
             targets.push_back(s);
     }
     if (targets.empty()) {
         return;
     }
-    const bool closedPane = event.contains(QStringLiteral("pane")); // a record the sender keeps
     const bool configChanged = handler == QLatin1String("on_config_changed");
-    event.insert(QStringLiteral("terminal"), state());
+    const QVariantMap snapshot = state();
     if (pane && !closedPane) {
         event.insert(QStringLiteral("pane"), eventPane(pane));
     }
@@ -2547,9 +3111,10 @@ void ScriptHost::dispatch(const QString& handler, quint32 pane, QVariantMap even
         if (s->disabled || s->retiring)
             continue;
         QVariantMap scriptEvent = event;
+        scriptEvent.insert(QStringLiteral("terminal"), view(snapshot, *s));
         if (configChanged) {
             scriptEvent.insert(QStringLiteral("config"), effectiveConfig(*s));
-            scriptEvent.insert(QStringLiteral("keybinds"), keybindsEvent(s->id));
+            scriptEvent.insert(QStringLiteral("keybinds"), keybindsEvent(*s));
         }
         // Behind what waits for the script's CPU time, in order. An event
         // that waited gets the state of when its handler starts.
@@ -2561,12 +3126,12 @@ void ScriptHost::dispatch(const QString& handler, quint32 pane, QVariantMap even
                       || std::find(m_scripts.begin(), m_scripts.end(), s) == m_scripts.end())
                       return;
                   if (waited) {
-                      event.insert(QStringLiteral("terminal"), state());
+                      event.insert(QStringLiteral("terminal"), state(s.get()));
                       if (pane && !closedPane)
                           event.insert(QStringLiteral("pane"), eventPane(pane));
                       if (configChanged) {
                           event.insert(QStringLiteral("config"), effectiveConfig(*s));
-                          event.insert(QStringLiteral("keybinds"), keybindsEvent(s->id));
+                          event.insert(QStringLiteral("keybinds"), keybindsEvent(*s));
                       }
                   }
                   call(s, handler, {event}, EventTimeoutMs, pane);
@@ -2707,7 +3272,7 @@ bool ScriptHost::paneExists(quint32 pane) const
     return m_callbacks.paneInfo && !m_callbacks.paneInfo(pane).isEmpty();
 }
 
-QVariantMap ScriptHost::state() const
+QVariantMap ScriptHost::state(const Script* viewer) const
 {
     QVariantMap snapshot = m_callbacks.state ? m_callbacks.state() : QVariantMap{};
     snapshot.insert(QStringLiteral("version"), SnapshotVersion);
@@ -2721,6 +3286,35 @@ QVariantMap ScriptHost::state() const
             snapshot.insert(QLatin1String(key), 0);
         }
     }
+    return viewer ? view(std::move(snapshot), *viewer) : snapshot;
+}
+
+QVariantMap ScriptHost::view(QVariantMap snapshot, const Script& viewer) const
+{
+    if (viewer.seesAll)
+        return snapshot;
+    // As if its windows were the whole terminal. Each window is looked up
+    // once: the tabs and panes follow their windows.
+    QSet<quint32> seen;
+    QVariantList windows;
+    for (const QVariant& item : snapshot.value(QStringLiteral("windows")).toList()) {
+        const quint32 id = item.toMap().value(QStringLiteral("id")).toUInt();
+        if (sees(viewer, id)) {
+            seen.insert(id);
+            windows << item;
+        }
+    }
+    snapshot.insert(QStringLiteral("windows"), windows);
+    for (const char* list : {"tabs", "panes"}) {
+        QVariantList kept;
+        for (const QVariant& item : snapshot.value(QLatin1String(list)).toList())
+            if (seen.contains(item.toMap().value(QStringLiteral("window")).toUInt()))
+                kept << item;
+        snapshot.insert(QLatin1String(list), kept);
+    }
+    if (!seen.contains(snapshot.value(QStringLiteral("active_window")).toUInt()))
+        for (const char* key : {"active_window", "active_tab", "active_pane"})
+            snapshot.insert(QLatin1String(key), 0);
     return snapshot;
 }
 
@@ -2729,17 +3323,19 @@ QVariantMap ScriptHost::effectiveConfig(const Script& script) const
     // A shallow merge: an option replaces the package's option of its name
     // whole, also when both are objects.
     QVariantMap merged = script.baseConfig;
-    const QVariantMap overrides = m_scriptConfigs.value(script.id).toMap();
+    const QVariantMap overrides =
+        script.scope.isEmpty() ? m_scriptConfigs.value(script.id).toMap() : script.scopeConfig;
     for (auto it = overrides.cbegin(); it != overrides.cend(); ++it)
         merged.insert(it.key(), it.value());
     return merged;
 }
 
-QVariantMap ScriptHost::keybindsEvent(const QString& scriptId) const
+QVariantMap ScriptHost::keybindsEvent(const Script& script) const
 {
-    const QString prefix = scriptId + QLatin1Char('.');
+    const KeybindSnapshot& keybinds = script.scope.isEmpty() ? m_keybinds : script.scopeKeybinds;
+    const QString prefix = script.id + QLatin1Char('.');
     QVariantMap commands;
-    for (auto it = m_keybinds.scripts.cbegin(); it != m_keybinds.scripts.cend(); ++it) {
+    for (auto it = keybinds.scripts.cbegin(); it != keybinds.scripts.cend(); ++it) {
         if (!it.key().startsWith(prefix))
             continue;
         const QString cmd = it.key().mid(prefix.size());
@@ -2751,7 +3347,7 @@ QVariantMap ScriptHost::keybindsEvent(const QString& scriptId) const
             list.append(binding);
         commands.insert(cmd, list);
     }
-    return QVariantMap{{QStringLiteral("leader"), m_keybinds.leader}, {QStringLiteral("commands"), commands}};
+    return QVariantMap{{QStringLiteral("leader"), keybinds.leader}, {QStringLiteral("commands"), commands}};
 }
 
 void ScriptHost::retire(const ScriptPtr& script)
@@ -2770,8 +3366,8 @@ void ScriptHost::retire(const ScriptPtr& script)
     // runs. What it saves applies now: its state, and its logs.
     if (!script->disabled && script->engine->hasFunction(script->module, QStringLiteral("on_unload"))) {
         script->unloading = true;
-        call(script, QStringLiteral("on_unload"), {QVariantMap{{QStringLiteral("terminal"), state()}}}, EventTimeoutMs,
-             0);
+        call(script, QStringLiteral("on_unload"), {QVariantMap{{QStringLiteral("terminal"), state(script.get())}}},
+             EventTimeoutMs, 0);
         script->unloading = false;
     }
     m_tasks->clear(script->owner);
@@ -2842,7 +3438,7 @@ void ScriptHost::emitOwned(const ScriptPtr& script, const QString& handler, QVar
                   if (!m_tasks->claim(taskKey))
                       return;
               }
-              event.insert(QStringLiteral("terminal"), state());
+              event.insert(QStringLiteral("terminal"), state(script.get()));
               if (pane)
                   event.insert(QStringLiteral("pane"), eventPane(pane));
               call(script, handler, {event}, EventTimeoutMs, pane);
@@ -3005,6 +3601,11 @@ void ScriptHost::applyResult(const ScriptPtr& script, const QVariant& value, qui
 
 void ScriptHost::applyEffect(const ScriptPtr& script, const QVariantMap& raw, quint32 eventPane)
 {
+    // A window that an effect opens does not scan inside the effect.
+    ++m_applyDepth;
+    const auto applied = qScopeGuard([this] {
+        --m_applyDepth;
+    });
     const QString kind = str(raw, "kind");
     const EffectKind* info = nullptr;
     for (const EffectKind& k : Kinds) {
@@ -3110,9 +3711,14 @@ void ScriptHost::applyEffect(const ScriptPtr& script, const QVariantMap& raw, qu
                     error = QStringLiteral("Unknown launch option %1").arg(it.key());
             }
             // Without a profile, a new window from an event of a pane takes
-            // the profile of the pane's window.
-            if (kind == QLatin1String("new_window") && !options.contains(QStringLiteral("profile")) && eventPane)
-                options.insert(QStringLiteral("from"), eventPane);
+            // the profile of the pane's window. Without a pane, an instance
+            // that does not see every window opens one that it serves.
+            if (kind == QLatin1String("new_window") && !options.contains(QStringLiteral("profile"))) {
+                if (eventPane)
+                    options.insert(QStringLiteral("from"), eventPane);
+                else if (!script->seesAll)
+                    options.insert(QStringLiteral("profile"), servedProfile(*script));
+            }
         }
         if (launch || kind == QLatin1String("exec")) {
             QVariantMap env;
@@ -3686,13 +4292,21 @@ void ScriptHost::applyEffect(const ScriptPtr& script, const QVariantMap& raw, qu
         } else if (paneMustExist && !paneExists(effect.value(QStringLiteral("pane")).toUInt())) {
             result.code = QStringLiteral("no_pane");
             error = QStringLiteral("no pane %1").arg(effect.value(QStringLiteral("pane")).toUInt());
+        } else if (const quint32 outside = paneMustExist ? outsidePane(*script, effect) : 0; outside) {
+            // An instance acts on its windows only, as if they were the whole terminal.
+            result.code = QStringLiteral("out_of_scope");
+            error = QStringLiteral(
+                        "pane %1 is in a window that this instance of %2 does not serve. The profile of "
+                        "the window, or the configuration file for a window without a profile, gives the "
+                        "package other settings or turns it off")
+                        .arg(QString::number(outside), script->id);
         } else if (!budgetFree(kind) && !withinBudget(*script, kind, structural)) {
             ++script->droppedEffects;
             result.code = QStringLiteral("rate_limited");
             error = QStringLiteral("Too many effects. %1 dropped").arg(kind);
         } else if (kind == QLatin1String("state_read") || kind == QLatin1String("state_write")) {
             ScriptState::Snapshot saved;
-            ScriptState store(m_stateDirectory);
+            ScriptState store(script->stateDirectory);
             result.code = QStringLiteral("state_error");
             error = kind == QLatin1String("state_read")
                 ? store.read(script->id, saved)
@@ -3736,7 +4350,7 @@ void ScriptHost::applyEffect(const ScriptPtr& script, const QVariantMap& raw, qu
                     commands.append(c);
             }
             commands.append(runtimeCommands);
-            const QList<ScriptCommand> before = this->commands();
+            const CommandsSnapshot before = commandsSnapshot();
             script->commands = commands;
             announceCommands(before);
         } else if (kind == QLatin1String("output") || kind == QLatin1String("output_error")
@@ -3979,7 +4593,7 @@ void ScriptHost::queueResult(const ScriptPtr& script, const QString& request, co
                     return;
                 if (run && !script->runs.count(run) && !endedRun(*script, run))
                     run = 0;
-                event.insert(QStringLiteral("terminal"), state());
+                event.insert(QStringLiteral("terminal"), state(script.get()));
                 if (eventPane) {
                     event.insert(QStringLiteral("pane"), this->eventPane(eventPane));
                 }

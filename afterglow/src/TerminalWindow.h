@@ -362,6 +362,9 @@ public:
     /// The cells that fit in the window: a top or bottom dock is as wide.
     QSize gridSize() const;
     void clearScriptOwner(const QString& owner);
+    /// Removes what script @p owner shows on @p pane: its status, its
+    /// overrides, its docks and its overlay.
+    void clearScriptPane(const QString& owner, Pane* pane);
     /// Releases the shader packs that command run @p run of @p owner pushed.
     void endScriptRun(const QString& owner, quint64 run);
     /// Cancels the owner's dialog, and the owner's overlays that a run waits
@@ -1153,8 +1156,9 @@ private:
     void leaveDockHover();
     /// The docks of @p pane (of every pane and the window when null) go or
     /// stop showing here: their drag ends with "cancel", and their hovered
-    /// item hears that the pointer left it.
-    void dropDockPointer(const Pane* pane);
+    /// item hears that the pointer left it. Only the docks of @p owner
+    /// when it is not empty.
+    void dropDockPointer(const Pane* pane, const QString& owner = {});
     /// Wheel travel over m_wheelDock that is not yet a whole step.
     QPoint m_dockWheel;
     DockHover m_wheelDock;
@@ -1202,7 +1206,9 @@ private:
     /// Framebuffer pixels to global logical ones.
     QRect globalRect(const QRect& pixels) const;
     /// Removes @p owner's docks.
-    void eraseDocks(const QString& owner);
+    /// Erases the docks of @p owner: of the window and of every pane, or
+    /// only those of @p only.
+    void eraseDocks(const QString& owner, const Pane* only = nullptr);
     /// A dock came, went or moved: the next frame lays out the panes and
     /// the chrome again (finishDockMoves), once for every change before it.
     bool m_docksMoved = false;

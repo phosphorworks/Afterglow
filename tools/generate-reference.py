@@ -40,8 +40,8 @@ lines = ['<!-- SPDX-FileCopyrightText: 2026 Phosphor Works Team -->', '<!-- SPDX
          'A color in `Colors` and in `Mux.agentColor` has one of the forms of [color values](APPEARANCE.md#color-values), such as `#1e1e2e`, `red` or `oklch(0.7 0.1 200)`.', '',
          '## Scope', '',
          'The Scope column tells where a key applies. A `window` key has a value for each window, and a [profile](PROFILES.md) can set it. An `app` key has one value for all windows of an Afterglow process, and only the configuration file and `-o` set it. A profile that sets an `app` key gets an entry in the problem list, and Afterglow ignores the key.', '',
-         'A profile cannot set `Scripts.config` or `Scripts.packages`. A profile that sets one of them gets an entry in the problem list.', '',
-         'A map or a list in a profile replaces the value of the configuration file. It does not merge with it. A profile that sets `Terminal.env`, `Shaders.params` or `Keybinds.bindings` must repeat the entries of the configuration file that it keeps.', '']
+         'A map or a list in a profile replaces the value of the configuration file. It does not merge with it. A profile that sets `Terminal.env`, `Shaders.params`, `Keybinds.bindings`, `Scripts.config` or `Scripts.packages` must repeat the entries of the configuration file that it keeps.', '',
+         'A profile reads only `enabled` from each entry of `Scripts.packages`. Only the configuration file approves the permissions of a package. A `permissions` field in a profile gets an entry in the problem list.', '']
 for group, keys in reference['groups'].items():
     lines += ['## ' + group, '', '| Key | Default | Range or choices | Scope | Meaning |', '| --- | --- | --- | --- | --- |']
     for name, entry in keys.items():

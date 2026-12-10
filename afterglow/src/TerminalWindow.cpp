@@ -5097,7 +5097,8 @@ QStringList TerminalWindow::scriptCommandShortcuts(const QString& command) const
 
 QList<ScriptCommand> TerminalWindow::listedScriptCommands() const
 {
-    QList<ScriptCommand> listed = m_scripts.commands();
+    // The commands of the instances of packages that serve this window.
+    QList<ScriptCommand> listed = m_scripts.commandsFor(id());
     listed.removeIf([](const ScriptCommand& c) {
         return c.palette.isEmpty();
     });
@@ -5106,7 +5107,7 @@ QList<ScriptCommand> TerminalWindow::listedScriptCommands() const
 
 std::optional<ScriptCommand> TerminalWindow::scriptCommand(const QString& token) const
 {
-    const QList<ScriptCommand> commands = m_scripts.commands();
+    const QList<ScriptCommand> commands = m_scripts.commandsFor(id());
     const auto found = std::find_if(commands.cbegin(), commands.cend(), [&](const ScriptCommand& c) {
         return c.token() == token;
     });

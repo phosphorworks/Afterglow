@@ -7,7 +7,12 @@
 #include "../scripting/ScriptHost.h"
 
 #include <QKeySequence>
+#include <QMap>
 #include <QObject>
+#include <QSet>
+
+#include <memory>
+#include <utility>
 
 namespace Afterglow {
 
@@ -38,6 +43,83 @@ inline ScriptHost::KeybindSnapshot keybindSnapshot(const Settings& settings)
         }
     }
     return snapshot;
+}
+
+/// What the windows of a profile with @p settings give packages.
+inline ScriptHost::ProfileScripts profileScripts(const Settings& settings)
+{
+    return {settings.scriptConfigs, settings.scriptPackages, keybindSnapshot(settings)};
+}
+
+/// The diagnostics rows of the packages that the file of a profile with no
+/// open window turns on, when no instance of the config file runs them
+/// (status no-window): they load for the windows of the profile when one
+/// opens. An ID that no script or package has is unused-package. @p rows
+/// are the rows of the script host, @p used the profiles of the open
+/// windows, @p states the profilePackageStates() of each profile. An
+/// instance that still serves a profile whose last window closed runs
+/// until its delay ends: no row for it.
+inline QVariantList noWindowRows(const QVariantList& rows, const QSet<QString>& used,
+                                 const QMap<QString, QHash<QString, bool>>& states)
+{
+    QSet<std::pair<QString, QString>> served;
+    QSet<QString> known;
+    QSet<QString> running;
+    QSet<QString> single; // a profile never turns a single-file script on
+    for (const QVariant& row : rows) {
+        const QVariantMap fields = row.toMap();
+        const QString id = fields.value(QStringLiteral("id")).toString();
+        const QString path = fields.value(QStringLiteral("path")).toString();
+        if (!path.isEmpty() && !path.endsWith(QLatin1String("/package.json")))
+            single.insert(id);
+        const QString status = fields.value(QStringLiteral("status")).toString();
+        for (const QString& name : fields.value(QStringLiteral("profiles")).toStringList())
+            served.insert({id, name});
+        if (status != QLatin1String("unused-package") && status != QLatin1String("unused-config"))
+            known.insert(id);
+        if (fields.contains(QStringLiteral("scope")) && fields.value(QStringLiteral("scope")).toString().isEmpty())
+            running.insert(id);
+    }
+    QVariantList out;
+    for (auto profile = states.cbegin(); profile != states.cend(); ++profile) {
+        const QString& name = profile.key();
+        if (used.contains(name))
+            continue;
+        QStringList ids = profile->keys();
+        ids.sort();
+        for (const QString& id : std::as_const(ids)) {
+            // The instance of the config file runs: it serves the windows of
+            // the profile when the profile gives the package the same
+            // settings, and else ctl scripts shows it already.
+            if (!profile->value(id) || served.contains({id, name}) || running.contains(id) || single.contains(id))
+                continue;
+            out << (known.contains(id)
+                        ? QVariantMap{{QStringLiteral("id"), id},
+                                      {QStringLiteral("status"), QStringLiteral("no-window")},
+                                      {QStringLiteral("profiles"), QStringList{name}},
+                                      {QStringLiteral("error"),
+                                       QStringLiteral("Profile %1 turns it on. It loads for the windows of the "
+                                                      "profile when one opens")
+                                           .arg(name)}}
+                        : QVariantMap{{QStringLiteral("id"), id},
+                                      {QStringLiteral("status"), QStringLiteral("unused-package")},
+                                      {QStringLiteral("profiles"), QStringList{name}},
+                                      {QStringLiteral("error"),
+                                       QStringLiteral("Profile %1 turns on %2, but no script or package has that ID")
+                                           .arg(name, id)}});
+        }
+    }
+    return out;
+}
+
+/// noWindowRows() for the profiles beside the config file of @p base.
+inline QVariantList noWindowRows(const QVariantList& rows, const QSet<QString>& used, const SettingsStore& base)
+{
+    QMap<QString, QHash<QString, bool>> states;
+    for (const QString& name : base.profileNames())
+        if (!used.contains(name))
+            states.insert(name, base.profilePackageStates(name));
+    return noWindowRows(rows, used, states);
 }
 
 /// Applies Scripts.enabled, Scripts.config, Scripts.allowAgentSessions, the

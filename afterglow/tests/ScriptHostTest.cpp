@@ -113,6 +113,9 @@ protected:
         c.cleanup = [this](const QString& owner) {
             cleaned << owner;
         };
+        c.cleanupPane = [this](const QString& owner, quint32 pane) {
+            cleanedPanes.append({owner, pane});
+        };
         c.closeRunWaits = [this](const QString& owner, const QString& prefix) {
             closedDialogs << prefix;
             // The window answers the dialog that it closes, as TerminalWindow
@@ -375,6 +378,7 @@ protected:
     std::map<std::uint64_t, std::vector<ScriptHost::GraphWriteBatch>> waitingWrites;
     std::vector<std::pair<std::uint64_t, std::uint64_t>> droppedWrites;
     QStringList cleaned;
+    QList<std::pair<QString, quint32>> cleanedPanes;
     QStringList failedOwners;
     std::function<void(ScriptHost::EffectResult)> pendingReply;
     QString pendingOwner; ///< of the prompt that pendingReply answers
@@ -13539,6 +13543,447 @@ TEST_F(ScriptHostTest, AgentFleetSpawnIncludesAgyCustomPresetsAndParallelFanout)
     const auto d = firstDiagnostic();
     EXPECT_EQ(d[QStringLiteral("handler_errors")].toULongLong(), 0u);
     EXPECT_EQ(d[QStringLiteral("effect_errors")].toULongLong(), 0u);
+}
+
+// A package runs one instance for each config that the windows give it. The
+// windows of a profile with the config of the config file share its
+// instance. Each instance sees only its windows: its snapshot, its events,
+// its commands and its effects. A profile alone turns on a package of the
+// library, with the permissions that the config file approved. The instance
+// of a profile stays a moment after its last window closed, and keeps its
+// state in a directory of its own.
+TEST_F(ScriptHostTest, APackageRunsAnInstanceForEachConfigThatTheWindowsGiveIt)
+{
+    QTemporaryDir library;
+    ASSERT_TRUE(library.isValid());
+    host->setLibraryPaths({library.path()});
+    const QByteArray source = R"(
+local script = {}
+local function seen(t)
+    local ids = {}
+    for _, w in t.windows do table.insert(ids, tostring(w.id)) end
+    local panes = {}
+    for _, p in t.panes do table.insert(panes, tostring(p.id)) end
+    table.sort(ids)
+    table.sort(panes)
+    return table.concat(ids, ",") .. "/" .. table.concat(panes, ",")
+end
+-- ev.config comes with on_load and on_config_changed.
+local label = "?"
+function script.on_load(ev)
+    label = ev.config.label
+    return {afterglow.log("load " .. ev.config.label .. " " .. seen(ev.terminal)),
+            afterglow.state_write({label = ev.config.label}, ev.storage.revision)}
+end
+function script.on_title(ev)
+    return {afterglow.log("title " .. label .. " " .. ev.pane.id .. " " .. seen(ev.terminal)),
+            afterglow.request("out", afterglow.send_text(7, "x")), afterglow.send_text(9, "y")}
+end
+function script.on_result(ev)
+    if ev.request_id == "out" then
+        return afterglow.log("code " .. (ev.error and ev.error.code or "none"))
+    end
+    return nil
+end
+function script.run_command(command, ev)
+    return afterglow.log("run " .. ev.pane.id)
+end
+return script
+)";
+    const auto package = [&](const QTemporaryDir& root, const QString& id, const QString& extra) {
+        ASSERT_TRUE(QDir(root.path()).mkpath(id));
+        WRITE(root, id + QStringLiteral("/package.json"),
+              QStringLiteral(R"({"id": "%1", "version": "1.0.0", "api_version": 1, "entry": "main",
+                  "modules": {"main": "init.luau"}, "config": {"label": "package"},
+                  "commands": {"who": {"summary": "s", "palette": "Who"}}%2})")
+                  .arg(id, extra)
+                  .toUtf8());
+        WRITE(root, id + QStringLiteral("/init.luau"), source);
+    };
+    ASSERT_NO_FATAL_FAILURE(package(user, QStringLiteral("scoped"), {}));
+    ASSERT_NO_FATAL_FAILURE(
+        package(library, QStringLiteral("libpkg"), QStringLiteral(R"(, "permissions": {"mux": "m"})")));
+    // Panes 7 and 8 are in window 1, 9 in window 2, 11 in window 3 and 12 in window 4.
+    for (const auto& [pane, window] : {std::pair{11u, 3}, std::pair{12u, 4}})
+        paneState.insert(pane,
+                         {{QStringLiteral("id"), pane},
+                          {QStringLiteral("window"), window},
+                          {QStringLiteral("tab_id"), window * 10},
+                          {QStringLiteral("title"), QStringLiteral("fish")}});
+    for (int id : {1, 2, 3, 4})
+        windows << QVariantMap{{QStringLiteral("id"), id}};
+
+    const auto label = [](const char* text) {
+        return QVariantMap{{QStringLiteral("label"), QString::fromLatin1(text)}};
+    };
+    host->setScriptConfigs({{QStringLiteral("scoped"), label("base")}});
+    // work gives both packages another config. same gives scoped the config
+    // of the config file. off turns scoped off. libpkg is on only for work.
+    ScriptHost::ProfileScripts work{
+        {{QStringLiteral("scoped"), label("work")}, {QStringLiteral("libpkg"), label("work")}},
+        {{QStringLiteral("libpkg"), true}},
+        {}};
+    ScriptHost::ProfileScripts same{{{QStringLiteral("scoped"), label("base")}}, {}, {}};
+    ScriptHost::ProfileScripts off{{}, {{QStringLiteral("scoped"), false}}, {}};
+    host->setWindowProfiles(
+        {{2, QStringLiteral("work")}, {3, QStringLiteral("same")}, {4, QStringLiteral("off")}},
+        {{QStringLiteral("work"), work}, {QStringLiteral("same"), same}, {QStringLiteral("off"), off}});
+    host->setEnabled(true);
+    pump();
+
+    const auto logs = [&](const QString& prefix) {
+        QStringList out;
+        for (const auto& [effect, error] : std::as_const(rec.results))
+            if (effect.value(QStringLiteral("kind")) == QLatin1String("log")
+                && effect.value(QStringLiteral("message")).toString().startsWith(prefix))
+                out << effect.value(QStringLiteral("message")).toString();
+        out.sort();
+        return out;
+    };
+    // libpkg waits for the approval of its permission in the config file.
+    EXPECT_TRUE(host->scopes(QStringLiteral("libpkg")).isEmpty());
+    // Sorted: the empty scope of the config file first.
+    QStringList scopes = host->scopes(QStringLiteral("scoped"));
+    scopes.sort();
+    ASSERT_EQ(scopes.size(), 2) << scopes.join(QLatin1Char(' ')).toStdString();
+    EXPECT_TRUE(scopes[0].isEmpty());
+    EXPECT_FALSE(scopes[1].isEmpty());
+    // The config file's instance sees windows 1 and 3, work's window 2.
+    EXPECT_EQ(logs(QStringLiteral("load")),
+              (QStringList{QStringLiteral("load base 1,3/11,7,8"), QStringLiteral("load work 2/9")}));
+    int rows = 0;
+    for (const QVariant& row : host->diagnostics()) {
+        const QVariantMap map = row.toMap();
+        if (map.value(QStringLiteral("id")) != QLatin1String("scoped"))
+            continue;
+        ++rows;
+        EXPECT_EQ(map.value(QStringLiteral("profiles")).toStringList(),
+                  map.value(QStringLiteral("scope")).toString().isEmpty()
+                      ? (QStringList{QString(), QStringLiteral("same")})
+                      : QStringList{QStringLiteral("work")});
+    }
+    EXPECT_EQ(rows, 2);
+    // Each instance keeps its state in a directory of its own.
+    EXPECT_TRUE(QFileInfo::exists(stateDir.filePath(QStringLiteral("scoped.json"))));
+    EXPECT_TRUE(QFileInfo::exists(stateDir.filePath(QStringLiteral("scopes/%1/scoped.json").arg(scopes[1]))));
+
+    // The event of a pane reaches the instance of its window, which acts on
+    // its own windows only.
+    rec.results.clear();
+    host->dispatch(QStringLiteral("on_title"), 9, {{QStringLiteral("title"), QStringLiteral("t")}});
+    pump();
+    EXPECT_EQ(logs(QStringLiteral("title")), QStringList{QStringLiteral("title work 9 2/9")});
+    QStringList sends;
+    for (const auto& [effect, error] : std::as_const(rec.results))
+        if (effect.value(QStringLiteral("kind")) == QLatin1String("send_text"))
+            sends << QString::number(effect.value(QStringLiteral("pane")).toUInt()) + QLatin1Char(':') + error;
+    ASSERT_EQ(sends.size(), 2);
+    EXPECT_TRUE(sends[0].startsWith(QStringLiteral("7:pane 7 is in a window that this instance of scoped does not")))
+        << sends[0].toStdString();
+    EXPECT_EQ(sends[1], QStringLiteral("9:"));
+    EXPECT_TRUE(await([&] {
+        return logs(QStringLiteral("code")) == QStringList{QStringLiteral("code out_of_scope")};
+    })) << logs(QStringLiteral("code")).join(QLatin1Char(' ')).toStdString();
+    // Window 4 turns scoped off: no instance hears its panes.
+    rec.results.clear();
+    host->dispatch(QStringLiteral("on_title"), 12, {{QStringLiteral("title"), QStringLiteral("t")}});
+    host->dispatch(QStringLiteral("on_title"), 11, {{QStringLiteral("title"), QStringLiteral("t")}});
+    pump();
+    EXPECT_EQ(logs(QStringLiteral("title")), QStringList{QStringLiteral("title base 11 1,3/11,7,8")});
+
+    // The commands of a window are those of its instances. A run goes to
+    // the instance of the window of its pane.
+    const auto tokens = [](const QList<ScriptCommand>& commands) {
+        QStringList out;
+        for (const ScriptCommand& c : commands)
+            out << c.token();
+        return out;
+    };
+    EXPECT_EQ(tokens(host->commandsFor(2)), QStringList{QStringLiteral("scoped.who")});
+    EXPECT_TRUE(tokens(host->commandsFor(4)).isEmpty());
+    EXPECT_EQ(tokens(host->commands()), QStringList{QStringLiteral("scoped.who")});
+    rec.results.clear();
+    EXPECT_TRUE(run(QStringLiteral("scoped.who"), 9));
+    EXPECT_TRUE(run(QStringLiteral("scoped.who"), 7));
+    pump();
+    EXPECT_EQ(logs(QStringLiteral("run")), (QStringList{QStringLiteral("run 7"), QStringLiteral("run 9")}));
+    EXPECT_EQ(host->runCommand(QStringLiteral("scoped.who"), 12, QStringLiteral("palette")),
+              QStringLiteral("scoped is off in the window of pane 12"));
+
+    // Approved in the config file, libpkg runs for work alone.
+    host->setPackageStates({}, {{QStringLiteral("libpkg"), {QStringLiteral("mux")}}});
+    pump();
+    ASSERT_EQ(host->scopes(QStringLiteral("libpkg")).size(), 1);
+    EXPECT_FALSE(host->scopes(QStringLiteral("libpkg"))[0].isEmpty());
+    EXPECT_EQ(tokens(host->commandsFor(1)), QStringList{QStringLiteral("scoped.who")});
+    // The library comes before the scripts directory.
+    EXPECT_EQ(tokens(host->commandsFor(2)), (QStringList{QStringLiteral("libpkg.who"), QStringLiteral("scoped.who")}));
+
+    // The last window of work closes. Its instances stay a moment, then go.
+    host->setScopeUnloadDelay(3000);
+    host->setWindowProfiles({{3, QStringLiteral("same")}, {4, QStringLiteral("off")}},
+                            {{QStringLiteral("same"), same}, {QStringLiteral("off"), off}});
+    pump();
+    EXPECT_EQ(host->scopes(QStringLiteral("scoped")).size(), 2);
+    EXPECT_TRUE(await(
+        [&] {
+            return host->scopes(QStringLiteral("scoped")) == QStringList{QString()}
+            && host->scopes(QStringLiteral("libpkg")).isEmpty();
+        },
+        10000));
+    // Without a profile in use, the config file's instance sees every
+    // window once the unload delay of the last profiles ended: until then
+    // the late events of their panes are not its own.
+    host->setWindowProfiles({}, {});
+    pump();
+    rec.results.clear();
+    host->dispatch(QStringLiteral("on_title"), 12, {{QStringLiteral("title"), QStringLiteral("t")}});
+    pump();
+    EXPECT_TRUE(logs(QStringLiteral("title")).isEmpty());
+    EXPECT_TRUE(await(
+        [&] {
+            return !host->profilesWaitToUnload();
+        },
+        10000));
+    pump();
+    rec.results.clear();
+    host->dispatch(QStringLiteral("on_title"), 12, {{QStringLiteral("title"), QStringLiteral("t")}});
+    pump();
+    EXPECT_EQ(logs(QStringLiteral("title")), QStringList{QStringLiteral("title base 12 1,2,3,4/11,12,7,8,9")});
+}
+
+// The instances follow a change of settings with one scan, once the config
+// file and the profiles both have it. An instance that stops serving an
+// open window loads again. A package that does not read keeps its
+// instances, which still hear their windows. An instance acts on every
+// mux session, also on one that a window of another instance shows. It
+// opens its windows with a profile that it serves, and hears no event of a
+// pane that has no window.
+TEST_F(ScriptHostTest, TheInstancesOfAPackageFollowTheSettingsOfTheirWindows)
+{
+    const QByteArray source = R"(
+local script = {}
+local function seen(t)
+    local panes = {}
+    for _, p in t.panes do table.insert(panes, tostring(p.id)) end
+    table.sort(panes)
+    return table.concat(panes, ",")
+end
+local label = "?"
+function script.on_load(ev)
+    label = ev.config.label
+    local effects = {afterglow.log("load " .. label .. " " .. seen(ev.terminal))}
+    if label == "c" then
+        table.insert(effects, afterglow.new_window("", nil, {}))
+    end
+    return effects
+end
+function script.on_unload(ev)
+    return afterglow.log("unload " .. label)
+end
+function script.on_title(ev)
+    local effects = {afterglow.log("title " .. label .. " " .. ev.pane.id)}
+    if label == "c" then
+        table.insert(effects, afterglow.request("kill", afterglow.mux_kill("s")))
+    end
+    return effects
+end
+function script.on_result(ev)
+    return afterglow.log("code " .. (ev.error and ev.error.code or "none"))
+end
+return script
+)";
+    ASSERT_TRUE(QDir(user.path()).mkpath(QStringLiteral("scoped")));
+    WRITE(user, QStringLiteral("scoped/package.json"),
+          R"({"id": "scoped", "version": "1.0.0", "api_version": 1, "entry": "main",
+              "modules": {"main": "init.luau"}, "config": {"label": "package"}})");
+    WRITE(user, QStringLiteral("scoped/init.luau"), source);
+    WRITE(user, QStringLiteral("solo.luau"), "return {}");
+    // Panes 7 and 8 are in window 1, which shows session s, and 9 in window 2.
+    windows << QVariantMap{{QStringLiteral("id"), 1}, {QStringLiteral("session"), QStringLiteral("s")}}
+            << QVariantMap{{QStringLiteral("id"), 2}};
+    const auto label = [](const char* text) {
+        return QVariantMap{
+            {QStringLiteral("scoped"), QVariantMap{{QStringLiteral("label"), QString::fromLatin1(text)}}}};
+    };
+    const auto logs = [&](const QString& prefix) {
+        QStringList out;
+        for (const auto& [effect, error] : std::as_const(rec.results))
+            if (effect.value(QStringLiteral("kind")) == QLatin1String("log")
+                && effect.value(QStringLiteral("message")).toString().startsWith(prefix))
+                out << effect.value(QStringLiteral("message")).toString();
+        out.sort();
+        return out;
+    };
+    host->setScriptConfigs(label("a"));
+    host->setWindowProfiles({{2, QStringLiteral("inherit")}},
+                            {{QStringLiteral("inherit"), ScriptHost::ProfileScripts{label("a"), {}, {}}}});
+    host->setEnabled(true);
+    pump();
+    ASSERT_EQ(host->scopes(QStringLiteral("scoped")), QStringList{QString()});
+
+    // The config file changes first, and the profile that takes its
+    // Scripts.config after it: no instance with the old config of the
+    // profile loads between the two.
+    rec.results.clear();
+    host->setScriptConfigs(label("b"));
+    host->setWindowProfiles({{2, QStringLiteral("inherit")}},
+                            {{QStringLiteral("inherit"), ScriptHost::ProfileScripts{label("b"), {}, {}}}});
+    pump();
+    EXPECT_EQ(host->scopes(QStringLiteral("scoped")), QStringList{QString()});
+    EXPECT_TRUE(logs(QStringLiteral("load")).isEmpty())
+        << logs(QStringLiteral("load")).join(QLatin1Char(' ')).toStdString();
+
+    // The profile gets settings of its own: its window goes to a new
+    // instance, and the instance of the config file loads again without it.
+    rec.results.clear();
+    rec.applied.clear();
+    host->setWindowProfiles({{2, QStringLiteral("inherit")}},
+                            {{QStringLiteral("inherit"), ScriptHost::ProfileScripts{label("c"), {}, {}}}});
+    pump();
+    EXPECT_EQ(host->scopes(QStringLiteral("scoped")).size(), 2);
+    EXPECT_EQ(logs(QStringLiteral("load")), (QStringList{QStringLiteral("load b 7,8"), QStringLiteral("load c 9")}));
+    // Its label is that of its on_load: on_config_changed gave it b.
+    EXPECT_EQ(logs(QStringLiteral("unload")), QStringList{QStringLiteral("unload a")});
+    // Its new window, opened without a pane, has a profile that it serves.
+    QVariantMap opened;
+    for (const QVariantMap& effect : std::as_const(rec.applied))
+        if (effect.value(QStringLiteral("kind")) == QLatin1String("new_window"))
+            opened = effect;
+    EXPECT_EQ(opened.value(QStringLiteral("options")).toMap().value(QStringLiteral("profile")).toString(),
+              QStringLiteral("inherit"));
+
+    // Sessions are shared: the instance of inherit acts on session s, which
+    // window 1 shows (agent-fleet kills the sessions that it attached).
+    rec.results.clear();
+    host->dispatch(QStringLiteral("on_title"), 9, {{QStringLiteral("title"), QStringLiteral("t")}});
+    EXPECT_TRUE(await([&] {
+        return !logs(QStringLiteral("code")).isEmpty();
+    }));
+    EXPECT_EQ(logs(QStringLiteral("code")), QStringList{QStringLiteral("code none")});
+    // A pane that has no window: no instance hears it while profiles are in use.
+    rec.results.clear();
+    host->dispatch(QStringLiteral("on_title"), 99, {{QStringLiteral("title"), QStringLiteral("t")}});
+    pump();
+    EXPECT_TRUE(logs(QStringLiteral("title")).isEmpty());
+
+    // A pane that moves to a window of another instance: the old instance's
+    // status and overrides on it go.
+    cleanedPanes.clear();
+    paneState[9].insert(QStringLiteral("window"), 1);
+    host->dispatch(QStringLiteral("on_pane_moved"), 9);
+    pump();
+    ASSERT_EQ(cleanedPanes.size(), 1);
+    EXPECT_EQ(cleanedPanes.first().second, 9u);
+    // The instance of inherit, which served window 2.
+    const QString first = cleanedPanes.first().first;
+    EXPECT_TRUE(first.startsWith(QLatin1String("scoped@"))) << first.toStdString();
+    // Back: the instance of the config file does not see every window, and
+    // lets go of it too.
+    cleanedPanes.clear();
+    paneState[9].insert(QStringLiteral("window"), 2);
+    host->dispatch(QStringLiteral("on_pane_moved"), 9);
+    pump();
+    ASSERT_EQ(cleanedPanes.size(), 1);
+    EXPECT_EQ(cleanedPanes.first().second, 9u);
+    EXPECT_NE(cleanedPanes.first().first, first);
+    EXPECT_TRUE(cleanedPanes.first().first.startsWith(QLatin1String("scoped@")));
+
+    // A Scripts.config entry of a profile that names no script, and one for
+    // a single file, which runs with the options of the config file.
+    host->setWindowProfiles(
+        {{2, QStringLiteral("inherit")}},
+        {{QStringLiteral("inherit"),
+          ScriptHost::ProfileScripts{QVariantMap{{QStringLiteral("scoped"), label("c").value(QStringLiteral("scoped"))},
+                                                 {QStringLiteral("ghost"), QVariantMap{}},
+                                                 {QStringLiteral("solo"), QVariantMap{{QStringLiteral("x"), 1}}}},
+                                     {},
+                                     {}}}});
+    pump();
+    bool ghost = false, solo = false;
+    for (const QVariant& row : host->diagnostics()) {
+        const QVariantMap fields = row.toMap();
+        const bool unused = fields.value(QStringLiteral("status")) == QLatin1String("unused-config")
+            && fields.value(QStringLiteral("profiles")).toStringList() == QStringList{QStringLiteral("inherit")};
+        if (fields.value(QStringLiteral("id")) == QLatin1String("ghost"))
+            ghost = unused;
+        if (fields.value(QStringLiteral("id")) == QLatin1String("solo"))
+            solo = unused;
+    }
+    EXPECT_TRUE(ghost);
+    EXPECT_TRUE(solo);
+
+    // A broken manifest keeps both instances, which still hear their windows.
+    WRITE(user, QStringLiteral("scoped/package.json"), "{ not json");
+    host->reload();
+    pump();
+    EXPECT_EQ(host->scopes(QStringLiteral("scoped")).size(), 2);
+    int lastGood = 0;
+    for (const QVariant& row : host->diagnostics())
+        if (row.toMap().value(QStringLiteral("id")) == QLatin1String("scoped"))
+            lastGood += row.toMap().value(QStringLiteral("status")) == QLatin1String("last-good");
+    EXPECT_EQ(lastGood, 2);
+    rec.results.clear();
+    host->dispatch(QStringLiteral("on_title"), 7, {{QStringLiteral("title"), QStringLiteral("t")}});
+    host->dispatch(QStringLiteral("on_title"), 9, {{QStringLiteral("title"), QStringLiteral("t")}});
+    pump();
+    EXPECT_EQ(logs(QStringLiteral("title")), (QStringList{QStringLiteral("title b 7"), QStringLiteral("title c 9")}));
+
+    // A manifest that reads but names another ID: the ID is still that of
+    // the folder, so both instances stay and hear their windows.
+    WRITE(user, QStringLiteral("scoped/package.json"),
+          R"({"id": "other", "version": "1.0.0", "api_version": 1, "entry": "main",
+              "modules": {"main": "init.luau"}, "config": {"label": "package"}})");
+    host->reload();
+    pump();
+    EXPECT_EQ(host->scopes(QStringLiteral("scoped")).size(), 2);
+    rec.results.clear();
+    host->dispatch(QStringLiteral("on_title"), 7, {{QStringLiteral("title"), QStringLiteral("t")}});
+    host->dispatch(QStringLiteral("on_title"), 9, {{QStringLiteral("title"), QStringLiteral("t")}});
+    pump();
+    EXPECT_EQ(logs(QStringLiteral("title")), (QStringList{QStringLiteral("title b 7"), QStringLiteral("title c 9")}));
+
+    // The profile gets other settings while the package does not load: the
+    // instance that lost window 2 stops, and no instance hears pane 9.
+    host->setWindowProfiles({{2, QStringLiteral("inherit")}},
+                            {{QStringLiteral("inherit"), ScriptHost::ProfileScripts{label("d"), {}, {}}}});
+    pump();
+    EXPECT_EQ(host->scopes(QStringLiteral("scoped")), QStringList{QString()});
+    rec.results.clear();
+    host->dispatch(QStringLiteral("on_title"), 7, {{QStringLiteral("title"), QStringLiteral("t")}});
+    host->dispatch(QStringLiteral("on_title"), 9, {{QStringLiteral("title"), QStringLiteral("t")}});
+    pump();
+    EXPECT_EQ(logs(QStringLiteral("title")), QStringList{QStringLiteral("title b 7")});
+}
+
+TEST_F(ScriptHostTest, AProfileThatTurnsAPackageOffChangesThePaletteOfItsWindows)
+{
+    ASSERT_TRUE(QDir(user.path()).mkpath(QStringLiteral("scoped")));
+    WRITE(user, QStringLiteral("scoped/package.json"),
+          R"({"id": "scoped", "version": "1.0.0", "api_version": 1, "entry": "main",
+              "modules": {"main": "init.luau"},
+              "commands": {"who": {"summary": "s", "palette": "Who"}}})");
+    WRITE(user, QStringLiteral("scoped/init.luau"), "return {run_command = function() return nil end}");
+    windows << QVariantMap{{QStringLiteral("id"), 1}} << QVariantMap{{QStringLiteral("id"), 2}};
+    // No profile is in use: the instance of the config file serves both
+    // windows.
+    host->setEnabled(true);
+    pump();
+    ASSERT_EQ(host->commandsFor(2).size(), 1);
+    int changes = 0;
+    QObject::connect(host.get(), &ScriptHost::commandsChanged, host.get(), [&] {
+        ++changes;
+    });
+    // Window 2 takes a profile that turns the package off: the same
+    // instance runs, but no longer for window 2.
+    host->setWindowProfiles(
+        {{2, QStringLiteral("p")}},
+        {{QStringLiteral("p"), ScriptHost::ProfileScripts{{}, {{QStringLiteral("scoped"), false}}, {}}}});
+    pump();
+    EXPECT_EQ(host->scopes(QStringLiteral("scoped")), QStringList{QString()});
+    EXPECT_TRUE(host->commandsFor(2).isEmpty());
+    EXPECT_EQ(host->commandsFor(1).size(), 1);
+    EXPECT_EQ(changes, 1);
 }
 
 int main(int argc, char** argv)

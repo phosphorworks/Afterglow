@@ -164,21 +164,26 @@ void TerminalWindow::finishDockMoves()
     relayout();
 }
 
-void TerminalWindow::eraseDocks(const QString& owner)
+void TerminalWindow::eraseDocks(const QString& owner, const Pane* only)
 {
     // Released in a loop of their own: the release sends events, which have
     // no place in erase_if's predicate.
     const auto mine = [&](const auto& dock) {
         return dock->owner() == owner;
     };
-    for (const auto& dock : m_docks)
-        if (mine(dock))
-            releaseDockAccessibility(dock.get());
-    // A script that goes hears nothing more.
-    if (m_dockDrag && m_dockDrag->owner == owner)
-        m_dockDrag.reset();
-    auto erased = std::erase_if(m_docks, mine);
+    std::size_t erased = 0;
+    if (!only) {
+        for (const auto& dock : m_docks)
+            if (mine(dock))
+                releaseDockAccessibility(dock.get());
+        // A script that goes hears nothing more.
+        if (m_dockDrag && m_dockDrag->owner == owner)
+            m_dockDrag.reset();
+        erased = std::erase_if(m_docks, mine);
+    }
     for (Pane* pane : panes()) {
+        if (only && pane != only)
+            continue;
         for (const auto& dock : pane->docks())
             if (mine(dock))
                 releaseDockAccessibility(dock.get());
@@ -539,14 +544,15 @@ void TerminalWindow::leaveDockHover()
         emitDockEvent(*dock, QStringLiteral("on_dock_hover"), {}, false);
 }
 
-void TerminalWindow::dropDockPointer(const Pane* pane)
+void TerminalWindow::dropDockPointer(const Pane* pane, const QString& owner)
 {
     // While the docks are still here to name: their scripts hear that the
     // drag ended and the pointer left the item.
     const quint32 id = pane ? pane->id() : 0;
-    if (m_dockDrag && (!pane || m_dockDrag->pane == id))
+    if (m_dockDrag && (!pane || m_dockDrag->pane == id) && (owner.isEmpty() || m_dockDrag->owner == owner))
         endDockDrag(false);
-    if (!m_dockHover.owner.isEmpty() && (!pane || m_dockHover.pane == id))
+    if (!m_dockHover.owner.isEmpty() && (!pane || m_dockHover.pane == id)
+        && (owner.isEmpty() || m_dockHover.owner == owner))
         leaveDockHover();
 }
 

@@ -192,6 +192,8 @@ public:
     {
         return find(id);
     }
+    /// The ID of the window of pane @p id, 0 when there is no such pane.
+    quint32 paneWindow(quint32 id) const;
     /// Sets what @p pane answers to `aglow run`'s query for its ssh
     /// session's socket (RemoteSockets). False when there is no such pane.
     bool setRemoteSocket(quint32 pane, const AfterglowProto::Remote::Answer& answer,
@@ -579,6 +581,10 @@ public:
     /// index outside 0 to count - 1 fails.
     QString moveTab(quint32 pane, int index);
     void clearScriptOwner(const QString& owner);
+    /// Removes what script @p owner shows on pane @p id (status, overrides,
+    /// the docks of the pane, overlay): the pane moved to a window that the
+    /// owner does not serve.
+    void clearScriptPane(const QString& owner, quint32 id);
     /// Releases the shader packs that command run @p run of @p owner pushed.
     void endScriptRun(const QString& owner, quint64 run);
     /// Cancels the owner's dialogs, and the overlays it waits for, whose

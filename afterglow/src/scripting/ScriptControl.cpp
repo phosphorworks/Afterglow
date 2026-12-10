@@ -67,6 +67,9 @@ ScriptHost::Callbacks scriptCallbacks(Control& control)
     c.paneExists = [&control](quint32 pane) {
         return control.hasPane(pane);
     };
+    c.paneWindow = [&control](quint32 pane) {
+        return control.paneWindow(pane);
+    };
     c.state = [&control] {
         return control.state();
     };
@@ -351,6 +354,9 @@ ScriptHost::Callbacks scriptCallbacks(Control& control)
     };
     c.cleanup = [&control](const QString& owner) {
         control.clearScriptOwner(owner);
+    };
+    c.cleanupPane = [&control](const QString& owner, quint32 pane) {
+        control.clearScriptPane(owner, pane);
     };
     c.closeRunWaits = [&control](const QString& owner, const QString& prefix) {
         control.closeRunWaits(owner, prefix);
