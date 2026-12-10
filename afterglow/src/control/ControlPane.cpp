@@ -104,6 +104,15 @@ QString Control::setOpacity(quint32 id, double opacity)
     return {};
 }
 
+QString Control::resetOpacity(quint32 id)
+{
+    TerminalWindow* w = nullptr;
+    if (!find(id, &w))
+        return noPane(id);
+    w->resetOpacityOverride();
+    return {};
+}
+
 QString Control::setUserVar(quint32 id, const QString& name, const QString& value)
 {
     Pane* p = find(id);

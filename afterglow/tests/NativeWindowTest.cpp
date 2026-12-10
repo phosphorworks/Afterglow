@@ -22759,6 +22759,15 @@ TEST_F(NativeWindow, CtlForASessionReachesItsWindow)
                                    QJsonArray{QJsonValue(qint64(first))});
     ASSERT_TRUE(unknown);
     EXPECT_EQ(unknown->error, QStringLiteral("the window takes no call 'x' for a session"));
+    // set-opacity and set-opacity --reset in a pane of the session.
+    ASSERT_TRUE(askWindow(application->control(), Settings{}, *shown, QStringLiteral("setOpacity"),
+                          QJsonArray{QJsonValue(qint64(first)), 0.4}));
+    EXPECT_DOUBLE_EQ(shown->backgroundOpacity(), 0.4);
+    const auto reset = askWindow(application->control(), Settings{}, *shown, QStringLiteral("resetOpacity"),
+                                 QJsonArray{QJsonValue(qint64(first))});
+    ASSERT_TRUE(reset);
+    EXPECT_EQ(reset->error, QString());
+    EXPECT_DOUBLE_EQ(shown->backgroundOpacity(), shown->settings().window.backgroundOpacity);
     // The profiles of this computer.
     const QString profiles = shown->settingsStore().profilesDirectory();
     ASSERT_TRUE(QDir().mkpath(profiles));
@@ -24495,6 +24504,10 @@ TEST_F(NativeWindow, ControlSetsColorsFontOpacityVariablesSignalsAndTheWindow)
         return;
     EXPECT_DOUBLE_EQ(window->settings().window.backgroundOpacity, 0.8);
     EXPECT_DOUBLE_EQ(window->backgroundOpacity(), 0.5);
+    // set-opacity --reset: the setting again. A pane that is gone fails.
+    ASSERT_TRUE(control.resetOpacity(pane->id()).isEmpty());
+    EXPECT_DOUBLE_EQ(window->backgroundOpacity(), 0.8);
+    EXPECT_FALSE(control.resetOpacity(999999).isEmpty());
 
     // The font, as font_bigger: bigger cells, so fewer of them in the pane.
     const int cols = pane->cols();
@@ -26370,6 +26383,32 @@ TEST_F(NativeWindow, ProfileNewWindowWithProfileOpensTheChosenProfile)
         profileWindows << opened;
         EXPECT_EQ(opened->profile(), chosen == QLatin1String("@none") ? QString() : chosen);
     }
+}
+
+// set-opacity holds over a reload of the profile, and set-opacity --reset
+// gives the window the opacity of its profile again.
+TEST_F(NativeWindow, ProfileSetOpacityResetGivesTheOpacityOfTheProfile)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    const QString file = directory.filePath(QStringLiteral("profiles/glass.json"));
+    ASSERT_TRUE(writeWhole(file, R"({"Window": {"backgroundOpacity": 0.7}})"));
+    QPointer<TerminalWindow> glass = openWith(QStringLiteral("glass"));
+    ASSERT_TRUE(glass);
+    EXPECT_DOUBLE_EQ(glass->backgroundOpacity(), 0.7);
+    Control& control = application->control();
+    ASSERT_EQ(control.setOpacity(glass->focusedPane()->id(), 0.3), QString());
+    EXPECT_DOUBLE_EQ(glass->backgroundOpacity(), 0.3);
+    ASSERT_TRUE(writeWhole(file, R"({"Window": {"backgroundOpacity": 0.6}})"));
+    ASSERT_TRUE(waitFor([&] {
+        return glass->settings().window.backgroundOpacity == 0.6;
+    }));
+    EXPECT_DOUBLE_EQ(glass->backgroundOpacity(), 0.3);
+    ASSERT_EQ(control.resetOpacity(glass->focusedPane()->id()), QString());
+    EXPECT_DOUBLE_EQ(glass->backgroundOpacity(), 0.6);
+    // The window without a profile keeps the opacity of the config file.
+    EXPECT_DOUBLE_EQ(window->backgroundOpacity(), window->settings().window.backgroundOpacity);
 }
 
 // Choose Theme… writes the theme to the profile file when the profile sets

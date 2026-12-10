@@ -5068,6 +5068,7 @@ TEST(MuxControl, TheDaemonSetsColoursVariablesAndSignals)
     for (const auto& [fn, call] :
          std::vector<std::pair<std::string, Json::Array>>{{"setFontSize", Json::Array{pane, "+2"}},
                                                           {"setOpacity", Json::Array{pane, 0.5}},
+                                                          {"resetOpacity", Json::Array{pane}},
                                                           {"setWindowState", Json::Array{pane, "maximized", 0, 0}}}) {
         EXPECT_FALSE(ctl.call(fn, call)) << fn;
         EXPECT_EQ(ctl.error.code, Error::NotAttached) << fn;

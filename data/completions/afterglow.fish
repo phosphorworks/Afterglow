@@ -337,6 +337,9 @@ function __afterglow_ctl
             contains -- --json $argv; or set -a offer --json\t'Print JSON'
         case set-font-size
             contains -- --all $argv; or set -a offer --all\t'Every window'
+        case set-opacity
+            # --reset takes no opacity.
+            test $positional -eq 0; and not contains -- --reset $argv; and set -a offer --reset\t'The configured opacity'
         case set-colors
             contains -- --all $argv; or contains -- --pane $argv; or set -a offer --all\t'Every pane'
             contains -- --reset $argv; or set -a offer --reset\t'The configured colors first'

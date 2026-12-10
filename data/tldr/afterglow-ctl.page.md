@@ -184,6 +184,10 @@
 
 `afterglow ctl set-opacity {{0.9}}`
 
+- Give the window its configured opacity again:
+
+`afterglow ctl set-opacity --reset`
+
 - Set an OSC 1337 user variable:
 
 `afterglow ctl set-user-var {{NAME=value}}`

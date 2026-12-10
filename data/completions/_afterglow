@@ -336,7 +336,7 @@ _afterglow_ctl() {
     set-colors) _arguments -S '(--all)--pane[the pane]:pane ID:' '(--pane)--all[every pane]' '--reset[the configured colors first]' \
             '*:theme or NAME=COLOR:' ;;
     set-font-size) _arguments $pane '--all[every window]' '1:points, or +N or -N:' ;;
-    set-opacity) _arguments $pane '1:opacity from 0 to 1:' ;;
+    set-opacity) _arguments $pane '(1)--reset[the configured opacity]' '(--reset)1:opacity from 0 to 1:' ;;
     set-user-var) _arguments -S $pane '*:NAME=VALUE:' ;;
     signal-program) _arguments $pane '1:signal:(INT TERM HUP KILL QUIT USR1 USR2 STOP CONT TSTP WINCH)' ;;
     window)

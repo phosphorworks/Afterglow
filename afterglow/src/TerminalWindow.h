@@ -196,9 +196,12 @@ public:
     /// tab, which shows.
     void keepFocus(Pane* pane);
     /// Window.backgroundOpacity, or what `afterglow ctl set-opacity` chose
-    /// for this window until the setting changes.
+    /// for this window until `set-opacity --reset`.
     double backgroundOpacity() const;
     void setOpacityOverride(double opacity);
+    /// Ends what `afterglow ctl set-opacity` chose: the window takes
+    /// Window.backgroundOpacity of its profile and the config file again.
+    void resetOpacityOverride();
     /// The font size of this window in points, as font_bigger and
     /// font_smaller change it: @p points itself, or added to the window's
     /// size with @p relative. The other windows keep theirs, and
@@ -2188,7 +2191,8 @@ private:
     /// What createPane gives the next pane before its program starts.
     std::optional<RestoredText> m_textNextPane;
     /// The opacity that `afterglow ctl set-opacity` chose for this window,
-    /// kept over a reload of the config file or the profile (backgroundOpacity()).
+    /// kept over a reload of the config file or the profile, until
+    /// resetOpacityOverride() (backgroundOpacity()).
     std::optional<double> m_opacityOverride;
     /// The size in pixels that setWindowState gives with the normal state,
     /// once the compositor makes the window normal.

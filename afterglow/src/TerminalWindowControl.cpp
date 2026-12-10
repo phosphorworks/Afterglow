@@ -253,6 +253,13 @@ void TerminalWindow::setOpacityOverride(double opacity)
     applyWindowEffects();
 }
 
+void TerminalWindow::resetOpacityOverride()
+{
+    if (!std::exchange(m_opacityOverride, std::nullopt))
+        return;
+    applyWindowEffects();
+}
+
 QString TerminalWindow::setWindowState(const QString& state, int cols, int rows)
 {
     if (m_quick)

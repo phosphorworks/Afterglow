@@ -150,8 +150,9 @@ any target of the socket. They take no --session or --pane:
                                         NAME=COLOR. --reset first gives back the configured ones
   set-font-size [--all] [+|-]N          set the font size of the pane's window in points, or N
                                         points more or fewer; --all: of every window
-  set-opacity N                         set the window's background opacity (0 to 1). A
-                                        reload of the config or the profile keeps it
+  set-opacity N | --reset               set the window's background opacity (0 to 1). A
+                                        reload of the config or the profile keeps it.
+                                        --reset gives back the configured opacity
   set-user-var NAME=VALUE...            set user variables of the pane, as OSC 1337 SetUserVar
   signal-program SIGNAL                 send SIGNAL (INT, TERM, 9...) to the program in the
                                         foreground of the pane
@@ -1930,15 +1931,25 @@ int runCtl(int argc, char** argv)
             return run(QStringLiteral("setFontSize"), all ? QJsonArray{pane, size, true} : QJsonArray{pane, size});
         };
     } else if (command == QLatin1String("set-opacity")) {
+        const bool reset = takeFlag(QStringLiteral("--reset"));
         if (const auto error = extra(1))
             return usage(*error);
-        bool ok = false;
-        const double opacity = args.value(0).toDouble(&ok);
-        if (args.size() != 1 || !ok || !(opacity >= 0 && opacity <= 1))
-            return usage(QStringLiteral("set-opacity takes a number from 0 to 1"));
-        act = [&, opacity](qint64 pane) {
-            return run(QStringLiteral("setOpacity"), {pane, opacity});
-        };
+        if (reset) {
+            // The opacity of the window's profile and the config file again.
+            if (!args.isEmpty())
+                return usage(QStringLiteral("set-opacity --reset takes no opacity"));
+            act = [&](qint64 pane) {
+                return run(QStringLiteral("resetOpacity"), {pane});
+            };
+        } else {
+            bool ok = false;
+            const double opacity = args.value(0).toDouble(&ok);
+            if (args.size() != 1 || !ok || !(opacity >= 0 && opacity <= 1))
+                return usage(QStringLiteral("set-opacity takes a number from 0 to 1, or --reset"));
+            act = [&, opacity](qint64 pane) {
+                return run(QStringLiteral("setOpacity"), {pane, opacity});
+            };
+        }
     } else if (command == QLatin1String("set-user-var")) {
         if (const auto error = extra(-1))
             return usage(*error);
