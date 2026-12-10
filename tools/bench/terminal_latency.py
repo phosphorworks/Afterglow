@@ -7,16 +7,16 @@ Each terminal runs alone in a headless KWin (the virtual backend, one 60 Hz
 output) on a private session bus, full screen, with its default settings. The
 runner types through KWin's emulated input (EIS, with libei), as a keyboard
 does. The pane program (pty_workload.py input) logs when it read the Return key
-and when it wrote its acknowledgement, 50 ms later. libwayland's WAYLAND_DEBUG log of the
+and when it wrote its acknowledgment, 50 ms later. libwayland's WAYLAND_DEBUG log of the
 terminal gives the time of each commit of its window. A sample is the time from
-the Return key to the first commit of the window after the acknowledgement.
+the Return key to the first commit of the window after the acknowledgment.
 
 The parts of a sample:
 
 | Field | From | To |
 | --- | --- | --- |
 | key_to_program | The Return key | The pane program read it |
-| program_to_commit | The acknowledgement written | The commit of the window |
+| program_to_commit | The acknowledgment written | The commit of the window |
 | key_to_commit | The Return key | The commit of the window, without the 50 ms |
 """
 import argparse
