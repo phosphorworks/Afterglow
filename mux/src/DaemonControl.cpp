@@ -101,7 +101,7 @@ bool takesPane(std::string_view fn)
                   "saveProject",  "overlay",       "screenshot",     "focusNeighbor",  "resizePane",  "sendKeys",
                   "scroll",       "setTabTitle",   "getColors",      "setColors",      "setFontSize", "setOpacity",
                   "resetOpacity", "setUserVar",    "signalProgram",  "setWindowState", "mark",        "shellRegions",
-                  "paste",        "renameSession", "setWindowTitle", "moveTab"});
+                  "paste",        "renameSession", "setWindowTitle", "moveTab",        "setProfile"});
 }
 
 /// The calls that only a window answers.
@@ -111,7 +111,8 @@ bool windowCall(std::string_view fn)
         fn, {"setTitle",     "signal",     "notify",       "runAction",      "newWindow",         "openDirectory",
              "projects",     "profiles",   "saveProject",  "openProject",    "scriptDiagnostics", "overlay",
              "overlayInput", "screenshot", "resizePane",   "scroll",         "setTabTitle",       "setWindowTitle",
-             "setFontSize",  "setOpacity", "resetOpacity", "setWindowState", "moveTab",           "clearGraphStrikes"});
+             "setFontSize",  "setOpacity", "resetOpacity", "setWindowState", "moveTab",           "clearGraphStrikes",
+             "setProfile"});
 }
 
 /// The longest name of a user variable, in bytes: as OSC 1337 SetUserVar
@@ -131,7 +132,7 @@ std::optional<AfterglowVt::Rgb> colorNamed(std::string_view name)
 /// window's control target takes it, whose router refuses another count.
 std::optional<std::size_t> arity(std::string_view fn)
 {
-    if (fn == "listPanes" || fn == "focusedPane" || fn == "layout")
+    if (fn == "listPanes" || fn == "focusedPane" || fn == "layout" || fn == "selectedSession")
         return 0;
     if (fn == "focus" || fn == "detachTab")
         return 1;
@@ -324,11 +325,13 @@ std::string Daemon::select(const IpcRequest& request, IpcServerConnection& conne
             return ipcError(request.id, Error::NoSuchPane, "no session has pane " + std::to_string(*id));
     }
     m_selected[&connection] = Selected{session->serial(), session->name()};
-    // The session's environment, over which `afterglow ctl` prepares the
-    // launch of a split or a new tab, as for the session's first pane.
-    return ipcReply(
-        request.id.value_or(0),
-        Json::Object{{"name", session->name()}, {"environment", environmentJson(session->options().environment)}});
+    // The session's environment and profile, with which `afterglow ctl`
+    // prepares the launch of a split or a new tab, as for the session's
+    // first pane.
+    return ipcReply(request.id.value_or(0),
+                    Json::Object{{"name", session->name()},
+                                 {"environment", environmentJson(session->options().environment)},
+                                 {"profile", session->options().profile}});
 }
 
 std::string Daemon::control(const IpcRequest& request, IpcServerConnection& connection, pid_t caller)
@@ -407,6 +410,11 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
             return ipcError(request.id, IpcErrorCode::InvalidArg, "renameSession takes (pane, name)");
         return renameSession(request, session, args[1].toString());
     }
+    // The name and profile of the selected session now: a rename and a
+    // switch of the profile in its window change them.
+    if (fn == "selectedSession")
+        return ipcReply(request.id.value_or(0),
+                        Json::Object{{"name", session.name()}, {"profile", session.options().profile}});
     if (fn == "listPanes") {
         Json::Array panes;
         for (const std::uint32_t id : session.layout().panes()) {

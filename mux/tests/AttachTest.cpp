@@ -94,6 +94,9 @@ struct Window
         agent = (*result)["agent"].toBool();
         if (!(*result)["agent"].isBool())
             return "the attach answer has no agent";
+        if (!(*result)["profile"].isString())
+            return "the attach answer has no profile";
+        profile = (*result)["profile"].toString();
         return {};
     }
 
@@ -532,6 +535,7 @@ struct Window
     std::unique_ptr<IpcConnection> connection; ///< the attach call's, until the stream takes it
     std::int64_t serial = 0; ///< "window" of the attach answer
     bool agent = false; ///< "agent" of the attach answer
+    std::string profile; ///< "profile" of the attach answer
     std::unique_ptr<PhosphorChannel::Stream> stream;
     PhosphorChannel::StreamWriter* input = nullptr;
     PhosphorChannel::StreamWriter* actions = nullptr;
@@ -1109,7 +1113,7 @@ TEST(MuxAttach, TheAttachCallAnswersWithItsKeys)
     for (const auto& [key, value] : result->toObject())
         keys.push_back(key);
     std::sort(keys.begin(), keys.end());
-    EXPECT_EQ(keys, (std::vector<std::string>{"agent", "environment", "name", "window"}));
+    EXPECT_EQ(keys, (std::vector<std::string>{"agent", "environment", "name", "profile", "window"}));
     EXPECT_EQ((*result)["name"].toString(), "keep");
     EXPECT_GT((*result)["window"].toInteger().value_or(0), 0);
     // The session's environment, as `afterglow mux new` sent it: the window
@@ -5069,6 +5073,7 @@ TEST(MuxControl, TheDaemonSetsColoursVariablesAndSignals)
          std::vector<std::pair<std::string, Json::Array>>{{"setFontSize", Json::Array{pane, "+2"}},
                                                           {"setOpacity", Json::Array{pane, 0.5}},
                                                           {"resetOpacity", Json::Array{pane}},
+                                                          {"setProfile", Json::Array{pane, "work"}},
                                                           {"setWindowState", Json::Array{pane, "maximized", 0, 0}}}) {
         EXPECT_FALSE(ctl.call(fn, call)) << fn;
         EXPECT_EQ(ctl.error.code, Error::NotAttached) << fn;
@@ -9703,4 +9708,63 @@ TEST(MuxAttach, ADetachWhileFramesAreOnTheirWayLeavesTheNextWindowItsCredit)
     ASSERT_TRUE(second.until([&] {
         return contains(second.screen(), "still");
     })) << second.screen();
+}
+
+// A session keeps the profile that it started with: the list of sessions,
+// the attach and the select of `afterglow ctl --session` give it. The
+// settings of the window that shows it change it (`afterglow ctl
+// set-profile`), for the next window and the programs that start in it.
+TEST(MuxAttach, TheSessionKeepsItsProfileForTheNextWindow)
+{
+    TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+    SessionOptions o = daemon.options(Waiting, "p");
+    o.profile = "work";
+    ASSERT_TRUE(daemon.newSession(o)) << daemon.lastError();
+    const auto listed = [&daemon] {
+        for (const SessionInfo& s : daemon.sessions()) {
+            if (s.name == "p")
+                return s.profile;
+        }
+        return std::string("no session p");
+    };
+    EXPECT_EQ(listed(), "work");
+    ControlClient ctl(daemon);
+    const auto selected = ctl.call(Fn::SelectSession, Json::Array{ProtocolVersion, "p"}, Target);
+    ASSERT_TRUE(selected) << ctl.error.message;
+    EXPECT_EQ((*selected)["profile"].toString(), "work");
+
+    Window w;
+    ASSERT_EQ(w.attach(daemon, "p"), "");
+    EXPECT_EQ(w.profile, "work");
+    ASSERT_TRUE(w.until([&] {
+        return w.pane != 0;
+    }));
+    SessionSettings settings{o.terminal, o.control};
+    settings.profile = "play";
+    ASSERT_TRUE(w.sendSettings(settings));
+    ASSERT_TRUE(w.until([&] {
+        return listed() == "play";
+    })) << listed();
+    // The next window takes it.
+    Window next;
+    ASSERT_EQ(next.attach(daemon, "p"), "");
+    EXPECT_EQ(next.profile, "play");
+    ASSERT_TRUE(next.until([&] {
+        return next.pane != 0;
+    }));
+    // The config file: an empty name.
+    settings.profile.clear();
+    ASSERT_TRUE(next.sendSettings(settings));
+    ASSERT_TRUE(next.until([&] {
+        return listed().empty();
+    })) << listed();
+    // A control connection reads the profile of the session that it
+    // selected, also after a rename (afterglow mcp).
+    ASSERT_TRUE(daemon.call(Fn::RenameSession, Json::Array{"p", "q"})) << daemon.lastError();
+    const auto now = ctl.call("selectedSession", {}, "control");
+    ASSERT_TRUE(now) << ctl.error.message;
+    EXPECT_EQ((*now)["name"].toString(), "q");
+    EXPECT_EQ((*now)["profile"].toString(), "");
+    EXPECT_FALSE(ctl.call("selectedSession", Json::Array{1}, "control"));
 }
