@@ -37,9 +37,13 @@ lines = ['<!-- SPDX-FileCopyrightText: 2026 Phosphor Works Team -->', '<!-- SPDX
          'This reference lists each configuration key of Afterglow with its default, its range or choices and its meaning, for users who edit the configuration file. `tools/generate-reference.py` generates this document from the runtime Phosphor schema. Group and key names are case-sensitive. See [appearance](APPEARANCE.md) for configuration loading and examples.', '',
          '## Values', '',
          'Afterglow clamps a number to the listed range. The description of Font.size gives 0 or less a meaning of its own. An integer key drops the fraction of a number, so 6.7 is 6. It uses its default for a value outside the 32-bit range and for text that is not a whole number. Invalid enum choices use the default. Where an empty string has a special meaning, the description says so. Omitted values use defaults.', '',
-         'A color in `Colors` and in `Mux.agentColor` has one of the forms of [color values](APPEARANCE.md#color-values), such as `#1e1e2e`, `red` or `oklch(0.7 0.1 200)`.', '']
+         'A color in `Colors` and in `Mux.agentColor` has one of the forms of [color values](APPEARANCE.md#color-values), such as `#1e1e2e`, `red` or `oklch(0.7 0.1 200)`.', '',
+         '## Scope', '',
+         'The Scope column tells where a key applies. A `window` key has a value for each window, and a [profile](PROFILES.md) can set it. An `app` key has one value for all windows of an Afterglow process, and only the configuration file and `-o` set it. A profile that sets an `app` key gets an entry in the problem list, and Afterglow ignores the key.', '',
+         'A profile cannot set `Scripts.config`, `Scripts.packages`, or a Font key other than `size`. A profile that sets one of them gets an entry in the problem list.', '',
+         'A map or a list in a profile replaces the value of the configuration file. It does not merge with it. A profile that sets `Terminal.env`, `Shaders.params` or `Keybinds.bindings` must repeat the entries of the configuration file that it keeps.', '']
 for group, keys in reference['groups'].items():
-    lines += ['## ' + group, '', '| Key | Default | Range or choices | Meaning |', '| --- | --- | --- | --- |']
+    lines += ['## ' + group, '', '| Key | Default | Range or choices | Scope | Meaning |', '| --- | --- | --- | --- | --- |']
     for name, entry in keys.items():
         default = entry['default']
         constraint = range_of(entry)
@@ -47,7 +51,7 @@ for group, keys in reference['groups'].items():
         if group == 'Keybinds' and name == 'bindings':
             shown = '[default bindings](#default-bindings)'
         else: shown = code(default)
-        lines.append(f'| `{name}` | {shown} | {constraint} | {description} |')
+        lines.append(f'| `{name}` | {shown} | {constraint} | {entry["scope"]} | {description} |')
     lines += ['']
 lines += ['## Default bindings', '', '| Action | Keys |', '| --- | --- |']
 for name, value in reference['groups']['Keybinds']['bindings']['default'].items():

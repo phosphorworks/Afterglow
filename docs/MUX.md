@@ -782,7 +782,7 @@ A window that answers a command follows its own settings too.
 | `move-pane`, `detach-tab` | The daemon moves the pane in its layout. A move to a new window makes a new session, as in a window (see [move panes and tabs](#move-panes-and-tabs)). No window shows the new session. A move to a pane of another session joins that session (see [move a pane to another session](#move-a-pane-to-another-session)). | The window moves the pane, as a drag in the window does. A move to a pane of another session joins that session, as without a window. |
 | `get-text --selection`, `get-text --last-visited-output` | Refused with `only a window that shows session 'NAME' has its SCOPE`: only a window has a selection and an output that a jump visited | The window answers |
 | `get-text --first-output-on-screen` | The daemon reads its own screen, which shows the newest rows | The window answers, from the rows that it shows |
-| `set-title`, `set-tab-title`, `set-window-title`, `move-tab`, `resize`, `scroll`, `set-font-size`, `set-opacity`, `window`, `signal`, `notify`, `action`, `new-window`, `open-directory`, `projects`, `save-project`, `open-project`, `scripts` | Refused with `NOT_ATTACHED`: `no window shows session 'NAME', and only a window can do CALL` | The window answers |
+| `set-title`, `set-tab-title`, `set-window-title`, `move-tab`, `resize`, `scroll`, `set-font-size`, `set-opacity`, `window`, `signal`, `notify`, `action`, `new-window`, `open-directory`, `projects`, `profiles`, `save-project`, `open-project`, `scripts` | Refused with `NOT_ATTACHED`: `no window shows session 'NAME', and only a window can do CALL` | The window answers |
 | `overlay`, `screenshot` | Refused with `NOT_ATTACHED`: `no window shows session 'NAME', and only a window can do CALL` | The window runs the overlay or takes the picture, and answers when it is done |
 | `watch` | The daemon sends the events of the session | The daemon sends the events of the session |
 
@@ -854,7 +854,7 @@ Its calls come from a client on that host, in a pane of the session, for example
 
 | Call from a session of another host | The window |
 | --- | --- |
-| `overlay`, `screenshot`, `new-window` (with or without a command), `open-directory`, `open-project`, `save-project`, `projects`, `scripts` | Refuses it: `a session of another host runs no program on this computer` |
+| `overlay`, `screenshot`, `new-window` (with or without a command), `open-directory`, `open-project`, `save-project`, `projects`, `profiles`, `scripts` | Refuses it: `a session of another host runs no program on this computer` |
 | `action script:ID.COMMAND` | Refuses it with `a session of another host runs only the script commands that a script marks remote, with aglow run`. `aglow run` in the session runs the script commands that a script marks remote. |
 | `action` with `paste`, `copy`, `select_all`, `show_last_output`, `show_first_output_on_screen`, `show_last_visited_output`, `new_window`, `open_config`, `reload_config`, `use_package_shaders`, `save_project`, `switch_project`, `cancel_overlay` or `end_script_key_mode` | Refuses it with `a session of another host runs no program on this computer` |
 | `notify` | Shows it. It counts against `Notifications.rateLimit` of the pane, as a notification of a program does. |

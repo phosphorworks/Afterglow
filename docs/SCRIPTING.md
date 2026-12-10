@@ -341,12 +341,13 @@ When a program clears its last status, or the terminal resets, `ev.state` is `id
 
 | Record | Fields |
 | --- | --- |
-| Window | `id`, `focused`, `active_tab`, `active_pane`, `project`, `project_directory`, `overview`, `session`, `session_host`, `agent`, `cols`, `rows` |
+| Window | `id`, `focused`, `active_tab`, `active_pane`, `project`, `project_directory`, `overview`, `session`, `session_host`, `agent`, `cols`, `rows`, `profile` |
 | Tab | `id`, `window`, `index`, `title`, `active`, `active_pane`, `sync_input`, `color` |
-| Pane | `id`, `window`, `tab_id`, `tab`, `title`, `cwd`, `command`, `cols`, `rows`, `focused`, `context`, `status`, `status_text`, `shell`, `input`, `last_exit`, and for a session pane `session`, `session_host`, `session_pane` |
+| Pane | `id`, `window`, `tab_id`, `tab`, `title`, `cwd`, `command`, `cols`, `rows`, `focused`, `context`, `status`, `status_text`, `shell`, `input`, `last_exit`, `profile`, and for a session pane `session`, `session_host`, `session_pane` |
 
 `session` is the mux session that the window shows, else empty. `session_host` is the ssh destination of its daemon, empty for this computer.
 `agent` is `true` when that session is an [agent session](MUX.md#agent-sessions), else `false`.
+`profile` is the [profile](PROFILES.md) of the window, or of the pane's window, else empty.
 
 The pane fields have the values of the [pane object](CONTROL.md#pane-object) of the control socket:
 
@@ -1382,6 +1383,10 @@ Without a command, or with an empty string, the pane starts the default shell.
 The tab of `new_tab(pane)` opens after the tab of `pane`.
 `env` changes inherited environment variables.
 `size` sets the new split fraction, greater than zero and less than one.
+`profile` is only for `new_window`: the [profile](PROFILES.md) of the window. A profile that has no file refuses the effect, and the error lists the profiles.
+An empty `profile` opens a window with no profile.
+Without `profile`, a window from an event of a pane takes the profile of the window of that pane.
+A window from an event of a pane of the quick terminal, or from an event without a pane, takes `Window.profile`.
 Split directions are `left`, `right`, `up` and `down`. The default direction is `right`.
 Failed launches return errors and remove the incomplete ordinary pane.
 
