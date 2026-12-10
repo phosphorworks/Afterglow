@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "app/RestoreStore.h"
+#include "ProjectStore.h"
 
 #include "TestUtil.h"
 
@@ -89,6 +90,30 @@ TEST(RestoreStore, AClaimGetsTheSnapshotThatAWriteLeftWithOwnerOnlyModes)
     EXPECT_EQ(QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 1);
     store.finish(key);
     EXPECT_TRUE(QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty());
+}
+
+// The window of a mux session keeps its session and the profile that the
+// session had, for the shell that the restore opens when the session ended.
+TEST(RestoreStore, TheWindowOfASessionKeepsTheProfileOfTheSession)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    RestoreStore store(dir.filePath(QStringLiteral("restore")));
+    const QString key = RestoreStore::instanceKey(QStringLiteral("wayland-0"), {});
+    RestoreSnapshot snapshot = snapshotWith();
+    const QJsonObject window{
+        {QStringLiteral("width"), 800},
+        {QStringLiteral("session"), QStringLiteral("dev")},
+        {QStringLiteral("project"), QJsonObject{{QStringLiteral("profile"), QStringLiteral("work")}}}};
+    snapshot.document.insert(QStringLiteral("windows"), QJsonArray{window});
+    ASSERT_EQ(store.write(key, snapshot), QString());
+    QString error;
+    const auto claimed = store.claim(key, &error);
+    ASSERT_TRUE(claimed) << error.toStdString();
+    const QJsonObject entry = claimed->document.value(QLatin1String("windows")).toArray().first().toObject();
+    EXPECT_EQ(entry.value(QLatin1String("session")).toString(), QStringLiteral("dev"));
+    EXPECT_EQ(ProjectStore::profileOf(entry.value(QLatin1String("project")).toObject()), QStringLiteral("work"));
+    store.finish(key);
 }
 
 TEST(RestoreStore, EachInstanceHasASnapshotOfItsOwn)
