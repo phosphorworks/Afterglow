@@ -14,7 +14,7 @@ The file has the same form as the [configuration file](APPEARANCE.md#configurati
 
 ```json
 {
-  "Font": {"size": 14},
+  "Font": {"family": "JetBrains Mono", "size": 14},
   "Colors": {"theme": "nord"},
   "Shaders": {"window": ["bloom"]},
   "Window": {"padding": 12}
@@ -50,14 +50,14 @@ The table gives examples.
 
 | Scope | Example keys |
 | --- | --- |
-| `window` | `Colors.theme`, `Font.size`, `Window.padding`, `Terminal.env`, `Mouse.momentumScroll`, `Keybinds.bindings`, `Shaders.window` |
+| `window` | `Colors.theme`, `Font.family`, `Font.size`, `Window.padding`, `Terminal.env`, `Mouse.momentumScroll`, `Keybinds.bindings`, `Shaders.window` |
 | `app` | `Window.profile`, `Window.restoreAfterLogout`, `Terminal.sshControlPersist`, `Shaders.compute`, the `Control`, `Mcp`, `Notifications` and `QuickTerminal` keys |
 
 | A profile sets | Result |
 | --- | --- |
 | A key with the scope `window` | The windows of the profile use the value of the profile. |
 | A key with the scope `app` | Afterglow ignores it, and the problem list names it. |
-| `Scripts.config`, `Scripts.packages`, or a Font key other than `size` | Afterglow ignores it, and the problem list names it. |
+| `Scripts.config` or `Scripts.packages` | Afterglow ignores it, and the problem list names it. |
 | An unknown key or a value that is not valid | Afterglow ignores it, as in the configuration file, and the problem entry starts with `Profile NAME`. |
 
 ## Open a window with a profile
@@ -115,12 +115,21 @@ Choose Theme… and Use Package Shaders write to the file that gives the key for
 When the profile file sets the key, they write to the profile file. Else they write to the configuration file.
 The title of each list names the file.
 
-The font size actions work on each window:
+## Fonts
+
+A window draws with the Font keys of its profile, such as `family`, `features`, `symbolMap` and `size`.
+Windows of one Afterglow process can show different font families at the same time.
+Here a font is the Font keys of a window with the size of the window and the scale of its screen.
+Another family, size or scale is another font.
+Afterglow loads each font once, and the windows with that font share it.
+When no window uses a font, Afterglow frees it after 30 seconds.
+
+The font size actions work on each window. Each window keeps the font family of its profile.
 
 | Action | Result |
 | --- | --- |
-| `font_bigger`, `font_smaller`, `font_reset` | Change the size of the focused window. `font_reset` gives it the size of its profile. |
-| `font_bigger_all`, `font_smaller_all` | Change each window from its own size. |
+| `font_bigger`, `font_smaller`, `font_reset` | Change the size of the focused window, by the `Font.sizeStep` of its profile. `font_reset` gives it the size of its profile. |
+| `font_bigger_all`, `font_smaller_all` | Change each window from its own size, by `Font.sizeStep` of the configuration file. |
 | `font_reset_all` | Gives each window the size of its profile, or `Font.size` of the configuration file. |
 
 ## Limits
@@ -129,7 +138,7 @@ The font size actions work on each window:
 | --- | --- |
 | A profile name | 1 to 64 letters, digits, underscores or hyphens |
 | Levels | One. A profile cannot name another profile. |
-| Font | A profile sets only `Font.size`. |
+| Fonts | Each different font in use takes about 3 MiB of memory and 2 MiB of GPU memory, and more when its windows show many different characters. Afterglow frees a font that no window uses after 30 seconds. |
 | Packages | A profile cannot turn packages on or off, or give them a config. |
 | Mux sessions | The window of a mux session uses the configuration file. |
 
