@@ -499,7 +499,7 @@ function __afterglow_mcp
     __afterglow_print $offer
 end
 
-# afterglow pkg COMMAND [ID] [--yes] [--config FILE]. No package ID is
+# afterglow pkg COMMAND [ID] [--yes] [--profile NAME] [--config FILE]. No package ID is
 # offered: a completion runs no program but aglow run --complete.
 function __afterglow_pkg
     set -l cur (commandline -ct)
@@ -527,6 +527,7 @@ function __afterglow_pkg
         __fish_complete_path "$cur"
         return
     end
+    test "$argv[-1]" = --profile; and return
     string match -q -- '-*' "$cur"; or return
     set -l offer
     contains -- $command enable unfork add update rollback; and not contains -- --yes $argv
@@ -535,6 +536,8 @@ function __afterglow_pkg
     and set -a offer --version\t'The range of versions'
     test $command = add; and not contains -- --replace $argv
     and set -a offer --replace\t'Replace an installed package of another source'
+    contains -- $command enable disable; and not contains -- --profile $argv
+    and set -a offer --profile\t'Only for the windows of a profile'
     test $command = index; and not contains -- --first $argv
     and set -a offer --first\t'Put the new index first'
     contains -- --config $argv; or set -a offer --config\t'The config file to read and write'

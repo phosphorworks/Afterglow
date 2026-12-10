@@ -439,7 +439,7 @@ _afterglow_mcp()
     _afterglow_given -h || _afterglow_given --help || _afterglow_unused --session --adopt --cwd
 }
 
-# afterglow pkg COMMAND [ID] [--yes] [--config FILE]: its commands, their
+# afterglow pkg COMMAND [ID] [--yes] [--profile NAME] [--config FILE]: its commands, their
 # options, and the file of --config. No package ID is offered: a completion
 # runs no program but aglow run --complete.
 _afterglow_pkg()
@@ -456,12 +456,16 @@ _afterglow_pkg()
         _afterglow_files
         return
     fi
+    # A profile name: no program runs to list them.
+    [[ $prev == --profile ]] && return
     [[ $cur == -* ]] || return
     local start=3
     case ${words[2]} in
-    enable | unfork | update | rollback) _afterglow_unused --yes --config ;;
+    enable) _afterglow_unused --yes --profile --config ;;
+    unfork | update | rollback) _afterglow_unused --yes --config ;;
     add) _afterglow_unused --yes --version --replace --config ;;
-    list | info | disable | path | fork | remove | sync | verify | search) _afterglow_unused --config ;;
+    disable) _afterglow_unused --profile --config ;;
+    list | info | path | fork | remove | sync | verify | search) _afterglow_unused --config ;;
     index) _afterglow_unused --first --config ;;
     esac
 }

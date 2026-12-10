@@ -47,10 +47,19 @@ Commands:
                       package or script has, shows as missing.
   info ID             Show a package: its description, its permissions, its
                       commands and options, and its directory.
-  enable ID [--yes]   Turn a package on. When it declares permissions, show
-                      them and ask first. --yes does not ask.
-  disable ID          Turn a package off. An ID that no package has turns
-                      off the single-file script with that ID.
+  enable ID [--yes] [--profile NAME]
+                      Turn a package on. When it declares permissions, show
+                      them and ask first. --yes does not ask. --profile
+                      turns it on for the windows of profile NAME, whose
+                      file profiles/NAME.json must exist. It writes enabled
+                      to that file. The approved permissions go to
+                      config.json and apply to every window.
+  disable ID [--profile NAME]
+                      Turn a package off. An ID that no package has turns
+                      off the single-file script with that ID. --profile
+                      turns it off for the windows of profile NAME. With
+                      --profile, an ID that no package has fails, unless
+                      the profile turns it on.
   path ID             Print the directory of the copy of ID that loads.
   fork ID             Copy a bundled or installed package into the scripts
                       directory beside config.json, to change it, and print
@@ -151,6 +160,7 @@ struct Args
     QString range;
     /// The words of a command that takes words, one for each argument.
     QStringList words;
+    QString profile; ///< --profile of enable and disable
     bool yes = false;
     bool replace = false;
     bool first = false;
@@ -165,6 +175,17 @@ public:
         : m_store(std::make_unique<SettingsStore>(config))
         , m_scriptsDirectory(QFileInfo(config).absolutePath() + QStringLiteral("/scripts"))
     {
+    }
+
+    /// enable and disable change profile @p name: the states that list()
+    /// and find() give are those of its windows. Returns why it cannot.
+    QString useProfile(const QString& name)
+    {
+        if (const QString problem = m_store->profileLaunchProblem(name); !problem.isEmpty())
+            return problem;
+        m_profile = m_store->profileStore(name);
+        rescan();
+        return {};
     }
 
     const QList<PackageEntry>& all() const
@@ -206,11 +227,17 @@ public:
     /// the entry. With @p approved, also the permissions that the user approved.
     bool setOn(const QString& id, bool on, const std::optional<QStringList>& approved = {})
     {
-        return m_store->setPackageEnabled(id, on, approved);
+        return m_profile ? m_profile->setPackageEnabled(id, on, approved, true)
+                         : m_store->setPackageEnabled(id, on, approved);
+    }
+    /// The file that setOn() turns the package on or off in.
+    QString statesPath() const
+    {
+        return m_profile ? m_store->profilePath(m_profile->profile()) : m_store->path();
     }
     bool isOn(const QString& id) const
     {
-        return m_store->settings().scriptPackages.value(id, false);
+        return states().scriptPackages.value(id, false);
     }
     QStringList approved(const QString& id) const
     {
@@ -253,13 +280,18 @@ private:
         // file has the highest priority.
         QStringList scripts = ScriptHost::defaultSearchPaths();
         scripts.last() = m_scriptsDirectory;
+        // A profile's states, with the permissions of the config file.
         m_packages = scanPackages(scripts, ScriptHost::defaultLibraryPaths(), installedLibraryPath(),
-                                  m_store->settings().scriptPackages, m_store->settings().scriptPackagePermissions);
-        m_missing =
-            missingPackages(m_packages, scripts, ScriptHost::defaultLibraryPaths(), m_store->settings().scriptPackages);
+                                  states().scriptPackages, states().scriptPackagePermissions);
+        m_missing = missingPackages(m_packages, scripts, ScriptHost::defaultLibraryPaths(), states().scriptPackages);
+    }
+    const Settings& states() const
+    {
+        return m_profile ? m_profile->settings() : m_store->settings();
     }
 
     std::unique_ptr<SettingsStore> m_store;
+    std::shared_ptr<SettingsStore> m_profile;
     QString m_scriptsDirectory;
     mutable bool m_scanned = false;
     mutable QList<PackageEntry> m_packages;
@@ -422,7 +454,8 @@ int enable(const Args& args, Packages& packages)
     if (!entry->error.isEmpty())
         return fail(args.command, QStringLiteral("%1 does not load: %2").arg(args.id, entry->error));
     if (entry->on) {
-        print(QStringLiteral("%1 is on.").arg(args.id));
+        print(args.profile.isEmpty() ? QStringLiteral("%1 is on.").arg(args.id)
+                                     : QStringLiteral("%1 is on in profile %2.").arg(args.id, args.profile));
         noteScriptsOff(packages);
         return 0;
     }
@@ -451,8 +484,13 @@ int enable(const Args& args, Packages& packages)
             if (entry->package.permissions.contains(name))
                 *approved << name;
     }
-    if (!packages.setOn(args.id, true, approved))
-        return fail(args.command, QStringLiteral("cannot write %1").arg(packages.configPath()));
+    if (!packages.setOn(args.id, true, approved)) {
+        // With a profile, the approval goes to the config file first.
+        const QString written = approved && !args.profile.isEmpty()
+            ? QStringLiteral("%1 or %2").arg(packages.configPath(), packages.statesPath())
+            : packages.statesPath();
+        return fail(args.command, QStringLiteral("cannot write %1").arg(written));
+    }
     noteScriptsOff(packages);
     return 0;
 }
@@ -461,14 +499,24 @@ int disable(const Args& args, Packages& packages)
 {
     const PackageEntry* entry = packages.find(args.id);
     if (entry && !entry->on) {
-        print(QStringLiteral("%1 is off.").arg(args.id));
+        print(args.profile.isEmpty() ? QStringLiteral("%1 is off.").arg(args.id)
+                                     : QStringLiteral("%1 is off in profile %2.").arg(args.id, args.profile));
         return 0;
     }
+    // A single-file script runs with the settings of the config file: a
+    // profile turns off only an entry that names no script.
+    if (!entry && !args.profile.isEmpty() && !packages.missing().contains(args.id))
+        return fail(args.command,
+                    QStringLiteral("no package has the ID %1. A profile turns packages on and off, "
+                                   "not single-file scripts")
+                        .arg(args.id));
     if (!entry)
-        std::fprintf(stderr, "No package has the ID %s. The entry turns off the script with that ID.\n",
+        std::fprintf(stderr,
+                     args.profile.isEmpty() ? "No package has the ID %s. The entry turns off the script with that ID.\n"
+                                            : "No package has the ID %s. The entry of the profile turns it off.\n",
                      shown(args.id).constData());
     if (!packages.setOn(args.id, false))
-        return fail(args.command, QStringLiteral("cannot write %1").arg(packages.configPath()));
+        return fail(args.command, QStringLiteral("cannot write %1").arg(packages.statesPath()));
     return 0;
 }
 
@@ -1050,6 +1098,10 @@ int runPkg(int argc, char** argv)
             args.config = QString::fromLocal8Bit(argv[i]);
         } else if (arg == QLatin1String("--yes") && command->takesYes) {
             args.yes = true;
+        } else if (arg == QLatin1String("--profile") && (name == "enable" || name == "disable")) {
+            if (++i == argc)
+                return usage(QStringLiteral("--profile takes the name of a profile"));
+            args.profile = QString::fromLocal8Bit(argv[i]);
         } else if (arg == QLatin1String("--first") && name == "index") {
             args.first = true;
         } else if (arg == QLatin1String("--replace") && command->takes == Command::Takes::Source) {
@@ -1080,6 +1132,9 @@ int runPkg(int argc, char** argv)
     char* qtArgv[] = {argv[0], nullptr};
     QCoreApplication app(qtArgc, qtArgv);
     Packages packages(args.config.isEmpty() ? SettingsStore::defaultPath() : QFileInfo(args.config).absoluteFilePath());
+    if (!args.profile.isNull())
+        if (const QString problem = packages.useProfile(args.profile); !problem.isEmpty())
+            return fail(args.command, problem);
     return command->run(args, packages);
 }
 
