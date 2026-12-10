@@ -312,6 +312,22 @@ In a mux session, the rules of the window apply when the window shows the notifi
 
 Afterglow also ignores a rule that does not parse, and reports it in the same way.
 
+## Make a launcher for a profile
+
+A desktop launcher can open a window with a [profile](PROFILES.md).
+Write this file to `~/.local/share/applications/afterglow-work.desktop`, with the name of your profile in place of `work`.
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Afterglow (work)
+Exec=afterglow --profile work
+Icon=org.phosphor_works.Afterglow
+```
+
+The launcher opens a window with the profile `work` in the running Afterglow, or in a new one when none runs.
+When the profile has no file, the launch fails and its message lists the profiles.
+
 ## Restore the windows after a logout
 
 With `Window.restoreAfterLogout` on, Afterglow saves its windows when you log out, restart or shut down.
@@ -321,6 +337,7 @@ The next start opens them again, when it has no command (`-e`), no directory (`-
 | --- | --- |
 | A window | Its size, and whether it was maximized or full screen. The compositor places it. |
 | A tab or a split | The layout, the sizes, the focus and the titles |
+| The profile of a window | The window opens with the same [profile](PROFILES.md) |
 | A pane | Its screen and up to `Window.restoreScrollback` rows of history, with their styles and links. Then a line "Restored from DATE", and the shell in the last directory of the pane. |
 | A pane of a mux session | The window shows the session again, with what the daemon kept. When the session ended, the window shows a shell and a note. |
 

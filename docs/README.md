@@ -26,6 +26,7 @@ task. The [release notes](../CHANGELOG.md) tell what Afterglow supports.
 | [Luau packages and saved state](PACKAGES.md) | Tells how to install and write packages. |
 | [Native terminal performance](PERFORMANCE.md) | Gives the performance measurements and their test conditions. |
 | [Panes and projects](PROJECTS.md) | Tells how to move panes, save layouts and open projects. |
+| [Profiles](PROFILES.md) | Tells how to give a window settings of its own with a profile file, and how a window gets its profile. |
 | [Luau scripting](SCRIPTING.md) | Gives the Luau API for scripts, with [overlays](SCRIPTING.md#overlays) that run a program such as fzf over a pane or in a popup. |
 | [Shader pass API](SHADER-API.md) | Gives the contract for authors who write shader passes. |
 | [Shaders](SHADERS.md) | Tells how to configure reactive shader effects. |

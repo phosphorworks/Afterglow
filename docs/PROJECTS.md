@@ -142,7 +142,7 @@ A save keeps a pane command that is over the command limits as an empty command,
 
 | Object | Fields |
 | --- | --- |
-| Document | `version`, `active_tab`, `tabs`, and the optional `session` (true or false) |
+| Document | `version`, `active_tab`, `tabs`, and the optional `session` (true or false) and `profile` |
 | Tab | `id`, `title`, `active_pane`, `tree`, and the optional `color`: `red`, `green`, `yellow`, `blue`, `magenta` or `cyan` |
 | Leaf | `pane: {id, cwd, title, command}` |
 | Split | `direction`, `ratio`, `first`, `second` |
@@ -151,6 +151,12 @@ Split direction is `right` or `down`.
 The ratio must be greater than zero and less than one.
 Pane IDs must be unique in the document. Tab IDs must also be unique.
 Saved IDs are labels. Each launch maps them to new runtime IDs.
+
+`profile` is the name of the [profile](PROFILES.md) of the window, with 1 to 64 letters, digits, underscores or hyphens.
+A save writes the profile of the window, and no `profile` for a window without one, so the next save keeps it.
+A project that names a profile with no file opens with the configuration file, a notice and a problem entry.
+The window takes the profile when its file is there.
+A project that opens into a mux session uses the configuration file, and gives a warning. A save of that window keeps its `profile`.
 
 ## Commands and recovery
 

@@ -107,8 +107,9 @@ For `action script:ID.COMMAND`, `afterglow ctl` does steps 1 and 2.
 When they give no pane, Afterglow does steps 3 and 4.
 When no pane has the focus, the command runs with no pane, as with `aglow run`.
 
-`ls`, `watch`, `scripts`, `open-directory`, `projects`, `open-project` and `new-window` act on no pane.
+`ls`, `watch`, `scripts`, `open-directory`, `projects`, `profiles`, `open-project` and `new-window` act on no pane.
 They stop with a usage error when you give `--pane`.
+A `new-window` from a pane of this Afterglow (`$AFTERGLOW_PANE_ID`) still takes the [profile](PROFILES.md) of that pane's window.
 
 A terminal multiplexer such as tmux keeps the environment of the pane that started its server.
 Inside tmux, `AFTERGLOW_PANE_ID` can then name a different pane, or a pane that is closed.
@@ -290,7 +291,7 @@ Start Afterglow with `-o`, `--config` or `--class` when a window needs the envir
 
 | Call | Arguments | Result |
 | --- | --- | --- |
-| `newWindow` | working directory, command, options | None. Fails with `CALL_FAILED` when the program cannot start, or when the session cannot show. |
+| `newWindow` | working directory, command, options | None. Fails with `CALL_FAILED` when the program cannot start, when the profile has no file, or when the session cannot show. |
 | `toggleQuickTerminal` | None | None. Fails with `CALL_FAILED` when the quick terminal's shell cannot start. |
 
 | Option | Type | Function |
@@ -302,6 +303,7 @@ Start Afterglow with `-o`, `--config` or `--class` when a window needs the envir
 | `session` | string | Show this [mux session](MUX.md#windows-of-a-session) in place of a program. When a window of this process shows it already, that window comes to the front, and the call succeeds. |
 | `takeover` | boolean | With `session`: take the session from a window of another process that shows it. The default is true. With false, the call fails when such a window shows the session. |
 | `sessionHost` | string | With `session`: the session runs on this ssh destination. The window reaches the daemon of that host through ssh (see [sessions on another host](MUX.md#sessions-on-another-host)). Empty for a session of this computer. |
+| `profile` | string | The [profile](PROFILES.md) of the window, as `afterglow --profile` gives it. A profile that has no file fails the call, and the error lists the profiles. A call with `session` cannot have it. |
 
 When `directoryGiven` is false or missing, the `Window.workingDirectory` setting can replace the working directory.
 An empty command runs the shell.
@@ -331,7 +333,7 @@ Another number fails with `CALL_FAILED`.
 | `getColors` | pane | An object of the pane's colors as `#rrggbb`: `foreground`, `background`, `cursor`, `selection_foreground`, `selection_background`, and `color0` to `color255`. `null` for a color that follows another: the cursor that has the text's color, and a selection that inverts the cells. |
 | `setColors` | pane, colors, reset | None. Sets colors by the names of `getColors`, as the pane's program does with OSC 4, 10, 11, 12, 17 and 19. A color is a string as a [theme](APPEARANCE.md) writes it, such as `#ff0000`, `red`, `rgb:ff/00/00` or `oklch(0.6 0.2 30)`. With `reset` true, the configured colors come back first. A program that asked for color reports (mode 2031) hears of the change. A bad name or color fails the call, and no color changes. A pane of a mux session fails with the code `session_pane`, because its daemon has its colors (`afterglow ctl --session NAME set-colors`). |
 | `setFontSize` | pane, size, all (optional) | None. The font size in points from 4 to 96, or `+N` or `-N` points more or fewer, as `font_bigger` and `font_smaller` change it. It changes the font of the pane's window, and `font_reset` gives the window the size of all windows again. With `all` true, it changes every window, as `font_bigger_all` and `font_smaller_all` do: a size in points goes to every window, and `+N` or `-N` changes the size of each window. A window that opens later takes the new size. `font_reset_all` gives back `Font.size`. |
-| `setOpacity` | pane, opacity | None. The background opacity of the pane's window, from 0 to 1, until `Window.backgroundOpacity` changes. 0 makes the background clear, where `Window.backgroundOpacity` takes 0.05 at least. |
+| `setOpacity` | pane, opacity | None. The background opacity of the pane's window, from 0 to 1. A reload of the configuration file or of the [profile](PROFILES.md) keeps it. 0 makes the background clear, where `Window.backgroundOpacity` takes 0.05 at least. |
 | `setUserVar` | pane, name, value | None. Sets a user variable of the pane, as its program does with OSC 1337 `SetUserVar`. Scripts and `userVarChanged` hear of it. A name has 1 to 128 bytes and no `=`. A pane has at most 256 names. A new name past them fails with `pane N has 256 user variables: it takes no new name`. A pane of a mux session fails. Use `afterglow ctl --session` for it. |
 | `signalProgram` | pane, signal | None. Sends a signal to the foreground process group of the pane, as Ctrl+C sends `INT`. The signal is a name such as `INT`, `SIGTERM` or `hup`, or a number. At the prompt, the shell is the foreground process group, and it gets the signal. Fails with `pane N has no program to signal` when the program of the pane ended. Fails when the program runs as another user and the kernel refuses the signal. A pane of a mux session fails. Use `afterglow ctl --session` for it. |
 | `setWindowState` | pane, state, cols, rows | None. The state of the pane's window: `fullscreen`, `maximized`, `normal`, or empty to keep it. Then, with cols and rows above 0, the size of the window. The window gets room for one pane of that many cells, at least 4 columns and 2 rows. The padding, the tab bar and the script docks of the pane and the window come in addition. 0 and 0 mean no size. The call fails when only one of cols and rows is 0. It also fails for a size with `fullscreen` or `maximized`, or with an empty state while the window is full screen or maximized. The call fails for the quick terminal, which has its own size and place. From full screen or maximized, `normal` with a size sets the size when the compositor made the window normal. |
@@ -347,6 +349,7 @@ Another number fails with `CALL_FAILED`.
 | `detachTab` | pane | An object: the pane in its new window. For a tab of a mux session, it has the new pane ID in the new session. |
 | `openDirectory` | directory, layout | An object: the window and its pane |
 | `projects` | None | The saved project names |
+| `profiles` | None | The names of the [profiles](PROFILES.md), sorted |
 | `saveProject` | pane, name, overwrite | An object: the name and the window. When a pane has a command that a project cannot keep, the object also has `warnings`: those commands, which the project saves as the shell. |
 | `openProject` | name, new instance, mode | An object: the window and its panes. The mode is `session`, `window`, or empty for what the project says. Into a session, the object also has `session`, its name, and the answer comes when the window of the session opens. |
 | `scriptDiagnostics` | None | Script and package diagnostics |
@@ -354,7 +357,7 @@ Another number fails with `CALL_FAILED`.
 | `overlay` | pane, argv, options | An object: `exit_code`, `stdout` and `truncated`. See [overlays](#overlays). |
 | `screenshot` | pane, scope | An object: `png` (the PNG image in base64), `width` and `height` in device pixels. See [screenshots](#screenshots). |
 | `overlayInput` | input name, text, end | `true`. Standard input for an `overlay` of the connection, in parts. See [overlays](#overlays). |
-| `remoteCommandsEnabled` | None | `true` when `afterglow ssh` can forward a socket for [remote commands](#remote-commands) |
+| `remoteCommandsEnabled` | None | `true` when the configuration file or the [profile](PROFILES.md) of an open window allows [remote commands](#remote-commands), so that `afterglow ssh` can forward a socket. `openRemoteSocket` then checks the settings of the window of the pane. |
 | `openRemoteSocket` | pane, process, host, directory, protocol, ssh options, destination, overlay | An object: `token`, `socket` and `path`, or `token` and `error`. See [remote commands](#remote-commands). |
 | `remoteSocketForwarded` | token | None. `ssh -O forward` added the forward. Fails when the socket has closed. See [remote commands](#remote-commands). |
 | `remoteSocketFailed` | token, reason | None. The reason is `forward`. |
@@ -536,6 +539,8 @@ The options of `split`, `newTab` and `newWindow` are an object, as `kitten @ lau
 | `stdin_text` | string | `--stdin-text SCOPE` | The text of the call's pane in a scope of `getText` goes to the program's standard input, which then closes. The program's output still goes to the pane. It needs `Control.allowReadText`, and a command, because the shell would run the text as commands. Not for `newWindow`. |
 | `stdin_ansi` | boolean | `--stdin-ansi` | The text of `stdin_text` with its styles, as the `ansi` option of `getText`. |
 | `size` | number | none | The new pane's share of the room, above 0 and below 1. Only for `split`. `newTab` and `newWindow` fail with it. |
+| `profile` | string | `--profile NAME` | The [profile](PROFILES.md) of the new window. Only for `newWindow`. A profile that has no file fails the call, and the error lists the profiles. An empty name opens a window with no profile. |
+| `from` | pane | none | Without `profile`, the new window takes the profile of the window of this pane. `afterglow ctl new-window` sends `$AFTERGLOW_PANE_ID`. Only for `newWindow`. |
 
 The daemon of a [mux session](MUX.md#control-of-a-session) runs the programs of its panes.
 Thus a new pane of a session takes fewer options:
@@ -701,9 +706,10 @@ Thus take screenshots on a connection without subscriptions.
 | `session` | Only for a pane of a mux session in a window: the name of the session |
 | `session_host` | Only for a pane of a mux session in a window: the ssh destination of the session's daemon. Empty for a session of this computer. |
 | `session_pane` | Only for a pane of a mux session in a window: the daemon's ID of the pane, which `afterglow ctl --session` takes |
+| `profile` | The [profile](PROFILES.md) of the pane's window. Empty for no profile. |
 
 `user_vars`, `foreground` and `neighbors` are only in the objects of `listPanes`.
-The daemon of a mux session gives the same fields for its panes, without `session`, `session_host` and `session_pane` (see [MUX.md](MUX.md#control-of-a-session)).
+The daemon of a mux session gives the same fields for its panes, without `session`, `session_host`, `session_pane` and `profile` (see [MUX.md](MUX.md#control-of-a-session)).
 
 ### Shell states
 

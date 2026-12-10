@@ -53,6 +53,7 @@ Group names and key names are case-sensitive.
 | `-e`, `--execute` | Runs the rest of the command line instead of the shell |
 | `-d`, `--working-directory` | Starts in the given directory |
 | `--quick-terminal` | Shows or hides the quick terminal |
+| `--profile NAME` | Opens the window with the [profile](PROFILES.md) `NAME` |
 
 ```sh
 afterglow -o Font.size=14 -o Colors.theme=afterglow-light
@@ -97,6 +98,7 @@ The font size actions change one window, as in Kitty, Ghostty and WezTerm. Separ
 
 A window that you did not change follows the size of all windows.
 A change of `Font.size` in the configuration file changes the size of all windows, and a window with a size of its own keeps that size.
+A window whose [profile](PROFILES.md) sets `Font.size` has that size of its own. `font_reset` and `font_reset_all` give it the size of its profile again. `font_bigger_all` and `font_smaller_all` change it from its own size.
 `afterglow ctl set-font-size` changes the window of a pane, and `afterglow ctl set-font-size --all` changes every window.
 Afterglow draws the characters in the table below itself, so that they fill the cell and join the next cell.
 `Font.symbolMap` does not change these characters.
