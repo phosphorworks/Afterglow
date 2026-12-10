@@ -176,10 +176,13 @@ Application::Application(InstanceSocket& socket, const QString& configPath, cons
     , m_chromeComponent(&m_engine)
     // Packs and presets beside the config file, as its scripts and themes are.
     , m_shaders(QFileInfo(m_settings.path()).absolutePath())
-    , m_control(m_settings,
-                [this](const QString& cwd, const QStringList& command, bool empty) {
-                    return newWindow({cwd, command, false, !cwd.isEmpty(), {}, false, empty});
-                })
+    , m_control(
+          m_settings,
+          [this](const QString& cwd, const QStringList& command, bool empty, const std::optional<QString>& profile) {
+              WindowOptions options{cwd, command, false, !cwd.isEmpty(), {}, false, empty};
+              options.profile = profile;
+              return newWindow(options);
+          })
     , m_socket(socket)
     , m_controlSocket(m_control, m_settings, socket.router())
     , m_scripts(scriptCallbacks(m_control))
@@ -583,6 +586,9 @@ TerminalWindow* Application::restoreWindow(const QJsonObject& saved,
     project[QStringLiteral("tabs")] = tabs;
     WindowOptions options;
     options.empty = true;
+    // The profile of the window, which its project document keeps: none
+    // for a window without one.
+    options.profile = ProjectStore::profileOf(project);
     TerminalWindow* window = newWindow(options);
     if (!window)
         return nullptr;
@@ -687,8 +693,15 @@ void Application::bindShortcuts()
     m_boundQuickShortcut = seq;
 }
 
-TerminalWindow* Application::newWindow(const WindowOptions& options)
+TerminalWindow* Application::newWindow(const WindowOptions& asked)
 {
+    // A window that no other window opens takes the profile that the
+    // config file gives windows of its kind.
+    WindowOptions options = asked;
+    if (!options.profile) {
+        const Settings& base = m_settings.settings();
+        options.profile = options.quick ? base.quickTerminal.profile : base.window.profile;
+    }
     auto made = std::make_unique<TerminalWindow>(m_services, options);
     if (!options.empty && !made->focusedPane())
         return nullptr;
@@ -732,14 +745,16 @@ TerminalWindow* Application::newWindow(const WindowOptions& options)
         };
         options.session->setCommandsHost(std::move(commands));
     }
-    connect(window, &TerminalWindow::newWindowRequested, this, [this](const QString& cwd) {
-        newWindow({cwd, {}, false, false, {}, false});
+    connect(window, &TerminalWindow::newWindowRequested, this, [this](const QString& cwd, const QString& profile) {
+        WindowOptions options{cwd, {}, false, false, {}, false};
+        options.profile = profile;
+        newWindow(options);
     });
     connect(window, &QObject::destroyed, this, &Application::quitWhenNoWindowsRemain, Qt::QueuedConnection);
     if (!options.quick) {
         // Before the first show, also for the empty windows that ctl,
         // scripts, projects and moved panes fill and show later.
-        const WindowSettings& ws = m_settings.settings().window;
+        const WindowSettings& ws = window->settings().window;
         window->setFlag(Qt::FramelessWindowHint, !ws.decorations);
         if (!options.empty)
             showForStartMode(*window, ws);
@@ -775,6 +790,16 @@ void Application::openLaunch(const QString& workingDirectory, const QStringList&
                          options.value(QStringLiteral("hold")).toBool()};
     // afterglow mux attach: the window shows a session of the mux daemon.
     const QString session = options.value(QStringLiteral("session")).toString();
+    // afterglow --profile NAME: a name that has no file fails the launch.
+    if (const QVariant profile = options.value(QStringLiteral("profile")); profile.isValid()) {
+        if (profile.typeId() != QMetaType::QString)
+            return done(QStringLiteral("profile must be a string"));
+        if (!session.isEmpty())
+            return done(QStringLiteral("the window of a mux session uses the config file: it takes no profile"));
+        if (const QString why = m_settings.profileLaunchProblem(profile.toString()); !why.isEmpty())
+            return done(why);
+        window.profile = profile.toString();
+    }
     if (session.isEmpty())
         return done(showLaunch(window, options));
     const QString host = options.value(QStringLiteral("sessionHost")).toString();

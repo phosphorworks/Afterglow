@@ -149,7 +149,7 @@ void TerminalWindow::setNextPaneLaunch(bool hold, std::optional<std::string> inp
 
 double TerminalWindow::backgroundOpacity() const
 {
-    return m_opacityOverride.value_or(m_settings.settings().window.backgroundOpacity);
+    return m_opacityOverride.value_or(settings().window.backgroundOpacity);
 }
 
 namespace {
@@ -163,7 +163,7 @@ float clampedPoints(double points)
 
 float TerminalWindow::fontPoints() const
 {
-    return hasOwnFontSize() ? m_renderer->fontPoints() : m_device.fontSpec().sizePoints;
+    return m_renderer->fontPoints() > 0 ? m_renderer->fontPoints() : m_device.fontSpec().sizePoints;
 }
 
 bool TerminalWindow::hasOwnFontSize() const
@@ -171,9 +171,33 @@ bool TerminalWindow::hasOwnFontSize() const
     return m_renderer->fontPoints() > 0;
 }
 
+float TerminalWindow::profileFontPoints() const
+{
+    // Font.size of the profile, when it differs from the base config's:
+    // otherwise the window follows the size of all windows. A -o override
+    // of Font.size wins over the profile, and gives both the same size.
+    if (!m_profileSettings)
+        return 0;
+    const float size = settings().font.sizePoints;
+    return size != m_baseSettings.settings().font.sizePoints ? clampedPoints(size) : 0.0F;
+}
+
+void TerminalWindow::followProfileFontSize()
+{
+    // A size that the user chose for the window stays until a reset.
+    if (m_userFontSize)
+        return;
+    const float size = profileFontPoints();
+    if (size == m_renderer->fontPoints())
+        return;
+    m_renderer->setFontPoints(size);
+    scheduleRender();
+}
+
 void TerminalWindow::setFontSize(double points, bool relative)
 {
     const float size = clampedPoints(relative ? double(fontPoints()) + points : points);
+    m_userFontSize = true;
     if (hasOwnFontSize() && size == m_renderer->fontPoints())
         return;
     // The renderer asks the device for fonts of this size, and the next
@@ -184,21 +208,25 @@ void TerminalWindow::setFontSize(double points, bool relative)
 
 void TerminalWindow::resetFontSize()
 {
-    if (!hasOwnFontSize())
-        return;
-    m_renderer->setFontPoints(0);
-    scheduleRender();
+    // The size of the window's profile, else the size of all windows.
+    m_userFontSize = false;
+    followProfileFontSize();
 }
 
 void TerminalWindow::setFontSizeOfAll(double points, bool relative)
 {
+    // A window with a size of its own, from the user or from its profile,
+    // changes from that size. With a size of all, each window takes it.
     for (TerminalWindow* window : windows()) {
         if (!window->hasOwnFontSize())
             continue;
-        if (relative)
+        if (relative) {
             window->setFontSize(points, true);
-        else
+        } else if (window->profileFontPoints() > 0) {
+            window->setFontSize(points, false);
+        } else {
             window->resetFontSize();
+        }
     }
     // The windows without a size of their own follow the device's
     // (GpuDevice::fontsChanged).
@@ -213,9 +241,10 @@ void TerminalWindow::setFontSizeOfAll(double points, bool relative)
 
 void TerminalWindow::resetFontSizeOfAll()
 {
+    // Each window takes the size of its profile, the others Font.size.
     for (TerminalWindow* window : windows())
         window->resetFontSize();
-    m_device.setFontSpec(m_settings.settings().font);
+    m_device.setFontSpec(m_baseSettings.settings().font);
 }
 
 void TerminalWindow::setOpacityOverride(double opacity)
@@ -267,7 +296,7 @@ QSize TerminalWindow::windowSizeFor(int cols, int rows, int tabCount, const Pane
     // that minimum: the window docks' look below sees the room that the
     // pane would take, not a grid that no layout gives a pane.
     const auto& m = m_renderer->fonts().fonts->metrics();
-    const int pad = int(std::lround(m_settings.settings().window.padding * devicePixelRatio()));
+    const int pad = int(std::lround(settings().window.padding * devicePixelRatio()));
     const QSize grid = QSize(cols * m.cellWidth + 2 * pad, rows * m.cellHeight + 2 * pad).expandedTo(minimumPaneSize());
     const QSize size = grid + dockRoom(pane);
     // A tab_bar dock replaces the bar once the window has room for it, as

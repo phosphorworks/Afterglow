@@ -81,11 +81,11 @@ MuxClient::ControlAnswer failed(const QString& error, const QString& code = {})
 /// scripts or the screen of this computer.
 bool localOnly(const QString& fn)
 {
-    static const QStringList Names{QStringLiteral("overlay"),           QStringLiteral("overlayInput"),
-                                   QStringLiteral("screenshot"),        QStringLiteral("newWindow"),
-                                   QStringLiteral("openDirectory"),     QStringLiteral("openProject"),
-                                   QStringLiteral("saveProject"),       QStringLiteral("projects"),
-                                   QStringLiteral("scriptDiagnostics"), QStringLiteral("clearGraphStrikes")};
+    static const QStringList Names{
+        QStringLiteral("overlay"),           QStringLiteral("overlayInput"),     QStringLiteral("screenshot"),
+        QStringLiteral("newWindow"),         QStringLiteral("openDirectory"),    QStringLiteral("openProject"),
+        QStringLiteral("saveProject"),       QStringLiteral("projects"),         QStringLiteral("profiles"),
+        QStringLiteral("scriptDiagnostics"), QStringLiteral("clearGraphStrikes")};
     return Names.contains(fn);
 }
 
@@ -199,9 +199,19 @@ MuxClient::ControlAnswer answerNow(Control& control, TerminalWindow& window, con
         QStringList command;
         for (const QJsonValue& word : args.at(1).toArray())
             command << word.toString();
-        // With the options of a control client, as the window's own target takes them.
+        // With the options of a control client, as the window's own target
+        // takes them. The pane of from is one of the session: its pane here
+        // gives the profile, and an ID of no pane of the window gives none.
+        QVariantMap options = args.at(2).toObject().toVariantMap();
+        if (options.contains(QStringLiteral("from"))) {
+            Pane* from = paneAt(window, QJsonArray{args.at(2).toObject().value(QStringLiteral("from"))}, 0);
+            if (from)
+                options.insert(QStringLiteral("from"), from->id());
+            else
+                options.remove(QStringLiteral("from"));
+        }
         const QString error = args.size() == 3
-            ? control.clientNewWindow(args.at(0).toString(), command, args.at(2).toObject().toVariantMap(), created)
+            ? control.clientNewWindow(args.at(0).toString(), command, options, created)
             : control.newWindow(args.at(0).toString(), command, created);
         if (!error.isEmpty())
             return failed(error);
@@ -217,6 +227,8 @@ MuxClient::ControlAnswer answerNow(Control& control, TerminalWindow& window, con
     }
     if (fn == QLatin1String("projects"))
         return {QJsonArray::fromStringList(control.projectNames()), {}};
+    if (fn == QLatin1String("profiles"))
+        return {QJsonArray::fromStringList(control.profileNames()), {}};
     if (fn == QLatin1String("scriptDiagnostics"))
         return {QJsonArray::fromVariantList(control.scriptDiagnostics()), {}};
     if (fn == QLatin1String("clearGraphStrikes")) {

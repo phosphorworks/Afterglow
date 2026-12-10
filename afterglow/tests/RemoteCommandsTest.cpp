@@ -235,9 +235,10 @@ protected:
                        .toJson());
         file.close();
         m_settings = std::make_unique<SettingsStore>(path);
-        m_control = std::make_unique<Control>(*m_settings, [](const QString&, const QStringList&, bool) {
-            return nullptr;
-        });
+        m_control = std::make_unique<Control>(
+            *m_settings, [](const QString&, const QStringList&, bool, const std::optional<QString>&) {
+                return nullptr;
+            });
         m_instance = std::make_unique<InstanceSocket>();
         if (m_instance->listen(socketPath()) != InstanceSocket::Listen::Listening)
             return false;
@@ -1059,6 +1060,20 @@ TEST_F(RemoteCommandsTest, EachSettingOfTheGateClosesTheSessionsAndRefusesNewOne
     EXPECT_FALSE(m_remote->enabled());
     EXPECT_FALSE(m_remote->open(request(watched->processId()), opened).isEmpty());
     EXPECT_TRUE(m_remote->tokens().isEmpty());
+    {
+        // A profile in use that turns them on: afterglow ssh asks, and the
+        // settings of the pane's window decide at open().
+        ASSERT_TRUE(QDir(m_dir.path()).mkpath(QStringLiteral("profiles")));
+        QFile profileFile(m_dir.filePath(QStringLiteral("profiles/dev.json")));
+        ASSERT_TRUE(profileFile.open(QIODevice::WriteOnly));
+        profileFile.write(R"({"Terminal": {"sshRemoteCommands": true}})");
+        profileFile.close();
+        const std::shared_ptr<SettingsStore> dev = m_settings->profileStore(QStringLiteral("dev"));
+        ASSERT_TRUE(dev);
+        EXPECT_TRUE(m_remote->enabled());
+        EXPECT_FALSE(m_remote->open(request(watched->processId()), opened).isEmpty());
+    }
+    EXPECT_FALSE(m_remote->enabled());
     ASSERT_TRUE(m_settings->write(QStringLiteral("Terminal"), QStringLiteral("sshRemoteCommands"), true));
     ASSERT_TRUE(m_remote->enabled());
     const auto settle = [&] {

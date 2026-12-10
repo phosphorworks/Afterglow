@@ -276,9 +276,10 @@ protected:
         file.write(config);
         file.close();
         m_settings = std::make_unique<SettingsStore>(path);
-        m_control = std::make_unique<Control>(*m_settings, [](const QString&, const QStringList&, bool) {
-            return nullptr;
-        });
+        m_control = std::make_unique<Control>(
+            *m_settings, [](const QString&, const QStringList&, bool, const std::optional<QString>&) {
+                return nullptr;
+            });
         m_instance = std::make_unique<InstanceSocket>();
         if (m_instance->listen(socketPath()) != InstanceSocket::Listen::Listening)
             return false;

@@ -51,6 +51,7 @@ class DaemonLink;
 class Pane;
 class ProjectStore;
 class SettingsStore;
+struct Settings;
 class TerminalWindow;
 struct PaneLaunchOptions;
 struct SessionLink;
@@ -75,6 +76,7 @@ struct PaneInfo
     QString status = QStringLiteral("idle");
     QString statusText;
     quint32 tabId = 0; ///< stable within this process, unlike the tab's position (tab)
+    QString profile; ///< the profile of the pane's window, empty for the base config
     /// What the shell does (OSC 133), whether its command line holds typed
     /// text, and the exit code of its last command.
     AfterglowVt::ShellState shell = AfterglowVt::ShellState::None;
@@ -122,8 +124,10 @@ public:
         FirstOutputOnScreen,
         LastVisitedOutput
     };
-    using WindowFactory =
-        std::function<TerminalWindow*(const QString& workingDirectory, const QStringList& command, bool empty)>;
+    /// A new window. Without @p profile, it takes Window.profile, as a
+    /// launch from outside does.
+    using WindowFactory = std::function<TerminalWindow*(const QString& workingDirectory, const QStringList& command,
+                                                        bool empty, const std::optional<QString>& profile)>;
     /// Starts a script command ("<script id>.<command>") with no arguments and
     /// no client, from @p source (ev.source). Returns an error, or empty.
     using ScriptCommandRunner = std::function<QString(const QString& command, quint32 pane, const QString& source)>;
@@ -223,6 +227,8 @@ public:
         return m_clearGraphStrikes ? m_clearGraphStrikes(cleared) : QString();
     }
     QStringList projectNames() const;
+    /// The names of the profile files (SettingsStore::profileNames).
+    QStringList profileNames() const;
     QString saveProject(quint32 pane, const QString& name, bool overwrite, QVariantMap& result);
     /// Who owns the overlays and the inputs of @p client of the session that
     /// window @p window shows: the client numbers are its daemon's. A window
@@ -654,6 +660,10 @@ public:
     /// The capture scope that @p name (pane, tab or window) names.
     static std::optional<CaptureScope> captureScopeFromName(const QString& name);
 
+    /// The settings of the window of pane @p id, or the base settings for
+    /// no such pane.
+    const Settings& paneSettings(quint32 id) const;
+
 Q_SIGNALS:
     void paneCreated(quint32 pane);
     void paneMoved(quint32 pane);
@@ -723,6 +733,12 @@ private:
                        const QVariantMap& input, const LaunchExtras* extras, quint32& created);
     QString newWindowWith(const QString& workingDirectory, const QStringList& command, const QVariantMap& input,
                           const LaunchExtras* extras, quint32& created);
+    /// The profile of a new window that @p input asks for: its profile,
+    /// which must have a file, or the config file alone for an empty name.
+    /// Else the profile of the window of the pane in its "from", else unset
+    /// (Window.profile). An error for a profile that is not a string or
+    /// names no file.
+    QString newWindowProfile(const QVariantMap& input, std::optional<QString>& profile) const;
     /// The window that shows mux session @p session of this computer, or nullptr.
     TerminalWindow* sessionWindow(const QString& session) const;
     /// The end of showMuxSession(): the error, or the window and whether it

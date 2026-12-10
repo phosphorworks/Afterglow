@@ -86,7 +86,7 @@ void saveDownloadIn(Pane* pane, const QString& directory, const QString& file, q
 
 void TerminalWindow::askDownload(Pane* pane, const QString& name, qint64 size, quint64 serial)
 {
-    const Settings& settings = m_settings.settings();
+    const Settings& settings = this->settings();
     // Settings::read expanded a ~ of the config.
     QString directory = settings.downloadDirectory;
     if (directory.isEmpty())
@@ -141,7 +141,7 @@ void TerminalWindow::askDownload(Pane* pane, const QString& name, qint64 size, q
 
 void TerminalWindow::askUpload(Pane* pane)
 {
-    const Settings& settings = m_settings.settings();
+    const Settings& settings = this->settings();
     if (settings.uploads == Settings::Permission::Deny) {
         // Nothing goes to the program: Ctrl+C from a setting would signal
         // whatever runs in the foreground then.
@@ -371,13 +371,13 @@ bool TerminalWindow::showOutputInPager(Pane* pane, std::optional<std::uint64_t> 
                     tr("Session %1 runs on another host, and a pane there cannot read a file of this computer.")
                         .arg(m_session->session()));
     }
-    auto command = QProcess::splitCommand(m_settings.settings().pager);
+    auto command = QProcess::splitCommand(settings().pager);
     if (command.isEmpty() || QStandardPaths::findExecutable(command.front()).isEmpty()) {
         return fail(tr("No pager"),
                     command.isEmpty() ? tr("Terminal.pager is empty.")
                                       : tr("The pager %1 was not found.").arg(command.front()));
     }
-    const std::size_t limit = m_settings.settings().pagerOutputLimit;
+    const std::size_t limit = settings().pagerOutputLimit;
     // The last output, or a command's output region: the first on the
     // screen, the one last visited, or the one under the pointer.
     const auto output =

@@ -74,6 +74,11 @@ struct WindowOptions
     bool hold = false;
     bool empty = false; ///< Internal: receive live panes or a restored project before showing.
     QVariantMap environment = {};
+    /// The profile of the window (profiles/NAME.json beside the config
+    /// file), empty for the base config. Unset, Application::newWindow
+    /// gives the quick terminal QuickTerminal.profile and another window
+    /// Window.profile. The window of a mux session uses the base config.
+    std::optional<QString> profile = {};
     /// A mux session that the window shows (afterglow mux attach, a project
     /// that opens into a session, or panes that break out of one): its tabs
     /// and splits, in place of programs of its own. Each new tab and split of
@@ -107,6 +112,32 @@ public:
     ~TerminalWindow() override;
 
     static QList<TerminalWindow*> windows();
+    /// The settings of this window: the base config with the window's
+    /// profile over it. App-wide keys have the base config's values.
+    const Settings& settings() const
+    {
+        return m_settings->settings();
+    }
+    /// The store of settings(): it sends their changes, and write() goes
+    /// to the file that gives each key for this window.
+    SettingsStore& settingsStore() const
+    {
+        return *m_settings;
+    }
+    /// The profile of the window, empty for the base config.
+    QString profile() const
+    {
+        return m_settings->profile();
+    }
+    /// The profile that a window opened from this one takes: this window's,
+    /// unset from the quick terminal, whose new windows take Window.profile
+    /// as a launch from outside does.
+    std::optional<QString> profileForNewWindow() const
+    {
+        if (m_quick)
+            return std::nullopt;
+        return profile();
+    }
     QAccessibleInterface* accessibleRoot() const override;
     QAccessibleInterface* accessibleChrome() const;
     QAccessibleInterface* accessibleChromeFocus() const;
@@ -171,21 +202,29 @@ public:
     /// The font size of this window in points, as font_bigger and
     /// font_smaller change it: @p points itself, or added to the window's
     /// size with @p relative. The other windows keep theirs, and
-    /// resetFontSize() gives the window the size of all windows again.
+    /// resetFontSize() gives the window the size of its profile, or of all
+    /// windows, again.
     void setFontSize(double points, bool relative);
-    /// font_reset: the window takes the size of all windows again.
+    /// font_reset: the window takes the Font.size of its profile, or the
+    /// size of all windows, again.
     void resetFontSize();
     /// The size of all windows, as font_bigger_all and font_smaller_all
     /// change it: @p points itself, which every window takes, or added to
     /// the size of each window with @p relative. A new window takes the
-    /// new size of all windows. The device's font is the size of all.
+    /// new size of all windows, or the size of its profile. The device's
+    /// font is the size of all.
     void setFontSizeOfAll(double points, bool relative);
-    /// font_reset_all: Font.size for every window.
+    /// font_reset_all: each window takes the Font.size of its profile, or
+    /// the Font.size of the config file.
     void resetFontSizeOfAll();
     /// The font size of this window in points.
     float fontPoints() const;
-    /// The window has a font size of its own (setFontSize()).
+    /// The window has a font size of its own (setFontSize(), or the
+    /// Font.size of its profile).
     bool hasOwnFontSize() const;
+    /// The Font.size of the window's profile when it is not that of the base
+    /// config, else 0.
+    float profileFontPoints() const;
     /// `afterglow ctl window`: @p state fullscreen, maximized, normal or
     /// empty, then a size of @p cols x @p rows cells for one pane when both
     /// are above 0. The reason when it cannot, else empty.
@@ -420,6 +459,12 @@ public:
     /// cannot keep (ProjectStore::keepsCommand) saves as the shell, with a
     /// line in @p warnings.
     QJsonObject projectLayout(QStringList* warnings = nullptr) const;
+    /// The profile of the project of a session's window, which its saves
+    /// keep (projectLayout). The window uses the base config.
+    void setProjectProfile(const QString& profile)
+    {
+        m_projectProfile = profile;
+    }
     /// Lays out @p document in this empty window. With @p started, the window
     /// of a new session that shows only those panes, which the session
     /// started for the project's panes, in their order
@@ -620,8 +665,9 @@ public:
 Q_SIGNALS:
     /// The tab list, the current tab or a tab title changed.
     void tabsChanged();
-    /// The new-window action, for the application to fulfil.
-    void newWindowRequested(const QString& workingDirectory);
+    /// New Window and New Window with Profile…, for the application: a window in
+    /// @p workingDirectory with @p profile (empty for the base config).
+    void newWindowRequested(const QString& workingDirectory, const QString& profile);
     void paneCreated(Pane* pane);
     void paneClosing(quint32 pane, quint32 tab, quint32 window);
     void paneMoved(Pane* pane);
@@ -1419,8 +1465,19 @@ private:
     };
     /// Shows what the config file (or the shader library) could not use as
     /// a notice, once for each new list, or @p again after a reload the user
-    /// asked for.
-    static void reportProblems(ProblemSource source, const QStringList& problems, bool again = false);
+    /// asked for. With @p profile, the problems of that profile.
+    static void reportProblems(ProblemSource source, const QStringList& problems, bool again = false,
+                               const QString& profile = {});
+    /// The profile that the project of a session's window names, which
+    /// the window keeps for a save: the window of a mux session uses the
+    /// base config.
+    QString m_projectProfile;
+    /// Gives @p pane, which came from a window of another profile, the
+    /// settings of this window that each pane takes.
+    void applyPaneSettings(Pane* pane);
+    /// New Window with Profile…: a chooser of the profiles, then a window
+    /// with the chosen one.
+    bool chooseProfileForNewWindow(Pane* pane);
 
     QRect contentRect(const QRect& paneRect) const;
     /// The grid of @p pane drawn at @p paneRect: what its docks leave, less
@@ -1492,7 +1549,11 @@ private:
     void leavePointerPane();
 
     AfterglowRender::GpuDevice& m_device;
-    SettingsStore& m_settings;
+    /// The store of the window's profile, which the windows of the profile
+    /// share, else the base store (m_baseSettings).
+    SettingsStore& m_baseSettings;
+    std::shared_ptr<SettingsStore> m_profileSettings;
+    SettingsStore* m_settings = nullptr;
     ShaderLibrary& m_shaders;
     ShaderControls m_shaderControls;
     QVariantMap m_sceneSample;
@@ -1551,6 +1612,15 @@ private:
     double m_layoutDpr = 0;
     std::uint64_t m_layoutFontEpoch = 0;
     float m_layoutFontPoints = 0; ///< WindowRenderer::fontPoints() of the last layout
+    /// The user gave the window a font size (setFontSize()): a new
+    /// Font.size of its profile does not replace it.
+    bool m_userFontSize = false;
+    /// AFTERGLOW_PROFILE in the environment of a new pane: the window's
+    /// profile, unless the launch's @p environment names the variable.
+    void setProfileVariable(AfterglowPty::SpawnOptions& options, const QVariantMap& environment) const;
+    /// Gives the renderer the Font.size of the profile, unless the user
+    /// chose a size for the window.
+    void followProfileFontSize();
     QPoint m_lastMouseCell{-1, -1};
     QPointer<Pane> m_lastMousePane; ///< the pane m_lastMouseCell is in
     bool m_windowFocused = false;
@@ -2118,7 +2188,7 @@ private:
     /// What createPane gives the next pane before its program starts.
     std::optional<RestoredText> m_textNextPane;
     /// The opacity that `afterglow ctl set-opacity` chose for this window,
-    /// until Window.backgroundOpacity changes (backgroundOpacity()).
+    /// kept over a reload of the config file or the profile (backgroundOpacity()).
     std::optional<double> m_opacityOverride;
     /// The size in pixels that setWindowState gives with the normal state,
     /// once the compositor makes the window normal.

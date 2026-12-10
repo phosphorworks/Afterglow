@@ -178,6 +178,9 @@ QString ProjectStore::validate(const QJsonObject& document)
         return tr("Invalid active project tab");
     if (document.contains(QStringLiteral("session")) && !document.value(QStringLiteral("session")).isBool())
         return tr("The session of a project is true or false");
+    if (const QJsonValue profile = document.value(QStringLiteral("profile"));
+        !profile.isUndefined() && (!profile.isString() || !Afterglow::validName(profile.toString())))
+        return tr("The profile of a project is a name of 1 to 64 letters, digits, underscores or hyphens");
     if (QJsonDocument(document).toJson(QJsonDocument::Compact).size() > MaxBytes)
         return tr("Project exceeds 1 MiB");
     return {};
@@ -239,6 +242,11 @@ QList<QJsonObject> ProjectStore::panes(const QJsonObject& document)
 bool ProjectStore::opensSession(const QJsonObject& document)
 {
     return document.value(QStringLiteral("session")).toBool(false);
+}
+
+QString ProjectStore::profileOf(const QJsonObject& document)
+{
+    return document.value(QStringLiteral("profile")).toString();
 }
 
 QStringList ProjectStore::names() const

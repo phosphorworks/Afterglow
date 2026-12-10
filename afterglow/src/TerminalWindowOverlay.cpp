@@ -53,11 +53,12 @@ QString TerminalWindow::openOverlay(const QString& owner, const QString& request
         || m_controller->contextMenuOpen() || m_controller->titlePromptOpen() || m_controller->confirmPromptOpen())
         return QStringLiteral("A prompt or the command palette is open");
 
-    const Settings& settings = m_settings.settings();
+    const Settings& settings = this->settings();
     const auto& metrics = m_renderer->fonts().fonts->metrics();
     PaneOverlay::Launch launch;
     launch.terminal = settings.terminal;
     launch.spawn.environment = settings.environment;
+    setProfileVariable(launch.spawn, {});
     launch.term = settings.term;
     // The host's grid: the overlay shows where it does. As the window last
     // laid it out (layoutPane): a session pane's replica takes a new size
@@ -161,7 +162,7 @@ void TerminalWindow::startOverlayFade(Pane* host, qreal target)
         updateAudioCapture();
         return;
     }
-    const AnimationSettings& anim = m_settings.settings().animation;
+    const AnimationSettings& anim = settings().animation;
     OverlayFade& fade = m_overlayFades[host];
     fade.last.reset();
     fade.lastPopup.reset();
@@ -357,7 +358,7 @@ void TerminalWindow::preparePopup(const OverlaySpec::Placement& placement, const
 {
     const auto& m = m_renderer->fonts().fonts->metrics();
     const QRect grid = placement.grid;
-    shown.popup = popupLook(m_settings.settings(), placement.border, title);
+    shown.popup = popupLook(settings(), placement.border, title);
     shown.popup->rect = QRect(origin + QPoint(grid.x() * m.cellWidth, grid.y() * m.cellHeight),
                               QSize(grid.width() * m.cellWidth, grid.height() * m.cellHeight));
 }

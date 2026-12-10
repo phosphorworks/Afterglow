@@ -84,9 +84,13 @@ protected:
         file.write(config);
         file.close();
         m_settings = std::make_unique<SettingsStore>(path);
-        m_control = std::make_unique<Control>(*m_settings, [](const QString&, const QStringList&, bool) {
-            return nullptr;
-        });
+        // No window opens. The factory keeps the profile that each new
+        // window asked for.
+        m_control = std::make_unique<Control>(
+            *m_settings, [this](const QString&, const QStringList&, bool, const std::optional<QString>& profile) {
+                m_askedProfiles.push_back(profile);
+                return nullptr;
+            });
         m_instance = std::make_unique<InstanceSocket>();
         if (m_instance->listen(socketPath()) != InstanceSocket::Listen::Listening)
             return false;
@@ -98,6 +102,8 @@ protected:
     {
         return m_runtime + QStringLiteral("/afterglow-test.sock");
     }
+
+    std::vector<std::optional<QString>> m_askedProfiles;
 
     QTimer* dueTimer() const
     {
@@ -265,6 +271,51 @@ TEST_F(ControlSocketTest, CallsReplyWithResultsOrErrors)
     const QJsonObject unknown = call(client, QStringLiteral("deleteLater"));
     EXPECT_EQ(unknown.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
     EXPECT_EQ(unknown.value(QStringLiteral("code")).toString(), QStringLiteral("NO_SUCH_FN"));
+}
+
+// profiles lists the profile files, and the profile option of newWindow
+// names one that has a file. Without it, a new window from a pane takes the
+// profile of the pane's window, else Window.profile (no profile asked). An
+// empty name asks for a window with no profile.
+TEST_F(ControlSocketTest, ProfilesAndTheProfileOfANewWindow)
+{
+    ASSERT_TRUE(start());
+    ASSERT_TRUE(QDir(m_dir.path()).mkpath(QStringLiteral("profiles")));
+    for (const char* name : {"work", "dark"}) {
+        QFile file(m_dir.filePath(QStringLiteral("profiles/%1.json").arg(QLatin1String(name))));
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write("{}");
+    }
+    QLocalSocket client;
+    ASSERT_TRUE(connect(client));
+    const QJsonObject profiles = call(client, QStringLiteral("profiles"));
+    EXPECT_EQ(profiles.value(QStringLiteral("result")).toArray(),
+              (QJsonArray{QStringLiteral("dark"), QStringLiteral("work")}));
+    const auto newWindow = [&](const QJsonObject& options) {
+        return call(client, QStringLiteral("newWindow"), {QDir::homePath(), QJsonArray{}, options});
+    };
+    QJsonObject frame = newWindow({{QStringLiteral("profile"), QStringLiteral("missing")}});
+    EXPECT_EQ(frame.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+    EXPECT_EQ(frame.value(QStringLiteral("message")).toString(),
+              QStringLiteral("no profile missing. The profiles are: dark, work"));
+    frame = newWindow({{QStringLiteral("profile"), 3}});
+    EXPECT_EQ(frame.value(QStringLiteral("message")).toString(), QStringLiteral("profile must be a string"));
+    frame = newWindow({{QStringLiteral("profile"), QStringLiteral("../config")}});
+    EXPECT_TRUE(frame.value(QStringLiteral("message")).toString().startsWith(QStringLiteral("a profile name has")));
+    EXPECT_TRUE(m_askedProfiles.empty());
+    // Past the checks: the factory makes no window here.
+    frame = newWindow({{QStringLiteral("profile"), QStringLiteral("work")}});
+    EXPECT_EQ(frame.value(QStringLiteral("message")).toString(), QStringLiteral("cannot open a window"));
+    frame = newWindow({});
+    frame = newWindow({{QStringLiteral("from"), 42}});
+    // An empty name asks for no profile, also with a pane.
+    frame = newWindow({{QStringLiteral("profile"), QString()}, {QStringLiteral("from"), 42}});
+    ASSERT_EQ(m_askedProfiles.size(), 4u);
+    EXPECT_EQ(m_askedProfiles[3], std::optional<QString>(QString()));
+    EXPECT_EQ(m_askedProfiles[0], std::optional<QString>(QStringLiteral("work")));
+    EXPECT_EQ(m_askedProfiles[1], std::nullopt);
+    // Pane 42 does not exist: Window.profile.
+    EXPECT_EQ(m_askedProfiles[2], std::nullopt);
 }
 
 TEST_F(ControlSocketTest, ScreenshotChecksItsScopeThenFailsWithCodesOfItsOwn)

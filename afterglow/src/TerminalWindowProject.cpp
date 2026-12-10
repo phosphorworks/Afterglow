@@ -82,6 +82,11 @@ QJsonObject TerminalWindow::projectLayout(QStringList* warnings) const
     // session again.
     if (m_session && !m_session->remote())
         document.insert(QStringLiteral("session"), true);
+    // The profile of the window, so that a re-save keeps it. The window of
+    // a session uses the base config, and keeps the profile that its
+    // project named.
+    if (const QString saved = m_session ? m_projectProfile : profile(); !saved.isEmpty())
+        document.insert(QStringLiteral("profile"), saved);
     return document;
 }
 
@@ -114,7 +119,7 @@ QVariantMap TerminalWindow::restoreProject(const QJsonObject& document, const QL
         return {{QStringLiteral("error"),
                  QStringLiteral("%1 launches for a project of %2 panes").arg(launches.size()).arg(count)}};
     // Programs without a slash are looked for in the PATH that the panes get.
-    const QStringList searchPath = launches.isEmpty() ? launchSearchPath(m_settings.settings()) : QStringList();
+    const QStringList searchPath = launches.isEmpty() ? launchSearchPath(settings()) : QStringList();
     // The place of the pane in ProjectStore::panes, which is the order of
     // the leaves here.
     qsizetype next = 0;

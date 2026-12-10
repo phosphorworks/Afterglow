@@ -241,6 +241,8 @@ const QSet<QString>& freeActions()
         QStringLiteral("show_tab_menu"),
         QStringLiteral("reload_config"),
         QStringLiteral("open_config"),
+        QStringLiteral("open_profile"),
+        QStringLiteral("new_window_with_profile"),
         QStringLiteral("choose_theme"),
         QStringLiteral("manage_packages"),
         QStringLiteral("show_urls_open"),
