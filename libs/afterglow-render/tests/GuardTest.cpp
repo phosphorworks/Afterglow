@@ -50,7 +50,10 @@ enum : std::uint32_t {
 std::vector<Words> instructions(const QByteArray& spirv)
 {
     Words words(std::size_t(spirv.size()) / 4);
-    std::memcpy(words.data(), spirv.constData(), words.size() * 4);
+    // One word at a time: on Qt 6.11, GCC sees the copy of the whole array
+    // read the one byte of an empty QByteArray and warns (-Warray-bounds).
+    for (std::size_t i = 0; i < words.size(); ++i)
+        std::memcpy(&words[i], spirv.constData() + 4 * i, 4);
     std::vector<Words> result;
     for (std::size_t at = 5; at < words.size() && (words[at] >> 16) > 0;) {
         const std::size_t count = words[at] >> 16;
