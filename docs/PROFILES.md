@@ -32,6 +32,9 @@ A window with a profile reads its settings in this order. Each one replaces the 
 3. The `-o` options of the process.
 4. The changes of the window at run time: `afterglow ctl set-colors`, `set-opacity` and `set-font-size`, and the font size actions.
 
+A reload of the configuration file or of the profile keeps the opacity of `set-opacity`.
+`afterglow ctl set-colors --reset`, `set-opacity --reset` and `font_reset` give back the values of the profile.
+
 A map or a list in a profile replaces the value of the configuration file. It does not merge with it.
 A profile that sets `Terminal.env`, `Shaders.params` or `Keybinds.bindings` must repeat the entries of the configuration file that it keeps.
 

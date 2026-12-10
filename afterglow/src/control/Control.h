@@ -444,6 +444,9 @@ public:
     /// that open later (TerminalWindow::setFontSizeOfAll).
     QString setFontSize(quint32 pane, const QString& size, bool all = false);
     QString setOpacity(quint32 pane, double opacity);
+    /// Ends setOpacity() for the window of @p pane: it takes the opacity of
+    /// its profile and the config file again.
+    QString resetOpacity(quint32 pane);
     QString setUserVar(quint32 pane, const QString& name, const QString& value);
     /// @p signal: a name such as INT or SIGTERM, or a number.
     QString signalProgram(quint32 pane, const QString& signal);

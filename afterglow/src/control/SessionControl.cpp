@@ -304,6 +304,11 @@ MuxClient::ControlAnswer answerNow(Control& control, TerminalWindow& window, con
             return failed(error);
         return {};
     }
+    if (fn == QLatin1String("resetOpacity")) {
+        if (const QString error = control.resetOpacity(id); !error.isEmpty())
+            return failed(error);
+        return {};
+    }
     if (fn == QLatin1String("setWindowState")) {
         if (const QString error =
                 control.setWindowState(id, args.at(1).toString(), args.at(2).toDouble(), args.at(3).toDouble());

@@ -310,6 +310,8 @@ _afterglow_ctl()
     # --all sets every pane: no --pane with it.
     set-colors) _afterglow_unused "${pane:+$pane|}--all" --reset ;;
     set-font-size) _afterglow_unused $pane --all ;;
+    # --reset takes no opacity.
+    set-opacity) if ((positional)); then _afterglow_unused $pane; else _afterglow_unused $pane --reset; fi ;;
     window) _afterglow_unused $pane "--fullscreen|--maximized|--normal" --size ;;
     resize) _afterglow_unused $pane --direction --cells ;;
     scroll)

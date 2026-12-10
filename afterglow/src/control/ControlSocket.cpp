@@ -434,6 +434,12 @@ void ControlApi::setOpacity(double pane, double opacity)
         failed(m_control.setOpacity(*id, opacity));
 }
 
+void ControlApi::resetOpacity(double pane)
+{
+    if (const auto id = paneId(pane))
+        failed(m_control.resetOpacity(*id));
+}
+
 void ControlApi::setUserVar(double pane, const QString& name, const QString& value)
 {
     if (const auto id = paneId(pane))

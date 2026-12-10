@@ -114,6 +114,8 @@ public:
     Q_INVOKABLE void setFontSize(double pane, const QString& size);
     Q_INVOKABLE void setFontSize(double pane, const QString& size, bool all);
     Q_INVOKABLE void setOpacity(double pane, double opacity);
+    /// Ends setOpacity for the window of the pane.
+    Q_INVOKABLE void resetOpacity(double pane);
     Q_INVOKABLE void setUserVar(double pane, const QString& name, const QString& value);
     /// @p signal: a name such as INT or SIGTERM, or a number.
     Q_INVOKABLE void signalProgram(double pane, const QString& signal);
