@@ -727,9 +727,14 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow -', has('--config-reference', '--help', '--help-all', '--execute', '--override')
     # Options that are the whole command line come only first.
     yield 'afterglow --hold -', lacks('--config-reference', '--help', '--help-all', '--version')
-    # --quick-terminal takes no -e, -d, --title or --hold.
-    yield 'afterglow --quick-terminal -', lambda got: '--config' in got and not {'-e', '-d', '--title', '--hold'} & got
-    yield 'afterglow --title x -', lambda got: '--hold' in got and '--quick-terminal' not in got
+    # --quick-terminal takes no -e, -d, --title, --hold or --profile.
+    yield 'afterglow --quick-terminal -', lambda got: '--config' in got and not {'-e', '-d', '--title', '--hold',
+                                                                                  '--profile'} & got
+    yield 'afterglow --title x -', lambda got: {'--hold', '--profile'} <= got and '--quick-terminal' not in got
+    # The value of --profile is a name, and the window options follow it.
+    yield 'afterglow --profile ', lambda got: not got
+    yield 'afterglow --profile work -', lambda got: '--hold' in got and not {'--quick-terminal', '--profile'} & got
+    yield 'afterglow ctl new-window --profile work -', lambda got: '--cwd' in got and '--profile' not in got
     yield 'afterglow --title=x -', lambda got: '--hold' in got and '--title' not in got
     yield 'afterglow -o A.b=1 -', has('-o', '--override')
     yield 'afterglow --config-reference ', set()

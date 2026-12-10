@@ -223,6 +223,10 @@ int main(int argc, char** argv)
     const QCommandLineOption titleOption(QStringLiteral("title"),
                                          QStringLiteral("Give the window <title>, whatever its programs set."),
                                          QStringLiteral("title"));
+    const QCommandLineOption profileOption(
+        QStringLiteral("profile"),
+        QStringLiteral("Open the window with profile <name>: profiles/<name>.json beside the config file."),
+        QStringLiteral("name"));
     const QCommandLineOption holdOption(
         QStringLiteral("hold"),
         QStringLiteral("Keep the window open after the program exits, until a key is pressed."));
@@ -249,8 +253,8 @@ int main(int argc, char** argv)
                                      QStringLiteral("The session runs on this ssh destination."),
                                      QStringLiteral("destination"));
     muxHostOption.setFlags(QCommandLineOption::HiddenFromHelp);
-    parser.addOptions({cwdOption, quickOption, execOption, titleOption, holdOption, configOption, overrideOption,
-                       classOption, muxAttachOption, muxNoTakeoverOption, muxHostOption});
+    parser.addOptions({cwdOption, quickOption, execOption, titleOption, holdOption, profileOption, configOption,
+                       overrideOption, classOption, muxAttachOption, muxNoTakeoverOption, muxHostOption});
     // Everything after the program -e runs is its own, options included.
     parser.setOptionsAfterPositionalArgumentsMode(QCommandLineParser::ParseAsPositionalArguments);
     parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral("With -e: the program and its arguments."),
@@ -292,9 +296,16 @@ int main(int argc, char** argv)
     }
     if (parser.isSet(quickOption)
         && (parser.isSet(execOption) || parser.isSet(cwdOption) || parser.isSet(titleOption) || parser.isSet(holdOption)
-            || parser.isSet(muxAttachOption))) {
-        return fail(QStringLiteral("--quick-terminal takes no -e, -d, --title, --hold or --mux-attach"));
+            || parser.isSet(profileOption) || parser.isSet(muxAttachOption))) {
+        return fail(
+            QStringLiteral("--quick-terminal takes no -e, -d, --title, --hold, --profile or --mux-attach: the quick "
+                           "terminal takes QuickTerminal.profile"));
     }
+    // Until a later version, the window of a mux session uses the config file.
+    if (parser.isSet(muxAttachOption) && parser.isSet(profileOption))
+        return fail(QStringLiteral("--mux-attach takes no --profile"));
+    if (parser.isSet(profileOption) && parser.value(profileOption).isEmpty())
+        return fail(QStringLiteral("--profile needs a name"));
     // The program and its directory are the session's.
     if (parser.isSet(muxAttachOption)
         && (parser.isSet(execOption) || parser.isSet(cwdOption) || parser.isSet(holdOption))) {
@@ -325,13 +336,16 @@ int main(int argc, char** argv)
     const bool quick = parser.isSet(quickOption);
     // The launcher's token lets the new window take focus, in this process or
     // in the running one. The window uses it once: the shells must not get it.
-    const QVariantMap windowOptions{{QStringLiteral("directoryGiven"), cwdGiven},
-                                    {QStringLiteral("title"), parser.value(titleOption)},
-                                    {QStringLiteral("hold"), parser.isSet(holdOption)},
-                                    {QStringLiteral("activationToken"), qEnvironmentVariable("XDG_ACTIVATION_TOKEN")},
-                                    {QStringLiteral("session"), parser.value(muxAttachOption)},
-                                    {QStringLiteral("sessionHost"), parser.value(muxHostOption)},
-                                    {QStringLiteral("takeover"), !parser.isSet(muxNoTakeoverOption)}};
+    QVariantMap windowOptions{{QStringLiteral("directoryGiven"), cwdGiven},
+                              {QStringLiteral("title"), parser.value(titleOption)},
+                              {QStringLiteral("hold"), parser.isSet(holdOption)},
+                              {QStringLiteral("activationToken"), qEnvironmentVariable("XDG_ACTIVATION_TOKEN")},
+                              {QStringLiteral("session"), parser.value(muxAttachOption)},
+                              {QStringLiteral("sessionHost"), parser.value(muxHostOption)},
+                              {QStringLiteral("takeover"), !parser.isSet(muxNoTakeoverOption)}};
+    // The running Afterglow checks that the profile has a file.
+    if (parser.isSet(profileOption))
+        windowOptions.insert(QStringLiteral("profile"), parser.value(profileOption));
     qunsetenv("XDG_ACTIVATION_TOKEN");
     // An Afterglow started from a pane of another one, or of a mux session,
     // or by the program of an overlay there, must not hand that pane's
@@ -342,6 +356,7 @@ int main(int argc, char** argv)
     qunsetenv("AFTERGLOW_SESSION");
     qunsetenv("AFTERGLOW_OVERLAY");
     qunsetenv("AFTERGLOW_RESULT");
+    qunsetenv("AFTERGLOW_PROFILE");
 
     QJsonObject overrides;
     for (const QString& assignment : parser.values(overrideOption)) {
@@ -448,7 +463,8 @@ int main(int argc, char** argv)
             // The quick terminal is a layer surface, which takes no activation token.
             // A start that asks for nothing opens the windows of the last
             // logout (Window.restoreAfterLogout), else a window of its own.
-            const bool plainStart = command.isEmpty() && !cwdGiven && !parser.isSet(muxAttachOption);
+            const bool plainStart =
+                command.isEmpty() && !cwdGiven && !parser.isSet(muxAttachOption) && !parser.isSet(profileOption);
             if (quick)
                 launched(application.toggleQuickTerminal());
             else if (!plainStart || !application.restoreAfterLogout())

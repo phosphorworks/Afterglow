@@ -112,8 +112,10 @@ any target of the socket. They take no --session or --pane:
                                         first tab)
   new-tab [--cwd DIR] [LAUNCH...] [-- CMD...]
                                         open a tab and print its pane
-  new-window [--cwd DIR] [--env NAME=VALUE] [--var NAME=VALUE] [--hold] [-- CMD...]
-                                        open a window and print its pane
+  new-window [--cwd DIR] [--profile NAME] [--env NAME=VALUE] [--var NAME=VALUE] [--hold] [-- CMD...]
+                                        open a window and print its pane. Without
+                                        --profile, a new window from a pane takes the
+                                        profile of the pane's window
   focus | close                         focus or close the pane
   focus --direction DIR                 focus the pane to the left, right, up or down of the
                                         pane and print it, or exit with 1 at the edge
@@ -148,8 +150,8 @@ any target of the socket. They take no --session or --pane:
                                         NAME=COLOR. --reset first gives back the configured ones
   set-font-size [--all] [+|-]N          set the font size of the pane's window in points, or N
                                         points more or fewer; --all: of every window
-  set-opacity N                         set the window's background opacity (0 to 1) until
-                                        Window.backgroundOpacity changes
+  set-opacity N                         set the window's background opacity (0 to 1). A
+                                        reload of the config or the profile keeps it
   set-user-var NAME=VALUE...            set user variables of the pane, as OSC 1337 SetUserVar
   signal-program SIGNAL                 send SIGNAL (INT, TERM, 9...) to the program in the
                                         foreground of the pane
@@ -164,6 +166,7 @@ any target of the socket. They take no --session or --pane:
                                         and print the IDs of the scripts that had one
   open-directory PATH [--layout NAME]   open a directory, optionally with a saved layout
   projects                              list saved projects
+  profiles                              list the profiles (profiles/NAME.json)
   save-project NAME [--overwrite]       save the pane's window layout
   open-project NAME [--new] [--into-session | --no-session]
                                         switch to a project or launch its layout, into a
@@ -807,6 +810,7 @@ const QStringList Commands = {
     QStringLiteral("scripts"),
     QStringLiteral("open-directory"),
     QStringLiteral("projects"),
+    QStringLiteral("profiles"),
     QStringLiteral("save-project"),
     QStringLiteral("open-project"),
     QStringLiteral("action"),
@@ -959,6 +963,8 @@ int runCtl(int argc, char** argv)
         valueOptions += {QStringLiteral("--env"), QStringLiteral("--var")};
         if (command != QLatin1String("split"))
             valueOptions += QStringLiteral("--cwd");
+        if (command == QLatin1String("new-window"))
+            valueOptions += QStringLiteral("--profile");
         if (command != QLatin1String("new-window"))
             valueOptions += QStringLiteral("--stdin-text");
     } else if (command == QLatin1String("open-directory")) {
@@ -1143,10 +1149,10 @@ int runCtl(int argc, char** argv)
     if (!socketOption.isEmpty())
         client.useSocket(socketOption);
     // These act on no pane: a --pane given to them is a mistake.
-    static const QStringList Paneless = {QStringLiteral("ls"),        QStringLiteral("watch"),
-                                         QStringLiteral("scripts"),   QStringLiteral("open-directory"),
-                                         QStringLiteral("projects"),  QStringLiteral("open-project"),
-                                         QStringLiteral("new-window")};
+    static const QStringList Paneless = {QStringLiteral("ls"),         QStringLiteral("watch"),
+                                         QStringLiteral("scripts"),    QStringLiteral("open-directory"),
+                                         QStringLiteral("projects"),   QStringLiteral("open-project"),
+                                         QStringLiteral("new-window"), QStringLiteral("profiles")};
     if (paneArg && Paneless.contains(command))
         return usage(QStringLiteral("%1 takes no --pane").arg(command));
     // A pane ID as `aglow run --pane` takes it: 0 names no pane.
@@ -1280,6 +1286,17 @@ int runCtl(int argc, char** argv)
             return fail(NoCurrentDirectory);
         return printObject(QStringLiteral("openDirectory"), {*path, layout});
     }
+    if (command == QLatin1String("profiles")) {
+        if (const auto error = extra(0))
+            return usage(*error);
+        const auto result = client.call(QStringLiteral("profiles"), {});
+        if (!result)
+            return 1;
+        for (const QJsonValue& name : result->toArray()) {
+            std::printf("%s\n", qPrintable(name.toString()));
+        }
+        return 0;
+    }
     if (command == QLatin1String("projects")) {
         if (const auto error = extra(0))
             return usage(*error);
@@ -1308,6 +1325,7 @@ int runCtl(int argc, char** argv)
     }
     if (command == QLatin1String("new-window")) {
         const QString cwd = takeValue(QStringLiteral("--cwd")).value_or(QString());
+        const std::optional<QString> profile = takeValue(QStringLiteral("--profile"));
         LaunchFlags launch;
         if (const auto error = takeLaunch(false, false, launch))
             return usage(*error);
@@ -1316,6 +1334,13 @@ int runCtl(int argc, char** argv)
         const auto dir = absolute(cwd);
         if (!dir)
             return fail(NoCurrentDirectory);
+        if (profile) {
+            launch.options.insert(QStringLiteral("profile"), *profile);
+        } else if (const auto own = client.ownPane(); own && *own) {
+            // From a pane of this Afterglow: the window takes the profile of
+            // the pane's window.
+            launch.options.insert(QStringLiteral("from"), qint64(*own));
+        }
         QJsonArray callArgs{*dir, QJsonArray::fromStringList(trailing)};
         if (!launch.options.isEmpty())
             callArgs.append(launch.options);

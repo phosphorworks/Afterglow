@@ -11,7 +11,7 @@
 # bash-completion, source aglow.bash as well.
 
 _afterglow_ctl_commands="ls run wait send-text paste get-text split move-pane detach-tab move-tab new-tab new-window focus close set-title
-set-tab-title set-window-title resize send-key scroll signal notify scripts open-directory projects save-project open-project action
+set-tab-title set-window-title resize send-key scroll signal notify scripts open-directory projects profiles save-project open-project action
 watch overlay screenshot colors set-colors set-font-size set-opacity set-user-var signal-program rename-session window"
 # The generic commands of the suite's clients (PhosphorIpcCli). They take no
 # --session.
@@ -28,7 +28,7 @@ goto_tab_6 goto_tab_7 goto_tab_8 goto_tab_9 close_window toggle_fullscreen next_
 show_last_output show_first_output_on_screen show_last_visited_output copy_mode copy copy_html paste select_all clear_screen clear_scrollback save_scrollback reset notify_on_finish monitor_activity monitor_silence toggle_read_only focus_left focus_right focus_up
 focus_down equalize_splits toggle_pane_zoom toggle_sync_input resize_left resize_right resize_up resize_down font_bigger font_smaller
 font_reset font_bigger_all font_smaller_all font_reset_all scroll_page_up scroll_page_down scroll_top scroll_bottom jump_prompt_up jump_prompt_down search
-command_palette show_menu show_tab_menu reload_config open_config choose_theme manage_packages show_urls_open show_urls_copy unicode_input"
+command_palette show_menu show_tab_menu reload_config open_config open_profile new_window_with_profile choose_theme manage_packages show_urls_open show_urls_copy unicode_input"
 
 # Completes the command line from words[$1] on as a command of its own.
 _afterglow_offset()
@@ -143,7 +143,7 @@ _afterglow_ctl()
             return
             ;;
         --pane | --cwd | --layout | --direction | --cells | --pages | --prompt | --env | --var | --stdin-text | --size | \
-            --timeout | --tail | --until | --pattern | --quiet-ms | --wait-text | --arg | --socket)
+            --timeout | --tail | --until | --pattern | --quiet-ms | --wait-text | --arg | --socket | --profile)
             ((i++))
             ;;
         --capture | --title | -w | --width | -h | --height | --position)
@@ -174,7 +174,7 @@ _afterglow_ctl()
     done
     case $prev in
     --pane | --layout | --cells | --pages | --prompt | --env | --var | --size | --timeout | --tail | --pattern | \
-        --quiet-ms | --wait-text | --arg) return ;;
+        --quiet-ms | --wait-text | --arg | --profile) return ;;
     --socket)
         _afterglow_files
         return
@@ -211,7 +211,7 @@ _afterglow_ctl()
     fi
     local pane=--pane
     case $command in
-    ls | watch | scripts | projects | open-directory | open-project | new-window) pane="" ;;
+    ls | watch | scripts | projects | profiles | open-directory | open-project | new-window) pane="" ;;
     esac
     if [[ $cur != -* ]]; then
         case $command:$positional in
@@ -330,7 +330,7 @@ _afterglow_ctl()
         fi
         ;;
     new-window)
-        _afterglow_unused --cwd --hold
+        _afterglow_unused --cwd --profile --hold
         _afterglow_matching --env --var
         ;;
     overlay) _afterglow_unused $pane --capture --cwd --title "-n|--no-stdin" "-w|--width" "-h|--height" --position "--border|--no-border" \
@@ -340,7 +340,7 @@ _afterglow_ctl()
     open-project) _afterglow_unused --new "--into-session|--no-session" ;;
     watch) _afterglow_unused --text-changes ;;
     scripts) _afterglow_unused --clear-strikes ;;
-    projects) ;;
+    projects | profiles) ;;
     *) _afterglow_unused $pane ;;
     esac
 }
@@ -557,7 +557,7 @@ _afterglow()
             _afterglow_offset $((i + 1))
             return
             ;;
-        -d | --working-directory | --title | --config | -o | --override | --class) ((i++)) ;;
+        -d | --working-directory | --title | --profile | --config | -o | --override | --class) ((i++)) ;;
         # Each of these is the whole command line.
         --config-reference | -h | --help | --help-all | -v | --version) return ;;
         esac
@@ -577,7 +577,7 @@ _afterglow()
         _afterglow_files
         return
         ;;
-    --title | -o | --override | --class) return ;;
+    --title | --profile | -o | --override | --class) return ;;
     esac
     if ((cword == 1)) && [[ $cur != -* ]]; then
         _afterglow_matching ctl mux mcp pkg run ssh transfer dnd icat clipboard
@@ -587,14 +587,14 @@ _afterglow()
     if ((cword == 1)); then
         _afterglow_matching --config-reference -h --help --help-all -v --version
     fi
-    # --quick-terminal takes no -e, -d, --title or --hold.
+    # --quick-terminal takes no -e, -d, --title, --hold or --profile.
     if _afterglow_given --quick-terminal; then
         _afterglow_unused --config --class
     elif _afterglow_given -d || _afterglow_given --working-directory || _afterglow_given --title \
-        || _afterglow_given --hold; then
-        _afterglow_unused "-d|--working-directory" "-e|--execute" --title --hold --config --class
+        || _afterglow_given --hold || _afterglow_given --profile; then
+        _afterglow_unused "-d|--working-directory" "-e|--execute" --title --hold --profile --config --class
     else
-        _afterglow_unused "-d|--working-directory" "-e|--execute" --title --hold --quick-terminal --config --class
+        _afterglow_unused "-d|--working-directory" "-e|--execute" --title --hold --profile --quick-terminal --config --class
     fi
     # Repeatable.
     _afterglow_matching -o --override
