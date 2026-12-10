@@ -160,9 +160,9 @@ if(AFTERGLOW_AGLOW_ONLY)
     return()
 endif()
 
-# The phosphor libraries need Qt 6.10; they read QT_MIN_VERSION, so one floor
+# The phosphor libraries need Qt 6.11; they read QT_MIN_VERSION, so one floor
 # applies to the whole build.
-set(AFTERGLOW_QT_MIN 6.10)
+set(AFTERGLOW_QT_MIN 6.11)
 set(QT_MIN_VERSION "${AFTERGLOW_QT_MIN}.0")
 # Private APIs are required by the renderer and Wayland integration. Report
 # their build-version requirement once instead of warning for each module.

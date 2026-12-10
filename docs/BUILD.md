@@ -10,7 +10,7 @@ To build `aglow` and `aglow-mux` alone, without Qt, see [build aglow and aglow-m
 ## Required software
 
 - CMake 3.21 or later, pkg-config, a C compiler and a C++20 compiler.
-- Qt 6.10 or later. The Phosphor libraries need this version.
+- Qt 6.11 or later. The Phosphor libraries need this version.
 - Qt Core, Gui, Widgets, Qml, Quick, QuickControls2, Concurrent, DBus, Network, Svg, WaylandClient and ShaderTools.
 - Qt CorePrivate, GuiPrivate, ShaderToolsPrivate, WaylandClientPrivate and QuickPrivate headers.
 - FreeType, HarfBuzz, FriBidi and fontconfig.
