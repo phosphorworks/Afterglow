@@ -154,6 +154,7 @@ end
 | `error` | Error `code` and `message`, on failure |
 
 Common errors are `invalid_effect`, `no_pane`, `rate_limited`, `operation_failed`, `busy`, `cancelled` and `unavailable`.
+An effect on a pane of a window that the instance of a package does not serve fails with `out_of_scope` (see [packages of a profile](PROFILES.md#packages)).
 An effect that needs a permission that the script does not have fails with `permission_denied` (see [permissions](PACKAGES.md#permissions)).
 The output effects of a command also give `no_run` (see [the handler](#the-handler)).
 Direct creation effects return `data.pane`, `pane_id`, `tab_id` and `window_id`.
@@ -254,7 +255,7 @@ If Afterglow cannot read the CPU time, it uses the time on a clock.
 
 A list with more than 64 effects applies nothing and causes an error.
 A disabled script stays disabled until its source, its `package.json` or its `config.json` changes.
-A change to `Scripts.config` does not load it again.
+A change to `Scripts.config` does not load it again. A profile that gives the package other settings gets an instance of its own, which is not disabled (see [packages of a profile](PROFILES.md#packages)).
 Turning scripting off and on again also loads it again.
 Refused operations also count toward result limits.
 Only effects with a request ID, or that a handler waits for, get results.
@@ -453,7 +454,7 @@ Afterglow does not read them through a metatable.
 
 Each step replaces an option whole. An object option does not merge into the object of an earlier step.
 `Scripts.config` ignores a `null` option, so the value of the package stays.
-A change to `Scripts.config` sends `on_config_changed`, and does not load the script again.
+A change to `Scripts.config` sends `on_config_changed`, and does not load the script again. With profiles in use, a change can give windows of a profile another instance instead (see [packages of a profile](PROFILES.md#packages)).
 A change to `config.json` or `package.json` replaces the package instance, which gets `on_load`.
 
 `ev.keybinds` has `leader` and `commands`. `leader` is `Keybinds.leader`, empty when it is not set or does not work.
@@ -1502,15 +1503,19 @@ The [creation example](../examples/scripts/create-and-title.luau) uses launch op
 
 ## Diagnostics
 
-`afterglow ctl scripts` reports `id`, `name`, `path`, `version`, `full_trust`, `permissions`, `status`, `error`, `disabled_reason`, `graph_strike`, `calls`, `handler_errors`, `effect_errors` and `last_error`.
+`afterglow ctl scripts` reports `id`, `name`, `path`, `scope`, `profiles`, `version`, `full_trust`, `permissions`, `status`, `error`, `disabled_reason`, `graph_strike`, `calls`, `handler_errors`, `effect_errors` and `last_error`.
+A package has a row for each instance (see [packages of a profile](PROFILES.md#packages)).
+`scope` is empty for the instance of the configuration file. For another instance, it is 16 hexadecimal characters that identify its package settings. The same characters name its state directory.
+`profiles` lists the profiles whose windows the instance serves. An empty name stands for the windows without a profile.
 `graph_strike` tells why a script cannot make render graphs: the GPU device was lost while its graphs ran. Afterglow keeps the strike in `~/.local/state/phosphor-works/afterglow/graph-strikes.json`, also after a restart. The strike goes when the source of the script changes, or when you run `afterglow ctl scripts --clear-strikes`. Else it is empty.
 `full_trust` and `permissions` are the grant of a loaded script, as `afterglow.host` gives it (see [permissions](PACKAGES.md#permissions)).
 `error` is the load error of a `failed` or `last-good` script, why a script is `superseded`, or why a script is `disabled`. Else it is empty.
 For a `disabled` script whose file changed and does not load, `error` is the load error. `disabled_reason` always tells why a script was disabled.
 `version` is the package version. A single-file script has none.
-`status` is `active`, `disabled`, `last-good`, `failed`, `superseded`, `available`, `needs-approval`, `overridden`, `off`, `unused-package` or `unused-config`.
+`status` is `active`, `disabled`, `last-good`, `failed`, `superseded`, `available`, `needs-approval`, `overridden`, `off`, `unused-package`, `unused-config` or `no-window`.
+A `no-window` row is a package that a profile file turns on while no window of the profile is open and the configuration file does not run it. `profiles` names the profile. The instance starts when a window of the profile opens.
 A `needs-approval` package is on, but you have not approved each permission that it declares (see [permissions](PACKAGES.md#permissions)).
-An `unused-config` entry names an ID of `Scripts.config` that no loaded script has, in `id`. Its options reach no script.
+An `unused-config` entry names an ID of `Scripts.config` that no loaded script has, in `id`. Its options reach no script. An entry of the `Scripts.config` of a profile in use has the profile in `profiles`.
 An `unused-package` entry is an entry of `Scripts.packages` that turns on an ID that no script or package has. An entry that turns an ID off is never reported.
 An error in a package module names the module file and its line.
 Timing fields are `last_call_ms`, `max_call_ms` and `total_call_ms`: the last call, the longest call and all calls together.

@@ -50,14 +50,14 @@ The table gives examples.
 
 | Scope | Example keys |
 | --- | --- |
-| `window` | `Colors.theme`, `Font.family`, `Font.size`, `Window.padding`, `Terminal.env`, `Mouse.momentumScroll`, `Keybinds.bindings`, `Shaders.window` |
+| `window` | `Colors.theme`, `Font.family`, `Font.size`, `Window.padding`, `Terminal.env`, `Mouse.momentumScroll`, `Keybinds.bindings`, `Shaders.window`, `Scripts.config`, `Scripts.packages` |
 | `app` | `Window.profile`, `Window.restoreAfterLogout`, `Terminal.sshControlPersist`, `Shaders.compute`, the `Control`, `Mcp`, `Notifications` and `QuickTerminal` keys |
 
 | A profile sets | Result |
 | --- | --- |
 | A key with the scope `window` | The windows of the profile use the value of the profile. |
 | A key with the scope `app` | Afterglow ignores it, and the problem list names it. |
-| `Scripts.config` or `Scripts.packages` | Afterglow ignores it, and the problem list names it. |
+| `permissions` in an entry of `Scripts.packages` | Afterglow ignores the field, and the problem list names it. Only the configuration file approves permissions. |
 | An unknown key or a value that is not valid | Afterglow ignores it, as in the configuration file, and the problem entry starts with `Profile NAME`. |
 
 ## Open a window with a profile
@@ -111,8 +111,9 @@ Only your user can read the file that Afterglow makes.
 Afterglow reloads a profile file when it changes, as it does for the configuration file.
 Reload Config (`reload_config`) reads the profile files too.
 
-Choose Theme… and Use Package Shaders write to the file that gives the key for the window.
+Choose Theme…, Use Package Shaders and Packages… write to the file that gives the key for the window.
 When the profile file sets the key, they write to the profile file. Else they write to the configuration file.
+Packages… always writes the permissions that you approve to the configuration file (see [packages](#packages)).
 The title of each list names the file.
 
 ## Fonts
@@ -132,6 +133,48 @@ The font size actions work on each window. Each window keeps the font family of 
 | `font_bigger_all`, `font_smaller_all` | Change each window from its own size, by `Font.sizeStep` of the configuration file. |
 | `font_reset_all` | Gives each window the size of its profile, or `Font.size` of the configuration file. |
 
+## Packages
+
+A profile can turn packages on and off with `Scripts.packages`, and give them options with `Scripts.config`.
+As with every map, the map of the profile replaces the map of the configuration file.
+A profile reads only `enabled` from each entry of `Scripts.packages`.
+The permissions that a package needs are those that the configuration file approved.
+
+The package settings of a window are the entry of the package in `Scripts.config`, `Keybinds.leader` and the key bindings of the commands of the package.
+A package runs one instance for each different set of package settings that the windows give it.
+A profile instance is an instance other than the instance of the configuration file.
+
+| Windows | Instance |
+| --- | --- |
+| Windows without a profile, and windows whose profile gives the package the package settings of the configuration file, while the configuration file turns the package on | The instance of the configuration file. It runs while the configuration file turns the package on, also with no window. |
+| Windows whose profiles give the package the same package settings, when these differ from those of the configuration file or the configuration file turns the package off | One shared profile instance. It runs while one of these windows is open, and stops 5 seconds after the last one closes. |
+| Windows whose profile turns the package off | No instance. |
+
+Each instance sees only its windows, as if they were the whole terminal:
+
+- `ev.terminal` holds only its windows, and their tabs and panes.
+- It gets only the events of the panes of its windows. `on_config_changed` and `on_mux_changed` go to each instance.
+- The command palette of a window lists the commands of the instances that serve the window. A command run goes to the instance of the window of its pane. A run without a pane goes to the instance of the configuration file. When that instance does not run, it goes to the instance of one of the profiles.
+- An effect on a pane of another window fails with the error code `out_of_scope`.
+- `new_window` without a pane opens a window with a profile that the instance serves.
+- A pane that moves to a window of another instance belongs to the new instance from then on. The new instance gets `on_pane_moved` and no `on_pane_created`. The old instance gets no event for it, and its status and overrides on the pane go away.
+- An instance that stops serving a window that stays open loads again. Its docks, overlays and other output in that window go away. When the new load fails, the instance stops, also for the other windows that it served.
+- It keeps its stored state in a file of its own. The instance of the configuration file uses the state file of the package, `state/scripts/<id>.json` beside the configuration file. A profile instance uses `state/scripts/scopes/SCOPE/<id>.json`. `SCOPE` is 16 hexadecimal characters that identify its package settings.
+
+A change of the package settings of a profile gives its windows another instance, with another state file. The new instance starts with no stored state, and the old file stays. A profile takes `Keybinds.leader` and the key bindings that it does not set from the configuration file, so a change of these in the configuration file can also give its windows another instance.
+All instances share the mux sessions. `on_mux_changed` and `mux_sessions` give every session, and the `mux_` effects act on every session, also on the sessions that windows of other instances show. `open_project`, `open_directory`, `mux_new` and `mux_attach` open windows as they do for every script, with the profile of the project, of the session or of `Window.profile`. The instance sees such a window only when it serves its profile.
+
+A single-file script runs once, with the settings of the configuration file, and sees every window. `afterglow ctl scripts` reports the entry of a profile in `Scripts.config` for a single-file script as unused.
+
+To turn a package on for the windows of one profile, use `afterglow pkg enable ID --profile NAME`.
+The profile file must exist. Else the command fails and lists the profiles.
+The command writes `enabled` to the profile file, and the approved permissions to the configuration file.
+The approval applies to each window that turns the package on, also to windows of the configuration file.
+When the profile does not set `Scripts.packages` yet, the command first copies the states of the configuration file into it.
+Packages… in a window lists the states of the profile of the window.
+It writes `enabled` to the file that gives `Scripts.packages` for the window, and the permissions that you approve to the configuration file.
+`afterglow ctl scripts` gives the profiles of each instance (see [diagnostics](SCRIPTING.md#diagnostics)).
+
 ## Limits
 
 | Item | Limit |
@@ -139,7 +182,7 @@ The font size actions work on each window. Each window keeps the font family of 
 | A profile name | 1 to 64 letters, digits, underscores or hyphens |
 | Levels | One. A profile cannot name another profile. |
 | Fonts | Each different font in use takes about 3 MiB of memory and 2 MiB of GPU memory, and more when its windows show many different characters. Afterglow frees a font that no window uses after 30 seconds. |
-| Packages | A profile cannot turn packages on or off, or give them a config. |
+| Packages | Afterglow sets no limit on the number of instances. Each set of package settings in use adds one profile instance. The configuration file adds one more while it turns the package on. Each instance has a Luau state of its own, with its own 16 MiB of VM memory and its own `Scripts.cpuBudget` (milliseconds of CPU time in each second). At these limits, an instance fails or waits as one script does (see [execution limits](SCRIPTING.md#execution-limits)). |
 | Mux sessions | The window of a mux session uses the configuration file. |
 
 ## Troubleshooting
@@ -149,6 +192,9 @@ The font size actions work on each window. Each window keeps the font family of 
 | A notice says `Profile NAME has no file` | A project, `Window.profile` or `QuickTerminal.profile` names a profile that has no file. The window uses the configuration file. Make the file. The window takes the profile when the file is there. |
 | A notice says `Keeping the last settings of profile NAME` | The profile file does not parse. Correct the JSON. The windows keep the last values that parsed. |
 | A notice says that the profile sets a key `which has one value for all windows` | Move the key to the configuration file. |
+| A notice says `Profile NAME sets Scripts.packages.ID.permissions` | Only the configuration file approves permissions. Remove the field from the profile file, and approve the permissions with `afterglow pkg enable ID --profile NAME`. |
+| An effect of a package fails with `out_of_scope` | The effect acts on a pane of a window that the instance does not serve. The profile of that window, or the configuration file for a window without a profile, gives the package other package settings or turns it off. |
+| `afterglow ctl scripts` shows a package as `no-window` | The profile file turns the package on, no window of the profile is open, and the configuration file does not run the package. The instance starts when a window of the profile opens. |
 
 ## See also
 
