@@ -274,7 +274,7 @@ PhosphorAnimation::MotionSpec<qreal> TerminalWindow::motionSpec(const QString& c
 
 PhosphorAnimation::MotionSpec<qreal> TerminalWindow::overviewSpec()
 {
-    const AnimationSettings& anim = m_settings.settings().animation;
+    const AnimationSettings& anim = settings().animation;
     return motionSpec(anim.overviewCurve, anim.overviewDuration, m_overviewCurve, "Animation.overviewCurve",
                       AnimationSettings{}.overviewCurve);
 }
@@ -359,7 +359,7 @@ void TerminalWindow::applyPaneEffectState(Pane* pane, AfterglowRender::FrameBuil
 void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>& shading, const QRect& shown, bool dim,
                                     const QVariantMap& overrides) const
 {
-    const WindowSettings& window = m_settings.settings().window;
+    const WindowSettings& window = settings().window;
     if (dim) {
         // The overview shader draws the cards: the dim fades out under it.
         const double overviewAmount = std::clamp(m_overview.amount.value(), 0.0, 1.0);
@@ -415,7 +415,7 @@ void TerminalWindow::startTabTransition(int from, int to)
     if (!m_tabTransitionAvailable || from == to || from < 0 || from >= int(m_tabs.size()) || overviewShowing()
         || !isExposed())
         return;
-    const AnimationSettings& anim = m_settings.settings().animation;
+    const AnimationSettings& anim = settings().animation;
     m_tabTransition.from = m_tabs[std::size_t(from)]->id;
     m_tabTransition.direction = to > from ? 1.0f : -1.0f;
     // Each switch starts again from the tab being left: a new seed.
@@ -428,18 +428,18 @@ void TerminalWindow::startTabTransition(int from, int to)
 
 bool TerminalWindow::paneEffectsAllowed() const
 {
-    return m_paneEffectsAvailable && m_settings.settings().animation.splits && !overviewShowing()
+    return m_paneEffectsAvailable && settings().animation.splits && !overviewShowing()
         && !m_tabTransition.progress.isAnimating() && isExposed();
 }
 
 float TerminalWindow::paneEffectProgress(std::chrono::steady_clock::time_point at) const
 {
-    return progressSince(at, m_settings.settings().animation.paneEffectDuration);
+    return progressSince(at, settings().animation.paneEffectDuration);
 }
 
 float TerminalWindow::contextChangeProgress(std::chrono::steady_clock::time_point at) const
 {
-    return progressSince(at, m_settings.settings().animation.contextDuration);
+    return progressSince(at, settings().animation.contextDuration);
 }
 
 void TerminalWindow::advancePaneEffects(bool& animating)
@@ -472,7 +472,7 @@ void TerminalWindow::advancePaneEffects(bool& animating)
     }
     // The frame that marks a pane away is part of the effects that
     // Animation.splits=false turns off.
-    if (m_anyPaneAway && m_paneEffectsAvailable && m_settings.settings().animation.splits)
+    if (m_anyPaneAway && m_paneEffectsAvailable && settings().animation.splits)
         effects.active = true;
     const bool overview = overviewShowing();
     for (auto it = m_panePulse.begin(); it != m_panePulse.end();) {
@@ -898,7 +898,7 @@ void TerminalWindow::overviewKey(QKeyEvent* e)
     // Escape, Space or the pane_overview key itself. The first key of a root
     // sequence starts a prefix here too, even a key that moves the highlight.
     const bool chordWasActive = m_keyMode.active();
-    const auto chord = m_settings.settings().keyModes.press(e, m_keyMode, m_keyModeClock.elapsed(), bindingBaseKey(e));
+    const auto chord = settings().keyModes.press(e, m_keyMode, m_keyModeClock.elapsed(), bindingBaseKey(e));
     if (chordWasActive || m_keyMode.active())
         updateKeyMode();
     if (chord.consumed) {
@@ -916,8 +916,7 @@ void TerminalWindow::overviewKey(QKeyEvent* e)
         // A key table stays open, as outside the overview.
         return;
     }
-    if (e->key() == Qt::Key_Escape
-        || m_settings.settings().keybinds.match(e, bindingBaseKey(e)) == Action::PaneOverview) {
+    if (e->key() == Qt::Key_Escape || settings().keybinds.match(e, bindingBaseKey(e)) == Action::PaneOverview) {
         closeOverview(nullptr);
         return;
     }

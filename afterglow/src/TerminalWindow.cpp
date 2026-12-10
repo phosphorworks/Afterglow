@@ -273,7 +273,10 @@ void applySessionValues(Pane& pane, const AfterglowMux::PaneValues& values, bool
 
 TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     : m_device(services.device)
-    , m_settings(services.settings)
+    , m_baseSettings(services.settings)
+    // Until a later version, the window of a mux session uses the base config.
+    , m_profileSettings(options.session ? nullptr : services.settings.profileStore(options.profile.value_or(QString())))
+    , m_settings(m_profileSettings ? m_profileSettings.get() : &services.settings)
     , m_shaders(services.shaders)
     , m_shaderControls(services.shaders)
     , m_scripts(services.scripts)
@@ -317,8 +320,10 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     m_renderer = std::make_unique<AfterglowRender::WindowRenderer>(device, this);
     // No pointer over the window until it moves there (the shader contract's "outside").
     m_renderer->setMousePosition(QPointF(-1, -1));
+    // The Font.size of the profile, before the first size is measured.
+    followProfileFontSize();
 
-    const WindowSettings& ws = m_settings.settings().window;
+    const WindowSettings& ws = settings().window;
     // The rows asked for, below the tab bar of the tabs that the window
     // opens with: one, or those of the session that it shows.
     const int openingTabs = options.session ? int(std::max<std::size_t>(1, options.session->layout().tabs.size())) : 1;
@@ -502,10 +507,11 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
             // The items of the window, which do not need the pane. Find
             // opens the search of the pane that has the focus now.
             constexpr std::array windowItems{
-                Action::CommandPalette, Action::Search,       Action::NewWindow,     Action::CloseWindow,
-                Action::OpenConfig,     Action::ReloadConfig, Action::RenameSession, Action::DetachSession,
-                Action::SwitchSession,  Action::RenameWindow, Action::ChooseTheme,   Action::ToggleFullscreen,
-                Action::FontBigger,     Action::FontSmaller,  Action::FontReset,     Action::ManagePackages};
+                Action::CommandPalette,       Action::Search,         Action::NewWindow,     Action::CloseWindow,
+                Action::OpenConfig,           Action::ReloadConfig,   Action::RenameSession, Action::DetachSession,
+                Action::SwitchSession,        Action::RenameWindow,   Action::ChooseTheme,   Action::ToggleFullscreen,
+                Action::FontBigger,           Action::FontSmaller,    Action::FontReset,     Action::ManagePackages,
+                Action::NewWindowWithProfile, Action::OpenProfileFile};
             if (std::find(windowItems.begin(), windowItems.end(), Action(id)) != windowItems.end())
                 performAction(Action(id));
         }
@@ -602,7 +608,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         });
         // The session follows the settings of the window that shows it, and
         // one of this computer takes its variables.
-        m_session->sendSettings(sessionSettings(m_settings.settings(), !m_session->remote()));
+        m_session->sendSettings(sessionSettings(settings(), !m_session->remote()));
         // An agent drives the session: the tab bar and the title say so,
         // also when an agent adopts the session later.
         connect(m_session.get(), &MuxClient::agentChanged, this, &TerminalWindow::updateAgentMarker);
@@ -624,12 +630,23 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     });
 
     connect(&m_device, &AfterglowRender::GpuDevice::fontsChanged, this, &TerminalWindow::scheduleRender);
-    connect(&m_settings, &SettingsStore::changed, this, &TerminalWindow::applySettings);
-    // What the config file could not use: once for the process, not per window.
-    connect(&m_settings, &SettingsStore::problemsChanged, this, [](const QStringList& problems) {
+    connect(m_settings, &SettingsStore::changed, this, &TerminalWindow::applySettings);
+    // A new Font.size of the config file can make the profile's own or
+    // not, also when the profile's settings stay the same.
+    if (m_profileSettings)
+        connect(&m_baseSettings, &SettingsStore::changed, this, &TerminalWindow::followProfileFontSize);
+    // What the config file could not use: once for the process, not per
+    // window. A profile's own problems show once for the profile.
+    connect(&m_baseSettings, &SettingsStore::problemsChanged, this, [](const QStringList& problems) {
         reportProblems(ProblemSource::Config, problems);
     });
-    reportProblems(ProblemSource::Config, m_settings.problems());
+    reportProblems(ProblemSource::Config, m_baseSettings.problems());
+    if (m_profileSettings) {
+        connect(m_settings, &SettingsStore::problemsChanged, this, [profile = profile()](const QStringList& problems) {
+            reportProblems(ProblemSource::Config, problems, false, profile);
+        });
+        reportProblems(ProblemSource::Config, m_settings->problems(), false, profile());
+    }
     // Shaders.params entries that apply nowhere, packs that do not draw.
     connect(&m_shaders, &ShaderLibrary::problemsChanged, this, [](const QStringList& problems) {
         reportProblems(ProblemSource::Shaders, problems);
@@ -638,7 +655,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
 
     m_captureTimer.setSingleShot(true);
     connect(&m_captureTimer, &QTimer::timeout, this, &TerminalWindow::expireCaptures);
-    m_textBlinkTimer.setInterval(m_settings.settings().textBlinkInterval);
+    m_textBlinkTimer.setInterval(settings().textBlinkInterval);
     connect(&m_textBlinkTimer, &QTimer::timeout, this, [this] {
         m_textBlinkOn = !m_textBlinkOn;
         scheduleRender();
@@ -649,7 +666,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         if (windowState() == Qt::WindowMinimized)
             abortCaptures(QStringLiteral("the window is not on screen"));
     });
-    m_blinkTimer.setInterval(m_settings.settings().cursorBlinkInterval);
+    m_blinkTimer.setInterval(settings().cursorBlinkInterval);
     connect(&m_blinkTimer, &QTimer::timeout, this, [this] {
         m_blinkOn = !m_blinkOn;
         const Pane* shown = inputPane(m_focused);
@@ -665,9 +682,9 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         }
     });
 
-    m_autoScroll.setInterval(m_settings.settings().mouse.autoScrollInterval);
+    m_autoScroll.setInterval(settings().mouse.autoScrollInterval);
     connect(&m_autoScroll, &QTimer::timeout, this, &TerminalWindow::updateSelectionDrag);
-    m_momentum.setFriction(m_settings.settings().mouse.momentumScroll);
+    m_momentum.setFriction(settings().mouse.momentumScroll);
     m_holdRetry.setSingleShot(true);
     m_holdRetry.setTimerType(Qt::PreciseTimer);
     connect(&m_holdRetry, &QTimer::timeout, this, &TerminalWindow::scheduleRender);
@@ -914,7 +931,7 @@ void TerminalWindow::bindPane(Pane* pane)
             [this, guard = QPointer<Pane>(pane)](const QString& title, const QString& body, bool missed) {
                 // Only when the user is not looking at that pane (or the overlay on it) already. No user
                 // saw a session pane when its program sent a missed one, whatever has the focus now.
-                if (guard && takesInput(guard) && m_settings.settings().notifications
+                if (guard && takesInput(guard) && settings().notifications
                     && (missed || !isActive() || hostOf(guard) != m_focused)) {
                     NotificationCenter::instance().showSimple(guard, title, body);
                 }
@@ -945,7 +962,7 @@ void TerminalWindow::bindPane(Pane* pane)
                 // still takes down what the program showed before its tab
                 // or overlay closed, and a query still gets its answer.
                 if (request.kind == Kind::Show) {
-                    if (!takesInput(guard) || !m_settings.settings().notifications) {
+                    if (!takesInput(guard) || !settings().notifications) {
                         return;
                     }
                     // The program's occasion: when the user is not on the pane, or cannot see it.
@@ -989,8 +1006,8 @@ void TerminalWindow::bindPane(Pane* pane)
                 NotificationCenter::instance().showNotice(guard, ok ? tr("Download saved") : tr("Download not saved"),
                                                           ok ? path : QStringLiteral("%1: %2").arg(path, error));
             });
-    pane->setDragAnswerWait(m_settings.settings().dragAnswerWait);
-    pane->setNotificationsEnabled(m_settings.settings().notifications);
+    pane->setDragAnswerWait(settings().dragAnswerWait);
+    pane->setNotificationsEnabled(settings().notifications);
     connect(pane, &Pane::terminalProtocolRequested, this,
             [this, guard = QPointer<Pane>(pane)](int code, const QByteArray& payload) {
                 if (!guard)
@@ -1010,8 +1027,8 @@ void TerminalWindow::bindPane(Pane* pane)
                     const bool created = !guard->hasFileTransfers();
                     auto* files = guard->fileTransfers();
                     if (created) {
-                        files->setPassword(m_settings.settings().fileTransferPassword);
-                        files->setDeltaLimit(m_settings.settings().fileTransferDeltaLimit);
+                        files->setPassword(settings().fileTransferPassword);
+                        files->setDeltaLimit(settings().fileTransferDeltaLimit);
                     }
                     files->handle(payload);
                 }
@@ -1054,6 +1071,18 @@ void TerminalWindow::bindPane(Pane* pane)
     bindOverlay(pane);
 }
 
+void TerminalWindow::setProfileVariable(AfterglowPty::SpawnOptions& options, const QVariantMap& environment) const
+{
+    // A launch's own value wins. Without a profile, a value that this
+    // Afterglow inherited goes.
+    if (environment.contains(QStringLiteral("AFTERGLOW_PROFILE")))
+        return;
+    if (profile().isEmpty())
+        AfterglowPty::unsetVariable(options, "AFTERGLOW_PROFILE");
+    else
+        AfterglowPty::setVariable(options, "AFTERGLOW_PROFILE", profile().toStdString());
+}
+
 Pane* TerminalWindow::createPane(const QString& workingDirectory, const QRect& area, const QStringList& command,
                                  QString* failure, const QVariantMap& environment, bool fallback)
 {
@@ -1062,15 +1091,16 @@ Pane* TerminalWindow::createPane(const QString& workingDirectory, const QRect& a
     if (m_session)
         return createSessionLaunchPane(workingDirectory, area, command, failure, environment);
     // A child of the window, but freed here when its program cannot start.
-    auto made = std::make_unique<Pane>(m_settings.settings().terminal, this);
+    auto made = std::make_unique<Pane>(settings().terminal, this);
     Pane* const pane = made.get();
     bindPane(pane);
     applySearchColors(pane);
     pane->setLaunch(workingDirectory, command);
-    AfterglowPty::SpawnOptions opts = prepareLaunch(m_settings.settings(), workingDirectory, command, environment);
-    preparePaneScope(m_settings.settings(), opts);
-    pane->setScrollPolicy(m_settings.settings().scrollOnOutput, m_settings.settings().scrollOnInput);
-    pane->setHistoryWait(m_settings.settings().mux.historyWait);
+    AfterglowPty::SpawnOptions opts = prepareLaunch(settings(), workingDirectory, command, environment);
+    preparePaneScope(settings(), opts);
+    setProfileVariable(opts, environment);
+    pane->setScrollPolicy(settings().scrollOnOutput, settings().scrollOnInput);
+    pane->setHistoryWait(settings().mux.historyWait);
     // Before the program starts: a quick one may exit at once.
     pane->setHold(std::exchange(m_holdNextPane, false));
     opts.input = std::exchange(m_inputNextPane, std::nullopt);
@@ -1083,8 +1113,7 @@ Pane* TerminalWindow::createPane(const QString& workingDirectory, const QRect& a
     pane->setLaunchedProgram(launchedProgramName(command));
     const AfterglowMux::PaneSize size = paneSize(area);
     QString error;
-    if (!pane->start(std::move(opts), m_settings.settings().term, size.cols, size.rows, size.cellWidth, size.cellHeight,
-                     &error)) {
+    if (!pane->start(std::move(opts), settings().term, size.cols, size.rows, size.cellWidth, size.cellHeight, &error)) {
         qCCritical(lcWindow) << "failed to start the shell:" << error;
         if (failure)
             *failure = error;
@@ -1094,12 +1123,13 @@ Pane* TerminalWindow::createPane(const QString& workingDirectory, const QRect& a
             // that it is one), with the launch's environment and the ssh
             // helper as any pane has them.
             AfterglowPty::SpawnOptions rescue =
-                prepareLaunch(m_settings.settings(), workingDirectory, {QStringLiteral("/bin/sh")}, environment);
-            preparePaneScope(m_settings.settings(), rescue);
+                prepareLaunch(settings(), workingDirectory, {QStringLiteral("/bin/sh")}, environment);
+            preparePaneScope(settings(), rescue);
+            setProfileVariable(rescue, environment);
             pane->setLaunchedProgram({});
             pane->setHold(true);
-            if (!pane->start(std::move(rescue), m_settings.settings().term, size.cols, size.rows, size.cellWidth,
-                             size.cellHeight, &error))
+            if (!pane->start(std::move(rescue), settings().term, size.cols, size.rows, size.cellWidth, size.cellHeight,
+                             &error))
                 pane->holdStartFailure();
         } else {
             return nullptr;
@@ -1119,12 +1149,12 @@ Pane* TerminalWindow::createSessionPane(const std::shared_ptr<MuxClient>& sessio
     m_inputNextPane.reset();
     // The window's settings, which the session follows (sendSettings): the
     // daemon sends as much history as Terminal.scrollback keeps.
-    const AfterglowVt::TerminalOptions& options = m_settings.settings().terminal;
+    const AfterglowVt::TerminalOptions& options = settings().terminal;
     auto* pane = new Pane(options, this);
     bindPane(pane);
     applySearchColors(pane);
-    pane->setScrollPolicy(m_settings.settings().scrollOnOutput, m_settings.settings().scrollOnInput);
-    pane->setHistoryWait(m_settings.settings().mux.historyWait);
+    pane->setScrollPolicy(settings().scrollOnOutput, settings().scrollOnInput);
+    pane->setHistoryWait(settings().mux.historyWait);
     // Its size goes to the daemon as a Resize each time the window lays it
     // out (Pane::resize): a new pane's first size went with newPane.
     pane->showSession(session, id, launched);
@@ -1179,7 +1209,7 @@ AfterglowMux::Launch TerminalWindow::sessionLaunch(const QString& workingDirecto
     // the launch sets and unsets to it, so what the launch reads of the
     // inherited variables (the shell, those that shell integration saves,
     // TERMINFO_DIRS) comes from there too, not from this process.
-    launch = localLaunch(m_settings.settings(), workingDirectory, command, &m_session->environment(), environment);
+    launch = localLaunch(settings(), workingDirectory, command, &m_session->environment(), environment);
     if (m_unsavedLaunch) {
         launch.launchedProgram = m_unsavedLaunch->toStdString();
         launch.command.clear();
@@ -1341,7 +1371,7 @@ MuxRelease TerminalWindow::windowCloseRelease() const
     // agent session as a detach, for a window that missed the agent event.
     if (showsAgentSession())
         return MuxRelease::Nothing;
-    return m_settings.settings().mux.onClose == MuxSettings::Close::Kill ? MuxRelease::Session : MuxRelease::Nothing;
+    return settings().mux.onClose == MuxSettings::Close::Kill ? MuxRelease::Session : MuxRelease::Nothing;
 }
 
 AfterglowMux::Layout TerminalWindow::sessionLayout() const
@@ -2133,8 +2163,8 @@ int TerminalWindow::tabBarHeight(int tabCount) const
 
 int TerminalWindow::policyTabBarHeight(int tabCount) const
 {
-    const int height = int(std::lround(m_settings.settings().window.tabBarHeight * devicePixelRatio()));
-    switch (m_settings.settings().window.tabBar) {
+    const int height = int(std::lround(settings().window.tabBarHeight * devicePixelRatio()));
+    switch (settings().window.tabBar) {
     case WindowSettings::TabBar::Always:
         return height;
     case WindowSettings::TabBar::Never:
@@ -2153,7 +2183,7 @@ QRect TerminalWindow::paneArea(int tabCount) const
 QSize TerminalWindow::minimumPaneSize() const
 {
     const auto& m = m_renderer->fonts().fonts->metrics();
-    const int pad = int(std::lround(m_settings.settings().window.padding * devicePixelRatio()));
+    const int pad = int(std::lround(settings().window.padding * devicePixelRatio()));
     return QSize(4 * m.cellWidth + 2 * pad, 2 * m.cellHeight + 2 * pad);
 }
 
@@ -2397,7 +2427,7 @@ QString TerminalWindow::focusedDirectory() const
 
 std::optional<QString> TerminalWindow::fixedStartDirectory(bool warn) const
 {
-    const QString setting = m_settings.settings().window.workingDirectory;
+    const QString setting = settings().window.workingDirectory;
     if (setting.isEmpty() || setting == QLatin1String("inherit")) {
         return std::nullopt;
     }
@@ -2427,7 +2457,7 @@ QString TerminalWindow::startDirectory(const QString& inherited) const
 QStringList TerminalWindow::closingJobs(const QList<Pane*>& panes) const
 {
     QStringList jobs;
-    if (!m_settings.settings().confirmClose)
+    if (!settings().confirmClose)
         return jobs;
     // A session's window that closes whole and keeps its session (Mux.onClose
     // detach, a project's or an agent's session, a quit) ends no program of
@@ -3145,7 +3175,7 @@ void TerminalWindow::setFocusedPane(Pane* pane)
 
 QString TerminalWindow::agentLabel() const
 {
-    return showsAgentSession() ? m_settings.settings().mux.agentLabel : QString();
+    return showsAgentSession() ? settings().mux.agentLabel : QString();
 }
 
 void TerminalWindow::setFixedTitle(const QString& title)
@@ -3167,7 +3197,7 @@ void TerminalWindow::updateTitle()
             t = QLatin1Char('[') + context + QStringLiteral("] ") + t;
         }
         // Which session the window shows, as tmux's status line says.
-        if (m_session && m_settings.settings().mux.sessionInTitle)
+        if (m_session && settings().mux.sessionInTitle)
             t += QStringLiteral(" \u2014 ") + sessionName();
     }
     // An agent drives this window's session: first, before all else, also
@@ -3183,7 +3213,7 @@ void TerminalWindow::updateAgentMarker()
 {
     QVariantMap marker;
     if (const QString label = agentLabel(); !label.isEmpty()) {
-        const Settings& settings = m_settings.settings();
+        const Settings& settings = this->settings();
         const AfterglowVt::Rgb color = settings.mux.agentColor.value_or(settings.terminal.basePalette[13]);
         marker = {{QStringLiteral("label"), label}, {QStringLiteral("color"), QColor(color.r, color.g, color.b)}};
     }
@@ -3238,7 +3268,7 @@ void TerminalWindow::scheduleRender()
 
 QRect TerminalWindow::contentRect(const QRect& paneRect) const
 {
-    const WindowSettings& ws = m_settings.settings().window;
+    const WindowSettings& ws = settings().window;
     const int pad = int(std::lround(ws.padding * devicePixelRatio()));
     QRect r = paneRect.adjusted(pad, pad, -pad, -pad);
     if (ws.balancePadding) {
@@ -3274,7 +3304,7 @@ void TerminalWindow::relayout()
     const QRect area = placeDocks();
     // Whether a tab_bar dock fits depends on the window, the font and the
     // padding: the QML tab bar comes or goes with it.
-    if (m_controller->tabBarHeight() != (tabBarHeight() > 0 ? m_settings.settings().window.tabBarHeight : 0))
+    if (m_controller->tabBarHeight() != (tabBarHeight() > 0 ? settings().window.tabBarHeight : 0))
         updateChrome();
     m_splits->layout(area, dividerPixels());
     // The chrome's overlays for the panes keep off the tab bar and the docks.
@@ -3402,7 +3432,7 @@ void TerminalWindow::renderNow()
             // A color the program set (OSC 21) wins over the theme's: the
             // program that shows, an overlay's over its host.
             const auto& snap = inputPane(p)->snapshot();
-            const HighlightColors& colors = m_settings.settings().colors;
+            const HighlightColors& colors = settings().colors;
             const std::uint32_t rgb = snap.visualBellColorSet
                 ? snap.visualBellColor
                 : packRgba(colors.visualBell.r, colors.visualBell.g, colors.visualBell.b);
@@ -3448,7 +3478,7 @@ void TerminalWindow::renderNow()
     }
     // Split labels, in logical pixels for the chrome.
     QVariantList titles;
-    if (multiple && m_settings.settings().window.paneTitles && !m_renderer->overviewShowing()) {
+    if (multiple && settings().window.paneTitles && !m_renderer->overviewShowing()) {
         const qreal dpr = devicePixelRatio();
         std::size_t index = 0;
         m_splits->forEachPane([&](Pane* p, const QRect& area) {
@@ -3472,7 +3502,7 @@ void TerminalWindow::renderNow()
     }
     m_controller->setPaneTitles(titles);
     QVariantMap history;
-    const WindowSettings& windowSettings = m_settings.settings().window;
+    const WindowSettings& windowSettings = settings().window;
     const auto focusedEntry = std::find_if(panes.begin(), panes.end(), [this](const auto& wp) {
         return m_focused && wp.snapshot == &m_focused->snapshot();
     });
@@ -3625,7 +3655,7 @@ void TerminalWindow::preparePane(Pane* pane, const QRect& layoutRect, AfterglowR
 {
     using PhosphorAnimation::RetargetPolicy;
     PaneMotion& m = motion(pane);
-    const AnimationSettings& anim = m_settings.settings().animation;
+    const AnimationSettings& anim = settings().animation;
     const auto& metrics = m_renderer->fonts().fonts->metrics();
 
     // Where the pane is drawn: its layout rectangle, or on the way there.
@@ -3802,7 +3832,7 @@ bool TerminalWindow::scrollPane(Pane* pane, double rows, bool animate)
     if (target == base)
         return false;
     m.scrollTarget = target;
-    const AnimationSettings& anim = m_settings.settings().animation;
+    const AnimationSettings& anim = settings().animation;
     if (!animate || !anim.scroll) {
         m.scroll.cancel();
         m.scrollValue = target;
@@ -3829,7 +3859,7 @@ bool TerminalWindow::event(QEvent* e)
     // remap it a second time. A touch event is not remapped: its modifiers
     // reach the handlers only in the wheel and mouse events that touchScroll()
     // and touchMouse() make of it, which come through here.
-    if (const ModifierRemap& remap = m_settings.settings().modifierRemap; !remap.isEmpty() && e->isInputEvent()) {
+    if (const ModifierRemap& remap = settings().modifierRemap; !remap.isEmpty() && e->isInputEvent()) {
         switch (e->type()) {
         case QEvent::KeyPress:
         case QEvent::KeyRelease:
@@ -4340,7 +4370,7 @@ void TerminalWindow::syncInputMethodEnabled()
 bool TerminalWindow::handleShortcut(QKeyEvent* e)
 {
     const bool sequenceWasActive = m_keyMode.active();
-    const auto result = m_settings.settings().keyModes.press(e, m_keyMode, m_keyModeClock.elapsed(), bindingBaseKey(e));
+    const auto result = settings().keyModes.press(e, m_keyMode, m_keyModeClock.elapsed(), bindingBaseKey(e));
     // Only a key in a sequence or a table changes what the window shows for
     // it: any other key would cost a frame.
     if (sequenceWasActive || m_keyMode.active())
@@ -4354,6 +4384,8 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
     // scroll, font size and the tab and prompt moves repeat.
     static constexpr std::array onceWhileHeld{Action::NewTab,
                                               Action::NewWindow,
+                                              Action::NewWindowWithProfile,
+                                              Action::OpenProfileFile,
                                               Action::SplitRight,
                                               Action::SplitDown,
                                               Action::SplitLeft,
@@ -4422,7 +4454,7 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
         }
         return true;
     }
-    const Keybinds& kb = m_settings.settings().keybinds;
+    const Keybinds& kb = settings().keybinds;
     const Action action = kb.match(e, bindingBaseKey(e));
     if (action != Action::None) {
         if (heldRepeat(action))
@@ -4557,13 +4589,13 @@ bool TerminalWindow::performAction(Action action)
         setPaneZoom(m_splits->zoomedPane() ? nullptr : m_focused.data());
         return true;
     case Action::ResizeLeft:
-        return resizePane(m_focused, SplitTree::Neighbor::Left, m_settings.settings().window.resizeStepCells);
+        return resizePane(m_focused, SplitTree::Neighbor::Left, settings().window.resizeStepCells);
     case Action::ResizeRight:
-        return resizePane(m_focused, SplitTree::Neighbor::Right, m_settings.settings().window.resizeStepCells);
+        return resizePane(m_focused, SplitTree::Neighbor::Right, settings().window.resizeStepCells);
     case Action::ResizeUp:
-        return resizePane(m_focused, SplitTree::Neighbor::Up, m_settings.settings().window.resizeStepCells);
+        return resizePane(m_focused, SplitTree::Neighbor::Up, settings().window.resizeStepCells);
     case Action::ResizeDown:
-        return resizePane(m_focused, SplitTree::Neighbor::Down, m_settings.settings().window.resizeStepCells);
+        return resizePane(m_focused, SplitTree::Neighbor::Down, settings().window.resizeStepCells);
     case Action::SplitRight:
     case Action::SplitDown:
     case Action::SplitLeft:
@@ -4670,8 +4702,7 @@ bool TerminalWindow::performAction(Action action)
         return true;
     case Action::MonitorSilence:
         if (m_focused)
-            m_focused->setMonitorSilence(m_focused->monitorsSilence() ? 0
-                                                                      : m_settings.settings().silenceSeconds * 1000);
+            m_focused->setMonitorSilence(m_focused->monitorsSilence() ? 0 : settings().silenceSeconds * 1000);
         return true;
     case Action::ToggleReadOnly:
         if (!m_focused)
@@ -4695,7 +4726,10 @@ bool TerminalWindow::performAction(Action action)
         }
         return true;
     case Action::NewWindow:
-        Q_EMIT newWindowRequested(inheritedDirectory(m_focused));
+        // A new window from a window takes its profile. One from the quick
+        // terminal is a launch from outside, which takes Window.profile.
+        Q_EMIT newWindowRequested(inheritedDirectory(m_focused),
+                                  profileForNewWindow().value_or(settings().window.profile));
         return true;
     case Action::NewTab:
         openShellTab(m_focused);
@@ -4769,11 +4803,11 @@ bool TerminalWindow::performAction(Action action)
                 target, tr("No command output"),
                 action == Action::ShowFirstOutputOnScreen ? tr("No command output shows on the screen.")
                     // The click visits one only when Mouse.commandOutputClick lets it.
-                    : m_settings.settings().mouse.commandOutputClick == MouseSettings::CommandOutputClick::None
+                    : settings().mouse.commandOutputClick == MouseSettings::CommandOutputClick::None
                     ? tr("No command has been visited yet. Jump to a prompt.")
                     : tr("No command has been visited yet. Jump to a prompt, or press %1 and right-click the output of "
                          "a command.")
-                          .arg(modifierText(m_settings.settings().mouse.commandOutputModifier)));
+                          .arg(modifierText(settings().mouse.commandOutputModifier)));
             return true;
         }
         return showOutputInPager(target, output);
@@ -4830,19 +4864,19 @@ bool TerminalWindow::performAction(Action action)
         scheduleRender();
         return true;
     case Action::FontBigger:
-        setFontSize(m_settings.settings().fontSizeStep, true);
+        setFontSize(settings().fontSizeStep, true);
         return true;
     case Action::FontSmaller:
-        setFontSize(-m_settings.settings().fontSizeStep, true);
+        setFontSize(-settings().fontSizeStep, true);
         return true;
     case Action::FontReset:
         resetFontSize();
         return true;
     case Action::FontBiggerAll:
-        setFontSizeOfAll(m_settings.settings().fontSizeStep, true);
+        setFontSizeOfAll(settings().fontSizeStep, true);
         return true;
     case Action::FontSmallerAll:
-        setFontSizeOfAll(-m_settings.settings().fontSizeStep, true);
+        setFontSizeOfAll(-settings().fontSizeStep, true);
         return true;
     case Action::FontResetAll:
         resetFontSizeOfAll();
@@ -4899,24 +4933,44 @@ bool TerminalWindow::performAction(Action action)
     case Action::ChooseTabColor:
         return m_focused && m_currentTab < int(m_tabs.size()) && chooseTabColor(m_currentTab, m_focused);
     case Action::ReloadConfig: {
-        const QStringList before = m_settings.problems();
-        m_settings.reload();
+        const QStringList before = m_baseSettings.problems();
+        const QStringList beforeProfile = m_profileSettings ? m_settings->problems() : QStringList();
+        // The base store reloads the profile files of the windows too.
+        m_baseSettings.reload();
         // Asked for: problems that did not change show again (a changed
         // list has shown through problemsChanged).
-        if (m_settings.problems() == before)
+        if (m_baseSettings.problems() == before)
             reportProblems(ProblemSource::Config, before, true);
+        if (m_profileSettings && m_settings->problems() == beforeProfile)
+            reportProblems(ProblemSource::Config, beforeProfile, true, profile());
         return true;
     }
     case Action::OpenConfig:
         // No file until the first write (sparse persistence): an editor
         // needs one to open.
-        if (!m_settings.ensureFile()) {
+        if (!m_baseSettings.ensureFile()) {
             NotificationCenter::instance().showNotice(m_focused, tr("Could not open the configuration"),
-                                                      tr("%1 could not be created.").arg(m_settings.path()));
+                                                      tr("%1 could not be created.").arg(m_baseSettings.path()));
             return true;
         }
-        QDesktopServices::openUrl(QUrl::fromLocalFile(m_settings.path()));
+        QDesktopServices::openUrl(QUrl::fromLocalFile(m_baseSettings.path()));
         return true;
+    case Action::OpenProfileFile: {
+        if (!m_profileSettings)
+            return false;
+        // A profile that has no file yet gets an empty one, which the
+        // window then takes.
+        const QString path = m_baseSettings.profilePath(profile());
+        if (!m_profileSettings->ensureProfileFile()) {
+            NotificationCenter::instance().showNotice(m_focused, tr("Could not open the profile"),
+                                                      tr("%1 could not be created.").arg(path));
+            return true;
+        }
+        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        return true;
+    }
+    case Action::NewWindowWithProfile:
+        return m_focused && chooseProfileForNewWindow(m_focused);
     case Action::UrlsOpen:
     case Action::UrlsCopy:
         // The overview and a script's key mode keep the keys that the labels need.
@@ -4981,7 +5035,7 @@ void TerminalWindow::updateChrome()
         });
         tabStatus.append(best);
     }
-    m_controller->setTabs(titles, m_currentTab, tabBarHeight() > 0 ? m_settings.settings().window.tabBarHeight : 0);
+    m_controller->setTabs(titles, m_currentTab, tabBarHeight() > 0 ? settings().window.tabBarHeight : 0);
     m_controller->setSyncInput(m_currentTab < int(m_tabs.size()) && m_tabs[std::size_t(m_currentTab)]->syncInput);
     m_controller->setReadOnly(m_focused && m_focused->readOnly());
     m_controller->setTabStatus(tabStatus);
@@ -4989,19 +5043,20 @@ void TerminalWindow::updateChrome()
     m_controller->setTabColors(tabColors);
 
     // Status colors from the palette's bright green, yellow and red.
-    const auto& pal = m_settings.settings().terminal.basePalette;
+    const auto& pal = settings().terminal.basePalette;
     m_controller->setStatusColors(QColor(pal[10].r, pal[10].g, pal[10].b), QColor(pal[11].r, pal[11].g, pal[11].b),
                                   QColor(pal[9].r, pal[9].g, pal[9].b));
 }
 
-void TerminalWindow::reportProblems(ProblemSource source, const QStringList& problems, bool again)
+void TerminalWindow::reportProblems(ProblemSource source, const QStringList& problems, bool again,
+                                    const QString& profile)
 {
     // Every window hears problemsChanged from the one store (or library),
     // and each new window sees the problems of the startup read: show a
-    // list once.
-    static QStringList shownConfig;
+    // list once, for the config file and for each profile.
+    static QHash<QString, QStringList> shownConfig;
     static QStringList shownShaders;
-    QStringList& shown = source == ProblemSource::Config ? shownConfig : shownShaders;
+    QStringList& shown = source == ProblemSource::Config ? shownConfig[profile] : shownShaders;
     if (problems.isEmpty() || (problems == shown && !again)) {
         shown = problems;
         return;
@@ -5011,8 +5066,10 @@ void TerminalWindow::reportProblems(ProblemSource source, const QStringList& pro
     QString body = QStringList(problems.mid(0, Listed)).join(QLatin1Char('\n'));
     if (problems.size() > Listed)
         body += QLatin1Char('\n') + tr("and %n more", nullptr, int(problems.size() - Listed));
-    NotificationCenter::instance().showNotice(
-        nullptr, source == ProblemSource::Config ? tr("Configuration problems") : tr("Shader problems"), body);
+    const QString title = source == ProblemSource::Shaders ? tr("Shader problems")
+        : profile.isEmpty()                                ? tr("Configuration problems")
+                                                           : tr("Problems of profile %1").arg(profile);
+    NotificationCenter::instance().showNotice(nullptr, title, body);
 }
 
 namespace {
@@ -5026,13 +5083,13 @@ QStringList shortcutsOf(const Keybinds& keybinds, const KeyModes& modes, Action 
 
 QStringList TerminalWindow::actionShortcuts(Action action) const
 {
-    return shortcutsOf(m_settings.settings().keybinds, m_settings.settings().keyModes, action);
+    return shortcutsOf(settings().keybinds, settings().keyModes, action);
 }
 
 QStringList TerminalWindow::scriptCommandShortcuts(const QString& command) const
 {
-    return m_settings.settings().keybinds.bindingsOfScript(command)
-        + m_settings.settings().keyModes.bindingsOf(Keybinds::ScriptPrefix + command);
+    return settings().keybinds.bindingsOfScript(command)
+        + settings().keyModes.bindingsOf(Keybinds::ScriptPrefix + command);
 }
 
 QList<ScriptCommand> TerminalWindow::listedScriptCommands() const
@@ -5065,6 +5122,8 @@ void TerminalWindow::updatePaletteActions()
         if (a == Action::CancelOverlay && !(m_focused && m_focused->overlay()))
             continue;
         if ((a == Action::RenameSession || a == Action::DetachSession) && !m_session)
+            continue;
+        if (a == Action::OpenProfileFile && !m_profileSettings)
             continue;
         // The panes of a session's window that cannot leave it.
         if ((a == Action::MovePaneToWindow || a == Action::DetachTab)
@@ -5154,7 +5213,7 @@ QRectF TerminalWindow::cursorCellRect(Pane* pane) const
 
 void TerminalWindow::ringBell(Pane* pane)
 {
-    const Settings::Bell bell = m_settings.settings().bell;
+    const Settings::Bell bell = settings().bell;
     if ((bell == Settings::Bell::Attention || bell == Settings::Bell::Both) && !isActive()) {
         alert(0);
     }
@@ -5170,7 +5229,7 @@ void TerminalWindow::flashPane(Pane* pane)
 {
     // The flash is drawn over the pane in the tab, also for its overlay's bell.
     pane = hostOf(pane);
-    const AnimationSettings& anim = m_settings.settings().animation;
+    const AnimationSettings& anim = settings().animation;
     motion(pane).bell.start(1.0, 0.0,
                             motionSpec(anim.bellCurve, anim.bellDuration, m_bellCurve, "Animation.bellCurve",
                                        AnimationSettings{}.bellCurve));
@@ -5180,9 +5239,8 @@ void TerminalWindow::flashPane(Pane* pane)
 
 void TerminalWindow::playBellSound()
 {
-    const QString sound = m_settings.settings().bellSound;
-    if (sound.isEmpty()
-        || (m_lastBellSound.isValid() && m_lastBellSound.elapsed() < m_settings.settings().bellSoundInterval)) {
+    const QString sound = settings().bellSound;
+    if (sound.isEmpty() || (m_lastBellSound.isValid() && m_lastBellSound.elapsed() < settings().bellSoundInterval)) {
         return;
     }
     m_lastBellSound.start();
@@ -5205,7 +5263,7 @@ void TerminalWindow::searchWeb(Pane* pane)
     const QString query = pane->selectedText().simplified().left(MaxWebSearchLength);
     if (query.isEmpty())
         return;
-    QString url = m_settings.settings().links.searchUrl;
+    QString url = settings().links.searchUrl;
     openLink(url.replace(QLatin1String("%s"), QString::fromLatin1(QUrl::toPercentEncoding(query))));
 }
 
@@ -5220,7 +5278,7 @@ void TerminalWindow::openLink(const QString& url)
         return;
     }
     const auto open = [this, target, url = url.trimmed()] {
-        QStringList command = QProcess::splitCommand(m_settings.settings().links.openWith);
+        QStringList command = QProcess::splitCommand(settings().links.openWith);
         if (command.isEmpty()) {
             QDesktopServices::openUrl(target);
             return;
@@ -5236,7 +5294,7 @@ void TerminalWindow::openLink(const QString& url)
 
 void TerminalWindow::confirmOpen(const QUrl& target, std::function<void()> open)
 {
-    if (m_settings.settings().links.schemes.contains(target.scheme().toLower())) {
+    if (settings().links.schemes.contains(target.scheme().toLower())) {
         open();
         return;
     }
@@ -5254,8 +5312,7 @@ void TerminalWindow::confirmOpen(const QUrl& target, std::function<void()> open)
 
 void TerminalWindow::openPath(const PathLinks::Location& file, bool directory, const QString& workingDirectory)
 {
-    const PathLinks::OpenAction action =
-        PathLinks::openAction(m_settings.settings().links.openFilesWith, file, directory);
+    const PathLinks::OpenAction action = PathLinks::openAction(settings().links.openFilesWith, file, directory);
     if (action.command.isEmpty()) {
         openLink(action.url.toString());
         return;
@@ -5287,7 +5344,7 @@ Qt::KeyboardModifiers TerminalWindow::modifiersAfterKey(const QKeyEvent* e) cons
 
 bool TerminalWindow::linkModifierHeld(std::optional<Qt::KeyboardModifiers> modifiers) const
 {
-    const Settings& settings = m_settings.settings();
+    const Settings& settings = this->settings();
     if (settings.links.modifier == Qt::NoModifier)
         return true;
     // The keyboard's state comes as the keys are: the remap is the window's.
@@ -5431,9 +5488,9 @@ void TerminalWindow::paneStatusChanged(Pane* pane)
         if (attention->state == AfterglowVt::StatusState::Blocked && !isActive()) {
             alert(0);
         }
-        if (m_settings.settings().notifications
+        if (settings().notifications
             && (!view.lastNotification.isValid()
-                || view.lastNotification.elapsed() >= m_settings.settings().statusNotificationInterval)) {
+                || view.lastNotification.elapsed() >= settings().statusNotificationInterval)) {
             view.lastNotification.start();
             const QString source = statusSource(*attention);
             NotificationCenter::instance().showSimple(pane, source, statusDescription(*attention),
@@ -5598,7 +5655,7 @@ TerminalWindow::LinkHover TerminalWindow::linkAtCell(Pane* pane, const QPoint& c
             found.pane = pane;
             found.link = c.link;
             found.url = QString::fromStdString(snap.links[c.link - 1]);
-        } else if (m_settings.settings().links.detectUrls) {
+        } else if (settings().links.detectUrls) {
             // A plain-text URL on this row.
             for (const UrlSpan& span : findUrls(snap, cell.y())) {
                 if (span.link == 0 && cell.x() >= span.colStart && cell.x() <= span.colEnd) {
@@ -5634,7 +5691,7 @@ std::optional<TerminalWindow::LinkHover> TerminalWindow::pathAt(Pane* pane, cons
 
 std::optional<TerminalWindow::LinkHover> TerminalWindow::pathAtCell(Pane* pane, const QPoint& cell) const
 {
-    if (!pane || !m_settings.settings().links.detectPaths)
+    if (!pane || !settings().links.detectPaths)
         return std::nullopt;
     const AfterglowRender::PaneSnapshot& snap = pane->snapshot();
     if (cell.x() >= snap.cols || cell.y() >= snap.rows)
@@ -5649,7 +5706,7 @@ std::optional<TerminalWindow::LinkHover> TerminalWindow::pathAtCell(Pane* pane, 
     if (span == paths.end())
         return std::nullopt;
     // Paths in a pane on another machine name its files, not ours.
-    const std::optional<QString> directory = pane->localPathDirectory(m_settings.settings().links.remoteClients);
+    const std::optional<QString> directory = pane->localPathDirectory(settings().links.remoteClients);
     if (!directory)
         return std::nullopt;
     LinkHover found;
@@ -5770,7 +5827,7 @@ void TerminalWindow::openContextMenu(const QPointF& pos, const LinkHover& link)
               << menuEntry(MenuPagerOutput, QStringLiteral("Show Command Output in Pager"), "document-preview");
     }
     // Only with a selection, which is the query.
-    if (pane && inputPane(m_focused)->hasSelection() && !m_settings.settings().links.searchUrl.isEmpty())
+    if (pane && inputPane(m_focused)->hasSelection() && !settings().links.searchUrl.isEmpty())
         items << menuEntry(MenuSearchWeb, QStringLiteral("Search the Web"), "internet-web-browser");
     items << separator << action(Action::ClearScreen, "edit-clear-all", pane)
           << action(Action::ClearScrollback, "edit-clear-history", pane)
@@ -5779,9 +5836,8 @@ void TerminalWindow::openContextMenu(const QPointF& pos, const LinkHover& link)
     const bool split = pane && m_splits && m_splits->paneCount() > 1;
     // The directory of the pane on this machine, without a wait for the
     // daemon of a session: none when the shell runs on another host.
-    m_menuDirectory = pane
-        ? inputPane(m_focused)->localPathDirectory(m_settings.settings().links.remoteClients).value_or(QString())
-        : QString();
+    m_menuDirectory =
+        pane ? inputPane(m_focused)->localPathDirectory(settings().links.remoteClients).value_or(QString()) : QString();
     items << menuSubmenu(
         QStringLiteral("Pane"), "view-split-left-right",
         {action(Action::RenamePane, "document-edit", pane),
@@ -5804,7 +5860,8 @@ void TerminalWindow::openContextMenu(const QPointF& pos, const LinkHover& link)
                               action(Action::SwitchSession, "view-list-tree")});
     }
     items << menuSubmenu(QStringLiteral("Window"), "window-new",
-                         {action(Action::NewWindow, "window-new"), action(Action::RenameWindow, "document-edit"),
+                         {action(Action::NewWindow, "window-new"), action(Action::NewWindowWithProfile, "window-new"),
+                          action(Action::RenameWindow, "document-edit"),
                           // The quick terminal has no full screen of its own.
                           action(Action::ToggleFullscreen, "view-fullscreen", !m_quick), separator,
                           action(Action::FontBigger, "zoom-in"), action(Action::FontSmaller, "zoom-out"),
@@ -5828,11 +5885,14 @@ void TerminalWindow::openContextMenu(const QPointF& pos, const LinkHover& link)
     if (!scripts.isEmpty()) {
         items << menuSubmenu(QStringLiteral("Scripts"), "dialog-scripts", scripts);
     }
+    QVariantList config{action(Action::OpenConfig, "document-open")};
+    // The file of the window's profile, beside the config file.
+    if (m_profileSettings)
+        config << action(Action::OpenProfileFile, "document-open");
+    config << action(Action::ReloadConfig, "view-refresh") << action(Action::ChooseTheme, "color-management")
+           << action(Action::ManagePackages, "preferences-plugin");
     items << separator << action(Action::CommandPalette, "system-run")
-          << menuSubmenu(QStringLiteral("Config"), "configure",
-                         {action(Action::OpenConfig, "document-open"), action(Action::ReloadConfig, "view-refresh"),
-                          action(Action::ChooseTheme, "color-management"),
-                          action(Action::ManagePackages, "preferences-plugin")});
+          << menuSubmenu(QStringLiteral("Config"), "configure", config);
     m_controller->openContextMenu(pos, items);
 }
 
@@ -6067,7 +6127,7 @@ void TerminalWindow::startHints()
         activateHints(std::move(hints), false);
         m_urlMode.generation = generation;
     });
-    const auto patterns = m_settings.settings().hintPatterns;
+    const auto patterns = settings().hintPatterns;
     watcher->setFuture(QtConcurrent::run([snapshot = std::move(snapshot), patterns, cancelled, firstRow] {
         std::vector<UrlHint> hints;
         QSet<QString> seen;
@@ -6128,7 +6188,7 @@ void TerminalWindow::startUrlMode(bool copy)
     // the first letter checks.
     settleScroll(inputPane(m_focused));
     const AfterglowRender::PaneSnapshot& snap = inputPane(m_focused)->snapshot();
-    const bool detectUrls = m_settings.settings().links.detectUrls;
+    const bool detectUrls = settings().links.detectUrls;
     std::vector<UrlHint> hints;
     for (int y = 0; y < snap.rows; ++y) {
         for (const UrlSpan& s : findUrls(snap, y)) {
@@ -6162,7 +6222,7 @@ void TerminalWindow::activateHints(std::vector<UrlHint> hints, bool copy)
     }
     // Labels from Hints.alphabet (the home row first), all the same
     // length so none is a prefix of another.
-    const QString Alphabet = m_settings.settings().hintAlphabet;
+    const QString Alphabet = settings().hintAlphabet;
     const int k = int(Alphabet.size());
     if (k < 2)
         return; // the setting keeps two letters at least
@@ -6285,7 +6345,7 @@ void TerminalWindow::urlModeKey(QKeyEvent* e)
             if (action == QLatin1String("open")) {
                 // As a click on the path: a file of this computer that exists.
                 std::optional<QString> directory =
-                    found ? found->localPathDirectory(m_settings.settings().links.remoteClients) : QString();
+                    found ? found->localPathDirectory(settings().links.remoteClients) : QString();
                 if (!directory) {
                     refuse(tr("The pane shows the files of another computer."));
                     return;
@@ -6446,7 +6506,7 @@ bool TerminalWindow::routePointerToChrome(QEvent* e, const QPointF& pos, bool pr
 
 void TerminalWindow::applyShaders()
 {
-    const Settings& s = m_settings.settings();
+    const Settings& s = settings();
     auto chains = m_shaders.build(s.shaders, s.shaderParams);
     m_shaderControls.rebuild(chains);
     const auto audio = [](const AfterglowRender::ShaderProgram& p) {
@@ -6499,7 +6559,8 @@ void TerminalWindow::applyShaders()
 void TerminalWindow::applySettings(const Settings& previous)
 {
     cancelKeyMode();
-    const Settings& now = m_settings.settings();
+    const Settings& now = settings();
+    followProfileFontSize();
     if (now.shaders != previous.shaders || now.shaderParams != previous.shaderParams) {
         applyShaders();
     }
@@ -6558,12 +6619,10 @@ void TerminalWindow::applySettings(const Settings& previous)
     m_autoScroll.setInterval(now.mouse.autoScrollInterval);
     // A coast under way goes on with the new value.
     m_momentum.setFriction(now.mouse.momentumScroll);
-    if (now.window.backgroundOpacity != previous.window.backgroundOpacity || now.window.blur != previous.window.blur) {
-        // A new setting ends what `afterglow ctl set-opacity` chose.
-        if (now.window.backgroundOpacity != previous.window.backgroundOpacity)
-            m_opacityOverride.reset();
+    // What `afterglow ctl set-opacity` chose stays over a reload of the
+    // config file or of the profile: a change at run time wins.
+    if (now.window.backgroundOpacity != previous.window.backgroundOpacity || now.window.blur != previous.window.blur)
         applyWindowEffects();
-    }
     if (m_quick
         && (now.quickTerminal.height != previous.quickTerminal.height
             || now.quickTerminal.position != previous.quickTerminal.position
@@ -6576,9 +6635,25 @@ void TerminalWindow::applySettings(const Settings& previous)
     scheduleRender();
 }
 
+void TerminalWindow::applyPaneSettings(Pane* pane)
+{
+    // What createPane() and applySettings() give each pane of the window.
+    const Settings& now = settings();
+    pane->setOptions(now.terminal);
+    applySearchColors(pane);
+    pane->setScrollPolicy(now.scrollOnOutput, now.scrollOnInput);
+    pane->setHistoryWait(now.mux.historyWait);
+    pane->setDragAnswerWait(now.dragAnswerWait);
+    pane->setNotificationsEnabled(now.notifications);
+    if (pane->hasFileTransfers()) {
+        pane->fileTransfers()->setPassword(now.fileTransferPassword);
+        pane->fileTransfers()->setDeltaLimit(now.fileTransferDeltaLimit);
+    }
+}
+
 void TerminalWindow::applySearchColors(Pane* pane)
 {
-    const HighlightColors& c = m_settings.settings().colors;
+    const HighlightColors& c = settings().colors;
     pane->setSearchColors(packRgba(c.searchMatch.r, c.searchMatch.g, c.searchMatch.b),
                           packRgba(c.searchCurrentMatch.r, c.searchCurrentMatch.g, c.searchCurrentMatch.b),
                           packRgba(c.searchMatchText.r, c.searchMatchText.g, c.searchMatchText.b));
@@ -6586,7 +6661,7 @@ void TerminalWindow::applySearchColors(Pane* pane)
 
 void TerminalWindow::applyWindowEffects()
 {
-    const WindowSettings& w = m_settings.settings().window;
+    const WindowSettings& w = settings().window;
     const bool translucent = backgroundOpacity() < 1.0;
     // Content that was translucent once keeps the swapchain translucent (see renderNow).
     m_renderer->setTranslucent(translucent || m_contentTranslucent);
@@ -6602,7 +6677,7 @@ void TerminalWindow::applyWindowEffects()
 void TerminalWindow::setUpQuickTerminal()
 {
     using PhosphorWayland::LayerSurface;
-    const QuickTerminalSettings& quick = m_settings.settings().quickTerminal;
+    const QuickTerminalSettings& quick = settings().quickTerminal;
     // The output it names, or the primary one when it names none or one that is not there.
     QScreen* screen = QGuiApplication::primaryScreen();
     for (QScreen* candidate : QGuiApplication::screens()) {
@@ -6639,7 +6714,7 @@ void TerminalWindow::setUpQuickTerminal()
 
 void TerminalWindow::setQuickOffset(int offset)
 {
-    const bool bottom = m_settings.settings().quickTerminal.position == QuickTerminalSettings::Position::Bottom;
+    const bool bottom = settings().quickTerminal.position == QuickTerminalSettings::Position::Bottom;
     PhosphorWayland::LayerSurface::get(this)->setMargins(bottom ? QMargins(0, 0, 0, offset)
                                                                 : QMargins(0, offset, 0, 0));
 }
@@ -6712,7 +6787,7 @@ void TerminalWindow::toggleQuick()
     }
     // The user's toggle wins over the slide out for dialogs.
     m_quickOutForDialogs = m_quickDialogAdded = false;
-    const QuickTerminalSettings& quick = m_settings.settings().quickTerminal;
+    const QuickTerminalSettings& quick = settings().quickTerminal;
     const bool animate = quick.animate;
     const auto spec =
         motionSpec(quick.curve, quick.duration, m_quickCurve, "QuickTerminal.curve", QuickTerminalSettings{}.curve);
@@ -6755,11 +6830,11 @@ bool TerminalWindow::copyModeKey(QKeyEvent* e)
         stopCopyMode();
         return false;
     }
-    if (m_settings.settings().keybinds.match(e, bindingBaseKey(e)) == Action::CopyMode) {
+    if (settings().keybinds.match(e, bindingBaseKey(e)) == Action::CopyMode) {
         stopCopyMode();
         return true;
     }
-    if (m_settings.settings().keybinds.match(e, bindingBaseKey(e)) == Action::Copy) {
+    if (settings().keybinds.match(e, bindingBaseKey(e)) == Action::Copy) {
         performAction(Action::Copy);
         stopCopyMode();
         return true;
@@ -6881,7 +6956,7 @@ void TerminalWindow::keyPressEvent(QKeyEvent* e)
         // keybind still moves to search, while only they have the keyboard.
         // Over a prompt or a menu they would open on top of it, and an
         // action run from the palette would answer for it.
-        const Action a = m_settings.settings().keybinds.match(e, bindingBaseKey(e));
+        const Action a = settings().keybinds.match(e, bindingBaseKey(e));
         if (!chromePromptOpen() && (a == Action::CommandPalette || a == Action::Search)) {
             performAction(a);
             return;
@@ -6953,8 +7028,7 @@ void TerminalWindow::releaseSentKeys()
         return a.second.order > b.second.order;
     });
     // The keyboard's state comes as the keys are: the remap is the window's.
-    const Qt::KeyboardModifiers modifiers =
-        m_settings.settings().modifierRemap.apply(QGuiApplication::queryKeyboardModifiers());
+    const Qt::KeyboardModifiers modifiers = settings().modifierRemap.apply(QGuiApplication::queryKeyboardModifiers());
     for (const auto& [physicalKey, key] : keys) {
         m_consumedKeys.insert(physicalKey, false);
         QKeyEvent release(QEvent::KeyRelease, key.key, modifiers, key.nativeScanCode, 0, 0, key.text);
@@ -6985,7 +7059,7 @@ void TerminalWindow::sendKey(QKeyEvent* e, Pane* pane, std::optional<AfterglowVt
     // The key event is remapped already (event()); the terminal's name of a
     // modifier key comes from the layout, so it is remapped here. A release
     // names the key as its press did, also across a change of the remap.
-    ev.key = pressedAs ? *pressedAs : remappedModifierKey(*e, ev.key, m_settings.settings().modifierRemap);
+    ev.key = pressedAs ? *pressedAs : remappedModifierKey(*e, ev.key, settings().modifierRemap);
     const std::string bytes = target->readTerminal([&ev](const Terminal& t) {
         return AfterglowVt::encodeKey(ev, t.modes());
     });
@@ -7058,7 +7132,7 @@ void TerminalWindow::mirrorPaste(Pane* target, const QByteArray& text)
 void TerminalWindow::noteTyping()
 {
     restartBlink();
-    if (m_settings.settings().hideMouseWhileTyping && !m_pointerHidden) {
+    if (settings().hideMouseWhileTyping && !m_pointerHidden) {
         m_pointerHidden = true;
         setCursor(Qt::BlankCursor);
     }
@@ -7066,7 +7140,7 @@ void TerminalWindow::noteTyping()
 
 void TerminalWindow::copyOnSelect(Pane* pane)
 {
-    const Settings::CopyOnSelect mode = m_settings.settings().copyOnSelect;
+    const Settings::CopyOnSelect mode = settings().copyOnSelect;
     if (mode == Settings::CopyOnSelect::Off || !pane || !pane->hasSelection()) {
         return;
     }
@@ -7087,7 +7161,7 @@ bool TerminalWindow::copySelectionAsHtml()
         return false;
     // Rich text for an editor or a mail, and the text for the rest.
     auto* data = new QMimeData;
-    data->setHtml(target->selectedHtml(QString::fromStdString(m_settings.settings().font.regular.family)));
+    data->setHtml(target->selectedHtml(QString::fromStdString(settings().font.regular.family)));
     data->setText(target->selectedText());
     QGuiApplication::clipboard()->setMimeData(data, QClipboard::Clipboard);
     return true;
@@ -7115,7 +7189,7 @@ void TerminalWindow::clipboardRequest(Pane* pane, const AfterglowVt::ClipboardRe
         return;
     }
     const QString buffer = r.primary ? tr("primary selection") : tr("clipboard");
-    const Settings::Permission policy = m_settings.settings().clipboardRead;
+    const Settings::Permission policy = settings().clipboardRead;
     if (r.osc52) {
         // An OSC 52 read: no name or password to remember a grant by, so
         // the setting decides, or the user does each time.
@@ -7205,7 +7279,7 @@ QString TerminalWindow::clipboardAsker(Pane* pane, const QString& name) const
 
 void TerminalWindow::clipboardWrite(Pane* pane, const AfterglowVt::ClipboardRequest& r)
 {
-    switch (m_settings.settings().clipboardWrite) {
+    switch (settings().clipboardWrite) {
     case Settings::Permission::Allow:
         writeClipboard(pane, r);
         return;
@@ -7337,7 +7411,7 @@ bool TerminalWindow::sendPasteEvent(QClipboard::Mode mode)
     const QByteArray password = QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
     grants[password] =
         ClipboardGrant{true, true, false, mode == QClipboard::Selection,
-                       std::chrono::steady_clock::now() + std::chrono::seconds(m_settings.settings().pasteReadTimeout)};
+                       std::chrono::steady_clock::now() + std::chrono::seconds(settings().pasteReadTimeout)};
     AfterglowVt::ClipboardRequest listing;
     listing.primary = mode == QClipboard::Selection;
     listing.mimes = {"."};
@@ -7375,7 +7449,7 @@ void TerminalWindow::pasteText(Pane* target, const QByteArray& text)
     const bool bracketed = target->readTerminal([](const Terminal& t) {
         return t.modes().bracketedPaste;
     });
-    if (m_settings.settings().confirmUnsafePaste && !bracketed && (text.contains('\n') || text.contains('\r'))) {
+    if (settings().confirmUnsafePaste && !bracketed && (text.contains('\n') || text.contains('\r'))) {
         m_pendingPaste = text;
         m_pendingPastePane = target;
         const QByteArray normalized = QByteArray(text).replace("\r\n", "\n").replace('\r', '\n');
@@ -7578,7 +7652,7 @@ void TerminalWindow::leavePointerPane()
 {
     // The keyboard's state comes as the keys are: the remap is the window's,
     // as for the modifiers of a move.
-    updatePointerPane(QPointF(-1, -1), m_settings.settings().modifierRemap.apply(QGuiApplication::keyboardModifiers()));
+    updatePointerPane(QPointF(-1, -1), settings().modifierRemap.apply(QGuiApplication::keyboardModifiers()));
 }
 
 int TerminalWindow::rawRowAt(Pane* pane, const QPointF& pos) const
@@ -7729,7 +7803,7 @@ void TerminalWindow::mousePressEvent(QMouseEvent* e)
     // Around a popup the pane only shows: the press reaches nothing.
     if (!pointerTarget(m_focused, e->position()))
         return;
-    const Qt::KeyboardModifiers linkModifier = m_settings.settings().links.modifier;
+    const Qt::KeyboardModifiers linkModifier = settings().links.modifier;
     if (e->button() == Qt::LeftButton && linkModifier != Qt::NoModifier && (e->modifiers() & linkModifier)) {
         // The press holds the modifier, even where the hover did not see it
         // go down (no key event since the pointer came).
@@ -7765,7 +7839,7 @@ void TerminalWindow::mousePressEvent(QMouseEvent* e)
         return;
     }
 
-    const MouseSettings& mouse = m_settings.settings().mouse;
+    const MouseSettings& mouse = settings().mouse;
     if (e->button() == Qt::MiddleButton) {
         if (mouse.middleClick != MouseSettings::MiddleClick::None) {
             paste(mouse.middleClick == MouseSettings::MiddleClick::Clipboard ? QClipboard::Clipboard
@@ -7870,7 +7944,7 @@ void TerminalWindow::mousePressEvent(QMouseEvent* e)
     // series counts as one again, inside the line that the third selected:
     // it selects too.
     if (!series && mode == AfterglowVt::SelectionMode::Normal && e->source() == Qt::MouseEventNotSynthesized
-        && m_settings.settings().mouse.dragSelection && target->selectionContains(cell.x(), cell.y())) {
+        && settings().mouse.dragSelection && target->selectionContains(cell.x(), cell.y())) {
         m_textDragPane = target;
         m_textDragFrom = e->position();
         return;
@@ -8045,7 +8119,7 @@ void TerminalWindow::mouseReleaseEvent(QMouseEvent* e)
                 && overCells(m_selectionPane, e->position());
             const bool plain =
                 inside && !(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier));
-            const bool linkClick = m_clickCount == 1 && plain && m_settings.settings().links.modifier == Qt::NoModifier;
+            const bool linkClick = m_clickCount == 1 && plain && settings().links.modifier == Qt::NoModifier;
             if (linkClick && !m_hover.url.isEmpty()) {
                 openHoveredLink(m_hover); // links open with a plain click
             } else if (linkClick && openPathWhenFound(m_selectionPane, e->position())) {
@@ -8061,7 +8135,7 @@ void TerminalWindow::mouseReleaseEvent(QMouseEvent* e)
 
 void TerminalWindow::moveCursorToClick(Pane* pane, const QPointF& pos)
 {
-    if (!m_settings.settings().mouse.clickMovesCursor)
+    if (!settings().mouse.clickMovesCursor)
         return;
     const QPoint cell = cellAt(pane, pos);
     const std::string input = pane->readTerminal([&cell](const Terminal& t) {
@@ -8283,8 +8357,7 @@ void TerminalWindow::wheelEvent(QWheelEvent* e)
     // wheel's distance.
     if (e->source() == Qt::MouseEventNotSynthesized) {
         if (e->phase() == Qt::NoScrollPhase)
-            scrollNotches(p, e->angleDelta().y() / 120.0, e->position(), e->modifiers(),
-                          m_settings.settings().scrollLines);
+            scrollNotches(p, e->angleDelta().y() / 120.0, e->position(), e->modifiers(), settings().scrollLines);
         return;
     }
     // Fingers report pixels: rows of distance, as kitty reads a
@@ -8510,7 +8583,7 @@ void TerminalWindow::touchEvent(QTouchEvent* e)
         case State::Pending:
             if (std::abs(at.x() - m_touch.start.x()) <= TapSlop && std::abs(at.y() - m_touch.start.y()) <= TapSlop)
                 break;
-            if (now - m_touch.downAt >= m_settings.settings().mouse.touchSelectHold) {
+            if (now - m_touch.downAt >= settings().mouse.touchSelectHold) {
                 m_touch.state = State::Selecting;
                 touchMouse(e, QEvent::MouseButtonPress, m_touch.start, Qt::LeftButton, Qt::LeftButton);
                 touchMouse(e, QEvent::MouseMove, at, Qt::NoButton, Qt::LeftButton);
@@ -8549,7 +8622,7 @@ void TerminalWindow::leaveChrome()
     if (!chromeVisible() || m_chromeGrab)
         return;
     QMouseEvent outside(QEvent::MouseMove, QPointF(-1, -1), QPointF(-1, -1), Qt::NoButton, Qt::NoButton,
-                        m_settings.settings().modifierRemap.apply(QGuiApplication::keyboardModifiers()));
+                        settings().modifierRemap.apply(QGuiApplication::keyboardModifiers()));
     m_chrome->deliver(&outside);
 }
 
@@ -8562,7 +8635,7 @@ bool TerminalWindow::scrollPixels(Pane* p, double pixels, const QPointF& at, Qt:
     // keeps a wheel's (scrollNotches).
     const bool reports = modes.mouseTracking != AfterglowVt::MouseTracking::None && !(modifiers & Qt::ShiftModifier);
     // As in kitty, such a program gets only the multiplier's direction.
-    const double multiplier = m_settings.settings().mouse.touchScrollMultiplier;
+    const double multiplier = settings().mouse.touchScrollMultiplier;
     const double scale = reports ? double((multiplier > 0) - (multiplier < 0)) : multiplier;
     const double rows = pixels * scale * devicePixelRatio() / m_renderer->fonts().fonts->metrics().cellHeight;
     if (!reports && !modes.altScreen)

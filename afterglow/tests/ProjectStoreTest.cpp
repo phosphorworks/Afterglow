@@ -138,6 +138,32 @@ TEST(ProjectStore, TheSessionOfAProjectIsTrueOrFalse)
     }
 }
 
+// "profile" names the profile of the window, after the rule of project
+// names. Without it, the window has no profile.
+TEST(ProjectStore, TheProfileOfAProjectIsAName)
+{
+    auto doc = project();
+    EXPECT_TRUE(ProjectStore::profileOf(doc).isEmpty());
+    doc[QStringLiteral("profile")] = QStringLiteral("work-2");
+    EXPECT_TRUE(ProjectStore::validate(doc).isEmpty());
+    EXPECT_EQ(ProjectStore::profileOf(doc), QStringLiteral("work-2"));
+    // Through a save and a read.
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    ProjectStore store(dir.path());
+    ASSERT_TRUE(store.save(QStringLiteral("p"), doc, true).isEmpty());
+    QJsonObject loaded;
+    ASSERT_TRUE(store.read(QStringLiteral("p"), loaded).isEmpty());
+    EXPECT_EQ(ProjectStore::profileOf(loaded), QStringLiteral("work-2"));
+    for (const QJsonValue& value : {QJsonValue(1), QJsonValue(QString()), QJsonValue(QStringLiteral("a/b")),
+                                    QJsonValue(QString(65, QLatin1Char('a'))), QJsonValue(QJsonValue::Null)}) {
+        doc[QStringLiteral("profile")] = value;
+        EXPECT_EQ(ProjectStore::validate(doc),
+                  QStringLiteral("The profile of a project is a name of 1 to 64 letters, digits, underscores or "
+                                 "hyphens"));
+    }
+}
+
 // A tab's color is one of the names of ANSI colors 1 to 6, or absent.
 TEST(ProjectStore, ATabColorIsOneOfTheThemeColors)
 {

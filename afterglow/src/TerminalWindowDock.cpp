@@ -109,7 +109,7 @@ QString TerminalWindow::setScriptDock(const QString& owner, const QVariantMap& e
                     .arg(ownerLimit)
                     .arg(atPane ? QStringLiteral("pane") : QStringLiteral("window"))
                     .arg(limit);
-            docks.push_back(std::make_unique<DockArea>(owner, id, m_settings.settings().terminal, paneId));
+            docks.push_back(std::make_unique<DockArea>(owner, id, settings().terminal, paneId));
             found = std::prev(docks.end());
         }
         changed = found->get();

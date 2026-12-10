@@ -256,7 +256,10 @@ QString Control::newWindowWith(const QString& cwd, const QStringList& command, c
         return error;
     if (extras)
         options.hold = extras->hold;
-    auto* window = m_newWindow ? m_newWindow({}, {}, true) : nullptr;
+    std::optional<QString> profile;
+    if (const QString error = newWindowProfile(input, profile); !error.isEmpty())
+        return error;
+    auto* window = m_newWindow ? m_newWindow({}, {}, true, profile) : nullptr;
     if (!window)
         return QStringLiteral("cannot open a window");
     QString error;
@@ -269,6 +272,37 @@ QString Control::newWindowWith(const QString& cwd, const QStringList& command, c
         afterLaunch(added, nullptr, window, *extras);
     created = added->id();
     showNew(window);
+    return {};
+}
+
+QString Control::newWindowProfile(const QVariantMap& input, std::optional<QString>& profile) const
+{
+    profile.reset();
+    // A profile that has no file fails the launch, and the error lists the
+    // profiles. An empty name, which the records give for a window with no
+    // profile, opens a window with the config file only.
+    if (const QVariant asked = input.value(QStringLiteral("profile")); asked.isValid()) {
+        if (asked.typeId() != QMetaType::QString)
+            return QStringLiteral("profile must be a string");
+        if (asked.toString().isEmpty()) {
+            profile = QString();
+            return {};
+        }
+        if (const QString why = m_settings.profileLaunchProblem(asked.toString()); !why.isEmpty())
+            return why;
+        profile = asked.toString();
+        return {};
+    }
+    // From a pane (afterglow ctl in a pane, a script's event), the window
+    // of the pane gives its profile. Without one, the window takes
+    // Window.profile.
+    if (const QVariant from = input.value(QStringLiteral("from")); from.isValid()) {
+        bool number = false;
+        const quint32 id = from.toUInt(&number);
+        TerminalWindow* window = nullptr;
+        if (number && find(id, &window))
+            profile = window->profileForNewWindow();
+    }
     return {};
 }
 

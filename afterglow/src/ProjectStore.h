@@ -56,6 +56,9 @@ public:
     static QList<QJsonObject> panes(const QJsonObject& document);
     /// Whether @p document opens into a mux session ("session": true).
     static bool opensSession(const QJsonObject& document);
+    /// The profile of the window of @p document ("profile"), empty for the
+    /// base config.
+    static QString profileOf(const QJsonObject& document);
     QStringList names() const;
     QString read(const QString& name, QJsonObject& document) const;
     QString save(const QString& name, const QJsonObject& document, bool overwrite) const;

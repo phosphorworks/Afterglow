@@ -25,6 +25,10 @@ QStringList Control::projectNames() const
 {
     return projects().names();
 }
+QStringList Control::profileNames() const
+{
+    return m_settings.profileNames();
+}
 QString Control::saveProject(quint32 id, const QString& name, bool overwrite, QVariantMap& result)
 {
     TerminalWindow* window = nullptr;
@@ -97,7 +101,9 @@ void Control::openProject(const QString& name, bool newInstance, const QString& 
         return answer({});
     if (session)
         return openProjectSession(name, document, newInstance, std::move(done));
-    auto* window = m_newWindow ? m_newWindow({}, {}, true) : nullptr;
+    // The project's profile, or none: a profile that has no file gives the
+    // base config, a notice and a problem entry, until the file is there.
+    auto* window = m_newWindow ? m_newWindow({}, {}, true, ProjectStore::profileOf(document)) : nullptr;
     if (!window)
         return answer(QStringLiteral("cannot open a window"));
     window->setProjectName(name);
@@ -178,6 +184,11 @@ void Control::openProjectSession(const QString& name, const QJsonObject& documen
     const QStringList searchPath = launchSearchPath(settings);
     QList<ProjectStore::Launch> launches;
     QStringList warnings;
+    // Until a later version, the window of a mux session uses the config
+    // file. Its saves keep the profile (TerminalWindow::setProjectProfile).
+    const QString profile = ProjectStore::profileOf(document);
+    if (!profile.isEmpty())
+        warnings << QStringLiteral("The window of a mux session uses the config file, not profile %1").arg(profile);
     for (const QJsonObject& leaf : ProjectStore::panes(document))
         launches.append(ProjectStore::launchOf(leaf, warnings, searchPath));
     // A project with no pane: what launchOf gives for none, as the window's.
@@ -245,9 +256,10 @@ void Control::openProjectSession(const QString& name, const QJsonObject& documen
             return started;
         },
         [this, name, document, newInstance, daemon, finish, launches, warnings](Started started) {
-            const auto opened = [this, name](TerminalWindow* window, const QString& session, bool reused,
-                                             QVariantMap result) {
+            const auto opened = [this, name, profile = ProjectStore::profileOf(document)](
+                                    TerminalWindow* window, const QString& session, bool reused, QVariantMap result) {
                 window->setProjectName(name);
+                window->setProjectProfile(profile);
                 // Its session keeps running when it closes, for the next open.
                 window->keepSessionForProject();
                 if (window->focusedPane())
@@ -382,7 +394,12 @@ QString Control::openDirectory(const QString& requested, const QString& layout, 
         }
         document.insert(QStringLiteral("tabs"), tabs);
     }
-    auto* window = m_newWindow ? m_newWindow(path, {}, !layout.isEmpty()) : nullptr;
+    // A layout's project gives its profile. Without one, the window takes
+    // Window.profile, as a launch from outside does.
+    auto* window = m_newWindow
+        ? m_newWindow(path, {}, !layout.isEmpty(),
+                      layout.isEmpty() ? std::nullopt : std::optional(ProjectStore::profileOf(document)))
+        : nullptr;
     if (!window)
         return QStringLiteral("cannot open a window");
     window->setProjectDirectory(path);

@@ -9,6 +9,7 @@
 #include "scripting/ScriptHost.h"
 #include "shaders/ShaderRefs.h"
 #include <AfterglowRender/GpuDevice.h>
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QPointer>
 #include <QKeySequence>
@@ -268,7 +269,7 @@ QString TerminalWindow::scriptShader(const QString& owner, Pane* pane, const QVa
     if (kind == QLatin1String("push_shader")) {
         const QString pack = effect.value(QStringLiteral("pack")).toString();
         QString error;
-        const auto program = m_shaders.loadForPane(pack, m_settings.settings().shaderParams.value(pack).toMap(),
+        const auto program = m_shaders.loadForPane(pack, settings().shaderParams.value(pack).toMap(),
                                                    effect.value(QStringLiteral("values")).toMap(), error);
         if (!program)
             return error;
@@ -498,7 +499,7 @@ bool TerminalWindow::scriptKeyModeKey(QKeyEvent* e, bool& shortcut)
     // mode is the same script's; without one, the key is the script's. They
     // match the keys as they are too: a remap that leaves no key for one of
     // their modifiers (ctrl:super alone) must not leave the user no way out.
-    const Keybinds& keybinds = m_settings.settings().keybinds;
+    const Keybinds& keybinds = settings().keybinds;
     Action action = keybinds.match(e, bindingBaseKey(e));
     if (action != Action::EndScriptKeyMode && action != Action::CancelOverlay && m_physicalKeyEvent) {
         if (const Action physical = keybinds.match(m_physicalKeyEvent, bindingBaseKey(m_physicalKeyEvent));
@@ -629,6 +630,16 @@ QString TerminalWindow::scriptOverviewMove(Pane*, Pane* target, int step, const 
     return {};
 }
 
+namespace {
+/// How a dialog title names @p path: the config file @p config by its name,
+/// a profile file as profiles/NAME.json.
+QString writtenFile(const QString& path, const QString& config)
+{
+    const QString name = QFileInfo(path).fileName();
+    return path == config ? name : QStringLiteral("profiles/") + name;
+}
+} // namespace
+
 bool TerminalWindow::usePackageShaders()
 {
     const QVariantList suggestions = m_scripts.packageSuggestions();
@@ -638,6 +649,9 @@ bool TerminalWindow::usePackageShaders()
     if (suggestions.isEmpty())
         items.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("none")},
                                  {QStringLiteral("title"), tr("No loaded script package suggests shaders")}});
+    // The files that the choices write: the window's profile file for a
+    // key that the profile sets, else the config file.
+    QStringList files;
     for (int i = 0; i < suggestions.size(); ++i) {
         const auto s = suggestions[i].toMap();
         items.append(QVariantMap{
@@ -646,10 +660,18 @@ bool TerminalWindow::usePackageShaders()
              tr("%1: Shaders.%2 = %3")
                  .arg(s.value(QStringLiteral("package")).toString(), s.value(QStringLiteral("key")).toString(),
                       s.value(QStringLiteral("ref")).toString())}});
+        const QString file =
+            writtenFile(m_settings->writePath(QStringLiteral("Shaders"), s.value(QStringLiteral("key")).toString()),
+                        m_baseSettings.path());
+        if (!files.contains(file))
+            files << file;
     }
-    const QVariantMap dialog{{QStringLiteral("kind"), QStringLiteral("select")},
-                             {QStringLiteral("title"), tr("Use package shaders (writes the config file)")},
-                             {QStringLiteral("items"), items}};
+    if (files.isEmpty())
+        files << writtenFile(m_baseSettings.path(), m_baseSettings.path());
+    const QVariantMap dialog{
+        {QStringLiteral("kind"), QStringLiteral("select")},
+        {QStringLiteral("title"), tr("Use package shaders (writes %1)").arg(files.join(QStringLiteral(" or ")))},
+        {QStringLiteral("items"), items}};
     const QString error = showScriptDialog(
         QStringLiteral("afterglow"), m_focused, dialog,
         [this, suggestions, pane = QPointer<Pane>(m_focused.data())](const QString& error, const QVariantMap& data) {
@@ -667,7 +689,7 @@ bool TerminalWindow::usePackageShaders()
                 // Its entries as read() takes them: one that is not a string
                 // would come back as text the user did not write.
                 QStringList chain;
-                for (const QVariant& entry : m_settings.persisted(QStringLiteral("Shaders"), key).toList()) {
+                for (const QVariant& entry : m_settings->persisted(QStringLiteral("Shaders"), key).toList()) {
                     const QString item = entry.typeId() == QMetaType::QString ? entry.toString().trimmed() : QString();
                     if (!item.isEmpty())
                         chain.append(item);
@@ -677,11 +699,12 @@ bool TerminalWindow::usePackageShaders()
                 // The schema keeps chains as lists of variants.
                 value = QVariant(QVariantList(chain.cbegin(), chain.cend()));
             }
-            if (!m_settings.write(QStringLiteral("Shaders"), key, value)) {
+            if (!m_settings->write(QStringLiteral("Shaders"), key, value)) {
                 // On the pane that asked: the focus can have moved since.
                 NotificationCenter::instance().showNotice(
                     pane, tr("Could not use the package shaders"),
-                    tr("Shaders.%1 could not be written to the config file.").arg(key));
+                    tr("Shaders.%1 could not be written to %2.")
+                        .arg(key, m_settings->writePath(QStringLiteral("Shaders"), key)));
             }
         });
     return error.isEmpty();
@@ -693,12 +716,12 @@ bool TerminalWindow::chooseTheme(Pane* pane)
         NotificationCenter::instance().showNotice(on, tr("Could not choose a theme"), body);
         return true;
     };
-    const QStringList names = m_settings.themeNames();
+    const QStringList names = m_settings->themeNames();
     if (names.isEmpty())
         return fail(pane, tr("No theme file was found."));
     // As the file holds it: a -o override is not the user's choice.
     const QString current =
-        m_settings.persisted(QStringLiteral("Colors"), QStringLiteral("theme")).toString().trimmed();
+        m_settings->persisted(QStringLiteral("Colors"), QStringLiteral("theme")).toString().trimmed();
     QVariantList items;
     for (const QString& name : names) {
         items << QVariantMap{{QStringLiteral("id"), name},
@@ -709,19 +732,55 @@ bool TerminalWindow::chooseTheme(Pane* pane)
     const QString error = showScriptDialog(
         QStringLiteral("@themes"), pane,
         {{QStringLiteral("kind"), QStringLiteral("select")},
-         {QStringLiteral("title"), tr("Choose theme")},
+         {QStringLiteral("title"),
+          tr("Choose theme (writes %1)")
+              .arg(writtenFile(m_settings->writePath(QStringLiteral("Colors"), QStringLiteral("theme")),
+                               m_baseSettings.path()))},
          {QStringLiteral("items"), items}},
         [self, guard, fail](const QString& error, const QVariantMap& data) {
             const QString name = data.value(QStringLiteral("id")).toString();
             if (!self || !error.isEmpty() || name.isEmpty())
                 return;
-            if (!self->m_settings.write(QStringLiteral("Colors"), QStringLiteral("theme"), name) && guard)
-                fail(guard,
-                     tr("Colors.theme could not be written to the "
-                        "config file."));
+            const QString file = self->m_settings->writePath(QStringLiteral("Colors"), QStringLiteral("theme"));
+            if (!self->m_settings->write(QStringLiteral("Colors"), QStringLiteral("theme"), name) && guard)
+                fail(guard, tr("Colors.theme could not be written to %1.").arg(file));
         });
     if (!error.isEmpty())
         return fail(pane, error);
+    return true;
+}
+
+bool TerminalWindow::chooseProfileForNewWindow(Pane* pane)
+{
+    const QStringList names = m_baseSettings.profileNames();
+    // The base config first: a window of a profile can open one without.
+    // Its id is no profile name.
+    static const QString NoProfile = QStringLiteral("@none");
+    QVariantList items{
+        QVariantMap{{QStringLiteral("id"), NoProfile},
+                    {QStringLiteral("title"), profile().isEmpty() ? tr("No profile (current)") : tr("No profile")}}};
+    for (const QString& name : names) {
+        items << QVariantMap{{QStringLiteral("id"), name},
+                             {QStringLiteral("title"), name == profile() ? tr("%1 (current)").arg(name) : name}};
+    }
+    const QPointer<TerminalWindow> self(this);
+    const QString error = showScriptDialog(
+        QStringLiteral("@profiles"), pane,
+        {{QStringLiteral("kind"), QStringLiteral("select")},
+         {QStringLiteral("title"),
+          names.isEmpty() ? tr("New window with profile (no profiles in %1)").arg(m_baseSettings.profilesDirectory())
+                          : tr("New window with profile")},
+         {QStringLiteral("items"), items}},
+        [self, from = QPointer<Pane>(pane)](const QString& error, const QVariantMap& data) {
+            if (!self || !error.isEmpty())
+                return;
+            const QString id = data.value(QStringLiteral("id")).toString();
+            // The directory of the pane that asked, else of the focused one.
+            Q_EMIT self->newWindowRequested(self->inheritedDirectory(from ? from.data() : self->m_focused.data()),
+                                            id == NoProfile ? QString() : id);
+        });
+    if (!error.isEmpty())
+        NotificationCenter::instance().showNotice(pane, tr("Could not open a window with a profile"), error);
     return true;
 }
 
@@ -729,15 +788,13 @@ bool TerminalWindow::managePackages(Pane* pane)
 {
     const auto scan = [this] {
         return scanPackages(m_scripts.searchPaths(), m_scripts.libraryPaths(), installedLibraryPath(),
-                            m_settings.settings().scriptPackages, m_settings.settings().scriptPackagePermissions,
-                            m_scripts.packageProfile());
+                            settings().scriptPackages, settings().scriptPackagePermissions, m_scripts.packageProfile());
     };
     const QList<PackageEntry> packages = scan();
     // The entries that turn on an ID that nothing has, as afterglow pkg list
     // shows them.
     const auto missing = [this](const QList<PackageEntry>& found) {
-        return missingPackages(found, m_scripts.searchPaths(), m_scripts.libraryPaths(),
-                               m_settings.settings().scriptPackages);
+        return missingPackages(found, m_scripts.searchPaths(), m_scripts.libraryPaths(), settings().scriptPackages);
     };
     const QStringList absent = missing(packages);
     if (packages.isEmpty() && absent.isEmpty()) {
@@ -799,7 +856,7 @@ bool TerminalWindow::managePackages(Pane* pane)
             if (found == now.cend()) {
                 // An entry that turns on nothing: the choice turns it off.
                 if (missing(now).contains(id)) {
-                    if (!self->m_settings.setPackageEnabled(id, false, std::nullopt))
+                    if (!self->m_settings->setPackageEnabled(id, false, std::nullopt))
                         notice(tr("Scripts.packages could not be written to the config file."));
                     return;
                 }
@@ -818,7 +875,7 @@ bool TerminalWindow::managePackages(Pane* pane)
                         *approved << permission;
             }
             const auto turn = [self, notice, id, approved](bool on) {
-                if (self && !self->m_settings.setPackageEnabled(id, on, on ? approved : std::nullopt))
+                if (self && !self->m_settings->setPackageEnabled(id, on, on ? approved : std::nullopt))
                     notice(tr("Scripts.packages could not be written to the config file."));
             };
             if (found->on || package.permissions.isEmpty())
@@ -855,7 +912,7 @@ QColor TerminalWindow::tabColor(const QString& name) const
     const qsizetype index = ProjectStore::tabColors().indexOf(name);
     if (index < 0)
         return {};
-    const auto& color = m_settings.settings().terminal.basePalette[std::size_t(index + 1)];
+    const auto& color = settings().terminal.basePalette[std::size_t(index + 1)];
     return QColor(color.r, color.g, color.b);
 }
 

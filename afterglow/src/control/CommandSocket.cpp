@@ -278,6 +278,14 @@ CommandSocket::CommandSocket(Control& control, ScriptHost& scripts, SettingsStor
     }
     connect(&router, &PhosphorIpc::IpcRouter::connectionClosed, this, &CommandSocket::connectionClosed);
     connect(&settings, &SettingsStore::changed, this, &CommandSocket::applySettings);
+    // A remote socket follows Terminal.sshRemoteCommands of its pane's window.
+    if (m_remote) {
+        connect(&settings, &SettingsStore::profileChanged, this, &CommandSocket::applySettings);
+        connect(&control, &Control::paneMoved, this, [this](quint32 pane) {
+            if (pane == m_remote->pane)
+                applySettings();
+        });
+    }
     applySettings();
 }
 
@@ -290,7 +298,7 @@ CommandSocket::~CommandSocket()
 void CommandSocket::applySettings()
 {
     const Settings& s = m_settings.settings();
-    const QString remoteOff = m_remote ? remoteCommandsOff(s) : QString();
+    const QString remoteOff = m_remote ? remoteCommandsOff(m_control.paneSettings(m_remote->pane)) : QString();
     const bool want = m_remote ? remoteOff.isEmpty() : s.control.enabled && s.scripts;
     if (want == m_enabled)
         return;

@@ -73,6 +73,11 @@ const ActionInfo Actions[] = {
     {Action::ClosePane, "close_pane", "Close Pane", OfPane | Structural, {"Ctrl+Shift+W"}},
     {Action::CloseOtherPanes, "close_other_panes", "Close Other Panes", OfPane | Structural, {}},
     {Action::NewWindow, "new_window", "New Window", OfPane | ThisComputer | Structural, {"Ctrl+Shift+N"}},
+    {Action::NewWindowWithProfile,
+     "new_window_with_profile",
+     "New Window with Profile…",
+     OfPane | ThisComputer | Structural,
+     {}},
     {Action::NewTab, "new_tab", "New Tab", OfPane | Structural, {"Ctrl+Shift+T"}},
     {Action::CloseTab, "close_tab", "Close Tab", Structural, {"Ctrl+Shift+Q"}},
     {Action::CloseOtherTabs, "close_other_tabs", "Close Other Tabs", Structural, {}},
@@ -157,6 +162,7 @@ const ActionInfo Actions[] = {
     {Action::ShowTabMenu, "show_tab_menu", "Show Tab Menu", 0, {}},
     {Action::ReloadConfig, "reload_config", "Reload Config", ThisComputer, {"Ctrl+Shift+R"}},
     {Action::OpenConfig, "open_config", "Open Config File", ThisComputer, {"Ctrl+Shift+,"}},
+    {Action::OpenProfileFile, "open_profile", "Open Profile File", ThisComputer, {}},
     // It writes Colors.theme to the config file.
     {Action::ChooseTheme, "choose_theme", "Choose Theme…", ThisComputer, {}},
     // It writes Scripts.packages to the config file.

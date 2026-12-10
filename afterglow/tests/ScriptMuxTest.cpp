@@ -87,9 +87,10 @@ protected:
         file.close();
         m_settings = std::make_unique<SettingsStore>(path);
         // No window factory: an attach that needs a window fails.
-        m_control = std::make_unique<Control>(*m_settings, [](const QString&, const QStringList&, bool) {
-            return nullptr;
-        });
+        m_control = std::make_unique<Control>(
+            *m_settings, [](const QString&, const QStringList&, bool, const std::optional<QString>&) {
+                return nullptr;
+            });
         m_callbacks = scriptCallbacks(*m_control);
     }
 

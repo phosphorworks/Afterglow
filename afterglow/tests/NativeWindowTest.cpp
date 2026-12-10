@@ -37,6 +37,7 @@
 #include "TerminalWindow.h"
 #include "config/ModifierRemap.h"
 #include "config/Settings.h"
+#include <QSaveFile>
 #include <AfterglowRender/Snapshot.h>
 #include <QApplication>
 #include <QCloseEvent>
@@ -152,6 +153,22 @@ void drainDeferredDeletes()
 void destroyWindow(TerminalWindow* window)
 {
     const std::unique_ptr<TerminalWindow> owned(window);
+}
+/// Writes @p content to @p path, replacing the file in one step.
+bool writeWhole(const QString& path, const QByteArray& content)
+{
+    QSaveFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(content) == content.size() && file.commit();
+}
+
+/// The newest window that is not one of @p before.
+TerminalWindow* newWindowSince(const QList<TerminalWindow*>& before)
+{
+    for (TerminalWindow* w : TerminalWindow::windows()) {
+        if (!before.contains(w))
+            return w;
+    }
+    return nullptr;
 }
 // Waits until @p condition holds or @p ms pass, and returns the condition.
 // A PTY echo or a search has no fixed time.
@@ -770,6 +787,14 @@ protected:
     void remoteDragToWaylandTarget(const QString& client, const QString& ready, Qt::DropAction action,
                                    bool refuse = false);
     void overlaySwitchesAtOnce(const QString& transition);
+    /// The profiles work and play, and a config file profiles.conf beside
+    /// them with @p config, in a new application.
+    void startWithProfiles(const QByteArray& config = R"({"Colors": {"foreground": "#a0b0c0"}})",
+                           const QJsonObject& overrides = {});
+    /// A window of this application with @p profile, which TearDown closes.
+    QPointer<TerminalWindow> openWith(const std::optional<QString>& profile,
+                                      const QStringList& command = catWithoutEcho());
+    QList<QPointer<TerminalWindow>> profileWindows;
     QTemporaryDir directory;
     std::unique_ptr<Application> application;
     TerminalWindow* window = nullptr;
@@ -830,6 +855,10 @@ protected:
     }
     void TearDown() override
     {
+        for (const QPointer<TerminalWindow>& w : std::as_const(profileWindows)) {
+            if (w)
+                destroyWindow(w);
+        }
         application.reset();
         drainDeferredDeletes();
         expectNoQmlErrors();
@@ -2692,13 +2721,14 @@ TEST_F(NativeWindow, AccessiblePaneRunsThePaneActionsOfThePalette)
                                     Action::MovePaneToTab,
                                     Action::MovePaneToWindow,
                                     Action::NewTab,
-                                    Action::NewWindow};
+                                    Action::NewWindow,
+                                    Action::NewWindowWithProfile};
     QStringList expected{QAccessibleActionInterface::showMenuAction()};
     for (Action action : Keybinds::allActions())
         if (paneActions.contains(action))
             expected.append(Keybinds::title(action));
     expected.append(QAccessibleActionInterface::setFocusAction());
-    EXPECT_EQ(expected.size(), 53);
+    EXPECT_EQ(expected.size(), 54);
     EXPECT_EQ(actions->actionNames(), expected);
     EXPECT_EQ(actions->keyBindingsForAction(QStringLiteral("Copy")), QStringList{QStringLiteral("Ctrl+Shift+C")});
     // Titles only: the token of a pane action, and the title of an action
@@ -22149,6 +22179,7 @@ TEST_F(NativeWindow, ASessionOfAnotherHostRunsNoProgramHere)
     EXPECT_EQ(ctl.refusal("openProject", MuxTest::Json::Array{"p", false, ""}), none);
     EXPECT_EQ(ctl.refusal("saveProject", MuxTest::Json::Array{id, "p", false}), none);
     EXPECT_EQ(ctl.refusal("projects", MuxTest::Json::Array{}), none);
+    EXPECT_EQ(ctl.refusal("profiles", MuxTest::Json::Array{}), none);
     EXPECT_EQ(ctl.refusal("scriptDiagnostics", MuxTest::Json::Array{}), none);
     EXPECT_EQ(ctl.refusal("screenshot", MuxTest::Json::Array{id, "pane"}), none);
     for (const char* action : {"paste", "copy", "open_config", "new_window", "cancel_overlay", "end_script_key_mode"}) {
@@ -22728,6 +22759,36 @@ TEST_F(NativeWindow, CtlForASessionReachesItsWindow)
                                    QJsonArray{QJsonValue(qint64(first))});
     ASSERT_TRUE(unknown);
     EXPECT_EQ(unknown->error, QStringLiteral("the window takes no call 'x' for a session"));
+    // The profiles of this computer.
+    const QString profiles = shown->settingsStore().profilesDirectory();
+    ASSERT_TRUE(QDir().mkpath(profiles));
+    ASSERT_TRUE(writeWhole(profiles + QStringLiteral("/work.json"), "{}"));
+    const auto listedProfiles =
+        askWindow(application->control(), Settings{}, *shown, QStringLiteral("profiles"), QJsonArray{});
+    ASSERT_TRUE(listedProfiles);
+    EXPECT_EQ(listedProfiles->error, QString());
+    EXPECT_EQ(listedProfiles->result.toArray(), QJsonArray{QStringLiteral("work")});
+    // afterglow ctl new-window in a pane of the session sends the pane's ID
+    // of the daemon: an ID of a pane of this process that is no pane of the
+    // session gives no profile.
+    WindowOptions workOptions;
+    workOptions.command = catWithoutEcho();
+    workOptions.profile = QStringLiteral("work");
+    QPointer<TerminalWindow> work = application->newWindow(workOptions);
+    ASSERT_TRUE(work);
+    const quint32 local = work->focusedPane()->id();
+    ASSERT_EQ(shown->sessionPane(local), nullptr);
+    const QList<TerminalWindow*> beforeFrom = TerminalWindow::windows();
+    const auto fromSession =
+        askWindow(application->control(), Settings{}, *shown, QStringLiteral("newWindow"),
+                  QJsonArray{directory.path(), QJsonArray{}, QJsonObject{{QStringLiteral("from"), qint64(local)}}});
+    ASSERT_TRUE(fromSession);
+    EXPECT_EQ(fromSession->error, QString());
+    QPointer<TerminalWindow> fromWindow = newWindowSince(beforeFrom);
+    ASSERT_TRUE(fromWindow);
+    EXPECT_EQ(fromWindow->profile(), QString());
+    destroyWindow(fromWindow);
+    destroyWindow(work);
     destroyWindow(shown);
 }
 
@@ -24422,7 +24483,7 @@ TEST_F(NativeWindow, ControlSetsColorsFontOpacityVariablesSignalsAndTheWindow)
     EXPECT_EQ(colors.value(QStringLiteral("color1")).toString(), configured);
     EXPECT_TRUE(colors.value(QStringLiteral("cursor")).isNull());
 
-    // The window's opacity, until the setting changes. A refused value
+    // The window's opacity, also after the setting changes. A refused value
     // leaves it.
     ASSERT_TRUE(control.setOpacity(pane->id(), 0.5).isEmpty());
     EXPECT_DOUBLE_EQ(window->backgroundOpacity(), 0.5);
@@ -24432,7 +24493,8 @@ TEST_F(NativeWindow, ControlSetsColorsFontOpacityVariablesSignalsAndTheWindow)
             QStringLiteral("backgroundOpacity"), 0.8);
     if (HasFatalFailure())
         return;
-    EXPECT_DOUBLE_EQ(window->backgroundOpacity(), 0.8);
+    EXPECT_DOUBLE_EQ(window->settings().window.backgroundOpacity, 0.8);
+    EXPECT_DOUBLE_EQ(window->backgroundOpacity(), 0.5);
 
     // The font, as font_bigger: bigger cells, so fewer of them in the pane.
     const int cols = pane->cols();
@@ -25353,11 +25415,12 @@ TEST_F(NativeWindow, ThePaneMenuGroupsItsItemsIntoSubmenus)
         if (titleOf(item) == QLatin1String("Window"))
             for (const QVariant& entry : item.toMap().value(QStringLiteral("items")).toList())
                 windowTitles << titleOf(entry);
-    EXPECT_EQ(windowTitles,
-              (QStringList{QStringLiteral("New Window"), QStringLiteral("Change Window Title…"),
-                           QStringLiteral("Toggle Fullscreen"), QStringLiteral("-"),
-                           QStringLiteral("Increase Font Size"), QStringLiteral("Decrease Font Size"),
-                           QStringLiteral("Reset Font Size"), QStringLiteral("-"), QStringLiteral("Close Window")}));
+    EXPECT_EQ(
+        windowTitles,
+        (QStringList{QStringLiteral("New Window"), QStringLiteral("New Window with Profile…"),
+                     QStringLiteral("Change Window Title…"), QStringLiteral("Toggle Fullscreen"), QStringLiteral("-"),
+                     QStringLiteral("Increase Font Size"), QStringLiteral("Decrease Font Size"),
+                     QStringLiteral("Reset Font Size"), QStringLiteral("-"), QStringLiteral("Close Window")}));
     // Zoom Pane is a check item of the tab.
     ASSERT_FALSE(zoom.isEmpty());
     EXPECT_TRUE(zoom.value(QStringLiteral("enabled")).toBool());
@@ -25968,6 +26031,458 @@ TEST_F(NativeWindow, ARightPressOpensTheMenuAndADragAndReleaseChooseAnItem)
     mouseAt(window, QEvent::MouseButtonRelease, tab, Qt::RightButton, Qt::NoButton);
     EXPECT_TRUE(chrome->contextMenuOpen());
     chrome->closeContextMenu();
+}
+
+// Profiles (profiles/NAME.json beside the config file).
+
+namespace {
+
+/// The window objects of the control state, by window ID.
+QVariantMap stateWindow(Control& control, quint32 id)
+{
+    for (const QVariant& entry : control.state().value(QStringLiteral("windows")).toList()) {
+        if (entry.toMap().value(QStringLiteral("id")).toUInt() == id)
+            return entry.toMap();
+    }
+    return {};
+}
+
+} // namespace
+
+void NativeWindow::startWithProfiles(const QByteArray& config, const QJsonObject& overrides)
+{
+    ASSERT_TRUE(QDir(directory.path()).mkpath(QStringLiteral("profiles")));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/work.json")),
+                           R"({"Colors": {"foreground": "#102030"}, "Window": {"padding": 20},
+                               "Font": {"size": 20}})"));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/play.json")),
+                           R"({"Colors": {"foreground": "#405060"}, "Font": {"size": 9},
+                               "Control": {"enabled": false}})"));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles.conf")), config));
+    restartApplication(QStringLiteral("profiles.conf"), testSettings(overrides), catWithoutEcho());
+}
+
+QPointer<TerminalWindow> NativeWindow::openWith(const std::optional<QString>& profile, const QStringList& command)
+{
+    WindowOptions options;
+    options.command = command;
+    options.profile = profile;
+    QPointer<TerminalWindow> made = application->newWindow(options);
+    if (made) {
+        made->resize(600, 400);
+        made->show();
+        profileWindows << made;
+    }
+    return made;
+}
+
+// Two windows of one process show the colors, padding and font size of
+// their profiles. Windows with the same profile share one Settings, and a
+// change of a profile file reaches only its windows.
+TEST_F(NativeWindow, ProfileWindowsOfOneProcessShowTheSettingsOfTheirProfiles)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    EXPECT_TRUE(window->profile().isEmpty());
+    QPointer<TerminalWindow> work = openWith(QStringLiteral("work"));
+    QPointer<TerminalWindow> play = openWith(QStringLiteral("play"));
+    QPointer<TerminalWindow> work2 = openWith(QStringLiteral("work"));
+    ASSERT_TRUE(work && play && work2);
+    EXPECT_EQ(work->profile(), QStringLiteral("work"));
+    EXPECT_EQ(play->profile(), QStringLiteral("play"));
+    EXPECT_EQ(&work->settings(), &work2->settings());
+    EXPECT_NE(&work->settings(), &window->settings());
+    EXPECT_NE(&work->settings(), &play->settings());
+    const auto foreground = [](TerminalWindow* w) {
+        return w->focusedPane()->colors().value(QStringLiteral("foreground")).toString();
+    };
+    EXPECT_EQ(foreground(window), QStringLiteral("#a0b0c0"));
+    EXPECT_EQ(foreground(work), QStringLiteral("#102030"));
+    EXPECT_EQ(foreground(play), QStringLiteral("#405060"));
+    EXPECT_EQ(work->settings().window.padding, 20);
+    EXPECT_EQ(window->settings().window.padding, WindowSettings{}.padding);
+    // The profile of play sets an app-wide key: ignored, and named.
+    EXPECT_TRUE(play->settings().control.enabled);
+    EXPECT_TRUE(play->settingsStore()
+                    .problems()
+                    .join(QLatin1Char('\n'))
+                    .contains(QStringLiteral("Profile play sets Control.enabled, which has one value for all windows")))
+        << play->settingsStore().problems().join(QLatin1Char('\n')).toStdString();
+
+    // The font size of each profile, and the font actions of all windows.
+    const float start = window->fontPoints();
+    const float step = float(Settings{}.fontSizeStep);
+    EXPECT_FLOAT_EQ(work->fontPoints(), 20.0F);
+    EXPECT_FLOAT_EQ(play->fontPoints(), 9.0F);
+    EXPECT_TRUE(work->hasOwnFontSize());
+    EXPECT_FALSE(window->hasOwnFontSize());
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::FontBiggerAll));
+    EXPECT_FLOAT_EQ(window->fontPoints(), start + step);
+    EXPECT_FLOAT_EQ(work->fontPoints(), 20.0F + step);
+    EXPECT_FLOAT_EQ(play->fontPoints(), 9.0F + step);
+    ASSERT_TRUE(play->runAction(play->focusedPane(), Action::FontResetAll));
+    EXPECT_FLOAT_EQ(window->fontPoints(), start);
+    EXPECT_FLOAT_EQ(work->fontPoints(), 20.0F);
+    EXPECT_FLOAT_EQ(play->fontPoints(), 9.0F);
+    // font_reset gives a window the size of its profile.
+    ASSERT_TRUE(work->runAction(work->focusedPane(), Action::FontBigger));
+    EXPECT_FLOAT_EQ(work->fontPoints(), 20.0F + step);
+    EXPECT_FLOAT_EQ(work2->fontPoints(), 20.0F);
+    ASSERT_TRUE(work->runAction(work->focusedPane(), Action::FontReset));
+    EXPECT_FLOAT_EQ(work->fontPoints(), 20.0F);
+
+    // A change of the profile file reaches its windows, and no other.
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/work.json")),
+                           R"({"Colors": {"foreground": "#112233"}, "Window": {"padding": 30},
+                               "Font": {"size": 22}})"));
+    EXPECT_TRUE(waitFor([&] {
+        return work->settings().window.padding == 30 && foreground(work2) == QLatin1String("#112233");
+    })) << work->settings().window.padding;
+    EXPECT_FLOAT_EQ(work->fontPoints(), 22.0F);
+    EXPECT_EQ(foreground(play), QStringLiteral("#405060"));
+    EXPECT_EQ(window->settings().window.padding, WindowSettings{}.padding);
+    // A change of the config file reaches the profiles where they do not
+    // set the key.
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles.conf")),
+                           R"({"Colors": {"foreground": "#a0b0c0"}, "Window": {"padding": 3}})"));
+    EXPECT_TRUE(waitFor([&] {
+        return play->settings().window.padding == 3 && window->settings().window.padding == 3;
+    }));
+    EXPECT_EQ(work->settings().window.padding, 30);
+
+    // The window state and the pane objects name the profile.
+    Control& control = application->control();
+    EXPECT_EQ(stateWindow(control, work->id()).value(QStringLiteral("profile")).toString(), QStringLiteral("work"));
+    EXPECT_EQ(stateWindow(control, window->id()).value(QStringLiteral("profile")).toString(), QString());
+    const std::optional<PaneInfo> info = control.paneInfo(play->focusedPane()->id());
+    ASSERT_TRUE(info);
+    EXPECT_EQ(info->profile, QStringLiteral("play"));
+}
+
+// AFTERGLOW_PROFILE names the profile of the window of a new pane.
+TEST_F(NativeWindow, ProfileANewPaneHasTheProfileOfItsWindowInItsEnvironment)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    const QStringList show = {QStringLiteral("/bin/sh"), QStringLiteral("-c"),
+                              QStringLiteral("printf '<%s>' \"${AFTERGLOW_PROFILE-unset}\"; exec cat")};
+    QPointer<TerminalWindow> work = openWith(QStringLiteral("work"), show);
+    QPointer<TerminalWindow> none = openWith(QString(), show);
+    ASSERT_TRUE(work && none);
+    EXPECT_TRUE(waitFor([&] {
+        return screenOf(work->focusedPane()).contains(QStringLiteral("<work>"));
+    })) << screenOf(work->focusedPane()).toStdString();
+    EXPECT_TRUE(waitFor([&] {
+        return screenOf(none->focusedPane()).contains(QStringLiteral("<unset>"));
+    })) << screenOf(none->focusedPane()).toStdString();
+    // A split of the window has it too.
+    quint32 split = 0;
+    ASSERT_EQ(application->control().split(work->focusedPane()->id(), QStringLiteral("right"), show, {}, split),
+              QString());
+    EXPECT_TRUE(waitFor([&] {
+        Pane* p = paneShowing(work, QStringLiteral("<work>"));
+        int count = 0;
+        for (Pane* pane : work->panes())
+            count += screenOf(pane).contains(QStringLiteral("<work>")) ? 1 : 0;
+        return p && count == 2;
+    }));
+    // So does the program of an overlay over a pane of the window.
+    for (TerminalWindow* w : {work.data(), none.data()}) {
+        ControlConnection ctl(directory.filePath(w == work ? QStringLiteral("work.sock") : QStringLiteral("none.sock")),
+                              w, {{QStringLiteral("allowReadText"), true}});
+        ASSERT_TRUE(ctl.connected());
+        ctl.overlay(w->focusedPane()->id(),
+                    {QStringLiteral("/bin/sh"), QStringLiteral("-c"),
+                     QStringLiteral("printf '<%s>' \"${AFTERGLOW_PROFILE-unset}\"")});
+        const auto frame = ctl.next(5000);
+        ASSERT_TRUE(frame.has_value());
+        EXPECT_EQ(frame->value(QStringLiteral("result")).toObject().value(QStringLiteral("stdout")).toString(),
+                  w == work ? QStringLiteral("<work>") : QStringLiteral("<unset>"));
+        EXPECT_TRUE(waitFor([&] {
+            return w->focusedPane()->overlay() == nullptr;
+        }));
+    }
+}
+
+// A window opened from a window takes its profile: New Window, Move Pane
+// to New Window and Detach Tab. From the quick terminal, or from outside,
+// a window takes Window.profile. The quick terminal takes
+// QuickTerminal.profile.
+TEST_F(NativeWindow, ProfileNewWindowsFromAWindowTakeItsProfile)
+{
+    startWithProfiles(R"({"QuickTerminal": {"profile": "play"}})");
+    if (HasFatalFailure())
+        return;
+    QPointer<TerminalWindow> work = openWith(QStringLiteral("work"));
+    ASSERT_TRUE(work);
+    QList<TerminalWindow*> before = TerminalWindow::windows();
+    ASSERT_TRUE(work->runAction(work->focusedPane(), Action::NewWindow));
+    QPointer<TerminalWindow> fromWork = newWindowSince(before);
+    ASSERT_TRUE(fromWork);
+    profileWindows << fromWork;
+    EXPECT_EQ(fromWork->profile(), QStringLiteral("work"));
+
+    // Move Pane to New Window and Detach Tab, through the control.
+    Control& control = application->control();
+    quint32 tab = 0, second = 0;
+    ASSERT_EQ(control.newTab(work->focusedPane()->id(), {}, catWithoutEcho(), tab), QString());
+    ASSERT_EQ(control.newTab(work->focusedPane()->id(), {}, catWithoutEcho(), second), QString());
+    for (const quint32 id : {tab, second}) {
+        before = TerminalWindow::windows();
+        std::optional<QString> outcome;
+        if (id == tab)
+            control.movePane(id, 0, QStringLiteral("new-window"), [&](const QString& error, const QVariantMap&) {
+                outcome = error;
+            });
+        else
+            control.detachTab(id, [&](const QString& error, const QVariantMap&) {
+                outcome = error;
+            });
+        ASSERT_TRUE(waitFor([&] {
+            return outcome.has_value();
+        }));
+        EXPECT_EQ(*outcome, QString());
+        QPointer<TerminalWindow> moved = newWindowSince(before);
+        ASSERT_TRUE(moved) << id;
+        profileWindows << moved;
+        EXPECT_EQ(moved->profile(), QStringLiteral("work")) << id;
+    }
+
+    // The quick terminal, and a new window from it.
+    WindowOptions quickOptions;
+    quickOptions.command = catWithoutEcho();
+    quickOptions.quick = true;
+    QPointer<TerminalWindow> quick = application->newWindow(quickOptions);
+    ASSERT_TRUE(quick);
+    profileWindows << quick;
+    EXPECT_EQ(quick->profile(), QStringLiteral("play"));
+    before = TerminalWindow::windows();
+    ASSERT_TRUE(quick->runAction(quick->focusedPane(), Action::NewWindow));
+    QPointer<TerminalWindow> fromQuick = newWindowSince(before);
+    ASSERT_TRUE(fromQuick);
+    profileWindows << fromQuick;
+    EXPECT_EQ(fromQuick->profile(), QString());
+
+    // afterglow ctl new-window from a pane of the work window.
+    quint32 created = 0;
+    before = TerminalWindow::windows();
+    ASSERT_EQ(control.newWindow({}, catWithoutEcho(), {{QStringLiteral("from"), work->focusedPane()->id()}}, created),
+              QString());
+    QPointer<TerminalWindow> fromCtl = newWindowSince(before);
+    ASSERT_TRUE(fromCtl);
+    profileWindows << fromCtl;
+    EXPECT_EQ(fromCtl->profile(), QStringLiteral("work"));
+}
+
+// afterglow --profile (launch.newWindow) and the profile of a window from
+// outside: Window.profile.
+TEST_F(NativeWindow, ProfileALaunchOpensAWindowWithItsProfile)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    EXPECT_EQ(openLaunchAndWait(*application, directory.path(), {{QStringLiteral("profile"), QStringLiteral("gone")}}),
+              QStringLiteral("no profile gone. The profiles are: play, work"));
+    EXPECT_EQ(openLaunchAndWait(*application, directory.path(), {{QStringLiteral("profile"), 3}}),
+              QStringLiteral("profile must be a string"));
+    EXPECT_EQ(openLaunchAndWait(*application, directory.path(),
+                                {{QStringLiteral("profile"), QStringLiteral("work")},
+                                 {QStringLiteral("session"), QStringLiteral("s")}}),
+              QStringLiteral("the window of a mux session uses the config file: it takes no profile"));
+    QList<TerminalWindow*> before = TerminalWindow::windows();
+    ASSERT_EQ(openLaunchAndWait(*application, directory.path(), {{QStringLiteral("profile"), QStringLiteral("work")}}),
+              QString());
+    QPointer<TerminalWindow> launched = newWindowSince(before);
+    ASSERT_TRUE(launched);
+    profileWindows << launched;
+    EXPECT_EQ(launched->profile(), QStringLiteral("work"));
+    // Window.profile gives the profile of a launch without one.
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles.conf")), R"({"Window": {"profile": "play"}})"));
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::ReloadConfig));
+    before = TerminalWindow::windows();
+    ASSERT_EQ(openLaunchAndWait(*application, directory.path(), {}), QString());
+    QPointer<TerminalWindow> plain = newWindowSince(before);
+    ASSERT_TRUE(plain);
+    profileWindows << plain;
+    EXPECT_EQ(plain->profile(), QStringLiteral("play"));
+}
+
+// A profile without a file gives the config file and a problem entry, and
+// its windows take the profile when the file appears. The store makes the
+// file that Open Profile File opens, and a window without a profile has no
+// Open Profile File.
+TEST_F(NativeWindow, ProfileAWindowTakesItsProfileWhenTheFileAppears)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    QPointer<TerminalWindow> late = openWith(QStringLiteral("late"));
+    ASSERT_TRUE(late);
+    EXPECT_EQ(late->profile(), QStringLiteral("late"));
+    EXPECT_EQ(late->settings().window.padding, WindowSettings{}.padding);
+    EXPECT_TRUE(
+        late->settingsStore().problems().join(QLatin1Char('\n')).contains(QStringLiteral("Profile late has no file")));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/late.json")), R"({"Window": {"padding": 25}})"));
+    EXPECT_TRUE(waitFor([&] {
+        return late->settings().window.padding == 25;
+    }));
+    EXPECT_TRUE(late->settingsStore().problems().isEmpty())
+        << late->settingsStore().problems().join(QLatin1Char('\n')).toStdString();
+    // Open Profile File: the window without a profile has no such action.
+    EXPECT_FALSE(window->runAction(window->focusedPane(), Action::OpenProfileFile));
+    QPointer<TerminalWindow> fresh = openWith(QStringLiteral("fresh"));
+    ASSERT_TRUE(fresh);
+    ASSERT_TRUE(fresh->settingsStore().ensureProfileFile());
+    EXPECT_TRUE(QFileInfo(directory.filePath(QStringLiteral("profiles/fresh.json"))).isFile());
+}
+
+// New Window with Profile… lists No profile and each profile, marks the
+// profile of the window, and opens a window with the chosen one.
+TEST_F(NativeWindow, ProfileNewWindowWithProfileOpensTheChosenProfile)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    QPointer<TerminalWindow> work = openWith(QStringLiteral("work"));
+    ASSERT_TRUE(work);
+    auto* chrome = work->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    for (const QString& chosen : {QStringLiteral("play"), QStringLiteral("@none")}) {
+        const QList<TerminalWindow*> before = TerminalWindow::windows();
+        ASSERT_TRUE(work->runAction(work->focusedPane(), Action::NewWindowWithProfile));
+        ASSERT_TRUE(waitFor([chrome] {
+            return chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+        }));
+        QStringList ids, titles;
+        for (const QVariant& item : chrome->scriptDialog().value(QStringLiteral("items")).toList()) {
+            ids << item.toMap().value(QStringLiteral("id")).toString();
+            titles << item.toMap().value(QStringLiteral("title")).toString();
+        }
+        EXPECT_EQ(ids, (QStringList{QStringLiteral("@none"), QStringLiteral("play"), QStringLiteral("work")}));
+        EXPECT_EQ(
+            titles,
+            (QStringList{QStringLiteral("No profile"), QStringLiteral("play"), QStringLiteral("work (current)")}));
+        chrome->answerScriptDialog(true, chosen);
+        QPointer<TerminalWindow> opened = newWindowSince(before);
+        ASSERT_TRUE(opened) << chosen.toStdString();
+        profileWindows << opened;
+        EXPECT_EQ(opened->profile(), chosen == QLatin1String("@none") ? QString() : chosen);
+    }
+}
+
+// Choose Theme… writes the theme to the profile file when the profile sets
+// Colors.theme, and only the windows of that profile change. Its title
+// names the file.
+TEST_F(NativeWindow, ProfileChooseThemeWritesToTheFileThatGivesTheTheme)
+{
+    ASSERT_TRUE(QDir(directory.path()).mkpath(QStringLiteral("themes")));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("themes/first.json")),
+                           R"({"background": "#101010", "foreground": "#e0e0e0"})"));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("themes/second.json")),
+                           R"({"background": "#202020", "foreground": "#e0e0e0"})"));
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    ASSERT_TRUE(
+        writeWhole(directory.filePath(QStringLiteral("profiles/themed.json")), R"({"Colors": {"theme": "first"}})"));
+    QPointer<TerminalWindow> themed = openWith(QStringLiteral("themed"));
+    ASSERT_TRUE(themed);
+    Pane* pane = themed->focusedPane();
+    const auto background = [](Pane* p) {
+        return p->colors().value(QStringLiteral("background")).toString();
+    };
+    EXPECT_EQ(background(pane), QStringLiteral("#101010"));
+    const QString before = background(window->focusedPane());
+    auto* chrome = themed->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    ASSERT_TRUE(themed->runAction(pane, Action::ChooseTheme));
+    ASSERT_TRUE(waitFor([chrome] {
+        return chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+    }));
+    EXPECT_EQ(chrome->scriptDialog().value(QStringLiteral("title")).toString(),
+              QStringLiteral("Choose theme (writes profiles/themed.json)"));
+    chrome->answerScriptDialog(true, QStringLiteral("second"));
+    EXPECT_EQ(SettingsStore(directory.filePath(QStringLiteral("profiles.conf")))
+                  .persisted(QStringLiteral("Colors"), QStringLiteral("theme"))
+                  .toString(),
+              QString());
+    QFile file(directory.filePath(QStringLiteral("profiles/themed.json")));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    EXPECT_EQ(QJsonDocument::fromJson(file.readAll())
+                  .object()
+                  .value(QStringLiteral("Colors"))
+                  .toObject()
+                  .value(QStringLiteral("theme"))
+                  .toString(),
+              QStringLiteral("second"));
+    EXPECT_TRUE(waitFor([&] {
+        return background(pane) == QLatin1String("#202020");
+    }));
+    EXPECT_EQ(background(window->focusedPane()), before);
+    // In a window whose profile does not set the theme, the config file.
+    auto* plainChrome = window->findChild<ChromeController*>();
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::ChooseTheme));
+    ASSERT_TRUE(waitFor([plainChrome] {
+        return plainChrome->scriptDialog().value(QStringLiteral("open")).toBool();
+    }));
+    EXPECT_EQ(plainChrome->scriptDialog().value(QStringLiteral("title")).toString(),
+              QStringLiteral("Choose theme (writes profiles.conf)"));
+    plainChrome->answerScriptDialog(false, {});
+}
+
+// A project keeps the profile of its window, and opens with it. The restore
+// after a logout keeps it too.
+TEST_F(NativeWindow, ProfileProjectsAndTheRestoreKeepTheProfile)
+{
+    startWithProfiles(R"({})", {{QStringLiteral("Window"), QJsonObject{{QStringLiteral("restoreAfterLogout"), true}}}});
+    if (HasFatalFailure())
+        return;
+    QPointer<TerminalWindow> work = openWith(QStringLiteral("work"));
+    ASSERT_TRUE(work);
+    EXPECT_EQ(work->projectLayout().value(QStringLiteral("profile")).toString(), QStringLiteral("work"));
+    EXPECT_FALSE(window->projectLayout().contains(QStringLiteral("profile")));
+    Control& control = application->control();
+    QVariantMap result;
+    ASSERT_EQ(control.saveProject(work->focusedPane()->id(), QStringLiteral("withwork"), false, result), QString());
+    ASSERT_EQ(control.saveProject(window->focusedPane()->id(), QStringLiteral("plain"), false, result), QString());
+    QFile saved(directory.filePath(QStringLiteral("projects/withwork.json")));
+    ASSERT_TRUE(saved.open(QIODevice::ReadOnly));
+    EXPECT_EQ(QJsonDocument::fromJson(saved.readAll()).object().value(QStringLiteral("profile")).toString(),
+              QStringLiteral("work"));
+    QFile plain(directory.filePath(QStringLiteral("projects/plain.json")));
+    ASSERT_TRUE(plain.open(QIODevice::ReadOnly));
+    EXPECT_FALSE(QJsonDocument::fromJson(plain.readAll()).object().contains(QStringLiteral("profile")));
+    // Another instance of the project opens with its profile.
+    QList<TerminalWindow*> before = TerminalWindow::windows();
+    std::optional<QString> opened;
+    control.openProject(QStringLiteral("withwork"), true, QStringLiteral("window"),
+                        [&](const QString& error, const QVariantMap&) {
+                            opened = error;
+                        });
+    ASSERT_TRUE(waitFor([&] {
+        return opened.has_value();
+    }));
+    ASSERT_EQ(*opened, QString());
+    QPointer<TerminalWindow> fromProject = newWindowSince(before);
+    ASSERT_TRUE(fromProject);
+    profileWindows << fromProject;
+    EXPECT_EQ(fromProject->profile(), QStringLiteral("work"));
+
+    // The restore after a logout.
+    application->saveForRestore();
+    closeAsALogout();
+    window = nullptr;
+    ASSERT_TRUE(TerminalWindow::windows().isEmpty());
+    ASSERT_TRUE(application->restoreAfterLogout());
+    ASSERT_EQ(TerminalWindow::windows().size(), 3);
+    QStringList profiles;
+    for (TerminalWindow* w : TerminalWindow::windows())
+        profiles << w->profile();
+    profiles.sort();
+    EXPECT_EQ(profiles, (QStringList{QString(), QStringLiteral("work"), QStringLiteral("work")}));
+    window = TerminalWindow::windows().first();
 }
 
 int main(int argc, char** argv)

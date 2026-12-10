@@ -127,6 +127,14 @@ void TerminalWindow::reparentPane(Pane* pane, TerminalWindow* destination)
         windowAccessibilityChanged(this);
     pane->setParent(destination);
     destination->bindPane(pane);
+    // A pane has no profile of its own: it takes the settings of the
+    // window that it moves to, and its overlay's program with it.
+    if (&destination->settingsStore() != &settingsStore()) {
+        destination->applyPaneSettings(pane);
+        if (PaneOverlay* overlay = pane->overlay())
+            destination->applyPaneSettings(overlay->pane());
+        destination->setDockOptions(destination->settings().terminal);
+    }
     // Its dialogs went with it: the quick terminal forgets them, and does not
     // slide in for them (settleQuickDialogs). Queued: once the transfer is over.
     if (m_quick)
@@ -173,7 +181,7 @@ void TerminalWindow::finishTransfer(quint32 previousTab, int previousIndex)
     updatePaneVisibility();
     updateTitle();
     if (!isVisible() && !m_quick)
-        showForStartMode(*this, m_settings.settings().window);
+        showForStartMode(*this, settings().window);
 }
 
 QString TerminalWindow::sessionMoveError(const TerminalWindow* destination) const

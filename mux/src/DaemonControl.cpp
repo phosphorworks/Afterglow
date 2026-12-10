@@ -108,10 +108,10 @@ bool takesPane(std::string_view fn)
 bool windowCall(std::string_view fn)
 {
     return among(fn,
-                 {"setTitle",   "signal",         "notify",      "runAction",         "newWindow",      "openDirectory",
-                  "projects",   "saveProject",    "openProject", "scriptDiagnostics", "overlay",        "overlayInput",
-                  "screenshot", "resizePane",     "scroll",      "setTabTitle",       "setWindowTitle", "setFontSize",
-                  "setOpacity", "setWindowState", "moveTab",     "clearGraphStrikes"});
+                 {"setTitle",     "signal",     "notify",         "runAction",   "newWindow",         "openDirectory",
+                  "projects",     "profiles",   "saveProject",    "openProject", "scriptDiagnostics", "overlay",
+                  "overlayInput", "screenshot", "resizePane",     "scroll",      "setTabTitle",       "setWindowTitle",
+                  "setFontSize",  "setOpacity", "setWindowState", "moveTab",     "clearGraphStrikes"});
 }
 
 /// The longest name of a user variable, in bytes: as OSC 1337 SetUserVar

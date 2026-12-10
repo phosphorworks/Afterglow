@@ -303,6 +303,7 @@ PaneInfo Control::describe(TerminalWindow* w, Pane* p, bool facts, bool cmdline)
     info.focused = w->isActive() && w->focusedPane() == p;
     info.context = p->contextLabel();
     info.tabId = w->tabIdOf(p);
+    info.profile = w->profile();
     Pane::NewestStatus status = p->newestStatus();
     info.status = statusStateName(status.state);
     info.statusText = std::move(status.text);
@@ -486,7 +487,8 @@ QVariantMap Control::paneMap(const PaneInfo& p)
                     {QStringLiteral("status_text"), p.statusText},
                     {QStringLiteral("shell"), QString::fromLatin1(AfterglowVt::shellStateName(p.shell))},
                     {QStringLiteral("input"), p.input},
-                    {QStringLiteral("last_exit"), p.lastExit ? QVariant(*p.lastExit) : QVariant::fromValue(nullptr)}};
+                    {QStringLiteral("last_exit"), p.lastExit ? QVariant(*p.lastExit) : QVariant::fromValue(nullptr)},
+                    {QStringLiteral("profile"), p.profile}};
     if (!p.session.isEmpty()) {
         map.insert(QStringLiteral("session"), p.session);
         map.insert(QStringLiteral("session_host"), p.sessionHost);
@@ -532,6 +534,7 @@ QVariantMap Control::state() const
                                    {QStringLiteral("overview"), w->overviewState()},
                                    {QStringLiteral("session"), w->sessionName()},
                                    {QStringLiteral("session_host"), w->sessionHost()},
+                                   {QStringLiteral("profile"), w->profile()},
                                    {QStringLiteral("agent"), w->showsAgentSession()},
                                    {QStringLiteral("cols"), grid.width()},
                                    {QStringLiteral("rows"), grid.height()}});
@@ -1050,8 +1053,9 @@ void Control::movePane(quint32 id, quint32 target, const QString& placement, Pan
     // Or they join the session of another window, whose daemon moves them.
     if (destination && destination != source && source->showsSession() && destination->showsSession())
         return joinSession(source, pane, destination, beside, placement, std::move(done));
+    // The new window keeps the profile of the pane's window.
     if (newWindow)
-        destination = m_newWindow ? m_newWindow({}, {}, true) : nullptr;
+        destination = m_newWindow ? m_newWindow({}, {}, true, source->profileForNewWindow()) : nullptr;
     if (!destination)
         return done(QStringLiteral("cannot open a window"), {});
     const auto error =
@@ -1074,7 +1078,7 @@ void Control::detachTab(quint32 id, PaneMoved done)
         return done(noPane(id), {});
     if (source->showsSession())
         return breakOut(source, pane, true, std::move(done));
-    auto* destination = m_newWindow ? m_newWindow({}, {}, true) : nullptr;
+    auto* destination = m_newWindow ? m_newWindow({}, {}, true, source->profileForNewWindow()) : nullptr;
     if (!destination)
         return done(QStringLiteral("cannot open a window"), {});
     const auto error = source->detachTabTo(pane, destination);
@@ -1208,9 +1212,17 @@ void Control::joinSession(TerminalWindow* source, Pane* pane, TerminalWindow* de
         done(refused, {});
 }
 
+const Settings& Control::paneSettings(quint32 id) const
+{
+    TerminalWindow* window = nullptr;
+    if (find(id, &window) && window)
+        return window->settings();
+    return m_settings.settings();
+}
+
 void Control::showNew(TerminalWindow* window) const
 {
-    showForStartMode(*window, m_settings.settings().window);
+    showForStartMode(*window, window->settings().window);
 }
 
 } // namespace Afterglow

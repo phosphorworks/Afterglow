@@ -539,6 +539,11 @@ QStringList ControlApi::projects()
     return m_control.projectNames();
 }
 
+QStringList ControlApi::profiles()
+{
+    return m_control.profileNames();
+}
+
 QVariantMap ControlApi::saveProject(double pane, const QString& name, bool overwrite)
 {
     QVariantMap result;

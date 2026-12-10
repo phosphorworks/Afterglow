@@ -131,6 +131,8 @@ public:
     Q_INVOKABLE void detachTab(double pane);
     Q_INVOKABLE QVariantMap openDirectory(const QString& directory, const QString& layout);
     Q_INVOKABLE QStringList projects();
+    /// The names of the profiles: profiles/NAME.json beside the config file.
+    Q_INVOKABLE QStringList profiles();
     Q_INVOKABLE QVariantMap saveProject(double pane, const QString& name, bool overwrite);
     /// @p mode: "session", "window", or empty for what the project says. A
     /// project that opens into a session answers later.

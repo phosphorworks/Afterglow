@@ -115,6 +115,8 @@ enum class Action {
     ToggleReadOnly,
     CopyHtml,
     ChooseTabColor,
+    NewWindowWithProfile, ///< a chooser of the profiles, then a new window with the chosen one
+    OpenProfileFile, ///< opens the profile file of the window, which has a profile
     Count, ///< not an action: the number of the values before it, for a test that goes through them
 };
 

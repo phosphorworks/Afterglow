@@ -63,9 +63,11 @@ public:
     /// launcher's XDG_ACTIVATION_TOKEN, which lets the window take focus),
     /// session (afterglow mux attach: show that mux session), sessionHost
     /// (the ssh destination whose daemon runs the session, empty for this
-    /// computer) and takeover (true by default: take the session from a
-    /// window that shows it). Fails when the window's program cannot start,
-    /// or the session cannot show. The answer for a session comes once its
+    /// computer), takeover (true by default: take the session from a
+    /// window that shows it) and profile (afterglow --profile: the profile
+    /// of the window, which must have a file). Fails when the window's
+    /// program cannot start, the profile has no file, or the session cannot
+    /// show. The answer for a session comes once its
     /// window shows: the attach waits for the daemon off the GUI thread.
     Q_INVOKABLE void newWindow(const QString& workingDirectory, const QStringList& command, const QVariantMap& options);
     /// Fails when the quick terminal's shell cannot start.
@@ -102,6 +104,9 @@ public:
                          ScriptDirectories scriptDirectories = ScriptDirectories::System);
     ~Application() override;
 
+    /// A window with @p options. Without a profile in them, the quick
+    /// terminal takes QuickTerminal.profile and another window
+    /// Window.profile.
     TerminalWindow* newWindow(const WindowOptions& options);
     /// The end of openLaunch(): an error message, empty on success.
     using LaunchDone = std::function<void(const QString& error)>;

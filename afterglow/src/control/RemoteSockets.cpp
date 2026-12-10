@@ -4,6 +4,7 @@
 #include "RemoteSockets.h"
 
 #include "CommandSocket.h"
+#include "Control.h"
 #include "../app/InstanceSocket.h"
 #include "../config/Settings.h"
 
@@ -146,6 +147,10 @@ RemoteSockets::RemoteSockets(Control& control, ScriptHost& scripts, SettingsStor
     , m_budget(budget ? std::move(budget) : std::make_shared<CommandBudget>())
 {
     connect(&settings, &SettingsStore::changed, this, &RemoteSockets::applySettings);
+    // Terminal.sshRemoteCommands is a key of each window: a pane that moves
+    // takes the value of its new window.
+    connect(&settings, &SettingsStore::profileChanged, this, &RemoteSockets::applySettings);
+    connect(&control, &Control::paneMoved, this, &RemoteSockets::applySettings);
 }
 
 RemoteSockets::~RemoteSockets()
@@ -160,23 +165,34 @@ RemoteSockets::~RemoteSockets()
 
 bool RemoteSockets::enabled() const
 {
-    return remoteCommandsOff(m_settings.settings()).isEmpty();
+    // Before the pane is known: the config file or a profile in use allows
+    // them. open() checks the settings of the pane's window.
+    if (remoteCommandsOff(m_settings.settings()).isEmpty())
+        return true;
+    for (const std::shared_ptr<SettingsStore>& profile : m_settings.liveProfiles()) {
+        if (remoteCommandsOff(profile->settings()).isEmpty())
+            return true;
+    }
+    return false;
 }
 
 void RemoteSockets::applySettings()
 {
-    const QString off = remoteCommandsOff(m_settings.settings());
-    if (off.isEmpty())
-        return;
     const QStringList all = m_sessions.keys();
-    for (const QString& token : all)
-        close(token, off + QStringLiteral(" in the running afterglow"));
+    for (const QString& token : all) {
+        const auto it = m_sessions.constFind(token);
+        if (it == m_sessions.cend())
+            continue;
+        // The settings of the session's pane: a pane that closed has none.
+        if (const QString off = remoteCommandsOff(m_control.paneSettings(it.value()->pane)); !off.isEmpty())
+            close(token, off + QStringLiteral(" in the running afterglow"));
+    }
 }
 
 QString RemoteSockets::open(const Request& request, Opened& out)
 {
     out = {};
-    if (const QString off = remoteCommandsOff(m_settings.settings()); !off.isEmpty())
+    if (const QString off = remoteCommandsOff(m_control.paneSettings(request.pane)); !off.isEmpty())
         return off;
     if (request.pid <= 0 || request.pid > INT_MAX)
         return QStringLiteral("a process ID is a whole number from 1");
@@ -292,7 +308,7 @@ QString RemoteSockets::listen(Session& session, const CommandSocket::RemoteSessi
 
 QString RemoteSockets::endpoint(quint32 pane, const QString& host, bool commandsTarget, QString* error)
 {
-    if (const QString off = remoteCommandsOff(m_settings.settings()); !off.isEmpty()) {
+    if (const QString off = remoteCommandsOff(m_control.paneSettings(pane)); !off.isEmpty()) {
         *error = off;
         return {};
     }
