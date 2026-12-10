@@ -22820,7 +22820,7 @@ TEST_F(NativeWindow, ASessionsWindowChecksItsOwnControlSettings)
             return cancelled->has_value();
         },
         10000));
-    EXPECT_EQ(outcomeOf(*cancelled), QStringLiteral("canceled: Control.enabled is off"));
+    EXPECT_EQ(outcomeOf(*cancelled), QStringLiteral("cancelled: Control.enabled is off"));
 
     // Control off: the window answers no call of a client, as its control
     // target would not.
