@@ -230,6 +230,109 @@ TEST_F(PkgCommandTest, ListsThePackagesAndTurnsThemOnAndOff)
     EXPECT_EQ(row(pkg({QStringLiteral("list")}).out, QStringLiteral("fleet")).value(1), QStringLiteral("off"));
 }
 
+// enable --profile turns a package on for the windows of a profile: enabled
+// goes to the profile file, which starts from the states of the config file,
+// and the approved permissions to the config file. A profile with no file
+// fails, with the profiles that there are.
+TEST_F(PkgCommandTest, EnableWithAProfileTurnsAPackageOnForItsWindows)
+{
+    ASSERT_NO_FATAL_FAILURE(package(m_bundled, QStringLiteral("fleet"), QStringLiteral("1.0.0"), FleetFields));
+    ASSERT_NO_FATAL_FAILURE(package(m_bundled, QStringLiteral("tool")));
+    ASSERT_EQ(pkg({QStringLiteral("enable"), QStringLiteral("tool")}).status, 0);
+    const QString profile = QFileInfo(m_config).absolutePath() + QStringLiteral("/profiles/work.json");
+    ASSERT_NO_FATAL_FAILURE(put(profile, "{}"));
+    const auto profileStates = [&profile] {
+        QFile file(profile);
+        if (!file.open(QIODevice::ReadOnly))
+            return QJsonObject();
+        return QJsonDocument::fromJson(file.readAll())
+            .object()
+            .value(QStringLiteral("Scripts"))
+            .toObject()
+            .value(QStringLiteral("packages"))
+            .toObject();
+    };
+
+    Result r = pkg({QStringLiteral("enable"), QStringLiteral("fleet"), QStringLiteral("--profile"),
+                    QStringLiteral("nosuch"), QStringLiteral("--yes")});
+    EXPECT_EQ(r.status, 1);
+    EXPECT_TRUE(r.err.contains(QLatin1String("no profile nosuch. The profiles are: work"))) << r.err.toStdString();
+    r = pkg({QStringLiteral("enable"), QStringLiteral("fleet"), QStringLiteral("--profile"), QStringLiteral("work"),
+             QStringLiteral("--yes")});
+    ASSERT_EQ(r.status, 0) << r.err.toStdString();
+    EXPECT_EQ(profileStates(),
+              (QJsonObject{{QStringLiteral("fleet"), QJsonObject{{QStringLiteral("enabled"), true}}},
+                           {QStringLiteral("tool"), QJsonObject{{QStringLiteral("enabled"), true}}}}));
+    // The config file approves fleet and keeps it off.
+    EXPECT_EQ(states().value(QStringLiteral("fleet")).toObject(),
+              (QJsonObject{{QStringLiteral("permissions"),
+                            QJsonArray{QStringLiteral("terminal.read"), QStringLiteral("process")}}}));
+    EXPECT_EQ(row(pkg({QStringLiteral("list")}).out, QStringLiteral("fleet")).value(1), QStringLiteral("off"));
+    r = pkg({QStringLiteral("enable"), QStringLiteral("fleet"), QStringLiteral("--profile"), QStringLiteral("work")});
+    EXPECT_EQ(r.status, 0) << r.err.toStdString();
+    EXPECT_EQ(r.out, QStringLiteral("fleet is on in profile work.\n"));
+
+    r = pkg({QStringLiteral("disable"), QStringLiteral("tool"), QStringLiteral("--profile"), QStringLiteral("work")});
+    ASSERT_EQ(r.status, 0) << r.err.toStdString();
+    EXPECT_EQ(profileStates().value(QStringLiteral("tool")).toObject(),
+              (QJsonObject{{QStringLiteral("enabled"), false}}));
+    EXPECT_TRUE(states().value(QStringLiteral("tool")).toObject().value(QStringLiteral("enabled")).toBool());
+    // A profile does not turn single-file scripts off: not one that is
+    // off, and not one that the config file turns on.
+    r = pkg({QStringLiteral("disable"), QStringLiteral("loose"), QStringLiteral("--profile"), QStringLiteral("work")});
+    EXPECT_EQ(r.status, 1);
+    EXPECT_TRUE(r.err.contains(QLatin1String("not single-file scripts"))) << r.err.toStdString();
+    ASSERT_NO_FATAL_FAILURE(put(m_scripts + QStringLiteral("/loose.luau"), "return {}"));
+    // The config file turns loose on, then gives it back.
+    const auto setLoose = [this](bool on) {
+        QFile file(m_config);
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        QJsonObject scripts = root.value(QStringLiteral("Scripts")).toObject();
+        QJsonObject packages = scripts.value(QStringLiteral("packages")).toObject();
+        if (on)
+            packages.insert(QStringLiteral("loose"), QJsonObject{{QStringLiteral("enabled"), true}});
+        else
+            packages.remove(QStringLiteral("loose"));
+        scripts.insert(QStringLiteral("packages"), packages);
+        root.insert(QStringLiteral("Scripts"), scripts);
+        ASSERT_NO_FATAL_FAILURE(put(m_config, QJsonDocument(root).toJson()));
+    };
+    ASSERT_NO_FATAL_FAILURE(setLoose(true));
+    r = pkg({QStringLiteral("disable"), QStringLiteral("loose"), QStringLiteral("--profile"), QStringLiteral("work")});
+    EXPECT_EQ(r.status, 1);
+    EXPECT_TRUE(r.err.contains(QLatin1String("not single-file scripts"))) << r.err.toStdString();
+    EXPECT_FALSE(profileStates().contains(QStringLiteral("loose")));
+    ASSERT_NO_FATAL_FAILURE(setLoose(false));
+    // An ID that the profile turns on, but that no package has, goes off.
+    ASSERT_NO_FATAL_FAILURE(put(profile, R"({"Scripts": {"packages": {"gone": {"enabled": true}}}})"));
+    r = pkg({QStringLiteral("disable"), QStringLiteral("gone"), QStringLiteral("--profile"), QStringLiteral("work")});
+    ASSERT_EQ(r.status, 0) << r.err.toStdString();
+    EXPECT_TRUE(r.err.contains(QLatin1String("The entry of the profile turns it off"))) << r.err.toStdString();
+    EXPECT_EQ(profileStates().value(QStringLiteral("gone")).toObject(),
+              (QJsonObject{{QStringLiteral("enabled"), false}}));
+    // disable seeds a profile that does not set the key yet.
+    const QString other = QFileInfo(m_config).absolutePath() + QStringLiteral("/profiles/other.json");
+    ASSERT_NO_FATAL_FAILURE(put(other, "{}"));
+    r = pkg({QStringLiteral("disable"), QStringLiteral("tool"), QStringLiteral("--profile"), QStringLiteral("other")});
+    ASSERT_EQ(r.status, 0) << r.err.toStdString();
+    {
+        QFile file(other);
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+        EXPECT_EQ(QJsonDocument::fromJson(file.readAll())
+                      .object()
+                      .value(QStringLiteral("Scripts"))
+                      .toObject()
+                      .value(QStringLiteral("packages")),
+                  QJsonObject({{QStringLiteral("tool"), QJsonObject{{QStringLiteral("enabled"), false}}}}));
+    }
+    // --profile needs a name.
+    EXPECT_EQ(pkg({QStringLiteral("enable"), QStringLiteral("tool"), QStringLiteral("--profile")}).status, 2);
+    // Only enable and disable take a profile.
+    EXPECT_EQ(pkg({QStringLiteral("list"), QStringLiteral("--profile"), QStringLiteral("work")}).status, 2);
+}
+
 // workspace#121, D13: an update that declares a new permission asks again,
 // and the package does not load until the answer.
 TEST_F(PkgCommandTest, AnUpdateWithANewPermissionAsksAgain)

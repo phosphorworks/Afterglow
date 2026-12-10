@@ -245,9 +245,12 @@ def pkg_commands():
                                                    table.group(1))}
     if not commands:
         raise SystemExit(f'FAIL: no commands in the Commands table of {PKG}')
-    # An option that one command parses by name: arg == "--first" && name == "index".
-    for option, name in re.findall(r'arg == QLatin1String\("(--[a-z-]+)"\) && name == "([a-z]+)"', PKG.read_text()):
-        commands[name].add(option)
+    # An option that some commands parse by name: arg == "--first" && name == "index", or
+    # arg == "--profile" && (name == "enable" || name == "disable").
+    for option, names in re.findall(r'arg == QLatin1String\("(--[a-z-]+)"\) && \(?((?:name == "[a-z]+"(?: \|\| )?)+)',
+                                    PKG.read_text()):
+        for name in re.findall(r'name == "([a-z]+)"', names):
+            commands[name].add(option)
     return commands
 
 
@@ -685,7 +688,11 @@ def pkg_cases(commands):
     for command, options in commands.items():
         yield f'afterglow pkg {command} -', options
         yield f'afterglow pkg {command} --config x -', options - {'--config'}
-    yield 'afterglow pkg enable x --yes -', {'--config'}
+    yield 'afterglow pkg enable x --yes -', {'--profile', '--config'}
+    yield 'afterglow pkg enable x --yes --profile p -', {'--config'}
+    # A profile name: nothing to offer, not files.
+    yield 'afterglow pkg disable x --profile ', lambda got: not got
+    yield 'afterglow pkg disable x --profile -', lambda got: not got
     yield 'afterglow pkg add x --version 1 --replace -', {'--yes', '--config'}
     yield 'afterglow pkg list --config ', FILES
     # The IDs are the packages': nothing to offer, not files.

@@ -481,12 +481,16 @@ _afterglow_pkg() {
         _arguments "$config"
         ;;
     enable)
-        _arguments '--yes[do not ask about the permissions]' "$config" ':package:'
+        _arguments '--yes[do not ask about the permissions]' '--profile[only for the windows of a profile]:profile:' \
+            "$config" ':package:'
+        ;;
+    disable)
+        _arguments '--profile[only for the windows of a profile]:profile:' "$config" ':package:'
         ;;
     unfork)
         _arguments '--yes[do not ask before the copy goes]' "$config" ':package:'
         ;;
-    info|disable|path|fork|remove)
+    info|path|fork|remove)
         _arguments "$config" ':package:'
         ;;
     add)
