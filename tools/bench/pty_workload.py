@@ -9,9 +9,9 @@ answer comes. The terminal at the other end then has all the rows. Then it reads
 its input until the end, as cat does with no echo.
 
 input OUTPUT, input-load OUTPUT: bounded output with a persistent first-row input
-acknowledgement. It hides the cursor, and makes OUTPUT.ready when it reads its
-input. For each acknowledgement, it appends "ACK READ WRITTEN" to
-OUTPUT.acks: when it read the Return key and when it wrote the acknowledgement,
+acknowledgment. It hides the cursor, and makes OUTPUT.ready when it reads its
+input. For each acknowledgment, it appends "ACK READ WRITTEN" to
+OUTPUT.acks: when it read the Return key and when it wrote the acknowledgment,
 in CLOCK_MONOTONIC seconds.
 
 input-flood OUTPUT: as input-load, but the output is a full screen of fire
@@ -20,7 +20,7 @@ and again, as fast as the terminal reads it.
 
 input OUTPUT DELAY: as input, but it waits DELAY milliseconds after it read the
 Return key before it writes. The frames that a terminal makes for the key itself
-then come before the acknowledgement (terminal_latency.py).
+then come before the acknowledgment (terminal_latency.py).
 
 stream RATE [away]: writes RATE rows a second, in 60 parts a second, as a log
 that a program follows does, until its input ends. Each row has its number, so

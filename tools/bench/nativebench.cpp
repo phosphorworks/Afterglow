@@ -869,7 +869,7 @@ int main(int argc, char** argv)
             qt.afterFrame = {};
             QObject::disconnect(contentWatch);
             if (received != sampleCount)
-                throw std::runtime_error("Input acknowledgements timed out");
+                throw std::runtime_error("Input acknowledgments timed out");
             // The pane program logs "ACK read written" for each request, in
             // CLOCK_MONOTONIC seconds, after it wrote the acknowledgement.
             std::map<QString, std::pair<double, double>> program;
@@ -907,7 +907,7 @@ int main(int argc, char** argv)
                     programToContent.push_back(s.sent + s.content - times->second.second);
             }
             if (keyToProgram.size() != samples.size())
-                throw std::runtime_error("The pane program did not log every acknowledgement");
+                throw std::runtime_error("The pane program did not log every acknowledgment");
             // A frame that started before the pane's notice can show the
             // acknowledgement: the renderer reads the terminal, which the
             // PTY reader thread fed. Those samples have no content time.
