@@ -137,6 +137,13 @@ set_target_properties(afterglow_pkg_command_tests PROPERTIES AUTOMOC OFF)
 afterglow_test_runs(afterglow_pkg_command_tests AFTERGLOW_BINARY afterglow)
 phosphor_gtest_discover_tests(afterglow_pkg_command_tests PROPERTIES TIMEOUT 60)
 
+# afterglow profile, in a config directory of its own, with stub editors.
+qt_add_executable(afterglow_profile_command_tests ProfileCommandTest.cpp)
+target_link_libraries(afterglow_profile_command_tests PRIVATE Qt6::Core GTest::gtest)
+set_target_properties(afterglow_profile_command_tests PROPERTIES AUTOMOC OFF)
+afterglow_test_runs(afterglow_profile_command_tests AFTERGLOW_BINARY afterglow)
+phosphor_gtest_discover_tests(afterglow_profile_command_tests PROPERTIES TIMEOUT 60)
+
 qt_add_executable(afterglow_pane_tests PaneProtocolTest.cpp PaneSelectionTest.cpp NestedLoopTest.cpp PaneLaunchTest.cpp)
 target_link_libraries(afterglow_pane_tests PRIVATE afterglow_app afterglow_image_test_files GTest::gtest)
 # The panes decode the images that programs send with the aglow-mux next to

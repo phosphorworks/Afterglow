@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "config/ProfileFiles.h"
 #include "config/Settings.h"
 #include "config/Theme.h"
 #include "animation/MomentumScroll.h"
@@ -5204,6 +5205,130 @@ TEST_F(ConfigTest, ListsTheProfilesAndRefusesAMissingOne)
     // No store for a name that is not valid, so no path outside profiles/.
     EXPECT_FALSE(base.profileStore(QStringLiteral("../config")));
     EXPECT_FALSE(base.profileStore(QStringLiteral("Upper.JSON")));
+}
+
+// afterglow profile new and New Profile… make a private file with an empty
+// JSON object, or a copy of another profile, and never replace what is there.
+TEST_F(ConfigTest, CreatesAProfileAndNeverReplacesOne)
+{
+    const OpenUmask umask;
+    const QString path = write(QStringLiteral("config.json"), "{}");
+    SettingsStore base(path);
+    const QString rule = QStringLiteral("a profile name has 1 to 64 letters, digits, underscores or hyphens");
+    for (const QString& bad : {QString(), QStringLiteral("../config"), QStringLiteral("a b"), QStringLiteral("a.json"),
+                               QString(65, QLatin1Char('x'))})
+        EXPECT_EQ(ProfileFiles::create(base, bad), rule) << bad.toStdString();
+    EXPECT_FALSE(QFileInfo::exists(base.profilesDirectory()));
+    // The directory comes with the first profile.
+    ASSERT_EQ(ProfileFiles::create(base, QString(64, QLatin1Char('x'))), QString());
+    ASSERT_EQ(ProfileFiles::create(base, QStringLiteral("work_2-b")), QString());
+    const QString file = base.profilePath(QStringLiteral("work_2-b"));
+    EXPECT_EQ(read(file), QByteArray("{}\n"));
+    EXPECT_EQ(QFileInfo(file).permissions() & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+    EXPECT_EQ(base.profileNames(), (QStringList{QStringLiteral("work_2-b"), QString(64, QLatin1Char('x'))}));
+    // The new profile is a valid one: no problem entry.
+    const auto store = base.profileStore(QStringLiteral("work_2-b"));
+    ASSERT_TRUE(store);
+    EXPECT_TRUE(store->problems().isEmpty()) << store->problems().join(QLatin1Char('\n')).toStdString();
+
+    // No overwrite: a file, a link whose target is gone, or a directory.
+    write(QStringLiteral("profiles/kept.json"), R"({"Window": {"padding": 3}})");
+    EXPECT_EQ(ProfileFiles::create(base, QStringLiteral("kept")),
+              QStringLiteral("profile kept exists: %1").arg(base.profilePath(QStringLiteral("kept"))));
+    EXPECT_EQ(read(base.profilePath(QStringLiteral("kept"))), QByteArray(R"({"Window": {"padding": 3}})"));
+    ASSERT_TRUE(
+        QFile::link(m_home.filePath(QStringLiteral("gone.json")), base.profilePath(QStringLiteral("dangling"))));
+    EXPECT_EQ(ProfileFiles::create(base, QStringLiteral("dangling")),
+              QStringLiteral("profile dangling exists: %1").arg(base.profilePath(QStringLiteral("dangling"))));
+    EXPECT_FALSE(QFileInfo::exists(m_home.filePath(QStringLiteral("gone.json"))));
+    ASSERT_TRUE(QDir(base.profilesDirectory()).mkdir(QStringLiteral("dir.json")));
+    EXPECT_EQ(ProfileFiles::create(base, QStringLiteral("dir")),
+              QStringLiteral("profile dir exists: %1").arg(base.profilePath(QStringLiteral("dir"))));
+
+    // A copy has the bytes of the other profile, private too.
+    ASSERT_EQ(ProfileFiles::create(base, QStringLiteral("copy"), QStringLiteral("kept")), QString());
+    EXPECT_EQ(read(base.profilePath(QStringLiteral("copy"))), QByteArray(R"({"Window": {"padding": 3}})"));
+    EXPECT_EQ(QFileInfo(base.profilePath(QStringLiteral("copy"))).permissions() & (QFile::ReadGroup | QFile::ReadOther),
+              QFile::Permissions());
+    // Through a link, the file that it names.
+    ASSERT_TRUE(QFile::link(base.profilePath(QStringLiteral("kept")), base.profilePath(QStringLiteral("linked"))));
+    ASSERT_EQ(ProfileFiles::create(base, QStringLiteral("fromlink"), QStringLiteral("linked")), QString());
+    EXPECT_FALSE(QFileInfo(base.profilePath(QStringLiteral("fromlink"))).isSymLink());
+    EXPECT_EQ(read(base.profilePath(QStringLiteral("fromlink"))), QByteArray(R"({"Window": {"padding": 3}})"));
+    // A copy of a profile with no file, or of a file that is no JSON object, makes nothing.
+    EXPECT_EQ(ProfileFiles::create(base, QStringLiteral("other"), QStringLiteral("nothing")),
+              QStringLiteral("cannot copy nothing: ") + base.profileLaunchProblem(QStringLiteral("nothing")));
+    EXPECT_EQ(ProfileFiles::create(base, QStringLiteral("other"), QStringLiteral("a b")),
+              QStringLiteral("cannot copy a b: ") + rule);
+    write(QStringLiteral("profiles/broken.json"), R"({"Window": )");
+    EXPECT_TRUE(
+        ProfileFiles::create(base, QStringLiteral("other"), QStringLiteral("broken"))
+            .startsWith(base.profilePath(QStringLiteral("broken")) + QStringLiteral(" does not hold a JSON object")));
+    write(QStringLiteral("profiles/list.json"), "[]");
+    EXPECT_EQ(ProfileFiles::create(base, QStringLiteral("other"), QStringLiteral("list")),
+              base.profilePath(QStringLiteral("list")) + QStringLiteral(" does not hold a JSON object"));
+    EXPECT_FALSE(QFileInfo::exists(base.profilePath(QStringLiteral("other"))));
+    // An empty or white-space file is a profile with no settings, as after a touch: it copies.
+    write(QStringLiteral("profiles/touched.json"), "");
+    write(QStringLiteral("profiles/spaces.json"), " \n");
+    ASSERT_EQ(ProfileFiles::create(base, QStringLiteral("fromtouched"), QStringLiteral("touched")), QString());
+    ASSERT_EQ(ProfileFiles::create(base, QStringLiteral("fromspaces"), QStringLiteral("spaces")), QString());
+    EXPECT_TRUE(QFileInfo(base.profilePath(QStringLiteral("fromtouched"))).isFile());
+    EXPECT_EQ(read(base.profilePath(QStringLiteral("fromtouched"))), QByteArray());
+    EXPECT_EQ(read(base.profilePath(QStringLiteral("fromspaces"))), QByteArray(" \n"));
+    // No temporary file stays behind.
+    EXPECT_TRUE(
+        QDir(base.profilesDirectory()).entryList({QStringLiteral(".new-*")}, QDir::Files | QDir::Hidden).isEmpty());
+}
+
+// afterglow profile remove and Remove Profile… remove the file of a profile,
+// and a link alone, never the file that it names.
+TEST_F(ConfigTest, RemovesAProfile)
+{
+    const QString path = write(QStringLiteral("config.json"), "{}");
+    SettingsStore base(path);
+    EXPECT_EQ(ProfileFiles::remove(base, QStringLiteral("../config")),
+              QStringLiteral("a profile name has 1 to 64 letters, digits, underscores or hyphens"));
+    EXPECT_EQ(ProfileFiles::remove(base, QStringLiteral("none")), base.profileLaunchProblem(QStringLiteral("none")));
+    ASSERT_TRUE(QFileInfo::exists(path));
+    ASSERT_EQ(ProfileFiles::create(base, QStringLiteral("work")), QString());
+    ASSERT_EQ(ProfileFiles::create(base, QStringLiteral("play")), QString());
+    ASSERT_TRUE(QFile::link(base.profilePath(QStringLiteral("work")), base.profilePath(QStringLiteral("linked"))));
+    ASSERT_TRUE(
+        QFile::link(m_home.filePath(QStringLiteral("gone.json")), base.profilePath(QStringLiteral("dangling"))));
+    for (const QString& name : {QStringLiteral("work"), QStringLiteral("linked"), QStringLiteral("dangling")})
+        EXPECT_TRUE(ProfileFiles::removable(base, name)) << name.toStdString();
+    EXPECT_FALSE(ProfileFiles::removable(base, QStringLiteral("none")));
+    EXPECT_FALSE(ProfileFiles::removable(base, QStringLiteral("../config")));
+    ASSERT_EQ(ProfileFiles::remove(base, QStringLiteral("linked")), QString());
+    EXPECT_TRUE(QFileInfo(base.profilePath(QStringLiteral("work"))).isFile());
+    ASSERT_EQ(ProfileFiles::remove(base, QStringLiteral("dangling")), QString());
+    EXPECT_FALSE(QFileInfo(base.profilePath(QStringLiteral("dangling"))).isSymLink());
+    ASSERT_EQ(ProfileFiles::remove(base, QStringLiteral("work")), QString());
+    EXPECT_EQ(base.profileNames(), QStringList{QStringLiteral("play")});
+    // The keys that still name a profile, which both ways of removing report.
+    EXPECT_TRUE(ProfileFiles::keysNaming(base, QStringLiteral("work")).isEmpty());
+    write(QStringLiteral("config.json"), R"({"Window": {"profile": "work"}, "QuickTerminal": {"profile": "work"}})");
+    base.reload();
+    EXPECT_EQ(ProfileFiles::keysNaming(base, QStringLiteral("work")),
+              (QStringList{QStringLiteral("Window.profile"), QStringLiteral("QuickTerminal.profile")}));
+    const auto playStore = base.profileStore(QStringLiteral("play"));
+    ASSERT_TRUE(playStore);
+    EXPECT_EQ(ProfileFiles::keysNaming(*playStore, QStringLiteral("work")).size(), 2);
+    // A command-line override is in no file: it names no key.
+    const SettingsStore overridden(
+        base.path(),
+        QJsonObject{{QStringLiteral("Window"), QJsonObject{{QStringLiteral("profile"), QStringLiteral("play")}}}});
+    EXPECT_EQ(overridden.settings().window.profile, QStringLiteral("play"));
+    EXPECT_TRUE(ProfileFiles::keysNaming(overridden, QStringLiteral("play")).isEmpty());
+    EXPECT_EQ(ProfileFiles::remove(base, QStringLiteral("work")),
+              QStringLiteral("no profile work. The profiles are: play"));
+    // A directory with the name of a profile file is no profile.
+    ASSERT_TRUE(QDir(base.profilesDirectory()).mkdir(QStringLiteral("dir.json")));
+    EXPECT_FALSE(ProfileFiles::removable(base, QStringLiteral("dir")));
+    EXPECT_EQ(ProfileFiles::remove(base, QStringLiteral("dir")),
+              QStringLiteral("no profile dir. The profiles are: play"));
+    EXPECT_TRUE(QFileInfo(base.profilesDirectory() + QStringLiteral("/dir.json")).isDir());
 }
 
 // A fix in the config file that changes no setting still takes its problem

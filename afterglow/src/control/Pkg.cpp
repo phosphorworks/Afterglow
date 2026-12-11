@@ -3,6 +3,8 @@
 
 #include "Pkg.h"
 
+#include "CommandText.h"
+
 #include "config/Settings.h"
 #include "scripting/PackageCatalog.h"
 #include "scripting/PackageInstall.h"
@@ -22,7 +24,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
-#include <iostream>
 #include <memory>
 #include <string>
 #include <system_error>
@@ -31,6 +32,10 @@
 namespace Afterglow {
 
 namespace {
+
+using CommandText::ask;
+using CommandText::print;
+using CommandText::shown;
 
 const char* const Usage = R"(Usage: afterglow pkg <command> [options]
 
@@ -113,15 +118,6 @@ store and packages.lock.json in ~/.config/phosphor-works/afterglow are the
 same for every config file.
 )";
 
-/// @p text with each control character as '?': a directory name can hold any.
-QByteArray shown(QString text)
-{
-    for (QChar& c : text)
-        if (unprintable(c))
-            c = QLatin1Char('?');
-    return text.toLocal8Bit();
-}
-
 int usage(const QString& message = {})
 {
     if (!message.isEmpty())
@@ -130,26 +126,10 @@ int usage(const QString& message = {})
     return 2;
 }
 
-void print(const QString& line)
-{
-    std::fputs(shown(line).constData(), stdout);
-    std::fputc('\n', stdout);
-}
-
 int fail(const QString& command, const QString& message)
 {
     std::fprintf(stderr, "afterglow pkg %s: %s\n", qPrintable(command), shown(message).constData());
     return 1;
-}
-
-/// The question on stderr. False when the answer is not yes, or when stdin
-/// is not a terminal to ask on.
-bool ask(const QString& question)
-{
-    std::fprintf(stderr, "%s [y/N] ", shown(question).constData());
-    std::fflush(stderr);
-    std::string answer;
-    return std::getline(std::cin, answer) && (answer == "y" || answer == "Y" || answer == "yes");
 }
 
 struct Args

@@ -13,6 +13,7 @@
 #include "control/Ctl.h"
 #include "control/Mux.h"
 #include "control/Pkg.h"
+#include "control/ProfileCommand.h"
 #include "control/IpcClient.h"
 #include "mcp/Mcp.h"
 #include "mux/MuxClient.h"
@@ -179,6 +180,10 @@ int main(int argc, char** argv)
     if (argc >= 2 && std::strcmp(argv[1], "pkg") == 0) {
         return Afterglow::runPkg(argc - 1, argv + 1);
     }
+    // afterglow profile ...: the profile files beside the config file, no GUI.
+    if (argc >= 2 && std::strcmp(argv[1], "profile") == 0) {
+        return Afterglow::runProfile(argc - 1, argv + 1);
+    }
     // afterglow COMMAND ... for each of Aglow::Commands: the aglow next to this executable, no GUI.
     if (argc >= 2 && Afterglow::Aglow::handles(argv[1])) {
         return Afterglow::Aglow::run(argc, argv);
@@ -201,6 +206,7 @@ int main(int argc, char** argv)
         "  afterglow mux ...       Keep terminal sessions running, and show them in windows.\n"
         "  afterglow mcp ...       Give an agent a terminal session of its own (MCP server).\n"
         "  afterglow pkg ...       List the packages, and turn them on and off.\n"
+        "  afterglow profile ...   List, make, open and remove the profiles.\n"
         "  afterglow ssh ...       Run ssh with the remote side prepared for Afterglow.\n");
     if (Afterglow::Aglow::built()) {
         for (const Afterglow::Aglow::Command& command : Afterglow::Aglow::Commands) {

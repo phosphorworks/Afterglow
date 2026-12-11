@@ -123,7 +123,7 @@ qt_add_library(afterglow_app STATIC
 )
 
 qt_add_executable(afterglow src/main.cpp src/control/Ctl.cpp src/control/Ctl.h src/control/Mux.cpp src/control/Mux.h
-    src/control/Pkg.cpp src/control/Pkg.h src/mcp/Mcp.cpp src/mcp/Mcp.h src/shell/Aglow.cpp src/shell/Aglow.h)
+    src/control/CommandText.h src/control/Pkg.cpp src/control/Pkg.h src/control/ProfileCommand.cpp src/control/ProfileCommand.h src/mcp/Mcp.cpp src/mcp/Mcp.h src/shell/Aglow.cpp src/shell/Aglow.h)
 # afterglow_app brings afterglow_mux_protocol, which Mux.cpp uses too.
 # PhosphorIpcCli gives afterglow ctl the generic call, list, schema and
 # subscribe of the suite's clients.
@@ -176,6 +176,8 @@ qt_add_library(afterglow_config STATIC
     src/config/ModifierRemap.h
     src/config/NotificationFilter.cpp
     src/config/NotificationFilter.h
+    src/config/ProfileFiles.cpp
+    src/config/ProfileFiles.h
     src/config/Settings.cpp
     src/config/Settings.h
     src/config/Theme.cpp
