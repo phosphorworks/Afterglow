@@ -19,11 +19,51 @@ set -g __afterglow_actions swap_left swap_right swap_up swap_down rotate_panes_c
     select_all clear_screen clear_scrollback save_scrollback reset notify_on_finish monitor_activity monitor_silence toggle_read_only focus_left focus_right focus_up focus_down equalize_splits \
     toggle_pane_zoom toggle_sync_input resize_left resize_right resize_up resize_down font_bigger font_smaller font_reset font_bigger_all font_smaller_all font_reset_all \
     scroll_page_up scroll_page_down scroll_top scroll_bottom jump_prompt_up jump_prompt_down search \
-    command_palette show_menu show_tab_menu reload_config open_config open_profile new_window_with_profile switch_profile choose_theme manage_packages show_urls_open show_urls_copy unicode_input
+    command_palette show_menu show_tab_menu reload_config open_config open_profile new_window_with_profile switch_profile \
+    new_profile edit_profile remove_profile choose_theme manage_packages show_urls_open show_urls_copy unicode_input
 
 # Prints the arguments, one on each line, and nothing when there are none.
 function __afterglow_print
     string join \n -- $argv
+end
+
+# Prints the names of the profiles: the files profiles/NAME.json beside the
+# config file $argv[1], by default beside
+# $XDG_CONFIG_HOME/phosphor-works/afterglow/config.json (~/.config when
+# XDG_CONFIG_HOME is not set). A link to a file counts, and
+# a name that no profile can have does not. With $argv[2], for the name that
+# follows the command, a name that starts with - does not either: it follows --.
+function __afterglow_profiles
+    set -l base $HOME/.config
+    test -n "$XDG_CONFIG_HOME"; and set base $XDG_CONFIG_HOME
+    set -l dir $base/phosphor-works/afterglow
+    test -n "$argv[1]"; and set dir (path dirname -- $argv[1])
+    for file in $dir/profiles/*.json
+        test -f $file; or continue
+        set -l name (path change-extension '' -- (path basename -- $file))
+        string match -q -r -- '^[A-Za-z0-9_-]{1,64}$' $name; or continue
+        set -q argv[2]; and string match -q -- '-*' $name; and continue
+        echo $name
+    end
+end
+
+# Prints the value of the option $argv[1] in the words $argv[2..], as
+# --option VALUE or --option=VALUE.
+function __afterglow_value
+    set -l option $argv[1]
+    set -e argv[1]
+    set -l value
+    set -l n (count $argv)
+    set -l i 1
+    while test $i -le $n
+        if test "$argv[$i]" = $option; and test $i -lt $n
+            set value $argv[(math $i + 1)]
+        else if string match -q -- "$option=*" $argv[$i]
+            set value (string replace -- "$option=" '' $argv[$i])
+        end
+        set i (math $i + 1)
+    end
+    set -q value[1]; and echo $value
 end
 
 # Prints the aglow that afterglow runs: the one in the directory of its
@@ -62,6 +102,8 @@ function __afterglow_window
                             __fish_complete_directories "$cur"
                         case --config
                             __fish_complete_path "$cur"
+                        case --profile
+                            __afterglow_profiles (__afterglow_value --config $argv)
                     end
                     return
                 end
@@ -76,6 +118,7 @@ function __afterglow_window
         __afterglow_print ctl\t'Drive a running Afterglow' mux\t'Keep terminal sessions running, and show them in windows' \
             mcp\t'Give an agent a terminal session of its own (MCP server)' \
             pkg\t'List the packages, and turn them on and off' \
+            profile\t'List, make, open and remove the profiles' \
             run\t'Run a command of a script' \
             ssh\t'ssh with the remote side prepared' \
             transfer\t'Copy files to and from the computer of the terminal' \
@@ -193,6 +236,7 @@ function __afterglow_ctl
                         # The cursor is at the option's value.
                         test $argv[$i] = --cwd; and __fish_complete_directories "$cur"
                         test $argv[$i] = --socket; and __fish_complete_path "$cur"
+                        test $argv[$i] = --profile; and __afterglow_profiles
                         test $argv[$i] = --capture; and __afterglow_print stdout file none
                         test $argv[$i] = --direction; and __afterglow_print left right up down
                         test $argv[$i] = --until; and __afterglow_print finished text quiet closed
@@ -232,6 +276,10 @@ function __afterglow_ctl
                 return
             case signal:0
                 __afterglow_print 0 1 2 3 4 5 6 7
+                return
+            case set-profile:0
+                # --none takes no profile name.
+                contains -- --none $argv; or __afterglow_profiles '' positional
                 return
             case signal-program:0
                 __afterglow_print INT TERM HUP KILL QUIT USR1 USR2 STOP CONT TSTP WINCH
@@ -421,6 +469,7 @@ function __afterglow_mux
                         test $argv[$i] = --cwd
                         and not contains -- --ssh (commandline -xp)
                         and __fish_complete_directories "$cur"
+                        test $argv[$i] = --profile; and __afterglow_profiles
                         return
                     end
                     set i (math $i + 1)
@@ -479,8 +528,8 @@ function __afterglow_mux
 end
 
 # afterglow mcp [--session NAME] [--adopt] [--cwd DIR] [--profile NAME]. No
-# session name is offered for --session, and no profile name for --profile: a
-# completion runs no program but aglow run --complete.
+# session name is offered for --session: a completion runs no program but aglow
+# run --complete.
 function __afterglow_mcp
     set -l cur (commandline -ct)
     set -l n (count $argv)
@@ -489,7 +538,10 @@ function __afterglow_mcp
             case --cwd
                 __fish_complete_directories "$cur"
                 return
-            case --session --profile
+            case --session
+                return
+            case --profile
+                __afterglow_profiles
                 return
         end
     end
@@ -506,7 +558,8 @@ function __afterglow_mcp
 end
 
 # afterglow pkg COMMAND [ID] [--yes] [--profile NAME] [--config FILE]. No package ID is
-# offered: a completion runs no program but aglow run --complete.
+# offered: a completion runs no program but aglow run --complete. --profile
+# takes the profiles beside the config file.
 function __afterglow_pkg
     set -l cur (commandline -ct)
     if not set -q argv[1]
@@ -533,7 +586,10 @@ function __afterglow_pkg
         __fish_complete_path "$cur"
         return
     end
-    test "$argv[-1]" = --profile; and return
+    if test "$argv[-1]" = --profile
+        __afterglow_profiles (__afterglow_value --config $argv)
+        return
+    end
     string match -q -- '-*' "$cur"; or return
     set -l offer
     contains -- $command enable unfork add update rollback; and not contains -- --yes $argv
@@ -547,6 +603,59 @@ function __afterglow_pkg
     test $command = index; and not contains -- --first $argv
     and set -a offer --first\t'Put the new index first'
     contains -- --config $argv; or set -a offer --config\t'The config file to read and write'
+    __afterglow_print $offer
+end
+
+# afterglow profile COMMAND [NAME] [--copy FROM] [--yes] [--config FILE]. edit,
+# remove and --copy take the profiles beside the config file. new takes a new
+# name.
+function __afterglow_profile
+    set -l cur (commandline -ct)
+    if not set -q argv[1]
+        if string match -q -- '-*' "$cur"
+            __afterglow_print -h\t'Show the usage' --help\t'Show the usage'
+        else
+            __afterglow_print list\t'List the profiles' new\t'Make a profile' \
+                edit\t'Open the file of a profile in an editor' remove\t'Remove the file of a profile'
+        end
+        return
+    end
+    set -l command $argv[1]
+    set -e argv[1]
+    # The name: the first word that is no option and no value of one.
+    set -l named
+    set -l skip
+    for word in $argv
+        if test -n "$skip"
+            set skip
+        else if contains -- $word --config --copy
+            set skip 1
+        else if not string match -q -- '-*' $word
+            set named 1
+        end
+    end
+    switch "$argv[-1]"
+        case --config
+            __fish_complete_path "$cur"
+            return
+        case --copy
+            test $command = new; and __afterglow_profiles (__afterglow_value --config $argv)
+            return
+        case --
+            # After --, the name, which can start with -, when none came before.
+            test -z "$named"; and contains -- $command edit remove
+            and __afterglow_profiles (__afterglow_value --config $argv)
+            return
+    end
+    if not string match -q -- '-*' "$cur"
+        test -z "$named"; and contains -- $command edit remove
+        and __afterglow_profiles "$(__afterglow_value --config $argv)" positional
+        return
+    end
+    set -l offer
+    test $command = new; and not contains -- --copy $argv; and set -a offer --copy\t'A copy of another profile'
+    test $command = remove; and not contains -- --yes $argv; and set -a offer --yes\t'Do not ask'
+    contains -- --config $argv; or set -a offer --config\t'The config file whose profiles to use'
     __afterglow_print $offer
 end
 
@@ -564,6 +673,8 @@ function __afterglow_complete
             __afterglow_mcp $words[2..]
         case pkg
             __afterglow_pkg $words[2..]
+        case profile
+            __afterglow_profile $words[2..]
         case run transfer dnd icat clipboard
             # These run aglow, which completes the same arguments. Fish loads
             # the completion of aglow only when aglow is on PATH, and afterglow
