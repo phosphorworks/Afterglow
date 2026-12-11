@@ -118,6 +118,11 @@ enum class Action {
     NewWindowWithProfile, ///< a chooser of the profiles, then a new window with the chosen one
     OpenProfileFile, ///< opens the profile file of the window, which has a profile
     SwitchProfile, ///< a chooser of the profiles, then the window takes the chosen one
+    /// Asks for a name, makes the profile as a copy of the window's (empty
+    /// without one), switches the window to it and opens its file.
+    NewProfile,
+    EditProfile, ///< a chooser of the profiles, then opens the file of the chosen one
+    RemoveProfile, ///< a chooser of the profiles, then removes the file of the chosen one after a question
     Count, ///< not an action: the number of the values before it, for a test that goes through them
 };
 

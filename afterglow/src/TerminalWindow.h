@@ -1503,6 +1503,16 @@ private:
     /// Switch Profile…: a chooser of the profiles, then setProfile() with
     /// the chosen one.
     bool chooseProfile(Pane* pane);
+    /// New Profile…: asks for a name, makes the profile as a copy of the
+    /// profile of the window (empty without one), switches the window to
+    /// it and opens its file.
+    bool askNewProfile(Pane* pane);
+    /// Edit Profile…: a chooser of the profiles, then opens the file of the
+    /// chosen one.
+    bool chooseProfileToEdit(Pane* pane);
+    /// Remove Profile…: a chooser of the profiles, then a question, then
+    /// removes the file of the chosen one.
+    bool chooseProfileToRemove(Pane* pane);
     /// The connections to the stores of settings(): their changes and the
     /// problems of the profile. setProfile() makes them again.
     void connectSettings();
