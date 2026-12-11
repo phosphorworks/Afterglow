@@ -28,7 +28,8 @@ goto_tab_6 goto_tab_7 goto_tab_8 goto_tab_9 close_window toggle_fullscreen next_
 show_last_output show_first_output_on_screen show_last_visited_output copy_mode copy copy_html paste select_all clear_screen clear_scrollback save_scrollback reset notify_on_finish monitor_activity monitor_silence toggle_read_only focus_left focus_right focus_up
 focus_down equalize_splits toggle_pane_zoom toggle_sync_input resize_left resize_right resize_up resize_down font_bigger font_smaller
 font_reset font_bigger_all font_smaller_all font_reset_all scroll_page_up scroll_page_down scroll_top scroll_bottom jump_prompt_up jump_prompt_down search
-command_palette show_menu show_tab_menu reload_config open_config open_profile new_window_with_profile switch_profile choose_theme manage_packages show_urls_open show_urls_copy unicode_input"
+command_palette show_menu show_tab_menu reload_config open_config open_profile new_window_with_profile switch_profile new_profile edit_profile
+remove_profile choose_theme manage_packages show_urls_open show_urls_copy unicode_input"
 
 # Completes the command line from words[$1] on as a command of its own.
 _afterglow_offset()
@@ -97,6 +98,45 @@ _afterglow_unused()
             done
         done
         [[ $given ]] || _afterglow_matching ${group//|/ }
+    done
+}
+
+# The names of the profiles: the files profiles/NAME.json beside the config
+# file $1, by default beside $XDG_CONFIG_HOME/phosphor-works/afterglow/config.json
+# (~/.config when XDG_CONFIG_HOME is not set).
+# A link to a file counts, and a name that no profile can have does not. With
+# $2, for the name that follows the command, a name that starts with - does
+# not either: it follows --.
+_afterglow_profiles()
+{
+    local dir=${XDG_CONFIG_HOME:-$HOME/.config}/phosphor-works/afterglow file name
+    if [[ $1 == */* ]]; then
+        dir=${1%/*}
+    elif [[ $1 ]]; then
+        dir=.
+    fi
+    [[ $dir == "~" || $dir == "~/"* ]] && dir=$HOME${dir#"~"}
+    for file in "$dir"/profiles/*.json; do
+        [[ -f $file ]] || continue
+        name=${file##*/}
+        name=${name%.json}
+        [[ $name =~ ^[A-Za-z0-9_-]{1,64}$ ]] || continue
+        [[ $2 && $name == -* ]] && continue
+        _afterglow_matching "$name"
+    done
+}
+
+# The value of the option $1 on the command line before the cursor, as
+# --option VALUE or --option=VALUE.
+_afterglow_value()
+{
+    local j
+    for ((j = start; j < cword; j++)); do
+        if [[ ${words[j]} == "$1" ]]; then
+            ((j + 1 < cword)) && REPLY=${words[j + 1]}
+        elif [[ ${words[j]} == "$1"=* ]]; then
+            REPLY=${words[j]#*=}
+        fi
     done
 }
 
@@ -174,7 +214,11 @@ _afterglow_ctl()
     done
     case $prev in
     --pane | --layout | --cells | --pages | --prompt | --env | --var | --size | --timeout | --tail | --pattern | \
-        --quiet-ms | --wait-text | --arg | --profile) return ;;
+        --quiet-ms | --wait-text | --arg) return ;;
+    --profile)
+        _afterglow_profiles
+        return
+        ;;
     --socket)
         _afterglow_files
         return
@@ -229,6 +273,11 @@ _afterglow_ctl()
             ;;
         signal:0)
             _afterglow_matching 0 1 2 3 4 5 6 7
+            return
+            ;;
+        set-profile:0)
+            # --none takes no profile name.
+            _afterglow_given --none || _afterglow_profiles "" positional
             return
             ;;
         signal-program:0)
@@ -312,7 +361,7 @@ _afterglow_ctl()
     set-font-size) _afterglow_unused $pane --all ;;
     # --reset takes no opacity.
     set-opacity) if ((positional)); then _afterglow_unused $pane; else _afterglow_unused $pane --reset; fi ;;
-    # --none takes no profile name. A profile name: no program runs to list them.
+    # --none takes no profile name.
     set-profile) if ((positional)); then _afterglow_unused $pane; else _afterglow_unused $pane --none; fi ;;
     window) _afterglow_unused $pane "--fullscreen|--maximized|--normal" --size ;;
     resize) _afterglow_unused $pane --direction --cells ;;
@@ -398,8 +447,11 @@ _afterglow_mux()
             _afterglow_files -d
             return
             ;;
-        # A profile name: no program runs to list them.
-        --name | --profile) return ;;
+        --name) return ;;
+        --profile)
+            _afterglow_profiles
+            return
+            ;;
         esac
         _afterglow_unused --name --cwd --profile --detach --agent --ssh
         ;;
@@ -423,9 +475,9 @@ _afterglow_mux()
 }
 
 # afterglow mcp [--session NAME] [--adopt] [--cwd DIR] [--profile NAME]: its
-# options, and the directory of --cwd. No session name is offered for
-# --session, and no profile name for --profile: a completion runs no program
-# but aglow run --complete.
+# options, the directory of --cwd and the profiles of --profile. No session
+# name is offered for --session: a completion runs no program but aglow run
+# --complete.
 _afterglow_mcp()
 {
     case $prev in
@@ -433,7 +485,11 @@ _afterglow_mcp()
         _afterglow_files -d
         return
         ;;
-    --session | --profile) return ;;
+    --session) return ;;
+    --profile)
+        _afterglow_profiles
+        return
+        ;;
     esac
     local start=2
     if ((cword == 2)) && [[ $cur == -* ]]; then
@@ -444,8 +500,8 @@ _afterglow_mcp()
 }
 
 # afterglow pkg COMMAND [ID] [--yes] [--profile NAME] [--config FILE]: its commands, their
-# options, and the file of --config. No package ID is offered: a completion
-# runs no program but aglow run --complete.
+# options, the file of --config and the profiles of --profile beside it. No
+# package ID is offered: a completion runs no program but aglow run --complete.
 _afterglow_pkg()
 {
     if ((cword == 2)); then
@@ -460,10 +516,13 @@ _afterglow_pkg()
         _afterglow_files
         return
     fi
-    # A profile name: no program runs to list them.
-    [[ $prev == --profile ]] && return
+    local start=3 REPLY=""
+    if [[ $prev == --profile ]]; then
+        _afterglow_value --config
+        _afterglow_profiles "$REPLY"
+        return
+    fi
     [[ $cur == -* ]] || return
-    local start=3
     case ${words[2]} in
     enable) _afterglow_unused --yes --profile --config ;;
     unfork | update | rollback) _afterglow_unused --yes --config ;;
@@ -471,6 +530,53 @@ _afterglow_pkg()
     disable) _afterglow_unused --profile --config ;;
     list | info | path | fork | remove | sync | verify | search) _afterglow_unused --config ;;
     index) _afterglow_unused --first --config ;;
+    esac
+}
+
+# afterglow profile COMMAND [NAME] [--copy FROM] [--yes] [--config FILE]: its
+# commands, their options, the file of --config, and the profiles beside it
+# for edit, remove and --copy. new takes a new name.
+_afterglow_profile()
+{
+    if ((cword == 2)); then
+        if [[ $cur == -* ]]; then
+            _afterglow_matching -h --help
+        else
+            _afterglow_matching list new edit remove
+        fi
+        return
+    fi
+    if [[ $prev == --config ]]; then
+        _afterglow_files
+        return
+    fi
+    local start=3 REPLY="" i named=""
+    _afterglow_value --config
+    if [[ $prev == --copy ]]; then
+        [[ ${words[2]} == new ]] && _afterglow_profiles "$REPLY"
+        return
+    fi
+    # The name: the first word that is no option and no value of one.
+    for ((i = 3; i < cword; i++)); do
+        case ${words[i]} in
+        --config | --copy) ((i++)) ;;
+        -*) ;;
+        *) named=1 ;;
+        esac
+    done
+    # After --, the name, which can start with -, when none came before.
+    if [[ $prev == -- ]]; then
+        [[ ! $named && ${words[2]} == @(edit|remove) ]] && _afterglow_profiles "$REPLY"
+        return
+    fi
+    if [[ $cur != -* ]]; then
+        [[ ! $named && ${words[2]} == @(edit|remove) ]] && _afterglow_profiles "$REPLY" positional
+        return
+    fi
+    case ${words[2]} in
+    new) _afterglow_unused --copy --config ;;
+    remove) _afterglow_unused --yes --config ;;
+    list | edit) _afterglow_unused --config ;;
     esac
 }
 
@@ -533,6 +639,10 @@ _afterglow()
             _afterglow_pkg
             return
             ;;
+        profile)
+            _afterglow_profile
+            return
+            ;;
         run | transfer | dnd | icat | clipboard)
             # These run aglow, whose completion reads its command at the same
             # position. Its completion is found by the path of that aglow too,
@@ -587,10 +697,16 @@ _afterglow()
         _afterglow_files
         return
         ;;
-    --title | --profile | -o | --override | --class) return ;;
+    --title | -o | --override | --class) return ;;
+    --profile)
+        local start=1 REPLY=""
+        _afterglow_value --config
+        _afterglow_profiles "$REPLY"
+        return
+        ;;
     esac
     if ((cword == 1)) && [[ $cur != -* ]]; then
-        _afterglow_matching ctl mux mcp pkg run ssh transfer dnd icat clipboard
+        _afterglow_matching ctl mux mcp pkg profile run ssh transfer dnd icat clipboard
         return
     fi
     local start=1

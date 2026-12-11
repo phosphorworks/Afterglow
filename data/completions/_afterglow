@@ -41,6 +41,29 @@ _afterglow_aglow() {
     aglow=${aglow:A:h}/aglow
 }
 
+# The names of the profiles: the files profiles/NAME.json beside the config
+# file $1 (as typed), by default beside
+# $XDG_CONFIG_HOME/phosphor-works/afterglow/config.json (~/.config when
+# XDG_CONFIG_HOME is not set). A link to a file counts, and a
+# name that no profile can have does not. With $2, for the name that follows
+# the command, a name that starts with - does not either: it follows --.
+_afterglow_profiles() {
+    local dir=${XDG_CONFIG_HOME:-$HOME/.config}/phosphor-works/afterglow REPLY file
+    if [[ -n $1 ]]; then
+        _afterglow_word $1
+        if [[ $REPLY == */* ]]; then dir=${REPLY%/*}; else dir=.; fi
+    fi
+    local -a names
+    for file in $dir/profiles/*.json(N-.); do
+        file=${${file:t}%.json}
+        [[ $file =~ '^[A-Za-z0-9_-]{1,64}$' ]] || continue
+        [[ -n $2 && $file == -* ]] && continue
+        names+=($file)
+    done
+    local expl
+    _wanted profiles expl profile compadd -a names
+}
+
 # The keybind actions that ctl action runs (afterglow/src/config/Keybinds.cpp),
 # and the script commands that it starts, as script:ID.COMMAND.
 _afterglow_actions() {
@@ -144,6 +167,9 @@ _afterglow_actions() {
         'open_profile:open the profile file of the window'
         'new_window_with_profile:open a window with a profile'
         'switch_profile:switch the profile of the window'
+        'new_profile:make a profile, and switch the window to it'
+        'edit_profile:open the file of a profile'
+        'remove_profile:remove the file of a profile'
         'choose_theme:choose a theme for the config file'
         'manage_packages:turn packages on and off'
         'show_urls_open:open a url on screen'
@@ -321,7 +347,7 @@ _afterglow_ctl() {
         _arguments $pane '1:target pane ID (0 for new-window, and for new-tab in its own window):' \
             '2:placement:(left right up down new-tab new-window)' ;;
     new-tab) _arguments $pane '--cwd[working directory]:directory:_directories' "${paneLaunch[@]}" ;;
-    new-window) _arguments '--cwd[working directory]:directory:_directories' '--profile[the profile of the window]:profile:' \
+    new-window) _arguments '--cwd[working directory]:directory:_directories' '--profile[the profile of the window]:profile:{_afterglow_profiles}' \
         "${launch[@]:0:3}" ;;
     overlay)
         _arguments $pane '--capture[where the result comes from]:capture:(stdout file none)' \
@@ -339,8 +365,7 @@ _afterglow_ctl() {
             '*:theme or NAME=COLOR:' ;;
     set-font-size) _arguments $pane '--all[every window]' '1:points, or +N or -N:' ;;
     set-opacity) _arguments $pane '(1)--reset[the configured opacity]' '(--reset)1:opacity from 0 to 1:' ;;
-    # No program runs to list the profile names.
-    set-profile) _arguments $pane '(1)--none[the config file alone]' '(--none)1:profile:' ;;
+    set-profile) _arguments $pane '(1)--none[the config file alone]' '(--none)1:profile:{_afterglow_profiles "" positional}' ;;
     set-user-var) _arguments -S $pane '*:NAME=VALUE:' ;;
     signal-program) _arguments $pane '1:signal:(INT TERM HUP KILL QUIT USR1 USR2 STOP CONT TSTP WINCH)' ;;
     window)
@@ -408,7 +433,7 @@ _afterglow_mux() {
         _arguments \
             '--name[the session name]:name:' \
             "$cwd" \
-            '--profile[the profile of the session]:profile:' \
+            '--profile[the profile of the session]:profile:{_afterglow_profiles}' \
             '--detach[create the session without a window]' \
             '--agent[create an agent session]' \
             "$ssh"
@@ -439,15 +464,15 @@ _afterglow_mux() {
 }
 
 # afterglow mcp [--session NAME] [--adopt] [--cwd DIR] [--profile NAME]:
-# $words[1] is mcp. No session name or profile name is offered: a completion
-# runs no program but aglow run --complete.
+# $words[1] is mcp. No session name is offered: a completion runs no program
+# but aglow run --complete.
 _afterglow_mcp() {
     _arguments \
         '(- *)'{-h,--help}'[show the usage]' \
         '--session[use or create the session]:session:' \
         '--adopt[with --session, make your own session an agent session]' \
         '--cwd[start the first pane in the directory]:directory:_directories' \
-        '--profile[the profile of the session]:profile:'
+        '--profile[the profile of the session]:profile:{_afterglow_profiles}'
 }
 
 # afterglow pkg COMMAND [ID] ...: $words[1] is pkg. No package ID is offered:
@@ -481,17 +506,18 @@ _afterglow_pkg() {
         return
     fi
     local config='--config[the config file to read and write]:config file:_files'
+    # The profiles beside the config file of --config.
+    local profile='--profile[only for the windows of a profile]:profile:{_afterglow_profiles ${opt_args[--config]}}'
     shift words; (( CURRENT-- ))
     case $words[1] in
     list)
         _arguments "$config"
         ;;
     enable)
-        _arguments '--yes[do not ask about the permissions]' '--profile[only for the windows of a profile]:profile:' \
-            "$config" ':package:'
+        _arguments '--yes[do not ask about the permissions]' "$profile" "$config" ':package:'
         ;;
     disable)
-        _arguments '--profile[only for the windows of a profile]:profile:' "$config" ':package:'
+        _arguments "$profile" "$config" ':package:'
         ;;
     unfork)
         _arguments '--yes[do not ask before the copy goes]' "$config" ':package:'
@@ -521,6 +547,62 @@ _afterglow_pkg() {
     esac
 }
 
+# afterglow profile COMMAND [NAME] [--copy FROM] [--yes] [--config FILE]:
+# $words[1] is profile. edit, remove and --copy take the profiles beside the
+# config file. new takes a new name.
+_afterglow_profile() {
+    if (( CURRENT == 2 )); then
+        local -a commands help
+        if [[ $PREFIX == -* ]]; then
+            help=('-h:show the usage' '--help:show the usage')
+            _describe -t options 'option' help
+            return
+        fi
+        commands=(
+            'list:list the profiles'
+            'new:make a profile'
+            'edit:open the file of a profile in an editor'
+            'remove:remove the file of a profile'
+        )
+        _describe -t commands 'profile command' commands
+        return
+    fi
+    local config='--config[the config file whose profiles to use]:config file:_files'
+    local profiles='{_afterglow_profiles ${opt_args[--config]}}'
+    local named='{_afterglow_profiles "${opt_args[--config]}" positional}'
+    shift words; (( CURRENT-- ))
+    # After --, the name, which can start with -, when none came before.
+    # _arguments would offer the options there.
+    if [[ $words[1] == (edit|remove) && $words[CURRENT-1] == -- ]]; then
+        local i given word
+        for (( i = 2; i < CURRENT - 1; i++ )); do
+            word=$words[i]
+            case $word in
+            --config) given=$words[i+1]; (( i++ )) ;;
+            --config=*) given=${word#--config=} ;;
+            -*) ;;
+            *) return 1 ;;
+            esac
+        done
+        _afterglow_profiles "$given"
+        return
+    fi
+    case $words[1] in
+    list)
+        _arguments "$config"
+        ;;
+    new)
+        _arguments "$config" "--copy[a copy of another profile]:profile:$profiles" ':new profile name:'
+        ;;
+    edit)
+        _arguments "$config" ":profile:$named"
+        ;;
+    remove)
+        _arguments '--yes[do not ask before the file goes]' "$config" ":profile:$named"
+        ;;
+    esac
+}
+
 _afterglow() {
     local curcontext=$curcontext state state_descr line
     typeset -A opt_args
@@ -534,6 +616,7 @@ _afterglow() {
         'mux:keep terminal sessions running, and show them in windows'
         'mcp:give an agent a terminal session of its own (MCP server)'
         'pkg:list the packages, and turn them on and off'
+        'profile:list, make, open and remove the profiles'
         'run:run a command of a script'
         'ssh:ssh with the remote side prepared'
         'transfer:copy files to and from the computer of the terminal'
@@ -562,6 +645,11 @@ _afterglow() {
         pkg)
             shift words; (( CURRENT-- ))
             _afterglow_pkg
+            return
+            ;;
+        profile)
+            shift words; (( CURRENT-- ))
+            _afterglow_profile
             return
             ;;
         ssh)
@@ -609,7 +697,7 @@ _afterglow() {
         '(-e --execute --quick-terminal)'{-e,--execute}'[run the rest of the command line instead of the shell]:*::command:_normal' \
         '(--quick-terminal)--title=[give the window a title]:title:' \
         '(--quick-terminal)--hold[keep the window open after the program exits]' \
-        '(--quick-terminal)--profile=[open the window with the profile]:profile:' \
+        '(--quick-terminal)--profile=[open the window with the profile]:profile:{_afterglow_profiles ${opt_args[--config]}}' \
         '(-d --working-directory -e --execute --title --hold --profile)--quick-terminal[show or hide the quick terminal]' \
         '--config=[read settings from the file]:config file:_files' \
         '*'{-o+,--override=}'[override a setting (Group.key=value)]:setting:' \

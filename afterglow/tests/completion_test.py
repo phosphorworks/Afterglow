@@ -13,8 +13,9 @@ of icat --engine), the options of aglow run against libs/afterglow-proto/src/Run
 afterglow ctl against runCtl in afterglow/src/control/Ctl.cpp, the keybind actions of ctl action against
 afterglow/src/config/Keybinds.cpp, the signals of ctl signal-program against libs/afterglow-pty/src/Pty.cpp, the keys
 of ctl send-key against libs/afterglow-vt/src/KeyNames.cpp, the commands and options of afterglow mux against
-afterglow/src/control/Mux.cpp, the options of afterglow mcp against afterglow/src/mcp/Mcp.cpp, and the commands and options of afterglow pkg against
-afterglow/src/control/Pkg.cpp.
+afterglow/src/control/Mux.cpp, the options of afterglow mcp against afterglow/src/mcp/Mcp.cpp, the commands and options of afterglow pkg against
+afterglow/src/control/Pkg.cpp, and the commands and options of afterglow profile against
+afterglow/src/control/ProfileCommand.cpp. The profile names come from the profiles directory of the test.
 """
 import os
 import pty
@@ -34,6 +35,7 @@ CTL = ROOT / 'afterglow/src/control/Ctl.cpp'
 MUX = ROOT / 'afterglow/src/control/Mux.cpp'
 MCP = ROOT / 'afterglow/src/mcp/Mcp.cpp'
 PKG = ROOT / 'afterglow/src/control/Pkg.cpp'
+PROFILE = ROOT / 'afterglow/src/control/ProfileCommand.cpp'
 KEYBINDS = ROOT / 'afterglow/src/config/Keybinds.cpp'
 PTY = ROOT / 'libs/afterglow-pty/src/Pty.cpp'
 KEY_NAMES = ROOT / 'libs/afterglow-vt/src/KeyNames.cpp'
@@ -254,6 +256,22 @@ def pkg_commands():
     return commands
 
 
+def profile_commands():
+    """COMMAND -> options of afterglow profile, from the Commands table in ProfileCommand.cpp: --config for each, and
+    the option of the command."""
+    table = re.search(r'^const Command Commands\[\] = \{(.*?)^\};', PROFILE.read_text(), re.M | re.S)
+    if not table:
+        raise SystemExit(f'FAIL: no Commands table in {PROFILE}')
+    commands = {name: {'--config'} | ({option} if option else set())
+                for name, option in re.findall(r'\{"([a-z]+)", \w+, (?:true|false), (?:"(--[a-z]+)"|nullptr)\}',
+                                               table.group(1))}
+    # A row in another layout would be lost without a word: each row must match.
+    rows = table.group(1).count('{"')
+    if not commands or len(commands) != rows:
+        raise SystemExit(f'FAIL: read {len(commands)} of the {rows} rows of the Commands table of {PROFILE}')
+    return commands
+
+
 def keybind_actions():
     """The config names of the keybind actions in Keybinds.cpp."""
     match = re.search(r'const ActionInfo Actions\[\] = \{(.*?)\n\};', KEYBINDS.read_text(), re.S)
@@ -403,6 +421,24 @@ class Shells:
             d.mkdir(parents=True)
         self.runtime.chmod(0o700)
         (self.work / 'afile').write_text('')
+        # The profiles: valid names of files and of a link to a file. A name that no profile can have, another
+        # suffix, a directory and a link whose target is gone are none. --config ../elsewhere/config.json, from
+        # the directory of the shells, has profiles of its own. XDG_CONFIG_HOME is not ~/.config, which has a
+        # profile that the completions must not offer.
+        profiles = tmp / 'xdg-config/phosphor-works/afterglow/profiles'
+        profiles.mkdir(parents=True)
+        (tmp / '.config/phosphor-works/afterglow/profiles').mkdir(parents=True)
+        (tmp / '.config/phosphor-works/afterglow/profiles/homeonly.json').write_text('{}')
+        for name in ('work.json', 'play.json', '-dark.json', 'bad name.json', 'notes.txt'):
+            (profiles / name).write_text('{}')
+        (profiles / 'dir.json').mkdir()
+        (profiles / 'linked.json').symlink_to(profiles / 'work.json')
+        (profiles / 'gone.json').symlink_to(tmp / 'nothing.json')
+        # --config ~/config.json: the profiles directory of the home directory.
+        (tmp / 'profiles').mkdir()
+        (tmp / 'profiles/athome.json').write_text('{}')
+        (tmp / 'elsewhere/profiles').mkdir(parents=True)
+        (tmp / 'elsewhere/profiles/other.json').write_text('{}')
         # The aglow next to the afterglow outside PATH gives an id that the others never give.
         other = STUB.replace('$STUB_IDS', OTHER_ID)
         for path, stub in ((self.app / 'afterglow', AFTERGLOW_STUB), (self.app / 'aglow', STUB),
@@ -443,7 +479,7 @@ class Shells:
         path = f'{self.bin}:{tools}'
         self.env = dict(os.environ, PATH=path,
                         STUB_LOG=str(self.log), STUB_IDS='nav\nscene', HOME=str(tmp),
-                        XDG_CONFIG_HOME=str(tmp / '.config'), XDG_DATA_HOME=str(tmp / '.local/share'),
+                        XDG_CONFIG_HOME=str(tmp / 'xdg-config'), XDG_DATA_HOME=str(tmp / '.local/share'),
                         XDG_CACHE_HOME=str(tmp / '.cache'), XDG_STATE_HOME=str(tmp / '.local/state'),
                         XDG_RUNTIME_DIR=str(self.runtime))
         # AFTERGLOW_SESSION: the completions of a session pane offer less.
@@ -645,8 +681,8 @@ def mux_cases(commands, options):
     yield 'afterglow mux new --name ', set()
     # As after the options of ctl, the options that are left.
     yield 'afterglow mux new --name x ', options['new'] - {'--name'}
-    # The word after --profile is a profile name: nothing to offer, not files.
-    yield 'afterglow mux new --profile ', set()
+    # The word after --profile is a profile name.
+    yield 'afterglow mux new --profile ', PROFILES
     yield 'afterglow mux new --profile work ', options['new'] - {'--profile'}
     yield 'afterglow mux new --profile work -', options['new'] - {'--profile'}
     yield 'afterglow mux kill -', options['kill']
@@ -680,8 +716,7 @@ def mcp_cases(options):
     yield 'afterglow mcp --session x -', lambda got: options - {'--session'} <= got and '--session' not in got
     # No program lists the sessions.
     yield 'afterglow mcp --session ', set()
-    # No program lists the profiles.
-    yield 'afterglow mcp --profile ', set()
+    yield 'afterglow mcp --profile ', PROFILES
     yield 'afterglow mcp --profile work -', lambda got: options - {'--profile'} <= got and '--profile' not in got
     yield 'afterglow mcp --cwd ', {'adir'}
     # The usage is the whole command line.
@@ -697,13 +732,48 @@ def pkg_cases(commands):
         yield f'afterglow pkg {command} --config x -', options - {'--config'}
     yield 'afterglow pkg enable x --yes -', {'--profile', '--config'}
     yield 'afterglow pkg enable x --yes --profile p -', {'--config'}
-    # A profile name: nothing to offer, not files.
-    yield 'afterglow pkg disable x --profile ', lambda got: not got
-    yield 'afterglow pkg disable x --profile -', lambda got: not got
+    # The profiles beside the config file.
+    yield 'afterglow pkg disable x --profile ', PROFILES
+    yield 'afterglow pkg disable x --profile -', {'-dark'}
+    yield 'afterglow pkg enable x --config ../elsewhere/config.json --profile ', {'other'}
     yield 'afterglow pkg add x --version 1 --replace -', {'--yes', '--config'}
     yield 'afterglow pkg list --config ', FILES
     # The IDs are the packages': nothing to offer, not files.
     yield 'afterglow pkg info ', lambda got: 'adir' not in got and 'afile' not in got
+
+
+def profile_cases(commands):
+    """(line, expected) pairs for afterglow profile. COMMANDS are those of ProfileCommand.cpp, with their options."""
+    yield 'afterglow profile ', set(commands)
+    yield 'afterglow profile -', {'-h', '--help'}
+    for command, options in commands.items():
+        yield f'afterglow profile {command} -', options
+        yield f'afterglow profile {command} --config x -', options - {'--config'}
+    yield 'afterglow profile list --config ', FILES
+    # No word: zsh offers the option there too.
+    yield 'afterglow profile list ', lambda got: got <= {'--config'}
+    # edit and remove take a profile, new takes a new name.
+    # A name that starts with - follows --: edit and remove do not offer it.
+    yield 'afterglow profile edit ', NAMED
+    yield 'afterglow profile edit w', {'work'}
+    yield 'afterglow profile edit -- ', PROFILES
+    yield 'afterglow profile edit work -- ', lambda got: not got
+    yield 'afterglow profile remove --config=../elsewhere/config.json -- ', {'other'}
+    yield 'afterglow profile remove --config ../elsewhere/config.json -- ', {'other'}
+    yield 'afterglow profile remove --yes ', NAMED
+    yield 'afterglow profile edit work ', lambda got: got <= {'--config'}
+    yield 'afterglow profile new ', lambda got: not got
+    yield 'afterglow profile new x --copy ', PROFILES
+    yield 'afterglow profile new x --copy work -', {'--config'}
+    yield 'afterglow profile remove work -', {'--yes', '--config'}
+    yield 'afterglow profile edit --config ../elsewhere/config.json ', {'other'}
+    yield 'afterglow profile edit --config ~/config.json ', {'athome'}
+    yield 'afterglow profile new x --config ../elsewhere/config.json --copy ', {'other'}
+
+
+# The profiles of the profiles directory of the test (Shells), and those that may follow a command as its name.
+PROFILES = {'-dark', 'linked', 'play', 'work'}
+NAMED = PROFILES - {'-dark'}
 
 
 # The options of the generic commands of afterglow ctl, which phosphor-ipc's PhosphorIpcCli reads
@@ -733,7 +803,7 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     _, _, reads, window_only = ctl_launch(source)
     window_only |= reads if reads & window_only else set()
     scopes = {option[2:] for option in group('get-text')}
-    yield 'afterglow ', {'ctl', 'mux', 'mcp', 'pkg', 'run', 'ssh', 'transfer', 'dnd', 'icat', 'clipboard'}
+    yield 'afterglow ', {'ctl', 'mux', 'mcp', 'pkg', 'profile', 'run', 'ssh', 'transfer', 'dnd', 'icat', 'clipboard'}
     # The word at the cursor is the subcommand itself.
     yield 'afterglow ss', {'ssh'}
     # A subcommand only comes first.
@@ -745,8 +815,10 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow --quick-terminal -', lambda got: '--config' in got and not {'-e', '-d', '--title', '--hold',
                                                                                   '--profile'} & got
     yield 'afterglow --title x -', lambda got: {'--hold', '--profile'} <= got and '--quick-terminal' not in got
-    # The value of --profile is a name, and the window options follow it.
-    yield 'afterglow --profile ', lambda got: not got
+    # The value of --profile is a profile, and the window options follow it.
+    yield 'afterglow --profile ', PROFILES
+    yield 'afterglow --config ../elsewhere/config.json --profile ', {'other'}
+    yield 'afterglow ctl new-window --profile ', PROFILES
     yield 'afterglow --profile work -', lambda got: '--hold' in got and not {'--quick-terminal', '--profile'} & got
     yield 'afterglow ctl new-window --profile work -', lambda got: '--cwd' in got and '--profile' not in got
     yield 'afterglow --title=x -', lambda got: '--hold' in got and '--title' not in got
@@ -758,6 +830,7 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield from mux_cases(*mux)
     yield from mcp_cases(mcp_options())
     yield from pkg_cases(pkg_commands())
+    yield from profile_cases(profile_commands())
     if set(generic) != set(GENERIC_OPTIONS):
         raise SystemExit(f'FAIL: GenericCommands in {CTL} are {sorted(generic)}, the test knows {sorted(GENERIC_OPTIONS)}')
     yield 'afterglow ctl ', set(ctl_commands) | set(generic)
@@ -821,8 +894,9 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     # --none takes no profile name.
     yield 'afterglow ctl set-profile --none -', {'--pane'}
     yield 'afterglow ctl set-profile work -', {'--pane'}
-    # No program lists the profiles: no files either.
-    yield 'afterglow ctl set-profile ', lacks('adir', 'afile')
+    # The profiles, no files.
+    yield 'afterglow ctl set-profile ', NAMED
+    yield 'afterglow ctl set-profile --none ', lacks('work', 'adir')
     # --all sets every pane: it takes no --pane.
     yield 'afterglow ctl set-colors --all -', ctl('set-colors') - {'--pane', '--all'}
     yield 'afterglow ctl set-colors --pane 3 -', ctl('set-colors') - {'--pane', '--all'}
