@@ -132,8 +132,8 @@ const QHash<QString, QString>& effectTable()
 }
 
 /// The generic actions that need a permission. The others do what a key of
-/// the user does in Afterglow's own windows, or open a list in which the
-/// user chooses: freeActions().
+/// the user does in Afterglow's own windows, or open a list or a prompt that
+/// the user answers: freeActions().
 const QHash<QString, QStringList>& actionTable()
 {
     // Those that read pane text (Keybinds::readsPaneText) move it to the
@@ -244,6 +244,9 @@ const QSet<QString>& freeActions()
         QStringLiteral("open_profile"),
         QStringLiteral("new_window_with_profile"),
         QStringLiteral("switch_profile"),
+        QStringLiteral("new_profile"),
+        QStringLiteral("edit_profile"),
+        QStringLiteral("remove_profile"),
         QStringLiteral("choose_theme"),
         QStringLiteral("manage_packages"),
         QStringLiteral("show_urls_open"),

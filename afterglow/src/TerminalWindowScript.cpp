@@ -5,13 +5,16 @@
 #include "ProjectStore.h"
 #include "chrome/ChromeController.h"
 #include "app/NotificationCenter.h"
+#include "config/ProfileFiles.h"
 #include "scripting/PackageCatalog.h"
 #include "scripting/ScriptHost.h"
 #include "shaders/ShaderRefs.h"
 #include <AfterglowRender/GpuDevice.h>
+#include <QDesktopServices>
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QPointer>
+#include <QUrl>
 #include <QKeySequence>
 #include <PhosphorShaders/BaseUniforms.h>
 #include <algorithm>
@@ -754,14 +757,16 @@ namespace {
 /// The id of the base config in a chooser of the profiles: no profile name.
 const QString NoProfile = QStringLiteral("@none");
 
-/// The items of a chooser of the profiles @p names: the base config first,
-/// then each profile, with "(current)" after @p current.
-QVariantList profileItems(const QStringList& names, const QString& current)
+/// The items of a chooser of the profiles @p names: the base config first
+/// when @p withNone, then each profile, with "(current)" after @p current.
+QVariantList profileItems(const QStringList& names, const QString& current, bool withNone = true)
 {
-    QVariantList items{QVariantMap{
-        {QStringLiteral("id"), NoProfile},
-        {QStringLiteral("title"),
-         current.isEmpty() ? TerminalWindow::tr("No profile (current)") : TerminalWindow::tr("No profile")}}};
+    QVariantList items;
+    if (withNone)
+        items << QVariantMap{
+            {QStringLiteral("id"), NoProfile},
+            {QStringLiteral("title"),
+             current.isEmpty() ? TerminalWindow::tr("No profile (current)") : TerminalWindow::tr("No profile")}};
     for (const QString& name : names) {
         items << QVariantMap{
             {QStringLiteral("id"), name},
@@ -817,6 +822,139 @@ bool TerminalWindow::chooseProfile(Pane* pane)
         });
     if (!error.isEmpty())
         NotificationCenter::instance().showNotice(pane, tr("Could not switch the profile"), error);
+    return true;
+}
+
+bool TerminalWindow::askNewProfile(Pane* pane)
+{
+    // A copy of the profile of the window: after the switch the window looks
+    // the same, and the edits start from what it shows. A profile with no
+    // file shows the base config, as an empty profile does.
+    const QString from =
+        !profile().isEmpty() && m_baseSettings.profileLaunchProblem(profile()).isEmpty() ? profile() : QString();
+    const QPointer<TerminalWindow> self(this);
+    const QString error = showScriptDialog(
+        QStringLiteral("@profiles"), pane,
+        {{QStringLiteral("kind"), QStringLiteral("prompt")},
+         {QStringLiteral("title"),
+          from.isEmpty()
+              ? tr("New profile (1 to %1 letters, digits, underscores or hyphens)").arg(SettingsStore::MaxProfileName)
+              : tr("New profile, a copy of %1 (1 to %2 letters, digits, underscores or hyphens)")
+                    .arg(from)
+                    .arg(SettingsStore::MaxProfileName)},
+         {QStringLiteral("text"), QString()}},
+        [self, from, asked = QPointer<Pane>(pane)](const QString& error, const QVariantMap& data) {
+            if (!self || !error.isEmpty())
+                return;
+            Pane* const near = asked ? asked.data() : self->m_focused.data();
+            const QString name = data.value(QStringLiteral("text")).toString().trimmed();
+            // The file of the profile can go while the prompt shows: then
+            // the window shows the base config, as an empty profile does.
+            const QString source =
+                !from.isEmpty() && self->m_baseSettings.profileLaunchProblem(from).isEmpty() ? from : QString();
+            if (const QString problem = ProfileFiles::create(self->m_baseSettings, name, source); !problem.isEmpty()) {
+                NotificationCenter::instance().showNotice(near, tr("Could not make the profile"), problem);
+                return;
+            }
+            // The window shows each change of the file at once.
+            self->setProfile(name);
+            QDesktopServices::openUrl(QUrl::fromLocalFile(self->m_baseSettings.profilePath(name)));
+        });
+    if (!error.isEmpty())
+        NotificationCenter::instance().showNotice(pane, tr("Could not make a profile"), error);
+    return true;
+}
+
+bool TerminalWindow::chooseProfileToEdit(Pane* pane)
+{
+    const QStringList names = m_baseSettings.profileNames();
+    if (names.isEmpty()) {
+        NotificationCenter::instance().showNotice(
+            pane, tr("No profiles"),
+            tr("%1 holds no profiles. New Profile… makes one.").arg(m_baseSettings.profilesDirectory()));
+        return true;
+    }
+    const QPointer<TerminalWindow> self(this);
+    const QString error = showScriptDialog(
+        QStringLiteral("@profiles"), pane,
+        {{QStringLiteral("kind"), QStringLiteral("select")},
+         {QStringLiteral("title"), tr("Edit profile")},
+         {QStringLiteral("items"), profileItems(names, profile(), false)}},
+        [self, asked = QPointer<Pane>(pane)](const QString& error, const QVariantMap& data) {
+            if (!self || !error.isEmpty())
+                return;
+            const QString name = data.value(QStringLiteral("id")).toString();
+            // The file can go while the chooser shows.
+            if (const QString problem = self->m_baseSettings.profileLaunchProblem(name); !problem.isEmpty()) {
+                NotificationCenter::instance().showNotice(asked ? asked.data() : self->m_focused.data(),
+                                                          tr("Could not open the profile"), problem);
+                return;
+            }
+            QDesktopServices::openUrl(QUrl::fromLocalFile(self->m_baseSettings.profilePath(name)));
+        });
+    if (!error.isEmpty())
+        NotificationCenter::instance().showNotice(pane, tr("Could not open a profile"), error);
+    return true;
+}
+
+bool TerminalWindow::chooseProfileToRemove(Pane* pane)
+{
+    const QStringList names = m_baseSettings.profileNames();
+    if (names.isEmpty()) {
+        NotificationCenter::instance().showNotice(
+            pane, tr("No profiles"),
+            tr("%1 holds no profiles. New Profile… makes one.").arg(m_baseSettings.profilesDirectory()));
+        return true;
+    }
+    const QPointer<TerminalWindow> self(this);
+    const QString error = showScriptDialog(
+        QStringLiteral("@profiles"), pane,
+        {{QStringLiteral("kind"), QStringLiteral("select")},
+         {QStringLiteral("title"), tr("Remove profile")},
+         {QStringLiteral("items"), profileItems(names, profile(), false)}},
+        [self, asked = QPointer<Pane>(pane)](const QString& error, const QVariantMap& data) {
+            if (!self || !error.isEmpty())
+                return;
+            Pane* const near = asked ? asked.data() : self->m_focused.data();
+            const QString name = data.value(QStringLiteral("id")).toString();
+            const QString path = self->m_baseSettings.profilePath(name);
+            // The file holds the user's settings: a second question. A link
+            // goes alone, and the file that it names stays.
+            const bool link = QFileInfo(path).isSymLink();
+            const QVariantList items{
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("cancel")}, {QStringLiteral("title"), tr("Cancel")}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("remove")},
+                            {QStringLiteral("title"), tr("Remove profile %1").arg(name)},
+                            {QStringLiteral("detail"), tr("Its windows use the configuration file alone")}}};
+            const QString again = self->showScriptDialog(
+                QStringLiteral("@profiles"), near,
+                {{QStringLiteral("kind"), QStringLiteral("select")},
+                 {QStringLiteral("title"),
+                  link ? tr("Remove the link %1?").arg(path) : tr("Remove %1 and the settings in it?").arg(path)},
+                 {QStringLiteral("items"), items}},
+                [self, name, asked](const QString& error, const QVariantMap& data) {
+                    if (!self || !error.isEmpty() || data.value(QStringLiteral("id")) != QLatin1String("remove"))
+                        return;
+                    Pane* const near = asked ? asked.data() : self->m_focused.data();
+                    if (const QString problem = ProfileFiles::remove(self->m_baseSettings, name); !problem.isEmpty()) {
+                        NotificationCenter::instance().showNotice(near, tr("Could not remove the profile"), problem);
+                        return;
+                    }
+                    // One line for each key that still names the profile, as
+                    // afterglow profile remove writes one for each.
+                    QStringList lines;
+                    for (const QString& key : ProfileFiles::keysNaming(self->m_baseSettings, name))
+                        lines << tr("%1 in %2 still names it.").arg(key, self->m_baseSettings.path());
+                    if (lines.isEmpty())
+                        lines << tr("Its windows use the configuration file alone.");
+                    NotificationCenter::instance().showNotice(near, tr("Profile %1 removed").arg(name),
+                                                              lines.join(QLatin1Char('\n')));
+                });
+            if (!again.isEmpty())
+                NotificationCenter::instance().showNotice(near, tr("Could not remove the profile"), again);
+        });
+    if (!error.isEmpty())
+        NotificationCenter::instance().showNotice(pane, tr("Could not remove a profile"), error);
     return true;
 }
 

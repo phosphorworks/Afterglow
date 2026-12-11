@@ -512,7 +512,8 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
                 Action::OpenConfig,           Action::ReloadConfig,    Action::RenameSession, Action::DetachSession,
                 Action::SwitchSession,        Action::RenameWindow,    Action::ChooseTheme,   Action::ToggleFullscreen,
                 Action::FontBigger,           Action::FontSmaller,     Action::FontReset,     Action::ManagePackages,
-                Action::NewWindowWithProfile, Action::OpenProfileFile, Action::SwitchProfile};
+                Action::NewWindowWithProfile, Action::OpenProfileFile, Action::SwitchProfile, Action::NewProfile,
+                Action::EditProfile,          Action::RemoveProfile};
             if (std::find(windowItems.begin(), windowItems.end(), Action(id)) != windowItems.end())
                 performAction(Action(id));
         }
@@ -4362,16 +4363,19 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
         updateKeyMode();
     // A held chord runs these once: each repeat would open, split, close or
     // move one more (a moved pane finds itself alone in its new tab, and
-    // shows the refusal again), open the configuration or a file picker
-    // again, or turn a
-    // toggle back, or reload and show the problems again. The repeat is
-    // taken all the same: it is no key for the program. Focus, resize,
-    // scroll, font size and the tab and prompt moves repeat.
+    // shows the refusal again), open the configuration, a file picker, a
+    // chooser or a prompt again, or turn a toggle back, or reload and show
+    // the problems again. The repeat is taken all the same: it is no key for
+    // the program. Focus, resize, scroll, font size and the tab and prompt
+    // moves repeat.
     static constexpr std::array onceWhileHeld{Action::NewTab,
                                               Action::NewWindow,
                                               Action::NewWindowWithProfile,
                                               Action::OpenProfileFile,
                                               Action::SwitchProfile,
+                                              Action::NewProfile,
+                                              Action::EditProfile,
+                                              Action::RemoveProfile,
                                               Action::SplitRight,
                                               Action::SplitDown,
                                               Action::SplitLeft,
@@ -4961,6 +4965,12 @@ bool TerminalWindow::performAction(Action action)
         return m_focused && chooseProfileForNewWindow(m_focused);
     case Action::SwitchProfile:
         return m_focused && chooseProfile(m_focused);
+    case Action::NewProfile:
+        return m_focused && askNewProfile(m_focused);
+    case Action::EditProfile:
+        return m_focused && chooseProfileToEdit(m_focused);
+    case Action::RemoveProfile:
+        return m_focused && chooseProfileToRemove(m_focused);
     case Action::UrlsOpen:
     case Action::UrlsCopy:
         // The overview and a script's key mode keep the keys that the labels need.
@@ -5850,14 +5860,16 @@ void TerminalWindow::openContextMenu(const QPointF& pos, const LinkHover& link)
                               action(Action::DetachSession, "view-restore"),
                               action(Action::SwitchSession, "view-list-tree")});
     }
-    items << menuSubmenu(QStringLiteral("Window"), "window-new",
-                         {action(Action::NewWindow, "window-new"), action(Action::NewWindowWithProfile, "window-new"),
-                          action(Action::SwitchProfile, "user-identity"), action(Action::RenameWindow, "document-edit"),
-                          // The quick terminal has no full screen of its own.
-                          action(Action::ToggleFullscreen, "view-fullscreen", !m_quick), separator,
-                          action(Action::FontBigger, "zoom-in"), action(Action::FontSmaller, "zoom-out"),
-                          action(Action::FontReset, "zoom-original"), separator,
-                          action(Action::CloseWindow, "window-close")})
+    items << menuSubmenu(
+        QStringLiteral("Window"), "window-new",
+        {action(Action::NewWindow, "window-new"), action(Action::NewWindowWithProfile, "window-new"),
+         action(Action::SwitchProfile, "user-identity"), action(Action::NewProfile, "list-add-user"),
+         action(Action::EditProfile, "document-open"), action(Action::RemoveProfile, "list-remove-user"),
+         action(Action::RenameWindow, "document-edit"),
+         // The quick terminal has no full screen of its own.
+         action(Action::ToggleFullscreen, "view-fullscreen", !m_quick), separator,
+         action(Action::FontBigger, "zoom-in"), action(Action::FontSmaller, "zoom-out"),
+         action(Action::FontReset, "zoom-original"), separator, action(Action::CloseWindow, "window-close")})
           << menuSubmenu(QStringLiteral("Notify"), "preferences-desktop-notification-bell",
                          {action(Action::NotifyOnFinish, "preferences-desktop-notification-bell", pane),
                           action(Action::MonitorActivity, "preferences-desktop-notification", pane),

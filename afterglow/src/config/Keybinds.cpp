@@ -165,6 +165,10 @@ const ActionInfo Actions[] = {
     {Action::OpenProfileFile, "open_profile", "Open Profile File", ThisComputer, {}},
     // It reads the profiles beside the config file.
     {Action::SwitchProfile, "switch_profile", "Switch Profile…", ThisComputer, {}},
+    // These make, open and remove the profile files beside the config file.
+    {Action::NewProfile, "new_profile", "New Profile…", ThisComputer, {}},
+    {Action::EditProfile, "edit_profile", "Edit Profile…", ThisComputer, {}},
+    {Action::RemoveProfile, "remove_profile", "Remove Profile…", ThisComputer, {}},
     // It writes Colors.theme to the config file.
     {Action::ChooseTheme, "choose_theme", "Choose Theme…", ThisComputer, {}},
     // It writes Scripts.packages to the config file.

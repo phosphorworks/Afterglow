@@ -25503,12 +25503,14 @@ TEST_F(NativeWindow, ThePaneMenuGroupsItsItemsIntoSubmenus)
         if (titleOf(item) == QLatin1String("Window"))
             for (const QVariant& entry : item.toMap().value(QStringLiteral("items")).toList())
                 windowTitles << titleOf(entry);
-    EXPECT_EQ(windowTitles,
-              (QStringList{QStringLiteral("New Window"), QStringLiteral("New Window with Profile…"),
-                           QStringLiteral("Switch Profile…"), QStringLiteral("Change Window Title…"),
-                           QStringLiteral("Toggle Fullscreen"), QStringLiteral("-"),
-                           QStringLiteral("Increase Font Size"), QStringLiteral("Decrease Font Size"),
-                           QStringLiteral("Reset Font Size"), QStringLiteral("-"), QStringLiteral("Close Window")}));
+    EXPECT_EQ(
+        windowTitles,
+        (QStringList{QStringLiteral("New Window"), QStringLiteral("New Window with Profile…"),
+                     QStringLiteral("Switch Profile…"), QStringLiteral("New Profile…"), QStringLiteral("Edit Profile…"),
+                     QStringLiteral("Remove Profile…"), QStringLiteral("Change Window Title…"),
+                     QStringLiteral("Toggle Fullscreen"), QStringLiteral("-"), QStringLiteral("Increase Font Size"),
+                     QStringLiteral("Decrease Font Size"), QStringLiteral("Reset Font Size"), QStringLiteral("-"),
+                     QStringLiteral("Close Window")}));
     // Zoom Pane is a check item of the tab.
     ASSERT_FALSE(zoom.isEmpty());
     EXPECT_TRUE(zoom.value(QStringLiteral("enabled")).toBool());
@@ -26804,6 +26806,292 @@ TEST_F(NativeWindow, ProfileSwitchProfileChangesTheWindowAtOnce)
     EXPECT_EQ(shown->settings().terminal.defaultForeground, (AfterglowVt::Rgb{0xa0, 0xb0, 0xc0}));
     EXPECT_EQ(changes.size(), 3);
     EXPECT_EQ(changes.last(), (std::pair<quint32, QString>{shown->id(), QString()}));
+}
+
+// New Profile… asks for a name, makes the profile as a copy of the
+// profile of the window, or empty for a window without one, switches the
+// window to it and opens its file. A name that is taken or not valid makes
+// nothing. The palette and the Window submenu of the context menu run it.
+TEST_F(NativeWindow, ProfileNewProfileMakesSwitchesToAndOpensTheProfile)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    RegisteredNotificationServer notices;
+    ASSERT_TRUE(notices.registered);
+    QList<QUrl> opened;
+    const UrlCollector collector(QStringLiteral("file"), &opened);
+    QPointer<TerminalWindow> work = openWith(QStringLiteral("work"));
+    ASSERT_TRUE(work);
+    auto* chrome = work->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    const auto dialogOpen = [](ChromeController* c) {
+        return waitFor([c] {
+            return c->scriptDialog().value(QStringLiteral("open")).toBool();
+        });
+    };
+    // From the palette.
+    int paletteId = -1;
+    for (const QVariant& entry : chrome->actions())
+        if (entry.toMap().value(QStringLiteral("title")).toString() == Keybinds::title(Action::NewProfile))
+            paletteId = entry.toMap().value(QStringLiteral("id")).toInt();
+    ASSERT_EQ(paletteId, int(Action::NewProfile));
+    chrome->runAction(paletteId);
+    ASSERT_TRUE(dialogOpen(chrome));
+    EXPECT_EQ(chrome->scriptDialog().value(QStringLiteral("kind")).toString(), QStringLiteral("prompt"));
+    EXPECT_EQ(chrome->scriptDialog().value(QStringLiteral("title")).toString(),
+              QStringLiteral("New profile, a copy of work (1 to 64 letters, digits, underscores or hyphens)"));
+    chrome->answerScriptDialog(true, QStringLiteral("work2"));
+    const QString copy = directory.filePath(QStringLiteral("profiles/work2.json"));
+    ASSERT_TRUE(QFileInfo(copy).isFile());
+    QFile original(directory.filePath(QStringLiteral("profiles/work.json")));
+    QFile made(copy);
+    ASSERT_TRUE(original.open(QIODevice::ReadOnly) && made.open(QIODevice::ReadOnly));
+    EXPECT_EQ(made.readAll(), original.readAll());
+    EXPECT_EQ(work->profile(), QStringLiteral("work2"));
+    EXPECT_EQ(work->settings().window.padding, 20);
+    EXPECT_EQ(opened, QList<QUrl>{QUrl::fromLocalFile(copy)});
+    // The window follows the edits of the new file.
+    ASSERT_TRUE(writeWhole(copy, R"({"Window": {"padding": 31}})"));
+    EXPECT_TRUE(waitFor([&] {
+        return work->settings().window.padding == 31;
+    }));
+
+    // From the Window submenu of the context menu, in a window without a profile.
+    QPointer<TerminalWindow> plain = openWith(QString());
+    ASSERT_TRUE(plain);
+    auto* plainChrome = plain->findChild<ChromeController*>();
+    ASSERT_NE(plainChrome, nullptr);
+    plain->openPaneMenu(plain->focusedPane());
+    QStringList windowTitles;
+    int menuId = -1;
+    for (const QVariant& item : plainChrome->contextMenu().value(QStringLiteral("items")).toList()) {
+        if (item.toMap().value(QStringLiteral("title")).toString() != QLatin1String("Window"))
+            continue;
+        for (const QVariant& entry : item.toMap().value(QStringLiteral("items")).toList()) {
+            windowTitles << entry.toMap().value(QStringLiteral("title")).toString();
+            if (windowTitles.last() == Keybinds::title(Action::NewProfile))
+                menuId = entry.toMap().value(QStringLiteral("id")).toInt();
+        }
+    }
+    for (const char* title :
+         {"New Window with Profile…", "Switch Profile…", "New Profile…", "Edit Profile…", "Remove Profile…"})
+        EXPECT_TRUE(windowTitles.contains(QString::fromUtf8(title))) << title;
+    ASSERT_NE(menuId, -1);
+    plainChrome->activateMenuItem(menuId);
+    ASSERT_TRUE(dialogOpen(plainChrome));
+    EXPECT_EQ(plainChrome->scriptDialog().value(QStringLiteral("title")).toString(),
+              QStringLiteral("New profile (1 to 64 letters, digits, underscores or hyphens)"));
+    // The name loses the spaces around it.
+    plainChrome->answerScriptDialog(true, QStringLiteral(" fresh "));
+    const QString fresh = directory.filePath(QStringLiteral("profiles/fresh.json"));
+    QFile freshFile(fresh);
+    ASSERT_TRUE(freshFile.open(QIODevice::ReadOnly));
+    EXPECT_EQ(freshFile.readAll(), QByteArray("{}\n"));
+    EXPECT_EQ(plain->profile(), QStringLiteral("fresh"));
+    EXPECT_EQ(plain->settings().terminal.defaultForeground, (AfterglowVt::Rgb{0xa0, 0xb0, 0xc0}));
+    EXPECT_TRUE(plain->settingsStore().problems().isEmpty())
+        << plain->settingsStore().problems().join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(opened.size(), 2);
+    EXPECT_EQ(opened.value(1), QUrl::fromLocalFile(fresh));
+
+    // A taken name and a name that is not valid: no file, no switch, a notice.
+    for (const QString& name : {QStringLiteral("play"), QStringLiteral("a b")}) {
+        ASSERT_TRUE(plain->runAction(plain->focusedPane(), Action::NewProfile));
+        ASSERT_TRUE(dialogOpen(plainChrome));
+        plainChrome->answerScriptDialog(true, name);
+        EXPECT_EQ(plain->profile(), QStringLiteral("fresh"));
+    }
+    EXPECT_EQ(opened.size(), 2);
+    EXPECT_FALSE(QFileInfo::exists(directory.filePath(QStringLiteral("profiles/a b.json"))));
+    QFile play(directory.filePath(QStringLiteral("profiles/play.json")));
+    ASSERT_TRUE(play.open(QIODevice::ReadOnly));
+    EXPECT_TRUE(play.readAll().contains("#405060"));
+    EXPECT_TRUE(waitFor([&] {
+        return notices.server.titles.count(QStringLiteral("Could not make the profile")) == 2;
+    })) << notices.server.titles.join(QLatin1Char(',')).toStdString();
+    EXPECT_TRUE(notices.server.bodies.contains(
+        QStringLiteral("profile play exists: %1").arg(directory.filePath(QStringLiteral("profiles/play.json")))))
+        << notices.server.bodies.join(QLatin1Char('\n')).toStdString();
+    // A canceled prompt makes nothing, also with a valid name in it.
+    ASSERT_TRUE(plain->runAction(plain->focusedPane(), Action::NewProfile));
+    ASSERT_TRUE(dialogOpen(plainChrome));
+    plainChrome->answerScriptDialog(false, QStringLiteral("canceled"));
+    EXPECT_FALSE(QFileInfo::exists(directory.filePath(QStringLiteral("profiles/canceled.json"))));
+    EXPECT_EQ(plain->profile(), QStringLiteral("fresh"));
+    EXPECT_EQ(opened.size(), 2);
+}
+
+// New Profile… in a window whose profile has no file makes an empty profile,
+// also when the file goes while the prompt shows.
+TEST_F(NativeWindow, ProfileNewProfileWithoutAProfileFileIsEmpty)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    QList<QUrl> opened;
+    const UrlCollector collector(QStringLiteral("file"), &opened);
+    QPointer<TerminalWindow> ghost = openWith(QStringLiteral("ghost"));
+    ASSERT_TRUE(ghost);
+    auto* chrome = ghost->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    const auto ask = [&](const QString& title, const QString& name) {
+        ASSERT_TRUE(ghost->runAction(ghost->focusedPane(), Action::NewProfile));
+        ASSERT_TRUE(waitFor([chrome] {
+            return chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+        }));
+        EXPECT_EQ(chrome->scriptDialog().value(QStringLiteral("title")).toString(), title);
+        // The file of the window's profile goes while the prompt shows.
+        if (name == QLatin1String("late")) {
+            ASSERT_TRUE(QFile::remove(directory.filePath(QStringLiteral("profiles/first.json"))));
+        }
+        chrome->answerScriptDialog(true, name);
+        const QString made = directory.filePath(QStringLiteral("profiles/%1.json").arg(name));
+        QFile file(made);
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << made.toStdString();
+        EXPECT_EQ(file.readAll(), QByteArray("{}\n"));
+        EXPECT_EQ(ghost->profile(), name);
+        EXPECT_EQ(opened.value(opened.size() - 1), QUrl::fromLocalFile(made));
+    };
+    ask(QStringLiteral("New profile (1 to 64 letters, digits, underscores or hyphens)"), QStringLiteral("first"));
+    if (HasFatalFailure())
+        return;
+    ask(QStringLiteral("New profile, a copy of first (1 to 64 letters, digits, underscores or hyphens)"),
+        QStringLiteral("late"));
+}
+
+// Edit Profile… lists the profiles, marks the profile of the window, and
+// opens the file of the chosen one. With no profiles, it shows a notice.
+TEST_F(NativeWindow, ProfileEditProfileOpensTheChosenFile)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    RegisteredNotificationServer notices;
+    ASSERT_TRUE(notices.registered);
+    QList<QUrl> opened;
+    const UrlCollector collector(QStringLiteral("file"), &opened);
+    QPointer<TerminalWindow> work = openWith(QStringLiteral("work"));
+    ASSERT_TRUE(work);
+    auto* chrome = work->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    ASSERT_TRUE(work->runAction(work->focusedPane(), Action::EditProfile));
+    ASSERT_TRUE(waitFor([chrome] {
+        return chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+    }));
+    EXPECT_EQ(chrome->scriptDialog().value(QStringLiteral("title")).toString(), QStringLiteral("Edit profile"));
+    QStringList ids, titles;
+    for (const QVariant& item : chrome->scriptDialog().value(QStringLiteral("items")).toList()) {
+        ids << item.toMap().value(QStringLiteral("id")).toString();
+        titles << item.toMap().value(QStringLiteral("title")).toString();
+    }
+    EXPECT_EQ(ids, (QStringList{QStringLiteral("play"), QStringLiteral("work")}));
+    EXPECT_EQ(titles, (QStringList{QStringLiteral("play"), QStringLiteral("work (current)")}));
+    chrome->answerScriptDialog(true, QStringLiteral("play"));
+    EXPECT_EQ(opened, QList<QUrl>{QUrl::fromLocalFile(directory.filePath(QStringLiteral("profiles/play.json")))});
+    // The window keeps its profile.
+    EXPECT_EQ(work->profile(), QStringLiteral("work"));
+    // A file that went while the chooser showed opens nothing.
+    ASSERT_TRUE(work->runAction(work->focusedPane(), Action::EditProfile));
+    ASSERT_TRUE(waitFor([chrome] {
+        return chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+    }));
+    ASSERT_TRUE(QFile::remove(directory.filePath(QStringLiteral("profiles/play.json"))));
+    chrome->answerScriptDialog(true, QStringLiteral("play"));
+    EXPECT_TRUE(waitFor([&] {
+        return notices.server.titles.contains(QStringLiteral("Could not open the profile"));
+    })) << notices.server.titles.join(QLatin1Char(',')).toStdString();
+    EXPECT_EQ(opened.size(), 1);
+    // No profiles: no chooser, a notice.
+    ASSERT_TRUE(QFile::remove(directory.filePath(QStringLiteral("profiles/work.json"))));
+    ASSERT_TRUE(work->runAction(work->focusedPane(), Action::EditProfile));
+    EXPECT_TRUE(waitFor([&] {
+        return notices.server.titles.contains(QStringLiteral("No profiles"));
+    })) << notices.server.titles.join(QLatin1Char(',')).toStdString();
+    EXPECT_FALSE(chrome->scriptDialog().value(QStringLiteral("open")).toBool());
+}
+
+// Remove Profile… lists the profiles, asks again, and removes the file of
+// the chosen one. Its windows then use the config file alone.
+TEST_F(NativeWindow, ProfileRemoveProfileAsksAndRemovesTheFile)
+{
+    startWithProfiles(R"({"Colors": {"foreground": "#a0b0c0"}, "QuickTerminal": {"profile": "play"}})");
+    if (HasFatalFailure())
+        return;
+    RegisteredNotificationServer notices;
+    ASSERT_TRUE(notices.registered);
+    QPointer<TerminalWindow> play = openWith(QStringLiteral("play"));
+    ASSERT_TRUE(play);
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    const QString file = directory.filePath(QStringLiteral("profiles/play.json"));
+    const auto choose = [&](const QString& answer, const QString& name = QStringLiteral("play")) {
+        ASSERT_TRUE(window->runAction(window->focusedPane(), Action::RemoveProfile));
+        ASSERT_TRUE(waitFor([chrome] {
+            return chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+        }));
+        EXPECT_EQ(chrome->scriptDialog().value(QStringLiteral("title")).toString(), QStringLiteral("Remove profile"));
+        chrome->answerScriptDialog(true, name);
+        ASSERT_TRUE(waitFor([chrome] {
+            return chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+        }));
+        EXPECT_EQ(chrome->scriptDialog().value(QStringLiteral("title")).toString(),
+                  QStringLiteral("Remove %1 and the settings in it?")
+                      .arg(directory.filePath(QStringLiteral("profiles/%1.json").arg(name))));
+        QStringList ids;
+        for (const QVariant& item : chrome->scriptDialog().value(QStringLiteral("items")).toList())
+            ids << item.toMap().value(QStringLiteral("id")).toString();
+        EXPECT_EQ(ids, (QStringList{QStringLiteral("cancel"), QStringLiteral("remove")}));
+        chrome->answerScriptDialog(true, answer);
+    };
+    choose(QStringLiteral("cancel"));
+    if (HasFatalFailure())
+        return;
+    EXPECT_TRUE(QFileInfo(file).isFile());
+    choose(QStringLiteral("remove"));
+    if (HasFatalFailure())
+        return;
+    EXPECT_FALSE(QFileInfo::exists(file));
+    EXPECT_EQ(window->settingsStore().profileNames(), QStringList{QStringLiteral("work")});
+    // The window of the profile keeps its name and takes the config file.
+    EXPECT_TRUE(waitFor([&] {
+        return play->settings().terminal.defaultForeground == AfterglowVt::Rgb{0xa0, 0xb0, 0xc0};
+    }));
+    EXPECT_EQ(play->profile(), QStringLiteral("play"));
+    // As afterglow profile remove, a note names each key that still names it.
+    EXPECT_TRUE(waitFor([&] {
+        return notices.server.titles.contains(QStringLiteral("Profile play removed"));
+    })) << notices.server.titles.join(QLatin1Char(',')).toStdString();
+    EXPECT_TRUE(notices.server.bodies.contains(
+        QStringLiteral("QuickTerminal.profile in %1 still names it.").arg(window->settingsStore().path())))
+        << notices.server.bodies.join(QLatin1Char('\n')).toStdString();
+    // A profile that no key names: the note says what its windows use.
+    choose(QStringLiteral("remove"), QStringLiteral("work"));
+    if (HasFatalFailure())
+        return;
+    EXPECT_TRUE(waitFor([&] {
+        return notices.server.titles.contains(QStringLiteral("Profile work removed"));
+    }));
+    EXPECT_TRUE(notices.server.bodies.contains(QStringLiteral("Its windows use the configuration file alone.")))
+        << notices.server.bodies.join(QLatin1Char('\n')).toStdString();
+    // A link: the question names it, and the file that it names stays.
+    const QString target = directory.filePath(QStringLiteral("profiles/target.json"));
+    const QString link = directory.filePath(QStringLiteral("profiles/alias.json"));
+    ASSERT_TRUE(writeWhole(target, "{}"));
+    ASSERT_TRUE(QFile::link(target, link));
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::RemoveProfile));
+    ASSERT_TRUE(waitFor([chrome] {
+        return chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+    }));
+    chrome->answerScriptDialog(true, QStringLiteral("alias"));
+    ASSERT_TRUE(waitFor([chrome] {
+        return chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+    }));
+    EXPECT_EQ(chrome->scriptDialog().value(QStringLiteral("title")).toString(),
+              QStringLiteral("Remove the link %1?").arg(link));
+    chrome->answerScriptDialog(true, QStringLiteral("remove"));
+    EXPECT_FALSE(QFileInfo(link).isSymLink());
+    EXPECT_TRUE(QFileInfo(target).isFile());
 }
 
 // The window of a mux session takes the session's profile, and a switch

@@ -348,6 +348,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `copy_mode` | `"Ctrl+Shift+Space"` |
 | `detach_session` | `[]` |
 | `detach_tab` | `[]` |
+| `edit_profile` | `[]` |
 | `end_script_key_mode` | `"Ctrl+Shift+Escape"` |
 | `equalize_splits` | `"Ctrl+Shift+Alt+="` |
 | `focus_down` | `"Ctrl+Shift+Down"` |
@@ -379,6 +380,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `move_pane_to_window` | `[]` |
 | `move_tab_left` | `"Ctrl+Shift+Alt+PgUp"` |
 | `move_tab_right` | `"Ctrl+Shift+Alt+PgDown"` |
+| `new_profile` | `[]` |
 | `new_tab` | `"Ctrl+Shift+T"` |
 | `new_window` | `"Ctrl+Shift+N"` |
 | `new_window_with_profile` | `[]` |
@@ -390,6 +392,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `paste` | `"Ctrl+Shift+V"` |
 | `previous_tab` | `["Ctrl+Shift+Tab", "Ctrl+PgUp"]` |
 | `reload_config` | `"Ctrl+Shift+R"` |
+| `remove_profile` | `[]` |
 | `rename_pane` | `[]` |
 | `rename_session` | `[]` |
 | `rename_tab` | `[]` |
