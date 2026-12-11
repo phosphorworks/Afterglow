@@ -3,7 +3,7 @@
 
 # Profiles
 
-This page tells users how a profile gives one window settings of its own, and which settings it can change.
+This page tells users how a profile gives one window settings of its own, and which settings it can change. It also tells how to make, edit and remove a profile.
 
 ## Profile files
 
@@ -23,7 +23,7 @@ The file has the same form as the [configuration file](APPEARANCE.md#configurati
 
 The name has 1 to 64 letters, digits, underscores or hyphens, as the name of a project has.
 A symbolic link to a file is a profile too.
-`afterglow ctl profiles` lists the names.
+`afterglow profile list` and `afterglow ctl profiles` list the names, one on each line.
 
 A window with a profile reads its settings in this order. Each one replaces the one before it.
 
@@ -40,6 +40,53 @@ A profile that sets `Terminal.env`, `Shaders.params` or `Keybinds.bindings` must
 
 All windows with the same profile share one set of settings.
 A window without a profile uses the configuration file alone.
+
+## Make a profile
+
+| Where | How |
+| --- | --- |
+| Command line | `afterglow profile new NAME` makes a profile with an empty JSON object. `--copy FROM` makes a copy of profile FROM. The command prints the path of the file. `afterglow profile list` lists the names, one on each line. |
+| Command palette and the Window submenu of the context menu | New Profile… (`new_profile`) asks for the name. |
+
+New Profile… makes the new profile as a copy of the profile of the window.
+For a window with no profile, or with a profile that has no file, the new profile holds an empty JSON object.
+The same is true when the file goes while the prompt shows.
+Then the window switches to the new profile.
+The file opens in the editor of the desktop, as Open Config File opens the configuration file.
+The new profile holds what the file of the old one holds, so the window keeps its look after the switch.
+Each change that you save in the file shows in the window at once.
+
+`afterglow profile new` and New Profile… refuse a name that is not valid, and a name that a profile already has.
+They never replace a file.
+Only your user can read the new file.
+`afterglow profile` works with no running Afterglow.
+A running Afterglow lists the new profile at once in its choosers and in `afterglow ctl profiles`.
+The shell completions of `afterglow` offer the profile names too.
+
+To make a profile beside another configuration file, give `--config FILE` to `afterglow profile`.
+
+## Edit or remove a profile
+
+| Where | Edit | Remove |
+| --- | --- | --- |
+| Command line | `afterglow profile edit NAME` | `afterglow profile remove NAME` |
+| Command palette and the Window submenu of the context menu | Edit Profile… (`edit_profile`) lists the profiles. | Remove Profile… (`remove_profile`) lists the profiles, then asks again. |
+
+`afterglow profile edit` opens the file in `$VISUAL`, else in `$EDITOR`, and waits until the editor exits.
+Without either variable, it opens the file with `xdg-open`.
+Edit Profile… opens the file in the editor of the desktop.
+
+`afterglow profile remove` asks before it removes the file. `--yes` does not ask.
+The answer `y` or `yes`, in uppercase or lowercase letters, with or without spaces, removes the file.
+Any other answer removes nothing.
+Without a terminal to ask on, the command fails unless it has `--yes`.
+For a symbolic link, the link goes, not the file that it names.
+Remove Profile… lists only the profiles that have a file.
+To remove a link whose target is gone, use `afterglow profile remove NAME`.
+The windows with the profile keep its name, use the configuration file alone, and show the notice `Profile NAME has no file`.
+`afterglow profile remove` writes a note on standard error when `Window.profile` or `QuickTerminal.profile` still names the profile.
+Remove Profile… shows the same note in a notice.
+When no key names the profile, the notice says that its windows use the configuration file alone.
 
 ## Settings that a profile can set
 
@@ -141,8 +188,9 @@ A session of another host keeps the name of its profile in the daemon there. The
 ## Change a profile
 
 Open Profile File (`open_profile`) in the Config submenu of the context menu opens the profile file of the window.
-When the file does not exist, Afterglow makes a file with an empty JSON object.
+When the file does not exist, Open Profile File makes a file with an empty JSON object.
 Only your user can read the file that Afterglow makes.
+Edit Profile… opens the file of any profile that has a file (see [edit or remove a profile](#edit-or-remove-a-profile)).
 
 Afterglow reloads a profile file when it changes, as it does for the configuration file.
 Reload Config (`reload_config`) reads the profile files too.
@@ -226,7 +274,9 @@ It writes `enabled` to the file that gives `Scripts.packages` for the window, an
 
 | Problem | Cause and fix |
 | --- | --- |
-| A notice says `Profile NAME has no file` | A project, a mux session, `Window.profile` or `QuickTerminal.profile` names a profile that has no file. The window uses the configuration file. Make the file. The window takes the profile when the file is there. |
+| A notice says `Profile NAME has no file` | A project, a mux session, `Window.profile` or `QuickTerminal.profile` names a profile that has no file, or someone removed the file. The window uses the configuration file. Make the file with `afterglow profile new NAME`, or switch the window to another profile. The window takes the profile when the file is there. |
+| `afterglow profile new` or New Profile… says `profile NAME exists` | A file, a link or a directory has the path of the profile. Choose another name, or edit the profile that is there. A link whose target is gone also blocks the name. Open Profile File in a window of the profile makes the target. `afterglow profile remove NAME` removes the link. |
+| `afterglow profile new --copy` or New Profile… says `... does not hold a JSON object` | The file of the profile to copy does not parse, or holds no JSON object. Correct the JSON first. |
 | A notice says `Keeping the last settings of profile NAME` | The profile file does not parse. Correct the JSON. The windows keep the last values that parsed. |
 | A notice says that the profile sets a key `which has one value for all windows` | Move the key to the configuration file. |
 | A notice says `Profile NAME sets Scripts.packages.ID.permissions` | Only the configuration file approves permissions. Remove the field from the profile file, and approve the permissions with `afterglow pkg enable ID --profile NAME`. |

@@ -99,6 +99,9 @@ A held key also runs these actions once:
 - `open_config`
 - `open_profile`
 - `switch_profile`
+- `new_profile`
+- `edit_profile`
+- `remove_profile`
 - `choose_theme`
 - `manage_packages`
 - `reload_config`
@@ -581,10 +584,10 @@ The menu has these groups, from the top:
 | Pane submenu | Change Pane Title…, Open File Manager Here, Zoom Pane, Read-Only, the four splits, Equalize Splits, Move Pane to New Tab, Move Pane to New Window, Close Pane, Close Other Panes |
 | Tab submenu | The items of the menu of the current tab |
 | Session submenu, in the window of a mux session | Rename Session…, Detach Session, Switch Session… |
-| Window submenu | New Window, Change Window Title…, Toggle Fullscreen, Increase Font Size, Decrease Font Size, Reset Font Size, Close Window |
+| Window submenu | New Window, New Window with Profile…, Switch Profile…, New Profile…, Edit Profile…, Remove Profile…, Change Window Title…, Toggle Fullscreen, Increase Font Size, Decrease Font Size, Reset Font Size, Close Window |
 | Notify submenu | Notify When the Next Command Finishes, Monitor for Activity, Monitor for Silence |
 | Scripts submenu, when a script command has a palette title | The script commands |
-| Bottom | Command Palette…, and the Config submenu: Open Config File, Reload Config, Choose Theme…, Packages… |
+| Bottom | Command Palette…, and the Config submenu: Open Config File, Open Profile File in a window with a profile, Reload Config, Choose Theme…, Packages… |
 
 Shift and a right click also open the menu when the program in the pane reports the mouse, as in Ghostty.
 `show_menu` has no default key, so the Menu key and Shift+F10 go to the program.
