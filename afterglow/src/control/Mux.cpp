@@ -3,6 +3,7 @@
 
 #include "control/Mux.h"
 
+#include "CommandText.h"
 #include "PaneLaunch.h"
 #include "config/Settings.h"
 #include "mux/MuxRoute.h"
@@ -28,7 +29,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <iostream>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -809,9 +809,9 @@ int killSession(int argc, char** argv)
                 : "session '" + printable(*taken) + "'";
             if (!::isatty(STDIN_FILENO))
                 return fail("kill", what + (all ? " run " : " runs ") + jobs + ": give --force to end it");
-            std::fprintf(stderr, "End %s, which %s %s? [y/N] ", what.c_str(), all ? "run" : "runs", jobs.c_str());
-            std::string answer;
-            if (!std::getline(std::cin, answer) || (answer != "y" && answer != "Y" && answer != "yes"))
+            // The answer rule of afterglow pkg and afterglow profile.
+            if (!CommandText::ask(
+                    QString::fromStdString("End " + what + ", which " + (all ? "run " : "runs ") + jobs + "?")))
                 return 1;
         }
     }
