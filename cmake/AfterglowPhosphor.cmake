@@ -11,6 +11,9 @@ if(AFTERGLOW_AGLOW_ONLY)
     set(PHOSPHOR_LIBS_QT OFF)
 endif()
 afterglow_add_phosphor_libs()
+if(NOT AFTERGLOW_AGLOW_ONLY)
+    afterglow_add_phosphor_components()
+endif()
 # The suite folder name and the install functions, in Afterglow's own scope:
 # the tree includes the module only in its own.
 include("${AFTERGLOW_PHOSPHOR_SUITE_MODULE}")

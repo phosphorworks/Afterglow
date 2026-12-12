@@ -54,15 +54,24 @@ if(NOT PHOSPHOR_FORGE)
 endif()
 
 # ─── Pins ────────────────────────────────────────────────────────────────────
-set(AFTERGLOW_DEPS phosphor-libs zlib-ng xxhash libpng libjpeg-turbo libwebp lcms2 branding)
+set(AFTERGLOW_DEPS phosphor-libs phosphor-components zlib-ng xxhash libpng libjpeg-turbo libwebp lcms2 branding)
 
 # The phosphor-libs commit (LGPL-2.1-or-later, phosphorworks/phosphor-libs)
 # that the Phosphor libraries are built from (cmake/AfterglowPhosphor.cmake).
 # A commit, not a release, so VERSION is the commit hash.
-set(AFTERGLOW_DEP_phosphor-libs_VERSION "1f66547efb621e943fddfb7afadb5a775ac939ee")
-set(AFTERGLOW_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/1f66547efb621e943fddfb7afadb5a775ac939ee.tar.gz")
-set(AFTERGLOW_DEP_phosphor-libs_FILE "phosphor-libs-1f66547efb621e943fddfb7afadb5a775ac939ee.tar.gz")
-set(AFTERGLOW_DEP_phosphor-libs_SHA256 "e29e662b6e70239314515d5b45964d9dcc21f552e2ee3d693d9e5cfac420c86b")
+set(AFTERGLOW_DEP_phosphor-libs_VERSION "6923a2bbeebe2e4e42a20214d7df64cc7e2bb96c")
+set(AFTERGLOW_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/6923a2bbeebe2e4e42a20214d7df64cc7e2bb96c.tar.gz")
+set(AFTERGLOW_DEP_phosphor-libs_FILE "phosphor-libs-6923a2bbeebe2e4e42a20214d7df64cc7e2bb96c.tar.gz")
+set(AFTERGLOW_DEP_phosphor-libs_SHA256 "5abc108892d0c2b958f17cecfe00e58ce4e24a1107c0ee91b7e8f77ae1656808")
+
+# The phosphor-components commit (LGPL-2.1-or-later,
+# phosphorworks/phosphor-components): Phosphor.Design and Phosphor.Style, the
+# tokens, components and Qt Quick Controls style of the suite. Afterglow adds
+# only those two Qt-only libraries and not Phosphor.Components (Kirigami).
+set(AFTERGLOW_DEP_phosphor-components_VERSION "ba12eece32862860c048dce89c6e29a9496cc169")
+set(AFTERGLOW_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/ba12eece32862860c048dce89c6e29a9496cc169.tar.gz")
+set(AFTERGLOW_DEP_phosphor-components_FILE "phosphor-components-ba12eece32862860c048dce89c6e29a9496cc169.tar.gz")
+set(AFTERGLOW_DEP_phosphor-components_SHA256 "3566f103c81d36d36b84f6564a463bcc122e983532e7a37896b8c2061b7fbf54")
 
 # zlib-ng (Zlib license), in its zlib-compatible build: o=z images, file
 # transfer compression, and the inflate of the bundled libpng. The hash
@@ -396,6 +405,29 @@ macro(afterglow_add_phosphor_libs)
     if(NOT AFTERGLOW_PHOSPHOR_SUITE_MODULE)
         set(AFTERGLOW_PHOSPHOR_SUITE_MODULE "${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorSuite.cmake")
         get_filename_component(AFTERGLOW_PHOSPHOR_LIBS_SOURCE_DIR "${PHOSPHOR_LIBS_CMAKE_DIR}" DIRECTORY)
+    endif()
+endmacro()
+
+# afterglow_add_phosphor_components()
+#
+# Adds Phosphor.Design and Phosphor.Style from the pinned phosphor-components
+# tree as static QML modules. A build that holds those targets already (the
+# workspace superbuild) keeps the ones it has. libs/phosphor-components
+# (Kirigami) is not added, so Afterglow takes no Kirigami dependency.
+macro(afterglow_add_phosphor_components)
+    if(TARGET PhosphorDesignQml AND TARGET PhosphorStyleQml)
+        message(STATUS "Afterglow: phosphor-components (Design, Style) is already in this build")
+    else()
+        afterglow_fetch_dependency(phosphor-components)
+        set(PHOSPHOR_COMPONENTS_QML_INSTALL OFF)
+        add_subdirectory("${phosphor-components_SOURCE_DIR}/libs/phosphor-design"
+                         "${CMAKE_BINARY_DIR}/_deps/phosphor-design-build" EXCLUDE_FROM_ALL)
+        add_subdirectory("${phosphor-components_SOURCE_DIR}/libs/phosphor-style"
+                         "${CMAKE_BINARY_DIR}/_deps/phosphor-style-build" EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET PhosphorDesign::PhosphorDesignQml OR NOT TARGET PhosphorStyle::PhosphorStyleQml)
+        message(FATAL_ERROR
+            "phosphor-components defines no PhosphorDesign::PhosphorDesignQml or PhosphorStyle::PhosphorStyleQml")
     endif()
 endmacro()
 

@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Controls as QQC
+import Phosphor.Design
 
 // The window chrome, drawn over the terminal into a texture on afterglow's
 // GPU device. Transparent everywhere except the tab bar and open overlays.
@@ -15,6 +16,19 @@ Item {
 
     SystemPalette {
         id: systemPalette
+    }
+
+    // Surfaces drawn inside the terminal window have no compositor blur behind
+    // them, so they stay solid. The scheme follows the desktop color scheme.
+    Binding {
+        target: Theme
+        property: "material"
+        value: "solid"
+    }
+    Binding {
+        target: Theme
+        property: "scheme"
+        value: Qt.styleHints.colorScheme === Qt.ColorScheme.Light ? "light" : "dark"
     }
 
     // How long the history scrollbar takes to fade in or out.
