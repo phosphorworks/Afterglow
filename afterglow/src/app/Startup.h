@@ -5,6 +5,7 @@
 
 #include "config/AppPaths.h"
 
+#include <PhosphorPaths/QmlRuntime.h>
 #include <PhosphorWayland/LayerShellPluginLoader.h>
 
 #include <QCoreApplication>
@@ -23,6 +24,14 @@ inline bool& setShellIntegration()
     return set;
 }
 
+/// Whether prepareApplication() set QV4_GC_TIMELIMIT itself, for
+/// restoreQmlEnvironment().
+inline bool& setQmlRuntimeFixes()
+{
+    static bool set = false;
+    return set;
+}
+
 /// What the process sets up before QApplication exists, for afterglow and
 /// for the native window tests alike: the folder of its files, the plugin
 /// path, the layer-shell integration (the quick terminal is a layer surface;
@@ -30,6 +39,9 @@ inline bool& setShellIntegration()
 /// Wayland and D-Bus see.
 inline void prepareApplication()
 {
+    // Before the QML engine: works around a defect of the QML garbage
+    // collector in the Qt that runs, when it has one.
+    setQmlRuntimeFixes() = PhosphorPaths::applyQmlRuntimeFixes();
     setAppDirectory();
     // registerLayerShellPlugin() also points Qt at the plugin beside the
     // embedded phosphor libraries, installed and in the build tree alike.
@@ -57,6 +69,18 @@ inline void restoreEnvironment()
     if (std::exchange(setShellIntegration(), false)
         && qEnvironmentVariableIntValue("QT_WAYLAND_DONT_CHECK_SHELL_INTEGRATION") == 0) {
         qunsetenv("QT_WAYLAND_SHELL_INTEGRATION");
+    }
+}
+
+/// Call once Application exists. The setting that prepareApplication() made
+/// is for the QML engine of Application, the only one of the process, which
+/// read it as it was made. The programs of the panes, the sessions and the
+/// scripts get the environment that afterglow got: a Qt program started in a
+/// pane would keep the setting, also on a Qt that has the fix.
+inline void restoreQmlEnvironment()
+{
+    if (std::exchange(setQmlRuntimeFixes(), false)) {
+        qunsetenv("QV4_GC_TIMELIMIT");
     }
 }
 
