@@ -33,7 +33,7 @@
 #include <QGuiApplication>
 #include <QKeySequence>
 #include <QLoggingCategory>
-#include <QQuickStyle>
+#include <QtQml/QQmlExtensionPlugin>
 
 #include <AfterglowRender/ShaderProgram.h>
 #include <rhi/qrhi.h>
@@ -49,6 +49,9 @@
 #include <system_error>
 #include <thread>
 #include <vector>
+
+Q_IMPORT_QML_PLUGIN(Phosphor_DesignPlugin)
+Q_IMPORT_QML_PLUGIN(Phosphor_StylePlugin)
 
 Q_LOGGING_CATEGORY(lcApp, "afterglow.app", QtInfoMsg)
 
@@ -243,20 +246,6 @@ Application::Application(InstanceSocket& socket, const QString& configPath, cons
             return error;
         return newWindow(window) ? QString() : QStringLiteral("cannot show session '%1'").arg(session);
     });
-    // Some platform-theme versions leave Qt Quick at its default Fusion style.
-    // Prefer the desktop bridge on Plasma, preserving explicit style choices
-    // and falling back normally when the optional module is not installed.
-    const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP").toLower();
-    if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE") && qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_CONF")
-        && QQuickStyle::name() == QLatin1String("Fusion")
-        && (desktop.contains(QLatin1String("kde")) || desktop.contains(QLatin1String("plasma")))) {
-        for (const QString& path : m_engine.importPathList()) {
-            if (QFileInfo::exists(path + QStringLiteral("/org/kde/desktop/qmldir"))) {
-                QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
-                break;
-            }
-        }
-    }
     // The chrome type, its imports and their plugins load on the QML loader
     // thread from now on, with the style chosen, for every window to come.
     m_chromeComponent.loadUrl(ChromeLayer::sceneUrl(), QQmlComponent::Asynchronous);

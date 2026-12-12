@@ -10,6 +10,7 @@
 
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QQuickStyle>
 #include <QString>
 
 #include <utility>
@@ -52,6 +53,10 @@ inline void prepareApplication()
     QCoreApplication::setApplicationVersion(QStringLiteral(AFTERGLOW_VERSION));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Afterglow"));
     QGuiApplication::setDesktopFileName(QStringLiteral(AFTERGLOW_APP_ID));
+    // The window chrome draws with Phosphor.Style, linked statically into this
+    // binary. Setting it once before QML loads keeps external desktop styles
+    // and portal lookups out of the QML scene.
+    QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
 }
 
 /// Call once QApplication exists. The variable that prepareApplication() set

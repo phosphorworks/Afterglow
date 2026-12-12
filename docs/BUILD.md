@@ -59,6 +59,7 @@ The first configuration downloads source archives. It needs network access one t
 | --- | --- | --- |
 | CPM.cmake | `cmake/AfterglowDependencies.cmake` | Downloads the other archives |
 | phosphor-libs | `cmake/AfterglowDependencies.cmake` | Gives the Phosphor libraries. The pin is a commit of phosphor-libs |
+| phosphor-components | `cmake/AfterglowDependencies.cmake` | Gives `Phosphor.Design` and `Phosphor.Style`, the design tokens, components and Qt Quick Controls style |
 | Luau | `cmake/PhosphorDependencies.cmake` in phosphor-libs | Runs the Luau scripts |
 | jsoncons | `cmake/PhosphorDependencies.cmake` in phosphor-libs | Checks Phosphor JSON files against their schemas |
 | zlib-ng | `cmake/AfterglowDependencies.cmake` | Compresses and decompresses images and file transfers |

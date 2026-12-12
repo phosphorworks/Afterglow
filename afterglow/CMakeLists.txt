@@ -251,6 +251,7 @@ function(afterglow_add_chrome target)
 qt_add_qml_module(${target}
     URI Afterglow.Chrome
     VERSION 1.0
+    IMPORT_PATH "${CMAKE_BINARY_DIR}/qml"
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${target}-qml/Afterglow/Chrome"
     QML_FILES
         qml/Chrome.qml
@@ -319,6 +320,8 @@ target_link_libraries(afterglow_app PUBLIC afterglow_shell afterglow_config afte
     PkgConfig::WAYLAND_CLIENT PkgConfig::XKBCOMMON PhosphorConfig::PhosphorConfig PhosphorShaders::PhosphorShaders
     PhosphorDBus::PhosphorDBus PhosphorIpc::PhosphorIpc PhosphorMcp::PhosphorMcp PhosphorScripting::PhosphorScripting
     PhosphorAnimation::PhosphorAnimation PhosphorShortcuts::PhosphorShortcuts PhosphorWayland::PhosphorWayland
+    PhosphorDesign::PhosphorDesignQml PhosphorDesignQmlplugin
+    PhosphorStyle::PhosphorStyleQml PhosphorStyleQmlplugin
     Qt6::DBus Qt6::Network KF6::WindowSystem
     # Headers of src/control/ and src/mux/ include its headers.
     Afterglow::Proto

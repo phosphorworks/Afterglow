@@ -154,14 +154,14 @@ def desktop_environment(root, socket):
     # directory stays the user's: KWin makes its socket there, and so does
     # Afterglow, under the name of the nested display, which no other
     # Afterglow uses. The audio server is found there too. The generic
-    # platform theme and the Basic style keep portal activation and the
-    # desktop style out of the run. Qt's default message pattern keeps log
+    # platform theme keeps portal activation out of the run, and Afterglow
+    # selects its own built-in Phosphor.Style. Qt's default message pattern keeps log
     # lines in the form that the harnesses match, whatever the developer's
     # own pattern is.
     env = dict(os.environ, XDG_CONFIG_HOME=str(root), XDG_DATA_HOME=str(root / "data"),
                XDG_CACHE_HOME=str(root / "cache"), XDG_STATE_HOME=str(root / "state"),
                QT_QPA_PLATFORM="wayland", WAYLAND_DISPLAY=socket,
-               QT_QPA_PLATFORMTHEME="generic", QT_QUICK_CONTROLS_STYLE="Basic",
+               QT_QPA_PLATFORMTHEME="generic",
                QT_MESSAGE_PATTERN="%{if-category}%{category}: %{endif}%{message}")
     # A harness started in an Afterglow pane inherits that pane's control
     # socket and pane ID. `afterglow ctl` and `aglow run` would then call the

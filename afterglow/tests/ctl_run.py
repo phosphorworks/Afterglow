@@ -191,8 +191,7 @@ def run_in_a_window(home):
             raise Skip('the headless KWin made no display in 15 s')
         if kwin.poll() is not None:
             raise Skip('the headless KWin did not start (no GPU?)')
-        window_env = dict(env, WAYLAND_DISPLAY=display, QT_QPA_PLATFORM='wayland', QT_QPA_PLATFORMTHEME='generic',
-                          QT_QUICK_CONTROLS_STYLE='Basic')
+        window_env = dict(env, WAYLAND_DISPLAY=display, QT_QPA_PLATFORM='wayland', QT_QPA_PLATFORMTHEME='generic')
         window = subprocess.Popen(['dbus-run-session', '--', home.binary], env=window_env,
                                   stdout=home.log_file('window'), stderr=subprocess.STDOUT, start_new_session=True)
         ctl = Ctl(home, env=window_env)
