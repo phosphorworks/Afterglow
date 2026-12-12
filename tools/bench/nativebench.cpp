@@ -395,6 +395,7 @@ int main(int argc, char** argv)
         // Only the scripts beside the config file: no script of the system
         // takes part in a case.
         Application app(socket, str("config"), settings, Application::ScriptDirectories::ConfigOnly);
+        Afterglow::restoreQmlEnvironment();
         struct ResetObserver
         {
             BenchApplication& qt;
