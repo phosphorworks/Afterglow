@@ -755,6 +755,60 @@ bool TerminalWindow::chooseTheme(Pane* pane)
     return true;
 }
 
+bool TerminalWindow::chooseColorScheme(Pane* pane)
+{
+    const auto fail = [](Pane* on, const QString& body) {
+        NotificationCenter::instance().showNotice(on, tr("Could not choose a color scheme"), body);
+        return true;
+    };
+    // As the file holds it: a -o override is not the user's choice.
+    const QString current =
+        m_settings->persisted(QStringLiteral("Window"), QStringLiteral("colorScheme")).toString().trimmed();
+    struct SchemeOption
+    {
+        const char* id;
+        QString label;
+        QString detail;
+        const char* icon;
+    };
+    const std::array<SchemeOption, 4> options{{
+        {"system", tr("System"), tr("Desktop palette"), "screen"},
+        {"auto", tr("Auto"), tr("Phosphor dark or light"), "contrast"},
+        {"dark", tr("Dark"), tr("Phosphor dark"), "moon"},
+        {"light", tr("Light"), tr("Phosphor light"), "sun"},
+    }};
+    QVariantList items;
+    for (const SchemeOption& option : options) {
+        const QString id = QString::fromLatin1(option.id);
+        items << QVariantMap{
+            {QStringLiteral("id"), id},
+            {QStringLiteral("title"), id == current ? tr("%1 (current)").arg(option.label) : option.label},
+            {QStringLiteral("detail"), option.detail},
+            {QStringLiteral("icon"), QString::fromLatin1(option.icon)}};
+    }
+    const QPointer<TerminalWindow> self(this);
+    const QPointer<Pane> guard(pane);
+    const QString error = showScriptDialog(
+        QStringLiteral("@color-scheme"), pane,
+        {{QStringLiteral("kind"), QStringLiteral("select")},
+         {QStringLiteral("title"),
+          tr("Choose color scheme (writes %1)")
+              .arg(writtenFile(m_settings->writePath(QStringLiteral("Window"), QStringLiteral("colorScheme")),
+                               m_baseSettings.path()))},
+         {QStringLiteral("items"), items}},
+        [self, guard, fail](const QString& error, const QVariantMap& data) {
+            const QString scheme = data.value(QStringLiteral("id")).toString();
+            if (!self || !error.isEmpty() || scheme.isEmpty())
+                return;
+            const QString file = self->m_settings->writePath(QStringLiteral("Window"), QStringLiteral("colorScheme"));
+            if (!self->m_settings->write(QStringLiteral("Window"), QStringLiteral("colorScheme"), scheme) && guard)
+                fail(guard, tr("Window.colorScheme could not be written to %1.").arg(file));
+        });
+    if (!error.isEmpty())
+        return fail(pane, error);
+    return true;
+}
+
 namespace {
 /// The id of the base config in a chooser of the profiles: no profile name.
 const QString NoProfile = QStringLiteral("@none");

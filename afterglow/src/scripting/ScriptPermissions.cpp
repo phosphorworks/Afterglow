@@ -250,6 +250,7 @@ const QSet<QString>& freeActions()
         QStringLiteral("edit_profile"),
         QStringLiteral("remove_profile"),
         QStringLiteral("choose_theme"),
+        QStringLiteral("choose_color_scheme"),
         QStringLiteral("manage_packages"),
         QStringLiteral("show_urls_open"),
         QStringLiteral("show_urls_copy"),

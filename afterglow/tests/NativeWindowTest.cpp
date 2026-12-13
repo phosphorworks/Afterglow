@@ -18213,6 +18213,54 @@ TEST_F(NativeWindow, ChooseThemeWritesTheChosenThemeToTheConfigFile)
     chrome->answerScriptDialog(false, {});
 }
 
+TEST_F(NativeWindow, ChooseColorSchemeWritesTheChosenSchemeToTheConfigFile)
+{
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    const auto dialogOpen = [chrome] {
+        return chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+    };
+    const auto itemIds = [chrome] {
+        QStringList ids;
+        for (const QVariant& item : chrome->scriptDialog().value(QStringLiteral("items")).toList())
+            ids << item.toMap().value(QStringLiteral("id")).toString();
+        return ids;
+    };
+    const auto schemeOfFile = [this] {
+        SettingsStore file(directory.filePath(QStringLiteral("afterglow.conf")));
+        return file.persisted(QStringLiteral("Window"), QStringLiteral("colorScheme")).toString();
+    };
+    Pane* pane = window->focusedPane();
+    ASSERT_TRUE(window->runAction(pane, Action::ChooseColorScheme));
+    ASSERT_TRUE(waitFor(dialogOpen));
+    EXPECT_EQ(itemIds(),
+              (QStringList{QStringLiteral("system"), QStringLiteral("auto"), QStringLiteral("dark"),
+                           QStringLiteral("light")}));
+    chrome->answerScriptDialog(false, {});
+    EXPECT_FALSE(dialogOpen());
+    EXPECT_EQ(schemeOfFile(), QStringLiteral("system"));
+
+    Control& control = application->control();
+    ASSERT_EQ(control.runClientAction(pane->id(), QStringLiteral("choose_color_scheme")), QString());
+    ASSERT_TRUE(waitFor(dialogOpen));
+    chrome->answerScriptDialog(true, QStringLiteral("dark"));
+    EXPECT_EQ(schemeOfFile(), QStringLiteral("dark"));
+    EXPECT_TRUE(waitFor([chrome] {
+        return chrome->chromeScheme() == QLatin1String("dark");
+    })) << chrome->chromeScheme().toStdString();
+
+    ASSERT_TRUE(window->runAction(pane, Action::ChooseColorScheme));
+    ASSERT_TRUE(waitFor(dialogOpen));
+    bool marked = false;
+    for (const QVariant& item : chrome->scriptDialog().value(QStringLiteral("items")).toList()) {
+        const QVariantMap map = item.toMap();
+        if (map.value(QStringLiteral("id")) == QStringLiteral("dark"))
+            marked = map.value(QStringLiteral("title")).toString() == QLatin1String("Dark (current)");
+    }
+    EXPECT_TRUE(marked);
+    chrome->answerScriptDialog(false, {});
+}
+
 // Packages… lists the packages with their state, and a choice turns one off,
 // or on after a question that lists its permissions. Each writes
 // Scripts.packages in the config file.

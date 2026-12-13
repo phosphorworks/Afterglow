@@ -261,6 +261,14 @@ const ActionInfo Actions[] = {
     {Action::RemoveProfile, "remove_profile", "Remove Profile…", "trash", "Window", ThisComputer, {}},
     // It writes Colors.theme to the config file.
     {Action::ChooseTheme, "choose_theme", "Choose Theme…", "palette", "Settings", ThisComputer, {}},
+    // It writes Window.colorScheme to the config file.
+    {Action::ChooseColorScheme,
+     "choose_color_scheme",
+     "Choose Color Scheme…",
+     "contrast",
+     "Settings",
+     ThisComputer,
+     {}},
     // It writes Scripts.packages to the config file.
     {Action::ManagePackages, "manage_packages", "Packages…", "package", "Settings", ThisComputer, {}},
     {Action::UrlsOpen, "show_urls_open", "Open a URL on Screen", "external", "Text", OfPane, {"Ctrl+Shift+G"}},
