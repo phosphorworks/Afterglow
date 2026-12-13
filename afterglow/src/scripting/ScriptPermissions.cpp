@@ -149,6 +149,7 @@ const QHash<QString, QStringList>& actionTable()
         {QStringLiteral("rename_session"), {Mux}},
         {QStringLiteral("detach_session"), {Mux}},
         {QStringLiteral("switch_session"), {Mux}},
+        {QStringLiteral("open_file_manager"), {OpenUrl}},
     };
     return Table;
 }
@@ -183,6 +184,7 @@ const QSet<QString>& freeActions()
         QStringLiteral("new_tab"),
         QStringLiteral("close_tab"),
         QStringLiteral("close_other_tabs"),
+        QStringLiteral("close_tabs_right"),
         QStringLiteral("rename_tab"),
         QStringLiteral("choose_tab_color"),
         QStringLiteral("rename_window"),

@@ -57,6 +57,7 @@ class ChromeController : public QObject
     Q_PROPERTY(bool paletteOpen READ paletteOpen WRITE setPaletteOpen NOTIFY paletteOpenChanged)
     Q_PROPERTY(bool searchOpen READ searchOpen WRITE setSearchOpen NOTIFY searchOpenChanged)
     Q_PROPERTY(QString searchStatus READ searchStatus NOTIFY searchStatusChanged)
+    Q_PROPERTY(QVariantMap searchState READ searchState NOTIFY searchStatusChanged)
     Q_PROPERTY(QVariantList paneTitles READ paneTitles NOTIFY paneTitlesChanged)
     Q_PROPERTY(bool pasteConfirmOpen READ pasteConfirmOpen NOTIFY pasteConfirmChanged)
     Q_PROPERTY(QString pastePreview READ pastePreview NOTIFY pasteConfirmChanged)
@@ -352,6 +353,11 @@ public:
         return m_searchStatus;
     }
     void setSearchStatus(const QString& status);
+    QVariantMap searchState() const
+    {
+        return m_searchState;
+    }
+    void setSearchState(const QVariantMap& state);
 
     /// [{ x, y, width, height (logical pixels), title, focused, status,
     /// context, contextKind }] per split.
@@ -587,6 +593,7 @@ private:
     bool m_paletteOpen = false;
     bool m_searchOpen = false;
     QString m_searchStatus;
+    QVariantMap m_searchState;
     QVariantList m_paneTitles;
     bool m_pasteConfirmOpen = false;
     QString m_pastePreview;

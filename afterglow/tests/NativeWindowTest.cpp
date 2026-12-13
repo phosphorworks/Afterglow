@@ -2429,25 +2429,26 @@ return {
     EXPECT_TRUE(chrome->keyMode().isEmpty()) << chrome->keyMode().toStdString();
     EXPECT_TRUE(first->userTitle().isEmpty()) << first->userTitle().toStdString();
 
-    // The context menu lists the palette command, alone, in its Scripts
-    // submenu. It runs on the pane that the menu opened on, also when the
-    // focus moved since.
+    // The flat pane menu has no Scripts submenu; the script command is in the
+    // command palette with detail "Script".
     window->openPaneMenu(first);
-    QVariantList scripts;
-    int submenus = 0;
     for (const QVariant& item : chrome->contextMenu().value(QStringLiteral("items")).toList()) {
-        if (title(item) != QLatin1String("Scripts"))
-            continue;
-        ++submenus;
-        scripts = item.toMap().value(QStringLiteral("items")).toList();
+        EXPECT_FALSE(item.toMap().contains(QStringLiteral("items")));
     }
-    ASSERT_EQ(submenus, 1);
-    ASSERT_EQ(scripts.size(), 1);
-    EXPECT_EQ(title(scripts[0]), QStringLiteral("Mark this pane"));
-    window->revealPane(second);
-    chrome->activateMenuItem(scripts[0].toMap().value(QStringLiteral("id")).toInt());
+    chrome->closeContextMenu();
+    ASSERT_TRUE(window->runAction(first, Action::CommandPalette));
+    QVariantMap scriptAction;
+    for (const QVariant& item : chrome->actions()) {
+        if (item.toMap().value(QStringLiteral("detail")).toString() == QLatin1String("Script")) {
+            scriptAction = item.toMap();
+            break;
+        }
+    }
+    ASSERT_FALSE(scriptAction.isEmpty());
+    EXPECT_EQ(scriptAction.value(QStringLiteral("title")).toString(), QStringLiteral("marker: Mark this pane"));
+    chrome->runAction(scriptAction.value(QStringLiteral("id")).toInt());
     EXPECT_TRUE(waitFor([&] {
-        return first->userTitle() == QLatin1String("mark 4 from menu with 0");
+        return first->userTitle() == QLatin1String("mark 4 from palette with 0");
     })) << first->userTitle().toStdString();
     EXPECT_EQ(second->userTitle(), QStringLiteral("keyed 3 from key with 0"));
 
@@ -2724,13 +2725,14 @@ TEST_F(NativeWindow, AccessiblePaneRunsThePaneActionsOfThePalette)
                                     Action::MovePaneToWindow,
                                     Action::NewTab,
                                     Action::NewWindow,
-                                    Action::NewWindowWithProfile};
+                                    Action::NewWindowWithProfile,
+                                    Action::OpenFileManager};
     QStringList expected{QAccessibleActionInterface::showMenuAction()};
     for (Action action : Keybinds::allActions())
         if (paneActions.contains(action))
             expected.append(Keybinds::title(action));
     expected.append(QAccessibleActionInterface::setFocusAction());
-    EXPECT_EQ(expected.size(), 54);
+    EXPECT_EQ(expected.size(), 55);
     EXPECT_EQ(actions->actionNames(), expected);
     EXPECT_EQ(actions->keyBindingsForAction(QStringLiteral("Copy")), QStringList{QStringLiteral("Ctrl+Shift+C")});
     // Titles only: the token of a pane action, and the title of an action
@@ -10265,10 +10267,12 @@ TEST_F(NativeWindow, AScriptMenuOpensAtTheClickAndGivesTheChosenItem)
     ASSERT_TRUE(nextFrame(window));
     // The title shows as it is, and the shortcut at the right of its row.
     EXPECT_TRUE(rowAt(QStringLiteral("Open <b>it</b>")).has_value());
-    bool hint = false;
+    QSet<QString> caps;
     for (auto* label : visualDescendants(layer->rootItem()))
-        hint = hint || (label->isVisible() && label->property("text").toString() == QStringLiteral("Ctrl+Shift+C"));
-    EXPECT_TRUE(hint);
+        if (label->isVisible())
+            caps.insert(label->property("text").toString());
+    EXPECT_TRUE(caps.contains(QStringLiteral("Ctrl")) && caps.contains(QStringLiteral("Shift"))
+                && caps.contains(QStringLiteral("C")));
     // A click on a row that cannot be chosen does nothing.
     const auto gone = rowAt(QStringLiteral("Gone"));
     ASSERT_TRUE(gone);
@@ -11381,21 +11385,20 @@ TEST_F(NativeWindow, TheContextMenuOpensAndCopiesAPathLink)
     clickRight(window, cellCenter(window, pane, 19));
     ASSERT_TRUE(chrome->contextMenuOpen());
     EXPECT_EQ(menuItem(chrome, QStringLiteral("Open File")), -1);
-    // Open File Manager Here opens the directory of the pane, through the
-    // desktop's handler.
+    chrome->closeContextMenu();
+    // Open File Manager Here opens the directory of the pane from the command
+    // palette, through the desktop's handler.
     QList<QUrl> opened;
     UrlCollector folders(QStringLiteral("file"), &opened);
+    ASSERT_TRUE(window->runAction(pane, Action::CommandPalette));
     int manager = -1;
-    for (const QVariant& item : chrome->contextMenu().value(QStringLiteral("items")).toList())
-        for (const QVariant& entry : item.toMap().value(QStringLiteral("items")).toList())
-            if (entry.toMap().value(QStringLiteral("title")) == QLatin1String("Open File Manager Here")) {
-                EXPECT_TRUE(entry.toMap().value(QStringLiteral("enabled"), true).toBool());
-                manager = entry.toMap().value(QStringLiteral("id")).toInt();
-            }
-    ASSERT_GE(manager, 0);
-    chrome->activateMenuItem(manager);
+    for (const QVariant& entry : chrome->actions()) {
+        if (entry.toMap().value(QStringLiteral("title")) == QLatin1String("Open File Manager Here"))
+            manager = entry.toMap().value(QStringLiteral("id")).toInt();
+    }
+    ASSERT_EQ(manager, int(Action::OpenFileManager));
+    chrome->runAction(manager);
     EXPECT_EQ(opened, QList<QUrl>{QUrl::fromLocalFile(tree.root.path())});
-    chrome->closeContextMenu();
 }
 
 TEST_F(NativeWindow, APaneOnAnotherHostHasNoPathLinks)
@@ -18330,33 +18333,23 @@ TEST_F(NativeWindow, MonitorsTellOfActivityAndOfSilenceInAPane)
     EXPECT_TRUE(waitFor([&] {
         return told(QStringLiteral("Activity")) == 2;
     }));
-    // The pane menu holds the three toggles in its Notify submenu, with
-    // their check marks, and none of them at its top level.
-    window->openPaneMenu(watched);
-    ASSERT_TRUE(chrome->contextMenuOpen());
-    const auto titleOf = [](const QVariant& entry) {
-        return entry.toMap().value(QStringLiteral("title")).toString();
-    };
-    QVariantList notify;
-    int notifyMenus = 0;
-    for (const QVariant& item : chrome->contextMenu().value(QStringLiteral("items")).toList()) {
-        EXPECT_FALSE(titleOf(item).startsWith(QLatin1String("Monitor for"))) << titleOf(item).toStdString();
-        EXPECT_NE(titleOf(item), Keybinds::title(Action::NotifyOnFinish));
-        if (titleOf(item) == QLatin1String("Notify")) {
-            ++notifyMenus;
-            notify = item.toMap().value(QStringLiteral("items")).toList();
-        }
+    // The flat pane menu has no Notify submenu; the three toggles live in the
+    // command palette with their checked state.
+    ASSERT_TRUE(window->runAction(watched, Action::CommandPalette));
+    QHash<int, QVariantMap> notify;
+    for (const QVariant& item : chrome->actions()) {
+        const QVariantMap entry = item.toMap();
+        const int id = entry.value(QStringLiteral("id")).toInt();
+        if (id == int(Action::NotifyOnFinish) || id == int(Action::MonitorActivity)
+            || id == int(Action::MonitorSilence))
+            notify.insert(id, entry);
     }
-    ASSERT_EQ(notifyMenus, 1);
     ASSERT_EQ(notify.size(), 3);
-    EXPECT_EQ(titleOf(notify[0]), QStringLiteral("Notify When the Next Command Finishes"));
-    EXPECT_EQ(titleOf(notify[1]), QStringLiteral("Monitor for Activity"));
-    EXPECT_EQ(titleOf(notify[2]), QStringLiteral("Monitor for Silence"));
-    EXPECT_FALSE(notify[0].toMap().value(QStringLiteral("checked")).toBool());
-    EXPECT_TRUE(notify[1].toMap().value(QStringLiteral("checked")).toBool());
-    EXPECT_FALSE(notify[2].toMap().value(QStringLiteral("checked")).toBool());
-    // Off, from the menu: no notice.
-    chrome->activateMenuItem(notify[1].toMap().value(QStringLiteral("id")).toInt());
+    EXPECT_FALSE(notify.value(int(Action::NotifyOnFinish)).value(QStringLiteral("checked")).toBool());
+    EXPECT_TRUE(notify.value(int(Action::MonitorActivity)).value(QStringLiteral("checked")).toBool());
+    EXPECT_FALSE(notify.value(int(Action::MonitorSilence)).value(QStringLiteral("checked")).toBool());
+    // Off, from the palette: no notice.
+    chrome->runAction(int(Action::MonitorActivity));
     EXPECT_FALSE(watched->monitorsActivity());
     ASSERT_TRUE(window->runAction(first, Action::FocusLeft));
     ASSERT_TRUE(watched->sendInput("unwatched\n"));
@@ -25367,45 +25360,32 @@ TEST_F(NativeWindow, MenusTakeThePaletteTitlesAndKeysAndShareTheTabItems)
     ASSERT_TRUE(chrome->contextMenuOpen());
     const QVariantList paneMenu = chrome->contextMenu().value(QStringLiteral("items")).toList();
     QStringList titles;
-    QVariantList tabSubmenu;
-    std::function<void(const QVariantList&)> walk = [&](const QVariantList& items) {
-        for (const QVariant& item : items) {
-            const QVariantMap entry = item.toMap();
-            if (entry.contains(QStringLiteral("items"))) {
-                if (entry.value(QStringLiteral("title")) == QLatin1String("Tab"))
-                    tabSubmenu = entry.value(QStringLiteral("items")).toList();
-                walk(entry.value(QStringLiteral("items")).toList());
-                continue;
-            }
-            if (!entry.contains(QStringLiteral("id")))
-                continue;
-            const QString title = entry.value(QStringLiteral("title")).toString();
-            titles << title;
-            const int id = entry.value(QStringLiteral("id")).toInt();
-            if (id > int(Action::None) && id < int(Action::Count)) {
-                EXPECT_EQ(title, Keybinds::title(Action(id)));
-                EXPECT_EQ(entry.value(QStringLiteral("shortcut")).toString(),
-                          window->actionShortcuts(Action(id)).value(0))
-                    << title.toStdString();
-            }
+    for (const QVariant& item : paneMenu) {
+        const QVariantMap entry = item.toMap();
+        EXPECT_FALSE(entry.contains(QStringLiteral("items")));
+        if (!entry.contains(QStringLiteral("id")))
+            continue;
+        const QString title = entry.value(QStringLiteral("title")).toString();
+        titles << title;
+        const int id = entry.value(QStringLiteral("id")).toInt();
+        if (id > int(Action::None) && id < int(Action::Count)) {
+            EXPECT_EQ(title, Keybinds::title(Action(id)));
+            EXPECT_EQ(entry.value(QStringLiteral("shortcut")).toString(), window->actionShortcuts(Action(id)).value(0))
+                << title.toStdString();
         }
-    };
-    walk(paneMenu);
-    for (const char* expected : {"Clear Screen and Scrollback", "Reset Terminal", "Close Pane", "Close Other Panes",
-                                 "Change Pane Title…", "Find…", "Open Config File"})
+    }
+    for (const char* expected :
+         {"Copy", "Paste", "Find…", "Split Right", "Split Down", "Close Pane", "Command Palette…"})
         EXPECT_TRUE(titles.contains(QString::fromUtf8(expected))) << expected;
-    for (const char* gone : {"Clear", "Reset", "Close Split", "Close Other Splits", "Change Title…", "Open Config"})
-        EXPECT_FALSE(titles.contains(QString::fromUtf8(gone))) << gone;
     chrome->closeContextMenu();
     ASSERT_TRUE(waitFor([&] {
         return !chrome->contextMenuOpen();
     }));
 
-    // The tab bar's menu of the current tab is the Tab submenu.
+    // The tab bar's menu takes the palette's titles and keys too.
     chrome->tabMenu(0, 50, 15);
     ASSERT_TRUE(chrome->contextMenuOpen());
     const QVariantList tabMenu = chrome->contextMenu().value(QStringLiteral("items")).toList();
-    EXPECT_EQ(tabMenu, tabSubmenu);
     QHash<QString, QVariantMap> byTitle;
     for (const QVariant& item : tabMenu)
         byTitle.insert(item.toMap().value(QStringLiteral("title")).toString(), item.toMap());
@@ -25470,98 +25450,46 @@ TEST_F(NativeWindow, ThePaneMenuGroupsItsItemsIntoSubmenus)
     };
     const QVariantList items = openMenu();
     QStringList top;
-    QVariantList pane;
     for (const QVariant& item : items) {
+        EXPECT_FALSE(item.toMap().contains(QStringLiteral("items")));
         top << titleOf(item);
-        if (titleOf(item) == QLatin1String("Pane"))
-            pane = item.toMap().value(QStringLiteral("items")).toList();
     }
-    EXPECT_EQ(
-        top,
-        (QStringList{QStringLiteral("Copy"), QStringLiteral("Paste"), QStringLiteral("-"), QStringLiteral("Select All"),
-                     QStringLiteral("Copy as HTML"), QStringLiteral("Find…"), QStringLiteral("-"),
-                     QStringLiteral("Clear Screen and Scrollback"), QStringLiteral("Clear Scrollback"),
-                     QStringLiteral("Save Scrollback…"), QStringLiteral("Reset Terminal"), QStringLiteral("-"),
-                     QStringLiteral("Pane"), QStringLiteral("Tab"), QStringLiteral("Window"), QStringLiteral("Notify"),
-                     QStringLiteral("-"), QStringLiteral("Command Palette…"), QStringLiteral("Config")}));
-    QStringList paneTitles;
-    QVariantMap zoom;
-    for (const QVariant& item : pane) {
-        paneTitles << titleOf(item);
-        if (item.toMap().value(QStringLiteral("id")).toInt() == int(Action::TogglePaneZoom))
-            zoom = item.toMap();
-    }
-    EXPECT_EQ(paneTitles,
-              (QStringList{QStringLiteral("Change Pane Title…"), QStringLiteral("Open File Manager Here"),
-                           QStringLiteral("Zoom Pane"), QStringLiteral("Read-Only"), QStringLiteral("-"),
-                           QStringLiteral("Split Right"), QStringLiteral("Split Down"), QStringLiteral("Split Left"),
-                           QStringLiteral("Split Up"), QStringLiteral("Equalize Splits"), QStringLiteral("-"),
-                           QStringLiteral("Move Pane to New Tab"), QStringLiteral("Move Pane to New Window"),
-                           QStringLiteral("-"), QStringLiteral("Close Pane"), QStringLiteral("Close Other Panes")}));
-    QStringList windowTitles;
-    for (const QVariant& item : items)
-        if (titleOf(item) == QLatin1String("Window"))
-            for (const QVariant& entry : item.toMap().value(QStringLiteral("items")).toList())
-                windowTitles << titleOf(entry);
-    EXPECT_EQ(
-        windowTitles,
-        (QStringList{QStringLiteral("New Window"), QStringLiteral("New Window with Profile…"),
-                     QStringLiteral("Switch Profile…"), QStringLiteral("New Profile…"), QStringLiteral("Edit Profile…"),
-                     QStringLiteral("Remove Profile…"), QStringLiteral("Change Window Title…"),
-                     QStringLiteral("Toggle Fullscreen"), QStringLiteral("-"), QStringLiteral("Increase Font Size"),
-                     QStringLiteral("Decrease Font Size"), QStringLiteral("Reset Font Size"), QStringLiteral("-"),
-                     QStringLiteral("Close Window")}));
-    // Zoom Pane is a check item of the tab.
-    ASSERT_FALSE(zoom.isEmpty());
-    EXPECT_TRUE(zoom.value(QStringLiteral("enabled")).toBool());
-    EXPECT_EQ(zoom.value(QStringLiteral("checked")), QVariant(false));
-    chrome->activateMenuItem(int(Action::TogglePaneZoom));
-    ASSERT_TRUE(settleQueued());
-    for (const QVariant& item : openMenu()) {
-        if (titleOf(item) != QLatin1String("Pane"))
-            continue;
-        for (const QVariant& entry : item.toMap().value(QStringLiteral("items")).toList()) {
-            if (entry.toMap().value(QStringLiteral("id")).toInt() == int(Action::TogglePaneZoom)) {
-                EXPECT_EQ(entry.toMap().value(QStringLiteral("checked")), QVariant(true));
-            }
-        }
-    }
+    EXPECT_EQ(top,
+              (QStringList{QStringLiteral("Copy"), QStringLiteral("Paste"), QStringLiteral("Find…"),
+                           QStringLiteral("-"), QStringLiteral("Split Right"), QStringLiteral("Split Down"),
+                           QStringLiteral("Close Pane"), QStringLiteral("-"), QStringLiteral("Command Palette…")}));
     chrome->closeContextMenu();
     ASSERT_TRUE(waitFor([&] {
         return !chrome->contextMenuOpen();
     }));
+    // Actions from the removed submenus live in the command palette with their
+    // checked state.
+    const auto paletteAction = [&](Action target) {
+        if (!chrome->paletteOpen())
+            window->runAction(second, Action::CommandPalette);
+        for (const QVariant& entry : chrome->actions())
+            if (entry.toMap().value(QStringLiteral("id")).toInt() == int(target))
+                return entry.toMap();
+        return QVariantMap();
+    };
+    const QVariantMap zoom = paletteAction(Action::TogglePaneZoom);
+    ASSERT_FALSE(zoom.isEmpty());
+    EXPECT_EQ(zoom.value(QStringLiteral("checked")), QVariant(false));
+    chrome->runAction(int(Action::TogglePaneZoom));
+    ASSERT_TRUE(settleQueued());
+    EXPECT_EQ(paletteAction(Action::TogglePaneZoom).value(QStringLiteral("checked")), QVariant(true));
+    chrome->setPaletteOpen(false);
     ASSERT_TRUE(window->runAction(second, Action::TogglePaneZoom));
-    // One pane: no zoom, no move to a tab, no closing of the others.
     ASSERT_TRUE(window->runAction(second, Action::CloseOtherPanes));
     if (chrome->confirmPromptOpen())
         chrome->answerConfirm(true);
     ASSERT_TRUE(waitFor([&] {
         return window->panes().size() == 1;
     }));
-    for (const QVariant& item : openMenu()) {
-        if (titleOf(item) != QLatin1String("Pane"))
-            continue;
-        for (const QVariant& entry : item.toMap().value(QStringLiteral("items")).toList()) {
-            const int id = entry.toMap().value(QStringLiteral("id")).toInt();
-            if (id == int(Action::TogglePaneZoom) || id == int(Action::MovePaneToTab)
-                || id == int(Action::CloseOtherPanes)) {
-                EXPECT_FALSE(entry.toMap().value(QStringLiteral("enabled")).toBool()) << id;
-            }
-        }
-    }
-    // The Window submenu changes the font of the window, and checks Toggle
-    // Fullscreen while the window is full screen.
-    const auto fullscreenChecked = [&] {
-        for (const QVariant& item : openMenu())
-            if (titleOf(item) == QLatin1String("Window"))
-                for (const QVariant& entry : item.toMap().value(QStringLiteral("items")).toList())
-                    if (entry.toMap().value(QStringLiteral("id")).toInt() == int(Action::ToggleFullscreen))
-                        return entry.toMap().value(QStringLiteral("checked"));
-        return QVariant();
-    };
-    EXPECT_EQ(fullscreenChecked(), QVariant(false));
+    // Font size and fullscreen toggle from the command palette.
+    EXPECT_EQ(paletteAction(Action::ToggleFullscreen).value(QStringLiteral("checked")), QVariant(false));
     const int cols = second->cols();
-    chrome->activateMenuItem(int(Action::FontBigger));
+    chrome->runAction(int(Action::FontBigger));
     EXPECT_TRUE(waitFor([&] {
         return second->cols() < cols;
     })) << second->cols()
@@ -25572,7 +25500,8 @@ TEST_F(NativeWindow, ThePaneMenuGroupsItsItemsIntoSubmenus)
     }));
     window->showFullScreen();
     ASSERT_TRUE(window->windowStates().testFlag(Qt::WindowFullScreen));
-    EXPECT_EQ(fullscreenChecked(), QVariant(true));
+    EXPECT_EQ(paletteAction(Action::ToggleFullscreen).value(QStringLiteral("checked")), QVariant(true));
+    chrome->setPaletteOpen(false);
     chrome->activateMenuItem(int(Action::ToggleFullscreen));
     EXPECT_FALSE(window->windowStates().testFlag(Qt::WindowFullScreen));
 }
@@ -25705,19 +25634,17 @@ TEST_F(NativeWindow, AReadOnlyPaneTakesNoInput)
     }));
     ASSERT_TRUE(window->runAction(first, Action::FocusRight));
     ASSERT_EQ(window->focusedPane(), watched);
-    // Off again, from the menu: the input that follows arrives, and none of
-    // the input before it.
-    ASSERT_TRUE(window->runAction(watched, Action::ShowMenu));
+    // Off again, from the command palette: the input that follows arrives, and
+    // none of the input before it.
+    ASSERT_TRUE(window->runAction(watched, Action::CommandPalette));
     QVariantMap item;
-    for (const QVariant& entry : chrome->contextMenu().value(QStringLiteral("items")).toList())
-        if (entry.toMap().value(QStringLiteral("title")) == QLatin1String("Pane"))
-            for (const QVariant& inner : entry.toMap().value(QStringLiteral("items")).toList())
-                if (inner.toMap().value(QStringLiteral("id")).toInt() == int(Action::ToggleReadOnly))
-                    item = inner.toMap();
+    for (const QVariant& entry : chrome->actions())
+        if (entry.toMap().value(QStringLiteral("id")).toInt() == int(Action::ToggleReadOnly))
+            item = entry.toMap();
     ASSERT_FALSE(item.isEmpty());
     EXPECT_EQ(item.value(QStringLiteral("title")).toString(), QStringLiteral("Read-Only"));
     EXPECT_EQ(item.value(QStringLiteral("checked")), QVariant(true));
-    chrome->activateMenuItem(int(Action::ToggleReadOnly));
+    chrome->runAction(int(Action::ToggleReadOnly));
     EXPECT_FALSE(watched->readOnly());
     EXPECT_EQ(control.sendText(watched->id(), QStringLiteral("after\n")), QString());
     ASSERT_TRUE(waitFor([&] {
@@ -25763,36 +25690,18 @@ TEST_F(NativeWindow, CopyAsHtmlPutsTheColorsOnTheClipboard)
     ASSERT_NE(chrome, nullptr);
     Pane* pane = window->focusedPane();
     ASSERT_NE(pane, nullptr);
-    const auto menuItem = [&] {
-        if (chrome->contextMenuOpen()) {
-            chrome->closeContextMenu();
-            if (!waitFor([&] {
-                    return !chrome->contextMenuOpen();
-                }))
-                return QVariantMap();
-        }
-        if (!window->runAction(pane, Action::ShowMenu))
-            return QVariantMap();
-        for (const QVariant& item : chrome->contextMenu().value(QStringLiteral("items")).toList())
-            if (item.toMap().value(QStringLiteral("id")).toInt() == int(Action::CopyHtml))
-                return item.toMap();
-        return QVariantMap();
-    };
     feedFromReader(pane, "\x1b[31mred\x1b[0m <plain>");
     ASSERT_TRUE(settleQueued());
-    EXPECT_FALSE(menuItem().value(QStringLiteral("enabled")).toBool());
-    // The menu holds the keys: no action runs while it is open.
-    chrome->closeContextMenu();
-    ASSERT_TRUE(waitFor([&] {
-        return !chrome->contextMenuOpen();
-    }));
     EXPECT_FALSE(window->runAction(pane, Action::CopyHtml));
     ASSERT_TRUE(window->runAction(pane, Action::SelectAll));
-    const QVariantMap item = menuItem();
+    ASSERT_TRUE(window->runAction(pane, Action::CommandPalette));
+    QVariantMap item;
+    for (const QVariant& entry : chrome->actions())
+        if (entry.toMap().value(QStringLiteral("id")).toInt() == int(Action::CopyHtml))
+            item = entry.toMap();
     EXPECT_EQ(item.value(QStringLiteral("title")).toString(), QStringLiteral("Copy as HTML"));
-    ASSERT_TRUE(item.value(QStringLiteral("enabled")).toBool());
     QGuiApplication::clipboard()->setText(QStringLiteral("before"));
-    chrome->activateMenuItem(int(Action::CopyHtml));
+    chrome->runAction(int(Action::CopyHtml));
     ASSERT_TRUE(waitFor([&] {
         const QMimeData* data = QGuiApplication::clipboard()->mimeData();
         return data && data->hasHtml();
@@ -26008,7 +25917,7 @@ TEST_F(NativeWindow, TheEditMenuOfTheSearchFieldTakesItsClicks)
     ASSERT_TRUE(nextFrame(window));
     QQuickItem* field = nullptr;
     for (auto* item : visualDescendants(layer->rootItem()))
-        if (item->isVisible() && QByteArray(item->metaObject()->className()).contains("TextField"))
+        if (item->isVisible() && item->inherits("QQuickTextField"))
             field = item;
     ASSERT_NE(field, nullptr);
     field->setProperty("text", QStringLiteral("abc"));
@@ -26086,23 +25995,24 @@ TEST_F(NativeWindow, ARightPressOpensTheMenuAndADragAndReleaseChooseAnItem)
         return !chrome->contextMenuOpen();
     }));
 
-    // Press, drag to Select All, release: it runs.
+    // Press, drag to Find…, release: it runs.
     mouseAt(window, QEvent::MouseButtonPress, at, Qt::RightButton, Qt::RightButton);
     ASSERT_TRUE(chrome->contextMenuOpen());
-    std::optional<QPointF> selectAll;
+    std::optional<QPointF> findRow;
     ASSERT_TRUE(waitFor([&] {
-        selectAll = rowAt(Keybinds::title(Action::SelectAll));
-        return selectAll.has_value();
+        findRow = rowAt(Keybinds::title(Action::Search));
+        return findRow.has_value();
     }));
     ASSERT_TRUE(nextFrame(window));
-    selectAll = rowAt(Keybinds::title(Action::SelectAll));
-    ASSERT_TRUE(selectAll);
-    mouseAt(window, QEvent::MouseMove, *selectAll, Qt::NoButton, Qt::RightButton);
-    mouseAt(window, QEvent::MouseButtonRelease, *selectAll, Qt::RightButton, Qt::NoButton);
+    findRow = rowAt(Keybinds::title(Action::Search));
+    ASSERT_TRUE(findRow);
+    mouseAt(window, QEvent::MouseMove, *findRow, Qt::NoButton, Qt::RightButton);
+    mouseAt(window, QEvent::MouseButtonRelease, *findRow, Qt::RightButton, Qt::NoButton);
     EXPECT_TRUE(waitFor([&] {
         return !chrome->contextMenuOpen();
     }));
-    EXPECT_TRUE(pane->hasSelection());
+    EXPECT_TRUE(chrome->searchOpen());
+    chrome->setSearchOpen(false);
 
     // The menu of a tab opens on the press too.
     ASSERT_TRUE(window->runAction(pane, Action::NewTab));
@@ -26857,28 +26767,25 @@ TEST_F(NativeWindow, ProfileNewProfileMakesSwitchesToAndOpensTheProfile)
         return work->settings().window.padding == 31;
     }));
 
-    // From the Window submenu of the context menu, in a window without a profile.
+    // From the command palette, in a window without a profile.
     QPointer<TerminalWindow> plain = openWith(QString());
     ASSERT_TRUE(plain);
     auto* plainChrome = plain->findChild<ChromeController*>();
     ASSERT_NE(plainChrome, nullptr);
-    plain->openPaneMenu(plain->focusedPane());
-    QStringList windowTitles;
-    int menuId = -1;
-    for (const QVariant& item : plainChrome->contextMenu().value(QStringLiteral("items")).toList()) {
-        if (item.toMap().value(QStringLiteral("title")).toString() != QLatin1String("Window"))
-            continue;
-        for (const QVariant& entry : item.toMap().value(QStringLiteral("items")).toList()) {
-            windowTitles << entry.toMap().value(QStringLiteral("title")).toString();
-            if (windowTitles.last() == Keybinds::title(Action::NewProfile))
-                menuId = entry.toMap().value(QStringLiteral("id")).toInt();
-        }
+    ASSERT_TRUE(plain->runAction(plain->focusedPane(), Action::CommandPalette));
+    QStringList paletteTitles;
+    int actionId = -1;
+    for (const QVariant& entry : plainChrome->actions()) {
+        const QString t = entry.toMap().value(QStringLiteral("title")).toString();
+        paletteTitles << t;
+        if (t == Keybinds::title(Action::NewProfile))
+            actionId = entry.toMap().value(QStringLiteral("id")).toInt();
     }
     for (const char* title :
          {"New Window with Profile…", "Switch Profile…", "New Profile…", "Edit Profile…", "Remove Profile…"})
-        EXPECT_TRUE(windowTitles.contains(QString::fromUtf8(title))) << title;
-    ASSERT_NE(menuId, -1);
-    plainChrome->activateMenuItem(menuId);
+        EXPECT_TRUE(paletteTitles.contains(QString::fromUtf8(title))) << title;
+    ASSERT_NE(actionId, -1);
+    plainChrome->runAction(actionId);
     ASSERT_TRUE(dialogOpen(plainChrome));
     EXPECT_EQ(plainChrome->scriptDialog().value(QStringLiteral("title")).toString(),
               QStringLiteral("New profile (1 to 64 letters, digits, underscores or hyphens)"));

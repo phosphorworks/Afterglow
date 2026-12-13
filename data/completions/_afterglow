@@ -99,6 +99,8 @@ _afterglow_actions() {
         'new_tab:new tab'
         'close_tab:close tab'
         'close_other_tabs:close the other tabs'
+        'close_tabs_right:close the tabs to the right'
+        'open_file_manager:open the pane directory in the file manager'
         'rename_tab:change tab title'
         'choose_tab_color:choose the color of the tab'
         'rename_window:change window title'

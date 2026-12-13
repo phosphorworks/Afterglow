@@ -899,6 +899,10 @@ void Pane::captureSearch(const std::shared_ptr<SearchJob>& job)
         // starts again rather than show the empty result of this one.
         m_searchStale = true;
         Q_EMIT searchStatusChanged(tr("Layout changed. Search again"));
+        Q_EMIT searchStateChanged({{QStringLiteral("count"), 0},
+                                   {QStringLiteral("index"), 0},
+                                   {QStringLiteral("busy"), false},
+                                   {QStringLiteral("stale"), true}});
         return;
     }
     if (job->waitsForPages) {
@@ -962,6 +966,12 @@ void Pane::captureSearch(const std::shared_ptr<SearchJob>& job)
         // A search that started again just now (the layout changed) takes
         // the moved text fresh: only a result that stays is stale.
         m_searchStale = scrolled && !m_searchJob;
+        if (m_searchStale) {
+            Q_EMIT searchStateChanged({{QStringLiteral("count"), int(m_searchMatches.size())},
+                                       {QStringLiteral("index"), m_searchMatches.empty() ? 0 : m_searchCurrent + 1},
+                                       {QStringLiteral("busy"), false},
+                                       {QStringLiteral("stale"), true}});
+        }
         Q_EMIT contentChanged();
     });
     watcher->setFuture(QtConcurrent::run([job] {
@@ -1017,28 +1027,39 @@ void Pane::search(const QString& query, int direction, bool regex)
         job->regex = regex;
         m_searchJob = job;
         Q_EMIT searchStatusChanged(tr("Searching…"));
+        Q_EMIT searchStateChanged({{QStringLiteral("count"), 0},
+                                   {QStringLiteral("index"), 0},
+                                   {QStringLiteral("busy"), true},
+                                   {QStringLiteral("stale"), false}});
         captureSearch(job);
         return;
     }
     if (m_searchJob)
         return;
     QString status;
+    int matchCount = 0;
+    int matchIndex = 0;
     {
         std::lock_guard lock(m_mutex);
         if (!m_searchMatches.empty()) {
-            const int count = int(m_searchMatches.size());
-            m_searchCurrent = (m_searchCurrent + direction + count) % count;
+            matchCount = int(m_searchMatches.size());
+            m_searchCurrent = (m_searchCurrent + direction + matchCount) % matchCount;
+            matchIndex = m_searchCurrent + 1;
             const auto row =
                 m_terminal.screen().absoluteIndexOf(m_searchMatches[std::size_t(m_searchCurrent)].start.row);
             if (row >= 0)
                 revealRow(m_terminal, std::size_t(row));
             queueShellCheck();
-            status = tr("%1 of %2").arg(m_searchCurrent + 1).arg(count);
+            status = tr("%1 of %2").arg(matchIndex).arg(matchCount);
         } else
             status = tr("No matches");
         ++m_selectionSerial;
     }
     Q_EMIT searchStatusChanged(m_searchNotice.isEmpty() ? status : status + QStringLiteral(" · ") + m_searchNotice);
+    Q_EMIT searchStateChanged({{QStringLiteral("count"), matchCount},
+                               {QStringLiteral("index"), matchIndex},
+                               {QStringLiteral("busy"), false},
+                               {QStringLiteral("stale"), m_searchStale}});
 }
 
 void Pane::clearSearch()

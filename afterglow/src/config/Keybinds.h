@@ -123,6 +123,8 @@ enum class Action {
     NewProfile,
     EditProfile, ///< a chooser of the profiles, then opens the file of the chosen one
     RemoveProfile, ///< a chooser of the profiles, then removes the file of the chosen one after a question
+    OpenFileManager, ///< opens the focused pane's local directory in the desktop file manager
+    CloseTabsRight, ///< closes the tabs to the right of the current tab
     Count, ///< not an action: the number of the values before it, for a test that goes through them
 };
 
@@ -167,6 +169,13 @@ public:
     static Action fromToken(const QString& token);
     /// Display name of an action, for the command palette.
     static QString title(Action action);
+    /// Phosphor.Design Icons name for @p action.
+    static QString icon(Action action);
+    /// Command palette group name for @p action.
+    static QString group(Action action);
+    /// Splits a human-readable shortcut (e.g. "Ctrl+Shift+C" or "Ctrl++")
+    /// into individual keycap labels for Palette and MenuItem.
+    static QStringList keyParts(const QString& shortcut);
     static QList<Action> allActions();
     /// Whether @p action reads or changes one pane, or starts from it (a
     /// split, tab or window opens in its directory): the actions that a pane

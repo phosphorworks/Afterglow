@@ -87,6 +87,15 @@ void ChromeController::setSearchStatus(const QString& status)
     Q_EMIT searchStatusChanged();
 }
 
+void ChromeController::setSearchState(const QVariantMap& state)
+{
+    if (state == m_searchState) {
+        return;
+    }
+    m_searchState = state;
+    Q_EMIT searchStatusChanged();
+}
+
 void ChromeController::setPaneTitles(const QVariantList& titles)
 {
     if (titles == m_paneTitles) {
