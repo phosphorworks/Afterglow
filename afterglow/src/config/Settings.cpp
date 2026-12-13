@@ -154,6 +154,10 @@ const Choice<WindowSettings::TabBar> TabBarChoices[] = {{"auto", WindowSettings:
 const Choice<WindowSettings::Scrollbar> ScrollbarChoices[] = {{"auto", WindowSettings::Scrollbar::Auto},
                                                               {"always", WindowSettings::Scrollbar::Always},
                                                               {"never", WindowSettings::Scrollbar::Never}};
+const Choice<WindowSettings::ColorScheme> ColorSchemeChoices[] = {{"system", WindowSettings::ColorScheme::System},
+                                                                  {"auto", WindowSettings::ColorScheme::Auto},
+                                                                  {"dark", WindowSettings::ColorScheme::Dark},
+                                                                  {"light", WindowSettings::ColorScheme::Light}};
 const Choice<MouseSettings::RightClick> RightClickChoices[] = {
     {"menu", MouseSettings::RightClick::Menu},
     {"paste", MouseSettings::RightClick::Paste},
@@ -887,6 +891,11 @@ PhosphorConfig::Schema buildSchema()
                    "Rows of history of each pane that Window.restoreAfterLogout saves, with the screen. 0 saves no "
                    "text: the panes get only a shell. The panes of mux sessions save none, as the session keeps "
                    "them.")),
+        enumKey(QStringLiteral("colorScheme"), ColorSchemeChoices, d.window.colorScheme,
+                QStringLiteral(
+                    "Color scheme of the window chrome (tabs, menus, prompts and search). The system value follows the "
+                    "active Qt platform palette. The auto value picks the built-in dark or light palette after the "
+                    "desktop preference. The dark and light values pick one of those palettes directly.")),
         stringKey(
             QStringLiteral("profile"), {},
             QStringLiteral(
@@ -2789,6 +2798,8 @@ Settings SettingsStore::read()
     s.window.scrollbarWidth = st.read<int>(Window, QStringLiteral("scrollbarWidth"));
     s.window.restoreAfterLogout = st.read<bool>(Window, QStringLiteral("restoreAfterLogout"));
     s.window.restoreScrollback = st.read<int>(Window, QStringLiteral("restoreScrollback"));
+    s.window.colorScheme =
+        readEnum(st, Window, QStringLiteral("colorScheme"), ColorSchemeChoices, s.window.colorScheme);
     // A name that no file can have names no profile: the windows use this
     // file alone. A valid name without a file is the profile store's problem.
     const auto profileName = [&st, &problem](const QString& group) {
@@ -3365,6 +3376,7 @@ const QStringList& SettingsStore::appScopeKeys()
         QStringLiteral("Notifications.*"),
         QStringLiteral("Audio.*"),
         QStringLiteral("QuickTerminal.*"),
+        QStringLiteral("Window.colorScheme"),
         QStringLiteral("Window.profile"),
         QStringLiteral("Window.restoreAfterLogout"),
         QStringLiteral("Window.restoreScrollback"),

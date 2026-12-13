@@ -8159,6 +8159,65 @@ TEST_F(NativeWindow, ChromeSceneIsMadeBeforeTheFirstFrameThatShowsIt)
     expectIdle(window);
 }
 
+TEST_F(NativeWindow, ChromeFollowsWindowColorSchemeAndSystemPalette)
+{
+    auto* layer = window->findChild<ChromeLayer*>();
+    ASSERT_NE(layer, nullptr);
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    ASSERT_TRUE(waitFor([&] {
+        return layer->rootItem() != nullptr;
+    }));
+    EXPECT_EQ(chrome->chromeScheme(), QStringLiteral("system"));
+
+    const QPalette savedPalette = QGuiApplication::palette();
+    const auto restorePalette = qScopeGuard([&] {
+        QGuiApplication::setPalette(savedPalette);
+    });
+    QPalette pal;
+    pal.setColor(QPalette::Window, QColor(QStringLiteral("#111820")));
+    pal.setColor(QPalette::Base, QColor(QStringLiteral("#182230")));
+    pal.setColor(QPalette::Button, QColor(QStringLiteral("#202c3d")));
+    pal.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#141d28")));
+    pal.setColor(QPalette::Mid, QColor(QStringLiteral("#304055")));
+    pal.setColor(QPalette::WindowText, QColor(QStringLiteral("#e8f0ff")));
+    pal.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#9eb4d0")));
+    pal.setColor(QPalette::Highlight, QColor(QStringLiteral("#4488ff")));
+    pal.setColor(QPalette::Accent, QColor(QStringLiteral("#4488ff")));
+    pal.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#ffffff")));
+    QGuiApplication::setPalette(pal);
+
+    EXPECT_TRUE(waitFor([&] {
+        return chrome->chromeBellColor() == QColor(QStringLiteral("#e8f0ff"));
+    }));
+    EXPECT_TRUE(chrome->chromeDividerColor().isValid());
+
+    auto writeScheme = [&](const QString& scheme) {
+        QFile file(directory.filePath(QStringLiteral("afterglow.conf")));
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        const QByteArray payload = QStringLiteral("{\"Window\": {\"colorScheme\": \"%1\"}}").arg(scheme).toUtf8();
+        ASSERT_EQ(file.write(payload), payload.size());
+    };
+
+    writeScheme(QStringLiteral("light"));
+    EXPECT_TRUE(waitFor([&] {
+        return chrome->chromeScheme() == QLatin1String("light")
+            && chrome->chromeBellColor() == QColor(QStringLiteral("#0b1730"));
+    }));
+
+    writeScheme(QStringLiteral("dark"));
+    EXPECT_TRUE(waitFor([&] {
+        return chrome->chromeScheme() == QLatin1String("dark")
+            && chrome->chromeBellColor() == QColor(QStringLiteral("#e6edff"));
+    }));
+
+    writeScheme(QStringLiteral("system"));
+    EXPECT_TRUE(waitFor([&] {
+        return chrome->chromeScheme() == QLatin1String("system")
+            && chrome->chromeBellColor() == QColor(QStringLiteral("#e8f0ff"));
+    }));
+}
+
 TEST_F(NativeWindow, SplitsKeepTheMinimumSizeAndStartShellsAtTheirSizeBeforeAFrame)
 {
     auto* first = window->focusedPane();

@@ -118,6 +118,20 @@ constexpr qsizetype MaxWebSearchLength = 1000;
 /// Tab menu items.
 constexpr int TabMenuRename = 40000;
 constexpr int TabMenuNew = 40001;
+QString chromeSchemeName(Afterglow::WindowSettings::ColorScheme scheme)
+{
+    switch (scheme) {
+    case Afterglow::WindowSettings::ColorScheme::System:
+        return QStringLiteral("system");
+    case Afterglow::WindowSettings::ColorScheme::Auto:
+        return QStringLiteral("auto");
+    case Afterglow::WindowSettings::ColorScheme::Dark:
+        return QStringLiteral("dark");
+    case Afterglow::WindowSettings::ColorScheme::Light:
+        return QStringLiteral("light");
+    }
+    return QStringLiteral("system");
+}
 constexpr int TabMenuMoveLeft = 40002;
 constexpr int TabMenuMoveRight = 40003;
 constexpr int TabMenuClose = 40004;
@@ -326,6 +340,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     m_shaderControls.setClock(m_clock.get());
 
     m_controller = new ChromeController(this);
+    m_controller->setChromeScheme(chromeSchemeName(ws.colorScheme));
     connect(m_controller, &ChromeController::scriptDialogAnswered, this, &TerminalWindow::finishScriptDialog);
     m_keyModeClock.start();
     m_keyModeTimer.setSingleShot(true);
@@ -5141,6 +5156,7 @@ void TerminalWindow::updateChrome()
         });
         tabStatus.append(best);
     }
+    m_controller->setChromeScheme(chromeSchemeName(settings().window.colorScheme));
     m_controller->setTabs(titles, m_currentTab, tabBarHeight() > 0 ? settings().window.tabBarHeight : 0);
     m_controller->setSyncInput(m_currentTab < int(m_tabs.size()) && m_tabs[std::size_t(m_currentTab)]->syncInput);
     m_controller->setReadOnly(m_focused && m_focused->readOnly());

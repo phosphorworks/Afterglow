@@ -66,10 +66,9 @@ A development build or a replacement executable starts a separate process.
 
 ## Desktop controls
 
-Tabs, menus, prompts and search use the desktop Qt style, palette and font.
-On Plasma, this needs `qqc2-desktop-style` and the platform theme integration.
-`QT_QUICK_CONTROLS_STYLE` can select another installed style.
-The variable applies only when the launch starts a new process.
+Tabs, menus, prompts and search use `Phosphor.Style` with colors from `Window.colorScheme`.
+By default (`system`), the window chrome follows the active Qt platform palette and updates when the desktop color scheme changes.
+Set `Window.colorScheme` to `auto` to follow the desktop dark or light preference with the built-in Phosphor palettes, or set `dark` or `light` directly.
 Terminal fonts and colors have separate settings.
 
 ## Fonts

@@ -47,6 +47,7 @@ class ChromeController : public QObject
     Q_PROPERTY(QVariantMap agentMarker READ agentMarker NOTIFY agentMarkerChanged)
     Q_PROPERTY(QVariantList urlHints READ urlHints NOTIFY urlHintsChanged)
     Q_PROPERTY(QVariantMap unicodeInput READ unicodeInput NOTIFY unicodeInputChanged)
+    Q_PROPERTY(QString chromeScheme READ chromeScheme NOTIFY chromeSchemeChanged)
     Q_PROPERTY(QColor chromeDividerColor READ chromeDividerColor WRITE setChromeDividerColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(QColor chromeBellColor READ chromeBellColor WRITE setChromeBellColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(int currentTab READ currentTab NOTIFY tabsChanged)
@@ -308,6 +309,18 @@ public:
         if (marker != m_agentMarker) {
             m_agentMarker = marker;
             Q_EMIT agentMarkerChanged();
+        }
+    }
+
+    QString chromeScheme() const
+    {
+        return m_chromeScheme;
+    }
+    void setChromeScheme(const QString& scheme)
+    {
+        if (m_chromeScheme != scheme) {
+            m_chromeScheme = scheme;
+            Q_EMIT chromeSchemeChanged();
         }
     }
 
@@ -574,6 +587,7 @@ Q_SIGNALS:
     void unicodeInputChanged();
     void clipboardPromptChanged();
     void clipboardAnswered(int answer);
+    void chromeSchemeChanged();
     void chromeTokensChanged();
     void actionsChanged();
     void paletteOpenChanged();
@@ -636,6 +650,7 @@ private:
     bool m_clipboardPromptOpen = false;
     QString m_clipboardPromptText;
     QString m_clipboardPromptName;
+    QString m_chromeScheme = QStringLiteral("system");
     QColor m_chromeDividerColor;
     QColor m_chromeBellColor;
     int m_currentTab = 0;

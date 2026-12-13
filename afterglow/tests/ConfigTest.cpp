@@ -565,6 +565,25 @@ TEST_F(ConfigTest, APopupBorderComesFromTheThemeOrItsColorsOrTheConfig)
               AfterglowRender::packRgba(0x91, 0x90, 0x91));
 }
 
+TEST_F(ConfigTest, WindowColorSchemeTakesItsFourChoices)
+{
+    auto schemeOf = [&](const QByteArray& json, QStringList* problems = nullptr) {
+        SettingsStore store(write(QStringLiteral("config.json"), json));
+        if (problems)
+            *problems = store.problems();
+        return store.settings().window.colorScheme;
+    };
+    EXPECT_EQ(schemeOf("{}"), WindowSettings::ColorScheme::System);
+    EXPECT_EQ(schemeOf(R"({"Window": {"colorScheme": "system"}})"), WindowSettings::ColorScheme::System);
+    EXPECT_EQ(schemeOf(R"({"Window": {"colorScheme": "auto"}})"), WindowSettings::ColorScheme::Auto);
+    EXPECT_EQ(schemeOf(R"({"Window": {"colorScheme": "DARK"}})"), WindowSettings::ColorScheme::Dark);
+    EXPECT_EQ(schemeOf(R"({"Window": {"colorScheme": "light"}})"), WindowSettings::ColorScheme::Light);
+    QStringList problems;
+    EXPECT_EQ(schemeOf(R"({"Window": {"colorScheme": "neon"}})", &problems), WindowSettings::ColorScheme::System);
+    EXPECT_TRUE(mentions(problems, QStringLiteral("Window.colorScheme must be one of")));
+    EXPECT_FALSE(SettingsStore::profileCanSet(QStringLiteral("Window"), QStringLiteral("colorScheme")));
+}
+
 TEST_F(ConfigTest, PopupCornersAreRoundedOrSquare)
 {
     auto cornersOf = [&](const QByteArray& json) {
