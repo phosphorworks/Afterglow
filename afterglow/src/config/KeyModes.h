@@ -25,6 +25,8 @@ public:
             return !prefix.isEmpty() || !table.isEmpty();
         }
         QString label() const;
+        /// The pending prefix keys, split into individual keycap labels.
+        QStringList keyParts() const;
     };
     struct Result
     {

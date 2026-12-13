@@ -370,11 +370,16 @@ void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>
     }
     // Dividers follow the drawn edges, so they move with split animations.
     const QRect area = paneArea();
+    const QColor tokenDivider = m_controller ? m_controller->chromeDividerColor() : QColor();
+    const std::uint32_t dividerColor = (!window.dividerColorExplicit && tokenDivider.isValid())
+        ? AfterglowRender::packRgba(std::uint8_t(tokenDivider.red()), std::uint8_t(tokenDivider.green()),
+                                    std::uint8_t(tokenDivider.blue()), std::uint8_t(tokenDivider.alpha()))
+        : window.dividerColor;
     const int dividerWidth = dividerPixels();
     if (shown.right() < area.right())
-        shading.emplace_back(QRect(shown.right() + 1, shown.top(), dividerWidth, shown.height()), window.dividerColor);
+        shading.emplace_back(QRect(shown.right() + 1, shown.top(), dividerWidth, shown.height()), dividerColor);
     if (shown.bottom() < area.bottom())
-        shading.emplace_back(QRect(shown.left(), shown.bottom() + 1, shown.width(), dividerWidth), window.dividerColor);
+        shading.emplace_back(QRect(shown.left(), shown.bottom() + 1, shown.width(), dividerWidth), dividerColor);
 }
 
 void TerminalWindow::updateAudioCapture()

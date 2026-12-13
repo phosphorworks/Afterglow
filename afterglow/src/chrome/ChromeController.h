@@ -23,6 +23,8 @@ class ChromeController : public QObject
     Q_PROPERTY(QVariantMap history READ history NOTIFY historyChanged)
     Q_PROPERTY(bool searchRegex READ searchRegex WRITE setSearchRegex NOTIFY searchRegexChanged)
     Q_PROPERTY(QString keyMode READ keyMode NOTIFY keyModeChanged)
+    Q_PROPERTY(QString keyModeName READ keyModeName NOTIFY keyModeChanged)
+    Q_PROPERTY(QStringList keyModeKeys READ keyModeKeys NOTIFY keyModeChanged)
     /// The tab on screen sends what the user types to all of its panes.
     Q_PROPERTY(bool syncInput READ syncInput NOTIFY syncInputChanged)
     /// The focused pane is read-only (Pane::readOnly).
@@ -45,9 +47,8 @@ class ChromeController : public QObject
     Q_PROPERTY(QVariantMap agentMarker READ agentMarker NOTIFY agentMarkerChanged)
     Q_PROPERTY(QVariantList urlHints READ urlHints NOTIFY urlHintsChanged)
     Q_PROPERTY(QVariantMap unicodeInput READ unicodeInput NOTIFY unicodeInputChanged)
-    Q_PROPERTY(QColor goodColor READ goodColor NOTIFY themeChanged)
-    Q_PROPERTY(QColor warnColor READ warnColor NOTIFY themeChanged)
-    Q_PROPERTY(QColor badColor READ badColor NOTIFY themeChanged)
+    Q_PROPERTY(QColor chromeDividerColor READ chromeDividerColor WRITE setChromeDividerColor NOTIFY chromeTokensChanged)
+    Q_PROPERTY(QColor chromeBellColor READ chromeBellColor WRITE setChromeBellColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(int currentTab READ currentTab NOTIFY tabsChanged)
     Q_PROPERTY(int tabBarHeight READ tabBarHeight NOTIFY tabsChanged)
     Q_PROPERTY(bool tabDropActive READ tabDropActive NOTIFY tabDropActiveChanged)
@@ -149,10 +150,20 @@ public:
     {
         return m_keyMode;
     }
-    void setKeyMode(const QString& value)
+    QString keyModeName() const
     {
-        if (m_keyMode != value) {
+        return m_keyModeName;
+    }
+    QStringList keyModeKeys() const
+    {
+        return m_keyModeKeys;
+    }
+    void setKeyMode(const QString& value, const QString& name = {}, const QStringList& keys = {})
+    {
+        if (m_keyMode != value || m_keyModeName != name || m_keyModeKeys != keys) {
             m_keyMode = value;
+            m_keyModeName = name;
+            m_keyModeKeys = keys;
             Q_EMIT keyModeChanged();
         }
     }
@@ -296,19 +307,28 @@ public:
         }
     }
 
-    QColor goodColor() const
+    QColor chromeDividerColor() const
     {
-        return m_goodColor;
+        return m_chromeDividerColor;
     }
-    QColor warnColor() const
+    void setChromeDividerColor(const QColor& color)
     {
-        return m_warnColor;
+        if (m_chromeDividerColor != color) {
+            m_chromeDividerColor = color;
+            Q_EMIT chromeTokensChanged();
+        }
     }
-    QColor badColor() const
+    QColor chromeBellColor() const
     {
-        return m_badColor;
+        return m_chromeBellColor;
     }
-    void setStatusColors(const QColor& good, const QColor& warn, const QColor& bad);
+    void setChromeBellColor(const QColor& color)
+    {
+        if (m_chromeBellColor != color) {
+            m_chromeBellColor = color;
+            Q_EMIT chromeTokensChanged();
+        }
+    }
 
     /// [{ id: int, title: string, shortcut: string }]
     QVariantList actions() const
@@ -502,7 +522,7 @@ Q_SIGNALS:
     void unicodeInputChanged();
     void clipboardPromptChanged();
     void clipboardAnswered(int answer);
-    void themeChanged();
+    void chromeTokensChanged();
     void actionsChanged();
     void paletteOpenChanged();
     void searchOpenChanged();
@@ -540,6 +560,8 @@ private:
     QVariantMap m_history;
     bool m_searchRegex = false;
     QString m_keyMode;
+    QString m_keyModeName;
+    QStringList m_keyModeKeys;
     bool m_syncInput = false;
     bool m_readOnly = false;
     bool m_overviewShowing = false;
@@ -555,9 +577,8 @@ private:
     bool m_clipboardPromptOpen = false;
     QString m_clipboardPromptText;
     QString m_clipboardPromptName;
-    QColor m_goodColor{Qt::green};
-    QColor m_warnColor{Qt::yellow};
-    QColor m_badColor{Qt::red};
+    QColor m_chromeDividerColor;
+    QColor m_chromeBellColor;
     int m_currentTab = 0;
     int m_tabBarHeight = 0;
     bool m_tabDropActive = false;
