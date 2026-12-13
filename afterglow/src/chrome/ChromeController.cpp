@@ -209,12 +209,14 @@ void ChromeController::cancelTitle()
     Q_EMIT titlePromptChanged();
 }
 
-void ChromeController::askConfirm(const QString& heading, const QString& body, const QString& accept)
+void ChromeController::askConfirm(const QString& heading, const QString& body, const QString& accept,
+                                  const QString& preview)
 {
     m_confirmPrompt = {{QStringLiteral("open"), true},
                        {QStringLiteral("heading"), heading},
                        {QStringLiteral("body"), body},
-                       {QStringLiteral("accept"), accept}};
+                       {QStringLiteral("accept"), accept},
+                       {QStringLiteral("preview"), preview}};
     Q_EMIT confirmPromptChanged();
 }
 
@@ -226,6 +228,34 @@ void ChromeController::answerConfirm(bool accepted)
     m_confirmPrompt.insert(QStringLiteral("open"), false);
     Q_EMIT confirmPromptChanged();
     Q_EMIT confirmAnswered(accepted);
+}
+
+void ChromeController::setTransferPrompts(const QVariantList& prompts)
+{
+    const QVariantMap active = prompts.isEmpty() ? QVariantMap{} : prompts.front().toMap();
+    if (prompts == m_transferPrompts && active == m_transferPrompt)
+        return;
+    m_transferPrompts = prompts;
+    m_transferPrompt = active;
+    Q_EMIT transferPromptChanged();
+}
+
+void ChromeController::answerTransferPrompt(quint64 id, int choice)
+{
+    Q_EMIT transferPromptAnswered(id, choice);
+}
+
+void ChromeController::expandTransferPrompt(quint64 id)
+{
+    Q_EMIT transferPromptExpanded(id);
+}
+
+void ChromeController::setTransferCard(const QVariantMap& card)
+{
+    if (card == m_transferCard)
+        return;
+    m_transferCard = card;
+    Q_EMIT transferCardChanged();
 }
 
 } // namespace Afterglow

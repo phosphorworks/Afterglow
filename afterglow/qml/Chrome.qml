@@ -83,8 +83,13 @@ Item {
             return true;
         if (tabBar.visible && y < tabBar.height)
             return true;
-        if (commandPalette.visible || pasteConfirm.visible || root.controller.clipboardPromptOpen)
+        if (commandPalette.visible || pasteConfirm.visible || root.controller.clipboardPromptOpen || transferPrompt.visible)
             return true;
+        if (transferCard.visible) {
+            const p = transferCard.mapFromItem(root, x, y);
+            if (transferCard.contains(p))
+                return true;
+        }
         if (historyScroll.visible && !wheel) {
             const p = historyScroll.mapFromItem(root, x, y);
             if (historyScroll.contains(p))
@@ -102,7 +107,7 @@ Item {
     // prompt is open) waits; one that closes hands the focus down. The list
     // is the paint order below, topmost first.
     function restoreFocus(): void {
-        const overlays = [clipboardPrompt, pasteConfirm, confirmPrompt, contextMenu, scriptDialog.item, titlePrompt, commandPalette, searchBar];
+        const overlays = [transferPrompt, clipboardPrompt, pasteConfirm, confirmPrompt, contextMenu, scriptDialog.item, titlePrompt, commandPalette, searchBar];
         for (const overlay of overlays) {
             if (overlay && overlay.visible) {
                 // The keys are in it already (Tab reached Cancel): an overlay
@@ -523,11 +528,42 @@ Item {
         onVisibleChanged: root.overlayChanged()
     }
 
+    // Active or finished file transfer card (bottom-right, above keyModeBadge if visible).
+    TaskRow {
+        id: transferCard
+        objectName: "transferCard"
+        readonly property var spec: root.controller.transferCard
+        anchors.right: root.right
+        anchors.bottom: keyModeBadge.visible ? keyModeBadge.top : root.bottom
+        anchors.rightMargin: root.badgeRightInset + Metrics.space12
+        anchors.bottomMargin: keyModeBadge.visible ? Metrics.space8 : root.badgeBottomInset + Metrics.space12
+        visible: spec.visible === true
+        card: true
+        iconName: spec.icon || "download"
+        text: spec.text || ""
+        detail: spec.detail || ""
+        rate: spec.rate || ""
+        status: spec.status || "working"
+        value: spec.value === undefined ? -1 : spec.value
+        actionText: spec.actionText || ""
+        onActionClicked: root.controller.transferCardAction()
+        onStopped: root.controller.stopTransfer()
+        onDismissed: root.controller.dismissTransferCard()
+    }
+
     ClipboardPrompt {
         id: clipboardPrompt
         controller: root.controller
         anchors.fill: root
         visible: root.controller.clipboardPromptOpen
+        onVisibleChanged: root.overlayChanged()
+    }
+
+    TransferPrompt {
+        id: transferPrompt
+        controller: root.controller
+        anchors.fill: root
+        visible: root.controller.transferPrompt.open === true
         onVisibleChanged: root.overlayChanged()
     }
 

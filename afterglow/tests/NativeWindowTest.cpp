@@ -12,7 +12,6 @@
 #include <QFileDialog>
 #include <QLineEdit>
 #include <QPushButton>
-#include <QMessageBox>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -227,35 +226,78 @@ QPointer<T> waitForDialog(const QString& title, int ms = 3000)
     const QList<QPointer<T>> found = waitForDialogs<T>(title, ms);
     return found.isEmpty() ? QPointer<T>() : found.last();
 }
-// The button of @p box whose text is @p text, or null.
-QAbstractButton* buttonNamed(QMessageBox* box, const QString& text)
+struct OpenTransferPrompt
 {
-    for (QAbstractButton* b : box->buttons())
-        if (b->text() == text)
-            return b;
-    return nullptr;
+    QPointer<ChromeController> chrome;
+    QPointer<TerminalWindow> window;
+    QVariantMap prompt;
+    quint64 id() const
+    {
+        return prompt.value(QStringLiteral("id")).toULongLong();
+    }
+};
+QList<OpenTransferPrompt> openTransferPrompts(const QStringList& kinds, TerminalWindow* target = nullptr)
+{
+    QList<OpenTransferPrompt> found;
+    for (QWindow* w : QGuiApplication::topLevelWindows()) {
+        auto* win = qobject_cast<TerminalWindow*>(w);
+        if (!win || (target && win != target))
+            continue;
+        auto* chrome = win->findChild<ChromeController*>();
+        if (!chrome)
+            continue;
+        for (const QVariant& item : chrome->transferPrompts()) {
+            const QVariantMap map = item.toMap();
+            if (kinds.isEmpty() || kinds.contains(map.value(QStringLiteral("kind")).toString()))
+                found.push_back({chrome, win, map});
+        }
+    }
+    return found;
 }
-// Answers the question titled @p title that a program's request opened
-// (TerminalWindow::askDownload, askUpload) with @p button. False when no
-// question shows, or when it has no such button: then the question is
-// refused, so that it asks over no later check or test.
-bool answerQuestion(const QString& title, const QString& button)
+QList<OpenTransferPrompt> waitForTransferPrompts(const QStringList& kinds, TerminalWindow* target = nullptr,
+                                                 int ms = 3000)
 {
-    const QPointer<QMessageBox> question = waitForDialog<QMessageBox>(title);
-    if (!question)
+    QList<OpenTransferPrompt> found;
+    waitFor(
+        [&] {
+            found = openTransferPrompts(kinds, target);
+            return !found.isEmpty();
+        },
+        ms);
+    return found;
+}
+std::optional<OpenTransferPrompt> findTransferPromptById(quint64 id, TerminalWindow* target = nullptr)
+{
+    for (const OpenTransferPrompt& open : openTransferPrompts({}, target))
+        if (open.id() == id)
+            return open;
+    return std::nullopt;
+}
+bool answerTransferQuestion(const QStringList& kinds, const QString& button, TerminalWindow* target = nullptr)
+{
+    const QList<OpenTransferPrompt> found = waitForTransferPrompts(kinds, target);
+    if (found.isEmpty() || !found.last().chrome)
         return false;
-    if (QAbstractButton* b = buttonNamed(question, button)) {
-        b->click();
+    const OpenTransferPrompt& open = found.last();
+    const QVariantMap& p = open.prompt;
+    if (p.value(QStringLiteral("acceptText")).toString() == button) {
+        open.chrome->answerTransferPrompt(open.id(), 1);
         return true;
     }
-    question->reject();
+    if (p.value(QStringLiteral("extraText")).toString() == button) {
+        open.chrome->answerTransferPrompt(open.id(), 2);
+        return true;
+    }
+    if (p.value(QStringLiteral("rejectText")).toString() == button) {
+        open.chrome->answerTransferPrompt(open.id(), 0);
+        return true;
+    }
+    open.chrome->answerTransferPrompt(open.id(), 0);
     return false;
 }
-// Answers a download's question with @p button: "Save As…" opens the Save
-// dialog of the download.
-bool answerDownloadQuestion(const QString& button = QStringLiteral("Save As…"))
+bool answerDownloadQuestion(const QString& button = QStringLiteral("Save as"))
 {
-    return answerQuestion(QStringLiteral("Download"), button);
+    return answerTransferQuestion({QStringLiteral("download")}, button);
 }
 // Feeds @p bytes to @p pane's terminal as its program's output, from a
 // thread that stands in for the PTY reader. The terminal's callbacks then
@@ -3294,27 +3336,26 @@ TEST_F(NativeWindow, FileTransferPermissionFollowsMovedPane)
     original->fileTransfers()->handle("ac=send;id=moved");
     // A directory: an approval would make it at once, so its absence shows that nothing ran before the answer.
     original->fileTransfers()->handle("ac=file;id=moved;fid=f;ft=directory;n=" + destinationPath.toUtf8().toBase64());
-    QList<QPointer<QMessageBox>> prompts;
-    // Only a prompt that is still open: reject() on one that Yes answered
-    // would finish it again, and approve the token a second time with false.
+    QList<OpenTransferPrompt> prompts;
     const auto rejectAll = qScopeGuard([&prompts] {
-        for (const auto& box : prompts)
-            if (box && box->isVisible())
-                box->reject();
+        for (const auto& open : prompts)
+            if (open.chrome && findTransferPromptById(open.id()))
+                open.chrome->answerTransferPrompt(open.id(), 0);
         drainDeferredDeletes();
     });
-    prompts = waitForDialogs<QMessageBox>(QStringLiteral("File transfer"));
+    prompts = waitForTransferPrompts({QStringLiteral("write")}, destination);
     ASSERT_EQ(prompts.size(), 1);
-    ASSERT_NE(prompts.front()->windowHandle(), nullptr);
-    EXPECT_EQ(prompts.front()->windowHandle()->transientParent(), destination);
-    EXPECT_TRUE(prompts.front()->text().contains(destinationPath)) << qPrintable(prompts.front()->text());
+    EXPECT_EQ(prompts.front().window.data(), destination);
+    bool listsDestination = false;
+    for (const QVariant& item : prompts.front().prompt.value(QStringLiteral("allPaths")).toList())
+        if (item.toMap().value(QStringLiteral("path")).toString() == destinationPath)
+            listsDestination = true;
+    EXPECT_TRUE(listsDestination);
     // The prompt shows, so the transfer read both commands: an approval
     // that came before the answer would have made the directory by now.
     EXPECT_FALSE(QFileInfo::exists(destinationPath));
-    // The window's Yes reaches the transfer, which makes the directory it approved.
-    QAbstractButton* const yes = prompts.front()->button(QMessageBox::Yes);
-    ASSERT_NE(yes, nullptr);
-    yes->click();
+    // Allowing reaches the transfer, which makes the directory it approved.
+    prompts.front().chrome->answerTransferPrompt(prompts.front().id(), 1);
     EXPECT_TRUE(waitFor([&] {
         return QFileInfo(destinationPath).isDir();
     }));
@@ -14349,19 +14390,21 @@ TEST_F(NativeWindow, TheKeyThatClosesAHeldPaneDoesNotRepeatIntoTheNextPane)
 // more (QWidgetPrivate::handleClose).
 struct PaneDialogs
 {
-    QPointer<QMessageBox> prompt;
-    QPointer<QMessageBox> question;
+    quint64 promptId = 0;
+    quint64 questionId = 0;
     QPointer<QFileDialog> save;
-    QString sent; ///< the directory that a Yes to the prompt makes
+    QString sent; ///< the directory that allowing the prompt makes
     PaneDialogs() = default;
     PaneDialogs(const PaneDialogs&) = delete;
     PaneDialogs& operator=(const PaneDialogs&) = delete;
     ~PaneDialogs()
     {
-        if (prompt && prompt->testAttribute(Qt::WA_DeleteOnClose))
-            prompt->reject();
-        if (question && question->testAttribute(Qt::WA_DeleteOnClose))
-            question->reject();
+        if (promptId)
+            if (auto open = findTransferPromptById(promptId); open && open->chrome)
+                open->chrome->answerTransferPrompt(promptId, 0);
+        if (questionId)
+            if (auto open = findTransferPromptById(questionId); open && open->chrome)
+                open->chrome->answerTransferPrompt(questionId, 0);
         if (save && save->testAttribute(Qt::WA_DeleteOnClose))
             save->reject();
         drainDeferredDeletes();
@@ -14384,9 +14427,13 @@ void openPaneDialogs(Pane* asking, const QString& sent, PaneDialogs& dialogs, bo
     feedFromReader(asking,
                    "\x1b]1337;File=name=" + QByteArray("notes.txt").toBase64().toStdString()
                        + ";size=5;inline=0:" + QByteArray("hello").toBase64().toStdString() + "\x07");
-    dialogs.prompt = waitForDialog<QMessageBox>(QStringLiteral("File transfer"));
-    dialogs.question = waitForDialog<QMessageBox>(QStringLiteral("Download"));
-    if (keepQuestion || !dialogs.question)
+    const auto prompts = waitForTransferPrompts({QStringLiteral("write")});
+    if (!prompts.isEmpty())
+        dialogs.promptId = prompts.last().id();
+    const auto questions = waitForTransferPrompts({QStringLiteral("download")});
+    if (!questions.isEmpty())
+        dialogs.questionId = questions.last().id();
+    if (keepQuestion || !dialogs.questionId)
         return;
     if (answerDownloadQuestion())
         dialogs.save = waitForDialog<QFileDialog>(QStringLiteral("Save file received from"));
@@ -14406,27 +14453,24 @@ bool shownOver(const QString& title, QWindow* window)
             return true;
     return false;
 }
-// Both dialogs still ask, over @p window.
-void expectDialogsOver(const PaneDialogs& dialogs, QWindow* window)
+void expectDialogsOver(const PaneDialogs& dialogs, TerminalWindow* promptWindow, QWindow* saveWindow = nullptr)
 {
-    ASSERT_TRUE(dialogs.prompt) << "the prompt was refused";
+    if (!saveWindow)
+        saveWindow = promptWindow;
+    ASSERT_TRUE(findTransferPromptById(dialogs.promptId, promptWindow).has_value()) << "the prompt was refused";
     ASSERT_TRUE(dialogs.save) << "the Save dialog closed";
-    EXPECT_TRUE(dialogs.prompt->isVisible());
     EXPECT_TRUE(dialogs.save->isVisible());
-    EXPECT_TRUE(shownOver(QStringLiteral("File transfer"), window));
-    // The GTK file dialog and the desktop portal's are no windows of Qt:
-    // ANativeGtkSaveDialogKeepsItsNameWhenItsWindowCloses tests the GTK one.
     const QByteArray theme = qgetenv("QT_QPA_PLATFORMTHEME");
     if (theme != "gtk3" && theme != "xdgdesktopportal") {
-        EXPECT_TRUE(shownOver(QStringLiteral("Save file received from"), window));
+        EXPECT_TRUE(shownOver(QStringLiteral("Save file received from"), saveWindow));
     }
 }
-// The prompt's Yes still reaches the transfer.
 void expectPromptAnswers(PaneDialogs& dialogs)
 {
-    ASSERT_TRUE(dialogs.prompt);
+    const auto open = findTransferPromptById(dialogs.promptId);
+    ASSERT_TRUE(open.has_value() && open->chrome);
     EXPECT_FALSE(QFileInfo::exists(dialogs.sent));
-    dialogs.prompt->button(QMessageBox::Yes)->click();
+    open->chrome->answerTransferPrompt(dialogs.promptId, 1);
     EXPECT_TRUE(waitFor([&] {
         return QFileInfo(dialogs.sent).isDir();
     }));
@@ -14457,15 +14501,15 @@ TEST_F(NativeWindow, APanesDialogsMoveWithItAndOutliveTheWindowItLeft)
     ASSERT_TRUE(stays);
     PaneDialogs dialogs;
     openPaneDialogs(pane, directory.filePath(QStringLiteral("sent-moved")), dialogs);
-    ASSERT_TRUE(dialogs.prompt && dialogs.save);
-    EXPECT_EQ(dialogs.prompt->windowHandle()->transientParent(), source.data());
+    ASSERT_TRUE(dialogs.promptId && dialogs.save);
+    EXPECT_TRUE(findTransferPromptById(dialogs.promptId, source.data()).has_value());
     EXPECT_EQ(dialogs.save->windowHandle()->transientParent(), source.data());
     ASSERT_TRUE(
         source->movePaneTo(pane, destination, destination->focusedPane(), SplitTree::Direction::Right).isEmpty());
     ASSERT_TRUE(source);
-    // The dialogs stay over the window that shows while it is there
-    // (keepDialogOverPane).
-    ASSERT_NO_FATAL_FAILURE(expectDialogsOver(dialogs, source));
+    // The in-window prompt moved with the pane at once; the Save dialog stays
+    // over the source window until it closes (keepDialogOverPane).
+    ASSERT_NO_FATAL_FAILURE(expectDialogsOver(dialogs, destination, source.data()));
     // The pane that stayed ends: its window closes.
     ASSERT_TRUE(stays->sendInput("\x04"));
     ASSERT_TRUE(waitDeleted(source));
@@ -14500,8 +14544,11 @@ TEST_F(NativeWindow, APanesDialogsFollowItToANewWindow)
         ASSERT_TRUE(pane);
         PaneDialogs dialogs;
         openPaneDialogs(pane, directory.filePath(QStringLiteral("sent-%1").arg(int(action))), dialogs);
-        ASSERT_TRUE(dialogs.prompt && dialogs.save);
-        ASSERT_TRUE(source->runAction(pane, action));
+        ASSERT_TRUE(dialogs.promptId && dialogs.save);
+        // runAction is blocked while an in-window prompt holds the keyboard;
+        // a direct transfer (e.g. tab drag out) moves the pane with its prompts.
+        EXPECT_FALSE(source->runAction(pane, action));
+        Q_EMIT source->transferRequested(pane, action == Action::DetachTab);
         ASSERT_TRUE(waitDeleting([&] {
             moved = pane ? qobject_cast<TerminalWindow*>(pane->parent()) : nullptr;
             return moved && moved != source && source.isNull();
@@ -14549,13 +14596,13 @@ TEST_F(NativeWindow, AnOverlaysDialogsMoveWithItsHost)
     ASSERT_NE(host->overlay(), nullptr);
     PaneDialogs dialogs;
     openPaneDialogs(host->overlay()->pane(), directory.filePath(QStringLiteral("sent-from-overlay")), dialogs);
-    ASSERT_TRUE(dialogs.prompt && dialogs.save);
-    EXPECT_EQ(dialogs.prompt->windowHandle()->transientParent(), source.data());
+    ASSERT_TRUE(dialogs.promptId && dialogs.save);
+    EXPECT_TRUE(findTransferPromptById(dialogs.promptId, source.data()).has_value());
     EXPECT_EQ(dialogs.save->windowHandle()->transientParent(), source.data());
     ASSERT_TRUE(
         source->movePaneTo(host, destination, destination->focusedPane(), SplitTree::Direction::Right).isEmpty());
     ASSERT_TRUE(source);
-    ASSERT_NO_FATAL_FAILURE(expectDialogsOver(dialogs, source));
+    ASSERT_NO_FATAL_FAILURE(expectDialogsOver(dialogs, destination, source.data()));
     ASSERT_TRUE(stays->sendInput("\x04"));
     ASSERT_TRUE(waitDeleted(source));
     ASSERT_TRUE(settleQueued());
@@ -14598,12 +14645,13 @@ TEST_F(NativeWindow, APanesDialogsCloseWithTheWindowItIsIn)
         openPaneDialogs(closing->focusedPane(),
                         directory.filePath(QStringLiteral("sent-closed-%1").arg(int(keepQuestion))), dialogs,
                         keepQuestion);
-        ASSERT_TRUE(dialogs.prompt && dialogs.question);
+        ASSERT_TRUE(dialogs.promptId && dialogs.questionId);
         ASSERT_TRUE(keepQuestion || dialogs.save);
         closing->close();
         ASSERT_TRUE(waitDeleted(closing));
         ASSERT_TRUE(waitDeleting([&] {
-            return dialogs.prompt.isNull() && dialogs.question.isNull() && dialogs.save.isNull();
+            return !findTransferPromptById(dialogs.promptId) && !findTransferPromptById(dialogs.questionId)
+                && dialogs.save.isNull();
         }));
         ASSERT_TRUE(settleQueued());
         EXPECT_FALSE(QFileInfo::exists(dialogs.sent));
@@ -14632,29 +14680,24 @@ TEST_F(NativeWindow, TheQuickTerminalSlidesOutForItsPanesDialogs)
     }));
     PaneDialogs dialogs;
     openPaneDialogs(quick->focusedPane(), directory.filePath(QStringLiteral("sent-from-quick")), dialogs);
-    ASSERT_TRUE(dialogs.prompt && dialogs.save);
-    // The quick terminal slides out in a queued call.
+    ASSERT_TRUE(dialogs.promptId && dialogs.save);
+    // The Save QFileDialog slides the quick terminal out in a queued call.
     ASSERT_TRUE(settleQueued());
     EXPECT_FALSE(quick->quickShown());
-    EXPECT_EQ(dialogs.prompt->windowHandle()->transientParent(), nullptr);
     EXPECT_EQ(dialogs.save->windowHandle()->transientParent(), nullptr);
-    // One dialog left: the quick terminal stays out.
+    // Rejecting the Save dialog brings the quick terminal back in, with the
+    // in-window transfer prompt still open inside it.
     dialogs.save->reject();
-    ASSERT_TRUE(settleQueued());
-    EXPECT_FALSE(quick->quickShown());
-    ASSERT_NO_FATAL_FAILURE(expectPromptAnswers(dialogs));
     EXPECT_TRUE(waitFor([&] {
         return quick && quick->quickShown() && quick->isExposed();
     }));
-    // The rejected Save dialog refused the download, and the pane's output,
-    // which waited for the answer, goes on to the next one. The dialog
-    // itself goes here: nothing else sends its deleteLater.
+    ASSERT_NO_FATAL_FAILURE(expectPromptAnswers(dialogs));
     drainDeferredDeletes();
-    // The user brings it back over two dialogs: an answer to one of them
-    // does not slide it out again.
+    // The user brings the quick terminal back over an open Save dialog:
+    // closing that dialog leaves the quick terminal shown.
     PaneDialogs again;
     openPaneDialogs(quick->focusedPane(), directory.filePath(QStringLiteral("sent-again")), again);
-    ASSERT_TRUE(again.prompt && again.save);
+    ASSERT_TRUE(again.promptId && again.save);
     ASSERT_TRUE(waitFor([&] {
         return !quick->quickShown();
     }));
@@ -14683,7 +14726,7 @@ TEST_F(NativeWindow, TheQuickTerminalSlidesInWhenThePaneOfItsDialogCloses)
     ASSERT_TRUE(closing);
     PaneDialogs dialogs;
     openPaneDialogs(closing, directory.filePath(QStringLiteral("sent-closing")), dialogs);
-    ASSERT_TRUE(dialogs.prompt && dialogs.save);
+    ASSERT_TRUE(dialogs.promptId && dialogs.save);
     ASSERT_TRUE(settleQueued());
     ASSERT_TRUE(quick && closing);
     EXPECT_FALSE(quick->quickShown());
@@ -14692,7 +14735,7 @@ TEST_F(NativeWindow, TheQuickTerminalSlidesInWhenThePaneOfItsDialogCloses)
     EXPECT_TRUE(waitDeleting([&] {
         return quick && quick->quickShown();
     }));
-    EXPECT_FALSE(dialogs.prompt);
+    EXPECT_FALSE(findTransferPromptById(dialogs.promptId).has_value());
     EXPECT_FALSE(dialogs.save);
 }
 
@@ -14713,21 +14756,12 @@ TEST_F(NativeWindow, TheQuickTerminalStaysOutFromADownloadsQuestionToItsSaveDial
     feedFromReader(quick->focusedPane(),
                    "\x1b]1337;File=name=" + QByteArray("notes.txt").toBase64().toStdString()
                        + ";size=5;inline=0:" + QByteArray("hello").toBase64().toStdString() + "\x07");
-    const QPointer<QMessageBox> question = waitForDialog<QMessageBox>(QStringLiteral("Download"));
-    ASSERT_TRUE(question);
-    // The end of the slide out hides the window.
-    ASSERT_TRUE(waitFor([&] {
-        return quick && !quick->quickShown() && !quick->isVisible();
-    }));
-    EXPECT_EQ(question->windowHandle()->transientParent(), nullptr);
-    // A slide in shows the hidden window at once (toggleQuick): a slide in
-    // and out again between the two dialogs shows, also when both come in
-    // one turn of the event loop.
-    bool slidIn = false;
-    QObject look;
-    QObject::connect(quick, &QWindow::visibleChanged, &look, [&slidIn](bool visible) {
-        slidIn |= visible;
-    });
+    // The download question is an in-window card, so the quick terminal stays shown.
+    const auto questions = waitForTransferPrompts({QStringLiteral("download")}, quick.data());
+    ASSERT_EQ(questions.size(), 1);
+    EXPECT_TRUE(quick->quickShown());
+    // Choosing Save as opens the QFileDialog, which slides the quick terminal out
+    // and slides it back in when the Save dialog closes.
     ASSERT_TRUE(answerDownloadQuestion());
     QPointer<QFileDialog> save = waitForDialog<QFileDialog>(QStringLiteral("Save file received from"));
     const auto refuse = qScopeGuard([&save] {
@@ -14736,10 +14770,10 @@ TEST_F(NativeWindow, TheQuickTerminalStaysOutFromADownloadsQuestionToItsSaveDial
         drainDeferredDeletes();
     });
     ASSERT_TRUE(save);
-    ASSERT_TRUE(settleQueued());
-    ASSERT_TRUE(settleQueued());
-    EXPECT_FALSE(slidIn);
-    EXPECT_FALSE(quick->quickShown());
+    ASSERT_TRUE(waitFor([&] {
+        return quick && !quick->quickShown() && !quick->isVisible();
+    }));
+    EXPECT_EQ(save->windowHandle()->transientParent(), nullptr);
     save->reject();
     EXPECT_TRUE(waitFor([&] {
         return quick && quick->quickShown() && quick->isExposed();
@@ -14765,8 +14799,9 @@ TEST_F(NativeWindow, ADownloadThatEndsBeforeItsAnswerTakesItsDialogs)
         SCOPED_TRACE(saveAs ? "the Save dialog asks" : "the question asks");
         feedFromReader(
             pane, "\x1b]1337;MultipartFile=name=" + QByteArray("ended.txt").toBase64().toStdString() + ";size=2\x07");
-        QPointer<QMessageBox> question = waitForDialog<QMessageBox>(QStringLiteral("Download"));
-        ASSERT_TRUE(question);
+        const auto questions = waitForTransferPrompts({QStringLiteral("download")});
+        ASSERT_EQ(questions.size(), 1);
+        const quint64 qid = questions.front().id();
         QPointer<QFileDialog> save;
         if (saveAs) {
             ASSERT_TRUE(answerDownloadQuestion());
@@ -14774,15 +14809,15 @@ TEST_F(NativeWindow, ADownloadThatEndsBeforeItsAnswerTakesItsDialogs)
             ASSERT_TRUE(save);
         }
         const auto refuse = qScopeGuard([&] {
-            if (question && question->testAttribute(Qt::WA_DeleteOnClose))
-                question->reject();
+            if (auto open = findTransferPromptById(qid); open && open->chrome)
+                open->chrome->answerTransferPrompt(qid, 0);
             if (save && save->testAttribute(Qt::WA_DeleteOnClose))
                 save->reject();
             drainDeferredDeletes();
         });
         pane->resetTerminal();
         EXPECT_TRUE(waitDeleting([&] {
-            return question.isNull() && save.isNull();
+            return !findTransferPromptById(qid).has_value() && save.isNull();
         })) << "a dialog of the ended download stays";
         feedFromReader(pane, saveAs ? "after the Save dialog" : "after the question");
         EXPECT_TRUE(waitFor([&] {
@@ -14844,9 +14879,7 @@ TEST_F(NativeWindow, ARequestFromAClosedPaneOpensNoDialog)
         },
         5000));
     ASSERT_TRUE(settleQueued());
-    EXPECT_TRUE(waitForDialog<QMessageBox>(QStringLiteral("File transfer"), 0).isNull());
-    EXPECT_TRUE(waitForDialog<QMessageBox>(QStringLiteral("Upload"), 0).isNull());
-    EXPECT_TRUE(waitForDialog<QMessageBox>(QStringLiteral("Download"), 0).isNull());
+    EXPECT_TRUE(openTransferPrompts({}).isEmpty());
     EXPECT_FALSE(chrome->clipboardPromptOpen());
     EXPECT_FALSE(QFileInfo::exists(sent));
     // The other pane still asks.
@@ -14882,12 +14915,11 @@ TEST_F(NativeWindow, ADownloadAsksBeforeItsDataAndSavesInTheDownloadFolder)
     const std::string file = "\x1b]1337;File=name=" + QByteArray("notes.txt").toBase64().toStdString()
         + ";size=5:" + QByteArray("hello").toBase64().toStdString() + "\x07";
     ASSERT_TRUE(send(pane, file));
-    const QPointer<QMessageBox> question = waitForDialog<QMessageBox>(QStringLiteral("Download"));
-    ASSERT_TRUE(question);
-    EXPECT_TRUE(question->text().contains(QStringLiteral("notes.txt"))) << question->text().toStdString();
-    EXPECT_TRUE(question->text().contains(QLocale().formattedDataSize(5))) << question->text().toStdString();
-    ASSERT_NE(question->defaultButton(), nullptr);
-    EXPECT_EQ(question->defaultButton()->text(), QStringLiteral("Refuse"));
+    const auto questions = waitForTransferPrompts({QStringLiteral("download")});
+    ASSERT_EQ(questions.size(), 1);
+    EXPECT_EQ(questions.front().prompt.value(QStringLiteral("fileName")).toString(), QStringLiteral("notes.txt"));
+    EXPECT_EQ(questions.front().prompt.value(QStringLiteral("fileSize")).toString(), QLocale().formattedDataSize(5));
+    EXPECT_EQ(questions.front().prompt.value(QStringLiteral("rejectText")).toString(), QStringLiteral("Deny"));
     // Nothing was written before the answer.
     EXPECT_FALSE(QFileInfo::exists(folder + QStringLiteral("/notes.txt")));
     ASSERT_TRUE(answerDownloadQuestion(QStringLiteral("Save to downloads")));
@@ -14895,12 +14927,18 @@ TEST_F(NativeWindow, ADownloadAsksBeforeItsDataAndSavesInTheDownloadFolder)
         return fileContent(folder + QStringLiteral("/notes.txt")) == "hello";
     }));
     ASSERT_TRUE(send(pane, file));
+    const auto secondQuestions = waitForTransferPrompts({QStringLiteral("download")});
+    ASSERT_EQ(secondQuestions.size(), 1);
+    EXPECT_TRUE(secondQuestions.front()
+                    .prompt.value(QStringLiteral("clashNotice"))
+                    .toString()
+                    .contains(QStringLiteral("notes (1).txt")));
     ASSERT_TRUE(answerDownloadQuestion(QStringLiteral("Save to downloads")));
     ASSERT_TRUE(waitFor([&] {
         return fileContent(folder + QStringLiteral("/notes (1).txt")) == "hello";
     }));
     ASSERT_TRUE(send(pane, file));
-    ASSERT_TRUE(answerDownloadQuestion(QStringLiteral("Refuse")));
+    ASSERT_TRUE(answerDownloadQuestion(QStringLiteral("Deny")));
     // The reader thread took what came after the download: a save that the
     // refusal let through would have begun by then.
     ASSERT_TRUE(pane->sendInput("after-refusal"));
@@ -14924,7 +14962,7 @@ TEST_F(NativeWindow, ADownloadAsksBeforeItsDataAndSavesInTheDownloadFolder)
     }));
     // Allow answers in the window's handler of the request, before the
     // file is written: no question can come after that.
-    EXPECT_FALSE(waitForDialog<QMessageBox>(QStringLiteral("Download"), 0));
+    EXPECT_TRUE(openTransferPrompts({QStringLiteral("download")}).isEmpty());
 
     // Denied: no question and no file, and the output after the file goes
     // on. A slot connected after the window's runs after its answer.
@@ -14945,7 +14983,7 @@ TEST_F(NativeWindow, ADownloadAsksBeforeItsDataAndSavesInTheDownloadFolder)
     ASSERT_TRUE(waitFor([&] {
         return requested;
     }));
-    EXPECT_FALSE(waitForDialog<QMessageBox>(QStringLiteral("Download"), 0));
+    EXPECT_TRUE(openTransferPrompts({QStringLiteral("download")}).isEmpty());
     EXPECT_TRUE(waitFor([&] {
         return screenOf(denied).contains(QStringLiteral("after the file"));
     })) << screenOf(denied).toStdString();
@@ -15706,8 +15744,8 @@ TEST_F(NativeWindow, AProgramsQuestionsMoveWithItsPaneAndAnswerThere)
     // program sends @p request (EchoProgram), so that its output goes on
     // after the answer.
     const auto askAndMove = [&](const QStringList& command, const QString& ready, const std::string& request,
-                                const QString& title, QPointer<Pane>& pane, QPointer<QMessageBox>& question,
-                                bool& moved, bool echoed = false) {
+                                const QString& kind, QPointer<Pane>& pane, quint64& questionId, bool& moved,
+                                bool echoed = false) {
         WindowOptions options;
         options.command = command;
         QPointer<TerminalWindow> source = application->newWindow(options);
@@ -15729,22 +15767,20 @@ TEST_F(NativeWindow, AProgramsQuestionsMoveWithItsPaneAndAnswerThere)
             ASSERT_TRUE(pane->sendInput(request));
         else
             feedFromReader(pane, request);
-        question = waitForDialog<QMessageBox>(title);
-        ASSERT_TRUE(question);
-        EXPECT_EQ(question->windowHandle()->transientParent(), source.data());
+        const auto prompts = waitForTransferPrompts({kind}, source.data());
+        ASSERT_EQ(prompts.size(), 1);
+        questionId = prompts.front().id();
         ASSERT_TRUE(source->movePaneTo(pane, window, window->focusedPane(), SplitTree::Direction::Right).isEmpty());
         ASSERT_TRUE(stays->sendInput("\x04"));
         ASSERT_TRUE(waitDeleted(source));
         ASSERT_TRUE(settleQueued());
-        ASSERT_TRUE(question) << "the question was refused";
-        EXPECT_TRUE(question->isVisible());
-        EXPECT_TRUE(shownOver(title, window));
+        ASSERT_TRUE(findTransferPromptById(questionId, window).has_value()) << "the question was refused";
         moved = true;
     };
-    // The pane of a case closes after it, so that the next one has room.
-    const auto closeMoved = [&](QPointer<Pane>& pane, QPointer<QMessageBox>& question) {
-        if (question && question->testAttribute(Qt::WA_DeleteOnClose))
-            question->reject();
+    const auto closeMoved = [&](QPointer<Pane>& pane, quint64& questionId) {
+        if (questionId)
+            if (auto open = findTransferPromptById(questionId); open && open->chrome)
+                open->chrome->answerTransferPrompt(questionId, 0);
         if (pane && pane->parent() == window)
             window->requestClosePane(pane);
         EXPECT_TRUE(waitDeleted(pane));
@@ -15754,50 +15790,46 @@ TEST_F(NativeWindow, AProgramsQuestionsMoveWithItsPaneAndAnswerThere)
     {
         SCOPED_TRACE("upload");
         QPointer<Pane> pane;
-        QPointer<QMessageBox> question;
+        quint64 questionId = 0;
         bool moved = false;
-        // Raw: the Ctrl+C of Refuse is a byte to the program, not a SIGINT.
         askAndMove({QStringLiteral("/bin/sh"), QStringLiteral("-c"),
                     QStringLiteral("stty raw -echo; echo ready; head -c1 | od -An -tx1; exec cat")},
-                   QStringLiteral("ready"), "\x1b]1337;RequestUpload=format=tgz\x07", QStringLiteral("Upload"), pane,
-                   question, moved);
-        if (moved && question) {
-            QAbstractButton* refuse = buttonNamed(question, QStringLiteral("Refuse"));
-            EXPECT_NE(refuse, nullptr);
-            if (refuse)
-                refuse->click();
+                   QStringLiteral("ready"), "\x1b]1337;RequestUpload=format=tgz\x07", QStringLiteral("upload"), pane,
+                   questionId, moved);
+        if (moved && questionId) {
+            EXPECT_TRUE(answerTransferQuestion({QStringLiteral("upload")}, QStringLiteral("Deny"), window));
             EXPECT_TRUE(waitFor([&] {
                 return pane && screenOf(pane).contains(QStringLiteral(" 03"));
             })) << (pane ? screenOf(pane).toStdString() : std::string("the pane closed"));
         }
-        closeMoved(pane, question);
+        closeMoved(pane, questionId);
     }
     {
         SCOPED_TRACE("download");
         QPointer<Pane> pane;
-        QPointer<QMessageBox> question;
+        quint64 questionId = 0;
         bool moved = false;
-        askAndMove(EchoProgram, QStringLiteral("ready"), download, QStringLiteral("Download"), pane, question, moved,
+        askAndMove(EchoProgram, QStringLiteral("ready"), download, QStringLiteral("download"), pane, questionId, moved,
                    true);
-        if (moved && question) {
+        if (moved && questionId) {
             EXPECT_TRUE(answerDownloadQuestion(QStringLiteral("Save to downloads")));
             EXPECT_TRUE(waitFor([&] {
                 return fileContent(folder + QStringLiteral("/notes.txt")) == "hello";
             }));
         }
-        closeMoved(pane, question);
+        closeMoved(pane, questionId);
     }
     if (const std::string why = untypableDialog(); !why.empty())
         GTEST_SKIP() << "the Save As case: " << why;
     {
         SCOPED_TRACE("Save As");
         QPointer<Pane> pane;
-        QPointer<QMessageBox> question;
+        quint64 questionId = 0;
         bool moved = false;
-        askAndMove(EchoProgram, QStringLiteral("ready"), download, QStringLiteral("Download"), pane, question, moved,
+        askAndMove(EchoProgram, QStringLiteral("ready"), download, QStringLiteral("download"), pane, questionId, moved,
                    true);
-        if (!moved || !question) {
-            closeMoved(pane, question);
+        if (!moved || !questionId) {
+            closeMoved(pane, questionId);
             return;
         }
         ASSERT_TRUE(answerDownloadQuestion());
@@ -24686,7 +24718,7 @@ TEST_F(NativeWindow, AProgramThatAsksForFilesGetsTheArchiveOrCtrlC)
     Pane* pane = window->focusedPane();
     ASSERT_NE(pane, nullptr);
     // The question shows: the request reached the window.
-    ASSERT_TRUE(answerQuestion(QStringLiteral("Upload"), QStringLiteral("Choose Files…")));
+    ASSERT_TRUE(answerTransferQuestion({QStringLiteral("upload")}, QStringLiteral("Choose files")));
     {
         QPointer<QFileDialog> picker = waitForDialog<QFileDialog>(QStringLiteral("Files to upload to"));
         const auto closePicker = qScopeGuard([&picker] {
@@ -24738,7 +24770,7 @@ TEST_F(NativeWindow, AProgramThatAsksForFilesGetsTheArchiveOrCtrlC)
     restartApplication(QStringLiteral("upload-cancel.conf"), testSettings({}), rawReader(request, 1));
     if (HasFatalFailure())
         return;
-    ASSERT_TRUE(answerQuestion(QStringLiteral("Upload"), QStringLiteral("Choose Files…")));
+    ASSERT_TRUE(answerTransferQuestion({QStringLiteral("upload")}, QStringLiteral("Choose files")));
     {
         QPointer<QFileDialog> picker = waitForDialog<QFileDialog>(QStringLiteral("Files to upload to"));
         ASSERT_TRUE(picker);
@@ -24756,15 +24788,15 @@ TEST_F(NativeWindow, AProgramThatAsksForFilesGetsTheArchiveOrCtrlC)
     if (HasFatalFailure())
         return;
     ASSERT_TRUE(askedAndSettled()) << screenOf(window->focusedPane()).toStdString();
-    const QList<QPointer<QMessageBox>> questions = waitForDialogs<QMessageBox>(QStringLiteral("Upload"));
+    const QList<OpenTransferPrompt> questions = waitForTransferPrompts({QStringLiteral("upload")});
     ASSERT_EQ(questions.size(), 1);
-    ASSERT_TRUE(answerQuestion(QStringLiteral("Upload"), QStringLiteral("Refuse")));
+    ASSERT_TRUE(answerTransferQuestion({QStringLiteral("upload")}, QStringLiteral("Deny")));
     ASSERT_TRUE(window->focusedPane()->sendInput("x"));
     EXPECT_TRUE(waitFor([&] {
         return screenOf(window->focusedPane()).contains(QStringLiteral(" 03 78"));
     })) << screenOf(window->focusedPane()).toStdString();
     // The second request asked nothing later either.
-    EXPECT_TRUE(waitForDialogs<QMessageBox>(QStringLiteral("Upload"), 0).isEmpty());
+    EXPECT_TRUE(openTransferPrompts({QStringLiteral("upload")}).isEmpty());
 
     // The command that asked ends (OSC 133 C and D, as the shell reports it)
     // while the question shows: the question closes, refused, and no Ctrl+C
@@ -24774,16 +24806,13 @@ TEST_F(NativeWindow, AProgramThatAsksForFilesGetsTheArchiveOrCtrlC)
         return;
     ASSERT_TRUE(askedAndSettled()) << screenOf(window->focusedPane()).toStdString();
     {
-        const QPointer<QMessageBox> question = waitForDialog<QMessageBox>(QStringLiteral("Upload"));
-        ASSERT_TRUE(question);
+        const auto open = waitForTransferPrompts({QStringLiteral("upload")});
+        ASSERT_EQ(open.size(), 1);
+        const quint64 qid = open.front().id();
         feedFromReader(window->focusedPane(), "\x1b]133;C\x1b\\\x1b]133;D;0\x1b\\");
         EXPECT_TRUE(waitFor([&] {
-            return !question || !question->isVisible();
+            return !findTransferPromptById(qid).has_value();
         }));
-        if (question) {
-            EXPECT_EQ(question->result(), int(QDialog::Rejected));
-        }
-        drainDeferredDeletes();
     }
     ASSERT_TRUE(settleQueued());
     ASSERT_TRUE(window->focusedPane()->sendInput("x"));
@@ -24802,7 +24831,7 @@ TEST_F(NativeWindow, AProgramThatAsksForFilesGetsTheArchiveOrCtrlC)
     if (HasFatalFailure())
         return;
     ASSERT_TRUE(askedAndSettled()) << screenOf(window->focusedPane()).toStdString();
-    EXPECT_TRUE(waitForDialogs<QMessageBox>(QStringLiteral("Upload"), 0).isEmpty());
+    EXPECT_TRUE(openTransferPrompts({QStringLiteral("upload")}).isEmpty());
     ASSERT_TRUE(window->focusedPane()->sendInput("x"));
     EXPECT_TRUE(waitFor([&] {
         return screenOf(window->focusedPane()).contains(QStringLiteral(" 78"));
@@ -24810,7 +24839,7 @@ TEST_F(NativeWindow, AProgramThatAsksForFilesGetsTheArchiveOrCtrlC)
     EXPECT_FALSE(screenOf(window->focusedPane()).contains(QStringLiteral(" 03")))
         << screenOf(window->focusedPane()).toStdString();
     // Once the program read what came after the request, still no question.
-    EXPECT_TRUE(waitForDialogs<QMessageBox>(QStringLiteral("Upload"), 0).isEmpty());
+    EXPECT_TRUE(openTransferPrompts({QStringLiteral("upload")}).isEmpty());
 }
 
 // afterglow ctl for a pane of a session's window: what the daemon keeps

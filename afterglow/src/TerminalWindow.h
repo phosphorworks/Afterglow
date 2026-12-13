@@ -1435,6 +1435,13 @@ private:
     /// A program asks for files (it2ul): a question, a file picker, then the
     /// archive, made off the GUI thread, as the pane's input.
     void askUpload(Pane* pane);
+    /// Syncs ChromeController::transferPrompt/transferPrompts with every pane
+    /// (and overlay pane) currently in this window.
+    void syncTransferPrompts();
+    /// Updates the corner transfer TaskRow card.
+    void showTransferCard(const QVariantMap& card, std::function<void()> stop = {}, QString openFolderPath = {},
+                          bool autoDismiss = false);
+    void clearTransferCard();
     // The dialogs of a question follow the pane to the window that it moves
     // to, and outlive this one: what they call after it is static.
     /// Makes the archive of @p paths, at most @p limit bytes, and answers
@@ -1703,6 +1710,9 @@ private:
     std::vector<std::shared_ptr<PendingCapture>> m_pendingCaptures;
     /// Fires at the first deadline of m_pendingCaptures.
     QTimer m_captureTimer;
+    std::function<void()> m_transferStop;
+    QString m_transferOpenFolder;
+    QTimer m_transferCardTimer;
     /// Before a frame: asks the renderer to read it back for the captures
     /// that wait no more, and restarts the deadline of those that wait.
     void prepareCaptures();
