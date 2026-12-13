@@ -396,6 +396,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     connect(m_controller, &ChromeController::paletteOpenChanged, this, &TerminalWindow::scheduleRender);
     // The overview lays its cards out above the badges.
     connect(m_controller, &ChromeController::badgeStripChanged, this, &TerminalWindow::scheduleRender);
+    connect(m_controller, &ChromeController::chromeTokensChanged, this, &TerminalWindow::scheduleRender);
     connect(m_controller, &ChromeController::contextMenuChanged, this, &TerminalWindow::scheduleRender);
     connect(m_controller, &ChromeController::titlePromptChanged, this, &TerminalWindow::scheduleRender);
     // The window stays the focus object while the chrome takes the keyboard,
@@ -3419,8 +3420,11 @@ void TerminalWindow::renderNow()
             // program that shows, an overlay's over its host.
             const auto& snap = inputPane(p)->snapshot();
             const HighlightColors& colors = settings().colors;
-            const std::uint32_t rgb = snap.visualBellColorSet
-                ? snap.visualBellColor
+            const QColor tokenBell = m_controller->chromeBellColor();
+            const std::uint32_t rgb = snap.visualBellColorSet ? snap.visualBellColor
+                : (!colors.visualBellExplicit && tokenBell.isValid())
+                ? packRgba(std::uint8_t(tokenBell.red()), std::uint8_t(tokenBell.green()),
+                           std::uint8_t(tokenBell.blue()))
                 : packRgba(colors.visualBell.r, colors.visualBell.g, colors.visualBell.b);
             const double strength =
                 std::clamp(pm.bell.value(), 0.0, 1.0) * std::clamp(colors.visualBellIntensity, 0.0, 1.0);
@@ -4310,13 +4314,20 @@ void TerminalWindow::cancelKeyMode()
 
 void TerminalWindow::updateKeyMode()
 {
-    m_controller->setKeyMode(m_scriptKeyMode ? m_scriptKeyMode->label
-                                 : m_overview.open && m_keyMode.active()
-                                 ? tr("Panes · %1 · Esc to cancel").arg(m_keyMode.label())
-                                 : m_overview.open    ? tr("Panes · arrows choose · Enter or 1–9 focus · Esc to cancel")
-                                 : m_copyPane         ? tr("Copy · arrows/hjkl · v select · y copy · Esc to cancel")
-                                 : m_keyMode.active() ? tr("%1 · Esc to cancel").arg(m_keyMode.label())
-                                                      : QString());
+    if (m_scriptKeyMode) {
+        m_controller->setKeyMode(m_scriptKeyMode->label, m_scriptKeyMode->label);
+    } else if (m_overview.open && m_keyMode.active()) {
+        const QString name = m_keyMode.table.isEmpty() ? tr("Panes") : tr("Panes · %1").arg(m_keyMode.table);
+        m_controller->setKeyMode(tr("Panes · %1").arg(m_keyMode.label()), name, m_keyMode.keyParts());
+    } else if (m_overview.open) {
+        m_controller->setKeyMode(tr("Panes"), tr("Panes"));
+    } else if (m_copyPane) {
+        m_controller->setKeyMode(tr("Copy"), tr("Copy"));
+    } else if (m_keyMode.active()) {
+        m_controller->setKeyMode(m_keyMode.label(), m_keyMode.table, m_keyMode.keyParts());
+    } else {
+        m_controller->setKeyMode({});
+    }
     m_keyModeTimer.stop();
     if (m_keyMode.active())
         m_keyModeTimer.start(int(std::max(qint64(1), m_keyMode.deadline - m_keyModeClock.elapsed())));
@@ -5041,11 +5052,6 @@ void TerminalWindow::updateChrome()
     m_controller->setTabStatus(tabStatus);
     m_controller->setTabContexts(tabContexts);
     m_controller->setTabColors(tabColors);
-
-    // Status colors from the palette's bright green, yellow and red.
-    const auto& pal = settings().terminal.basePalette;
-    m_controller->setStatusColors(QColor(pal[10].r, pal[10].g, pal[10].b), QColor(pal[11].r, pal[11].g, pal[11].b),
-                                  QColor(pal[9].r, pal[9].g, pal[9].b));
 }
 
 void TerminalWindow::reportProblems(ProblemSource source, const QStringList& problems, bool again,

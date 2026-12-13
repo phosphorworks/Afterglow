@@ -2457,7 +2457,19 @@ Settings SettingsStore::read()
     hl.searchCurrentMatch =
         toRgb(st.read<QString>(Colors, QStringLiteral("searchCurrentMatch")), hl.searchCurrentMatch);
     hl.searchMatchText = toRgb(st.read<QString>(Colors, QStringLiteral("searchMatchText")), hl.searchMatchText);
-    hl.visualBell = toRgb(st.read<QString>(Colors, QStringLiteral("visualBell")), hl.visualBell);
+    {
+        const QString rawBell = st.read<QString>(Colors, QStringLiteral("visualBell"));
+        hl.visualBell = toRgb(rawBell, hl.visualBell);
+        const QJsonObject overColors = overrides.value(Colors).toObject();
+        const QJsonObject fileColors = m_backend->jsonRootSnapshot().value(Colors).toObject();
+        const QJsonValue explicitBell = overColors.contains(QStringLiteral("visualBell"))
+            ? overColors.value(QStringLiteral("visualBell"))
+            : fileColors.value(QStringLiteral("visualBell"));
+        if (explicitBell.isString() && !explicitBell.toString().trimmed().isEmpty()
+            && Themes::rgbFromName(explicitBell.toString()).has_value()) {
+            hl.visualBellExplicit = true;
+        }
+    }
     hl.visualBellIntensity = st.read<double>(Colors, QStringLiteral("visualBellIntensity"));
 
     // A theme's colors replace the ones above.
@@ -2565,7 +2577,10 @@ Settings SettingsStore::read()
         hl.searchMatch = theme->searchMatch.value_or(hl.searchMatch);
         hl.searchCurrentMatch = theme->searchCurrentMatch.value_or(hl.searchCurrentMatch);
         hl.searchMatchText = theme->searchMatchText.value_or(hl.searchMatchText);
-        hl.visualBell = theme->visualBell.value_or(hl.visualBell);
+        if (theme->visualBell) {
+            hl.visualBell = *theme->visualBell;
+            hl.visualBellExplicit = true;
+        }
         hl.visualBellIntensity = theme->visualBellIntensity.value_or(hl.visualBellIntensity);
         // A theme without a divider or a popup border (every theme of another
         // terminal, most bundled ones, and every bundled one for the popup
@@ -2575,6 +2590,7 @@ Settings SettingsStore::read()
         divider = theme->divider;
         popupBorder = theme->popupBorder;
     }
+    s.window.dividerColorExplicit = divider.has_value();
     s.window.dividerColor =
         AfterglowRender::packRgba(divider.value_or(Themes::derivedDivider(t.defaultBackground, t.defaultForeground)));
     s.window.popupBorderColor = AfterglowRender::packRgba(

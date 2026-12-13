@@ -887,7 +887,7 @@ TEST_F(ConfigTest, ReadsFontColorTerminalAndWindowSettings)
     EXPECT_EQ(s.window.scrollbarHideDelay, 60000); // clamped
     EXPECT_EQ(s.window.scrollbarWidth, 4); // clamped
     EXPECT_EQ(s.window.tabBarHeight, 64); // clamped
-    EXPECT_EQ(WindowSettings{}.tabBarHeight, 30);
+    EXPECT_EQ(WindowSettings{}.tabBarHeight, 38);
     EXPECT_EQ(WindowSettings{}.scrollbarWidth, 12);
     EXPECT_EQ(s.window.resizeStepCells, 1); // clamped
     EXPECT_EQ(WindowSettings{}.resizeStepCells, 2);

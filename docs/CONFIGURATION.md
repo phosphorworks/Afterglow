@@ -325,7 +325,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `scrollbarWidth` | `12` | 4–48 | window | Width of the history scrollbar, in logical pixels. |
 | `startMode` | `"normal"` | `"normal"`, `"maximized"`, `"fullscreen"` | window | How new windows open. The normal value opens them at Window.initialColumns and Window.initialRows. The maximized value fills the screen beside the panels. The fullscreen value covers the whole screen. |
 | `tabBar` | `"auto"` | `"auto"`, `"always"`, `"never"` | window | When the tab bar shows. The auto value shows it while there are two or more tabs. |
-| `tabBarHeight` | `30` | 20–64 | window | Height of the tab bar, in logical pixels. |
+| `tabBarHeight` | `38` | 20–64 | window | Height of the tab bar, in logical pixels. |
 | `workingDirectory` | `"inherit"` |  | window | Starting directory for new tabs, panes and windows. Use inherit, home or a path. The inherit value, or an empty value, uses the focused pane's directory, or for a launch the directory of the launcher. When the pane's directory is not known, it uses the home directory. A path must be absolute, ~, or start with ~/. A path that is not a directory uses inherit. The afterglow -d option overrides this setting. A session of afterglow mux new or afterglow mcp starts in its --cwd or in the current directory. With --ssh, it starts in its --cwd or in the home directory on that host. In a session of another host, a new tab or pane starts in the directory of the pane that it opens from. |
 
 ## Default bindings
