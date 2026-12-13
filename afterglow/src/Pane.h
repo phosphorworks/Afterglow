@@ -828,6 +828,7 @@ Q_SIGNALS:
     /// The program's drag offer (OSC 72) starts as a drag of the desktop.
     void programDragStarting();
     void searchStatusChanged(const QString& status);
+    void searchStateChanged(const QVariantMap& state);
     void titleUpdated(const QString& title);
     /// The title that the user gave the pane changed (setUserTitle).
     void userTitleChanged();

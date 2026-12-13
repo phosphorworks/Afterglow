@@ -2,98 +2,89 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
+import QtQuick.Controls as QQC
+import Phosphor.Design
 
-Pane {
+FindBar {
     id: bar
 
     required property QtObject controller
+    property Item editor: null
 
-    width: Math.min(500, parent ? parent.width - 16 : 500)
-    height: implicitHeight
-    padding: 6
-    Keys.onEscapePressed: bar.controller.searchOpen = false
+    width: Math.min(460, parent ? parent.width - 2 * Metrics.space8 : 460)
+    count: controller.searchState.count ?? 0
+    index: controller.searchState.index ?? 0
+    busy: controller.searchState.busy === true
+    stale: controller.searchState.stale === true
 
-    function syncVisibility() {
-        if (visible) {
-            query.selectAll();
-            // Closing the bar cleared the matches: search the kept query again.
-            if (query.text.length > 0)
-                bar.controller.search(query.text, 0);
+    QQC.ContextMenu.menu: QQC.Menu {
+        QQC.MenuItem {
+            text: qsTr("Cut")
+            iconName: "copy"
+            enabled: bar.editor && bar.editor.selectedText.length > 0
+            onTriggered: bar.editor.cut()
+        }
+        QQC.MenuItem {
+            text: qsTr("Copy")
+            iconName: "copy"
+            enabled: bar.editor && bar.editor.selectedText.length > 0
+            onTriggered: bar.editor.copy()
+        }
+        QQC.MenuItem {
+            text: qsTr("Paste")
+            iconName: "paste"
+            enabled: bar.editor && bar.editor.canPaste
+            onTriggered: bar.editor.paste()
+        }
+        QQC.MenuSeparator {}
+        QQC.MenuItem {
+            text: qsTr("Select All")
+            iconName: "selectAll"
+            enabled: bar.editor && bar.editor.length > 0
+            onTriggered: bar.editor.selectAll()
         }
     }
 
-    function takeFocus() {
-        query.forceActiveFocus();
+    function syncVisibility() {
+        if (visible && query.length > 0) {
+            // Closing the bar cleared the matches: search the kept query again.
+            bar.controller.search(query, 0);
+        }
     }
 
     onVisibleChanged: syncVisibility()
-    Component.onCompleted: Qt.callLater(syncVisibility)
+    onQueryChanged: {
+        if (visible)
+            bar.controller.search(query, 0);
+    }
+    onRegexChanged: {
+        if (bar.controller.searchRegex !== regex)
+            bar.controller.searchRegex = regex;
+        if (visible && query.length > 0)
+            bar.controller.search(query, 0);
+    }
+    onNext: bar.controller.search(query, 1)
+    onPrevious: bar.controller.search(query, -1)
+    onAgain: bar.controller.search(query, 0)
+    onClosed: bar.controller.searchOpen = false
 
-    RowLayout {
-        width: parent.width
-        spacing: 4
-
-        TextField {
-            id: query
-            focus: bar.visible
-            Layout.fillWidth: true
-            placeholderText: qsTr("Search")
-            Accessible.name: placeholderText
-            selectByMouse: true
-            onTextChanged: bar.controller.search(text, 0)
-            Keys.onEscapePressed: bar.controller.searchOpen = false
-            Keys.onReturnPressed: event => bar.controller.search(text, (event.modifiers & Qt.ShiftModifier) ? -1 : 1)
-            Keys.onEnterPressed: event => bar.controller.search(text, (event.modifiers & Qt.ShiftModifier) ? -1 : 1)
-        }
-
-        // The buttons take the focus only from Tab, so a click leaves the
-        // keyboard in the query.
-        ToolButton {
-            focusPolicy: Qt.TabFocus
-            text: ".*"
-            checkable: true
-            checked: bar.controller.searchRegex
-            Accessible.name: qsTr("Regular expression")
-            ToolTip.visible: hovered
-            ToolTip.text: Accessible.name
-            onClicked: {
-                bar.controller.searchRegex = checked;
-                bar.controller.search(query.text, 0);
+    Component.onCompleted: {
+        for (let i = 0; i < children.length; ++i) {
+            if (children[i].selectByMouse !== undefined) {
+                editor = children[i];
+                editor.selectByMouse = true;
+                break;
             }
         }
+        regex = bar.controller.searchRegex;
+        Qt.callLater(syncVisibility);
+    }
 
-        Label {
-            text: bar.controller.searchStatus
-        }
-
-        ToolButton {
-            focusPolicy: Qt.TabFocus
-            icon.name: "go-up"
-            text: qsTr("Previous match")
-            display: AbstractButton.IconOnly
-            onClicked: bar.controller.search(query.text, -1)
-            ToolTip.visible: hovered
-            ToolTip.text: text
-        }
-        ToolButton {
-            focusPolicy: Qt.TabFocus
-            icon.name: "go-down"
-            text: qsTr("Next match")
-            display: AbstractButton.IconOnly
-            onClicked: bar.controller.search(query.text, 1)
-            ToolTip.visible: hovered
-            ToolTip.text: text
-        }
-        ToolButton {
-            focusPolicy: Qt.TabFocus
-            icon.name: "dialog-close"
-            text: qsTr("Close search")
-            display: AbstractButton.IconOnly
-            onClicked: bar.controller.searchOpen = false
-            ToolTip.visible: hovered
-            ToolTip.text: text
+    Connections {
+        target: bar.controller
+        function onSearchRegexChanged() {
+            if (bar.regex !== bar.controller.searchRegex)
+                bar.regex = bar.controller.searchRegex;
         }
     }
 }

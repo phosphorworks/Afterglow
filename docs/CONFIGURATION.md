@@ -341,6 +341,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `close_other_tabs` | `[]` |
 | `close_pane` | `"Ctrl+Shift+W"` |
 | `close_tab` | `"Ctrl+Shift+Q"` |
+| `close_tabs_right` | `[]` |
 | `close_window` | `[]` |
 | `command_palette` | `"Ctrl+Shift+P"` |
 | `copy` | `"Ctrl+Shift+C"` |
@@ -387,6 +388,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `next_tab` | `["Ctrl+Tab", "Ctrl+PgDown"]` |
 | `notify_on_finish` | `[]` |
 | `open_config` | `"Ctrl+Shift+,"` |
+| `open_file_manager` | `[]` |
 | `open_profile` | `[]` |
 | `pane_overview` | `"Ctrl+Shift+D"` |
 | `paste` | `"Ctrl+Shift+V"` |

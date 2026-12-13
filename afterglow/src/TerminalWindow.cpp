@@ -110,13 +110,11 @@ constexpr int ScriptCommandBase = 10000;
 constexpr int MenuOpenLink = 20000;
 constexpr int MenuCopyLink = 20001;
 constexpr int MenuSearchWeb = 20002;
-constexpr int MenuFileManager = 20003;
 constexpr int MenuCopyOutput = 20010;
 constexpr int MenuSelectOutput = 20011;
 constexpr int MenuPagerOutput = 20012;
 /// The characters of a selection that Search the Web sends, at most.
 constexpr qsizetype MaxWebSearchLength = 1000;
-constexpr int MenuScriptBase = 30000;
 /// Tab menu items.
 constexpr int TabMenuRename = 40000;
 constexpr int TabMenuNew = 40001;
@@ -129,24 +127,18 @@ constexpr int TabMenuDetach = 40007;
 constexpr int TabMenuSyncInput = 40008;
 constexpr int TabMenuColor = 40009;
 
-QVariant menuEntry(int id, const QString& title, const char* icon, const QString& shortcut = {}, bool enabled = true,
+QVariant menuEntry(int id, const QString& title, const QString& icon, const QString& shortcut = {}, bool enabled = true,
                    std::optional<bool> checked = std::nullopt)
 {
     QVariantMap entry{{QStringLiteral("id"), id},
                       {QStringLiteral("title"), title},
-                      {QStringLiteral("icon"), QString::fromLatin1(icon)},
+                      {QStringLiteral("icon"), icon},
                       {QStringLiteral("shortcut"), shortcut},
+                      {QStringLiteral("keys"), Afterglow::Keybinds::keyParts(shortcut)},
                       {QStringLiteral("enabled"), enabled}};
     if (checked)
         entry.insert(QStringLiteral("checked"), *checked);
     return entry;
-}
-
-QVariant menuSubmenu(const QString& title, const char* icon, const QVariantList& items)
-{
-    return QVariantMap{{QStringLiteral("title"), title},
-                       {QStringLiteral("icon"), QString::fromLatin1(icon)},
-                       {QStringLiteral("items"), items}};
 }
 } // namespace
 
@@ -390,6 +382,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         if (!m_controller->searchOpen() && m_focused) {
             inputPane(m_focused)->clearSearch();
             m_controller->setSearchStatus({});
+            m_controller->setSearchState({});
         }
         scheduleRender();
     });
@@ -488,21 +481,12 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         } else if (id == MenuSearchWeb) {
             if (paneAlive)
                 searchWeb(inputPane(pane));
-        } else if (id == MenuFileManager) {
-            // The directory as the menu found it, through the desktop's
-            // handler of folders: the file manager.
-            if (paneAlive && !m_menuDirectory.isEmpty())
-                QDesktopServices::openUrl(QUrl::fromLocalFile(m_menuDirectory));
         } else if (id == MenuCopyOutput || id == MenuSelectOutput || id == MenuPagerOutput) {
             const std::optional<std::uint64_t> output = std::exchange(m_menuOutput, std::nullopt);
             if (paneAlive && output)
                 actOnOutput(inputPane(pane), *output, id);
         } else if (id >= TabMenuRename) {
             runTabMenuItem(id);
-        } else if (id >= MenuScriptBase) {
-            if (id - MenuScriptBase < m_menuCommands.size() && paneAlive) {
-                runScriptCommand(m_menuCommands[id - MenuScriptBase], pane, QStringLiteral("menu"));
-            }
         } else if (paneAlive) {
             actOnPane(pane, Action(id));
         } else {
@@ -786,6 +770,11 @@ void TerminalWindow::bindPane(Pane* pane)
     connect(pane, &Pane::searchStatusChanged, this, [this, pane](const QString& status) {
         if (pane == inputPane(m_focused) && m_controller->searchOpen())
             m_controller->setSearchStatus(status);
+        scheduleRender();
+    });
+    connect(pane, &Pane::searchStateChanged, this, [this, pane](const QVariantMap& state) {
+        if (pane == inputPane(m_focused) && m_controller->searchOpen())
+            m_controller->setSearchState(state);
         scheduleRender();
     });
     connect(pane, &Pane::contentChanged, this, [this, pane] {
@@ -2596,6 +2585,8 @@ bool TerminalWindow::actOnPane(Pane* pane, Action action)
             return true;
         case Action::CloseOtherTabs:
             return closeOtherTabs(tab);
+        case Action::CloseTabsRight:
+            return closeTabsRight(tab);
         case Action::RenameTab:
             renameTab(tab);
             return true;
@@ -3010,14 +3001,9 @@ void TerminalWindow::runTabMenuItem(int id)
     case TabMenuCloseOthers:
         closeOtherTabs(index);
         break;
-    case TabMenuCloseRight: {
-        QList<int> right;
-        for (int i = index + 1; i < int(m_tabs.size()); ++i) {
-            right << i;
-        }
-        requestCloseTabs(right);
+    case TabMenuCloseRight:
+        closeTabsRight(index);
         break;
-    }
     default:
         break;
     }
@@ -3033,6 +3019,18 @@ bool TerminalWindow::closeOtherTabs(int index)
             others << i;
     }
     requestCloseTabs(others);
+    return true;
+}
+
+bool TerminalWindow::closeTabsRight(int index)
+{
+    if (index < 0 || index + 1 >= int(m_tabs.size()))
+        return false;
+    QList<int> right;
+    for (int i = index + 1; i < int(m_tabs.size()); ++i) {
+        right << i;
+    }
+    requestCloseTabs(right);
     return true;
 }
 
@@ -3083,27 +3081,25 @@ QVariantList TerminalWindow::tabMenuItems(int index) const
         if (!firstPane)
             firstPane = p;
     });
-    // The titles and keys of the actions that do the same to the current tab.
-    auto item = [this](int id, Action a, const char* icon, bool enabled = true,
-                       std::optional<bool> checked = std::nullopt) {
-        return menuEntry(id, Keybinds::title(a), icon, actionShortcuts(a).value(0), enabled, checked);
+    // The titles, icons and keys of the actions that do the same to the current tab.
+    auto item = [this](int id, Action a, bool enabled = true, std::optional<bool> checked = std::nullopt) {
+        return menuEntry(id, Keybinds::title(a), Keybinds::icon(a), actionShortcuts(a).value(0), enabled, checked);
     };
     const QVariant separator = QVariantMap{{QStringLiteral("separator"), true}};
     return {
-        item(TabMenuRename, Action::RenameTab, "document-edit"),
-        item(TabMenuColor, Action::ChooseTabColor, "color-management"),
-        item(TabMenuNew, Action::NewTab, "tab-new"),
-        item(TabMenuDetach, Action::DetachTab, "window-new", breakOutError(firstPane, true).isEmpty()),
+        item(TabMenuRename, Action::RenameTab),
+        item(TabMenuColor, Action::ChooseTabColor),
+        item(TabMenuNew, Action::NewTab),
+        item(TabMenuDetach, Action::DetachTab, breakOutError(firstPane, true).isEmpty()),
         separator,
-        item(TabMenuMoveLeft, Action::MoveTabLeft, "go-previous", index > 0),
-        item(TabMenuMoveRight, Action::MoveTabRight, "go-next", index < count - 1),
+        item(TabMenuMoveLeft, Action::MoveTabLeft, index > 0),
+        item(TabMenuMoveRight, Action::MoveTabRight, index < count - 1),
         separator,
-        item(TabMenuSyncInput, Action::ToggleSyncInput, "edit-copy-path", true, tab.syncInput),
+        item(TabMenuSyncInput, Action::ToggleSyncInput, true, tab.syncInput),
         separator,
-        item(TabMenuClose, Action::CloseTab, "tab-close"),
-        item(TabMenuCloseOthers, Action::CloseOtherTabs, "tab-close-other", count > 1),
-        menuEntry(TabMenuCloseRight, QStringLiteral("Close Tabs to the Right"), "tab-close-other", {},
-                  index < count - 1),
+        item(TabMenuClose, Action::CloseTab),
+        item(TabMenuCloseOthers, Action::CloseOtherTabs, count > 1),
+        item(TabMenuCloseRight, Action::CloseTabsRight, index < count - 1),
     };
 }
 
@@ -4395,6 +4391,8 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
                                               Action::CloseOtherPanes,
                                               Action::CloseTab,
                                               Action::CloseOtherTabs,
+                                              Action::CloseTabsRight,
+                                              Action::OpenFileManager,
                                               Action::MovePaneToTab,
                                               Action::MovePaneToWindow,
                                               Action::DetachTab,
@@ -4752,8 +4750,20 @@ bool TerminalWindow::performAction(Action action)
         return true;
     case Action::CloseOtherTabs:
         return closeOtherTabs(m_currentTab);
+    case Action::CloseTabsRight:
+        return closeTabsRight(m_currentTab);
     case Action::CloseOtherPanes:
         return closeOtherPanes(m_focused);
+    case Action::OpenFileManager: {
+        if (!m_focused)
+            return false;
+        const QString dir =
+            inputPane(m_focused)->localPathDirectory(settings().links.remoteClients).value_or(QString());
+        if (dir.isEmpty())
+            return false;
+        QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+        return true;
+    }
     case Action::ToggleFullscreen:
         if (m_quick) {
             return false;
@@ -5119,7 +5129,11 @@ std::optional<ScriptCommand> TerminalWindow::scriptCommand(const QString& token)
 
 void TerminalWindow::updatePaletteActions()
 {
-    QVariantList actions;
+    // Ordered by palette group so Palette renders one heading per group when empty.
+    static const QStringList GroupOrder{QStringLiteral("Tabs"),   QStringLiteral("Panes"),   QStringLiteral("Text"),
+                                        QStringLiteral("Output"), QStringLiteral("Window"),  QStringLiteral("Session"),
+                                        QStringLiteral("Notify"), QStringLiteral("Settings")};
+    QHash<QString, QVariantList> byGroup;
     for (Action a : Keybinds::allActions()) {
         // The palette cannot run itself, and while a script holds the keys
         // the palette cannot open: its chord is the only way.
@@ -5132,26 +5146,53 @@ void TerminalWindow::updatePaletteActions()
             continue;
         if (a == Action::OpenProfileFile && !m_profileSettings)
             continue;
+        if (a == Action::OpenFileManager
+            && (!m_focused || !inputPane(m_focused)->localPathDirectory(settings().links.remoteClients).has_value()))
+            continue;
         // The panes of a session's window that cannot leave it.
         if ((a == Action::MovePaneToWindow || a == Action::DetachTab)
             && !breakOutError(m_focused, a == Action::DetachTab).isEmpty())
             continue;
+        const QString title = Keybinds::title(a);
+        const QStringList shortcuts = actionShortcuts(a);
+        const QString group = Keybinds::group(a);
         QVariantMap entry{{QStringLiteral("id"), int(a)},
-                          {QStringLiteral("title"), Keybinds::title(a)},
-                          {QStringLiteral("shortcut"), actionShortcuts(a).join(QStringLiteral("  "))}};
-        // A check item shows its state, as in the menu: its title has no "Toggle".
-        if (const std::optional<bool> checked = actionChecked(a, m_focused))
+                          {QStringLiteral("title"), title},
+                          {QStringLiteral("text"), title},
+                          {QStringLiteral("icon"), Keybinds::icon(a)},
+                          {QStringLiteral("group"), group},
+                          {QStringLiteral("shortcut"), shortcuts.join(QStringLiteral("  "))},
+                          {QStringLiteral("keys"), Keybinds::keyParts(shortcuts.value(0))}};
+        // A check item shows its state: its title has no "Toggle".
+        if (const std::optional<bool> checked = actionChecked(a, m_focused)) {
             entry.insert(QStringLiteral("checked"), *checked);
-        actions.append(entry);
+            if (*checked)
+                entry.insert(QStringLiteral("detail"), tr("On"));
+        }
+        byGroup[group].append(entry);
+    }
+    QVariantList actions;
+    for (const QString& group : GroupOrder) {
+        actions.append(byGroup.take(group));
+    }
+    for (auto it = byGroup.cbegin(); it != byGroup.cend(); ++it) {
+        actions.append(it.value());
     }
     m_paletteCommands.clear();
+    const QString scriptsGroup = tr("Scripts");
     for (const ScriptCommand& c : listedScriptCommands()) {
         // The script's id first: a script's title cannot pass for one of
         // Afterglow's own actions ("Close Window").
-        actions.append(
-            QVariantMap{{QStringLiteral("id"), ScriptCommandBase + int(m_paletteCommands.size())},
-                        {QStringLiteral("title"), tr("%1: %2").arg(c.script, c.palette)},
-                        {QStringLiteral("shortcut"), scriptCommandShortcuts(c.token()).join(QStringLiteral("  "))}});
+        const QString title = tr("%1: %2").arg(c.script, c.palette);
+        const QStringList shortcuts = scriptCommandShortcuts(c.token());
+        actions.append(QVariantMap{{QStringLiteral("id"), ScriptCommandBase + int(m_paletteCommands.size())},
+                                   {QStringLiteral("title"), title},
+                                   {QStringLiteral("text"), title},
+                                   {QStringLiteral("icon"), QStringLiteral("script")},
+                                   {QStringLiteral("group"), scriptsGroup},
+                                   {QStringLiteral("detail"), tr("Script")},
+                                   {QStringLiteral("shortcut"), shortcuts.join(QStringLiteral("  "))},
+                                   {QStringLiteral("keys"), Keybinds::keyParts(shortcuts.value(0))}});
         m_paletteCommands.append(c.token());
     }
     m_controller->setActions(actions);
@@ -5181,6 +5222,7 @@ void TerminalWindow::runSearch(const QString& query, int direction)
     if (query.isEmpty()) {
         target->clearSearch();
         m_controller->setSearchStatus({});
+        m_controller->setSearchState({});
         scheduleRender();
         return;
     }
@@ -5786,17 +5828,20 @@ void TerminalWindow::openContextMenu(const QPointF& pos, const LinkHover& link)
 {
     // Opened by the right press that is down: its release can choose an item.
     m_menuFromPress = m_rightPressAt.has_value();
-    // The items of actions take the palette's titles: the two say the same.
-    auto action = [this](Action a, const char* icon, bool enabled = true) {
-        return menuEntry(int(a), Keybinds::title(a), icon, actionShortcuts(a).value(0), enabled,
+    // The items of actions take the palette's titles, icons and keys.
+    auto action = [this](Action a, bool enabled = true) {
+        return menuEntry(int(a), Keybinds::title(a), Keybinds::icon(a), actionShortcuts(a).value(0), enabled,
                          actionChecked(a, m_focused));
     };
     const QVariant separator = QVariantMap{{QStringLiteral("separator"), true}};
     const bool pane = m_focused != nullptr;
+    const bool hasSelection = pane && inputPane(m_focused)->hasSelection();
     m_menuPane = m_focused;
-    // The Tab submenu is the tab bar's menu of the current tab.
     m_menuTab = m_currentTab < int(m_tabs.size()) ? m_tabs[std::size_t(m_currentTab)]->id : 0;
 
+    // Flat one-level menu: pointer-specific items first (link/path, command
+    // output, selection web search), then clipboard/find, then pane splits and
+    // close, ending with Command Palette for every other action.
     QVariantList items;
     m_menuLink = link;
     if (!m_menuLink.url.isEmpty()) {
@@ -5806,102 +5851,37 @@ void TerminalWindow::openContextMenu(const QPointF& pos, const LinkHover& link)
                            !path                      ? QStringLiteral("Open Link")
                                : m_menuLink.directory ? QStringLiteral("Open Folder")
                                                       : QStringLiteral("Open File"),
-                           path ? (m_menuLink.directory ? "folder-open" : "document-open") : "internet-web-browser")
+                           path ? (m_menuLink.directory ? QStringLiteral("folder") : QStringLiteral("file"))
+                                : QStringLiteral("external"))
               << menuEntry(MenuCopyLink, path ? QStringLiteral("Copy Path") : QStringLiteral("Copy Link Address"),
-                           path ? "edit-copy-path" : "insert-link")
+                           QStringLiteral("link"))
               << separator;
     }
-    // Copy and Paste alone at the top, then the items of the pane's text and
-    // terminal, then a submenu for each thing that the menu acts on.
-    items << action(Action::Copy, "edit-copy", pane && inputPane(m_focused)->hasSelection())
-          // The offered types, not the text: reading it would wait on the source application.
-          << action(Action::Paste, "edit-paste",
-                    [] {
-                        const QMimeData* data = QGuiApplication::clipboard()->mimeData();
-                        return data && data->hasText();
-                    }())
-          << separator << action(Action::SelectAll, "edit-select-all", pane)
-          << action(Action::CopyHtml, "edit-copy", pane && inputPane(m_focused)->hasSelection())
-          << action(Action::Search, "edit-find", pane);
     // The command whose output is where the menu opens, as a click with
     // Mouse.commandOutputModifier finds it.
     m_menuOutput.reset();
     if (pane && overCells(inputPane(m_focused), pos))
         m_menuOutput = inputPane(m_focused)->commandOutputAtRow(cellAt(inputPane(m_focused), pos).y());
     if (m_menuOutput) {
-        items << separator << menuEntry(MenuCopyOutput, QStringLiteral("Copy Command Output"), "edit-copy")
-              << menuEntry(MenuSelectOutput, QStringLiteral("Select Command Output"), "edit-select-all")
-              << menuEntry(MenuPagerOutput, QStringLiteral("Show Command Output in Pager"), "document-preview");
+        items << menuEntry(MenuCopyOutput, QStringLiteral("Copy Command Output"), QStringLiteral("copy"))
+              << menuEntry(MenuSelectOutput, QStringLiteral("Select Command Output"), QStringLiteral("selectAll"))
+              << menuEntry(MenuPagerOutput, QStringLiteral("Show Command Output in Pager"), QStringLiteral("eye"))
+              << separator;
     }
     // Only with a selection, which is the query.
-    if (pane && inputPane(m_focused)->hasSelection() && !settings().links.searchUrl.isEmpty())
-        items << menuEntry(MenuSearchWeb, QStringLiteral("Search the Web"), "internet-web-browser");
-    items << separator << action(Action::ClearScreen, "edit-clear-all", pane)
-          << action(Action::ClearScrollback, "edit-clear-history", pane)
-          << action(Action::SaveScrollback, "document-save-as", pane)
-          << action(Action::ResetTerminal, "view-refresh", pane) << separator;
-    const bool split = pane && m_splits && m_splits->paneCount() > 1;
-    // The directory of the pane on this machine, without a wait for the
-    // daemon of a session: none when the shell runs on another host.
-    m_menuDirectory =
-        pane ? inputPane(m_focused)->localPathDirectory(settings().links.remoteClients).value_or(QString()) : QString();
-    items << menuSubmenu(
-        QStringLiteral("Pane"), "view-split-left-right",
-        {action(Action::RenamePane, "document-edit", pane),
-         menuEntry(MenuFileManager, QStringLiteral("Open File Manager Here"), "system-file-manager", {},
-                   !m_menuDirectory.isEmpty()),
-         action(Action::TogglePaneZoom, "zoom-fit-best", split && !m_overview.open),
-         action(Action::ToggleReadOnly, "object-locked", pane), separator,
-         action(Action::SplitRight, "view-split-left-right"), action(Action::SplitDown, "view-split-top-bottom"),
-         action(Action::SplitLeft, "view-split-left-right"), action(Action::SplitUp, "view-split-top-bottom"),
-         action(Action::EqualizeSplits, "distribute-horizontal-equal", split), separator,
-         action(Action::MovePaneToTab, "tab-new", split),
-         action(Action::MovePaneToWindow, "window-new", pane && breakOutError(m_focused, false).isEmpty()), separator,
-         action(Action::ClosePane, "view-close", pane), action(Action::CloseOtherPanes, "view-close", split)});
-    if (m_currentTab < int(m_tabs.size()))
-        items << menuSubmenu(QStringLiteral("Tab"), "tab-new", tabMenuItems(m_currentTab));
-    if (m_session) {
-        items << menuSubmenu(tr("Session %1").arg(sessionName()), "view-list-tree",
-                             {action(Action::RenameSession, "document-edit"),
-                              action(Action::DetachSession, "view-restore"),
-                              action(Action::SwitchSession, "view-list-tree")});
+    if (hasSelection && !settings().links.searchUrl.isEmpty()) {
+        items << menuEntry(MenuSearchWeb, QStringLiteral("Search the Web"), QStringLiteral("globe")) << separator;
     }
-    items << menuSubmenu(
-        QStringLiteral("Window"), "window-new",
-        {action(Action::NewWindow, "window-new"), action(Action::NewWindowWithProfile, "window-new"),
-         action(Action::SwitchProfile, "user-identity"), action(Action::NewProfile, "list-add-user"),
-         action(Action::EditProfile, "document-open"), action(Action::RemoveProfile, "list-remove-user"),
-         action(Action::RenameWindow, "document-edit"),
-         // The quick terminal has no full screen of its own.
-         action(Action::ToggleFullscreen, "view-fullscreen", !m_quick), separator,
-         action(Action::FontBigger, "zoom-in"), action(Action::FontSmaller, "zoom-out"),
-         action(Action::FontReset, "zoom-original"), separator, action(Action::CloseWindow, "window-close")})
-          << menuSubmenu(QStringLiteral("Notify"), "preferences-desktop-notification-bell",
-                         {action(Action::NotifyOnFinish, "preferences-desktop-notification-bell", pane),
-                          action(Action::MonitorActivity, "preferences-desktop-notification", pane),
-                          action(Action::MonitorSilence, "preferences-desktop-notification", pane)});
-    m_menuCommands.clear();
-    QVariantList scripts;
-    for (const ScriptCommand& c : listedScriptCommands()) {
-        // Ids from TabMenuRename on are the tab menu's.
-        if (MenuScriptBase + m_menuCommands.size() >= TabMenuRename)
-            break;
-        // In the Scripts submenu, away from Afterglow's own items.
-        scripts << menuEntry(MenuScriptBase + int(m_menuCommands.size()), c.palette, "",
-                             scriptCommandShortcuts(c.token()).value(0));
-        m_menuCommands.append(c.token());
-    }
-    if (!scripts.isEmpty()) {
-        items << menuSubmenu(QStringLiteral("Scripts"), "dialog-scripts", scripts);
-    }
-    QVariantList config{action(Action::OpenConfig, "document-open")};
-    // The file of the window's profile, beside the config file.
-    if (m_profileSettings)
-        config << action(Action::OpenProfileFile, "document-open");
-    config << action(Action::ReloadConfig, "view-refresh") << action(Action::ChooseTheme, "color-management")
-           << action(Action::ManagePackages, "preferences-plugin");
-    items << separator << action(Action::CommandPalette, "system-run")
-          << menuSubmenu(QStringLiteral("Config"), "configure", config);
+    items << action(Action::Copy, hasSelection)
+          // The offered types, not the text: reading it would wait on the source application.
+          << action(Action::Paste,
+                    [] {
+                        const QMimeData* data = QGuiApplication::clipboard()->mimeData();
+                        return data && data->hasText();
+                    }())
+          << action(Action::Search, pane) << separator << action(Action::SplitRight, pane)
+          << action(Action::SplitDown, pane) << action(Action::ClosePane, pane) << separator
+          << action(Action::CommandPalette);
     m_controller->openContextMenu(pos, items);
 }
 

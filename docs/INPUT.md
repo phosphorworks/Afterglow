@@ -53,7 +53,7 @@ Named key tables give temporary input modes.
 }
 ```
 
-The window shows the active sequence or table, and that Escape cancels it.
+The window shows the active mode name and held prefix keys in an OSD badge. Press Escape to cancel.
 Escape, a timeout, a focus change and a configuration reload cancel the mode.
 A table can bind Escape. Escape then runs that action instead.
 Modifier keys, AltGr, Super, Caps Lock and Num Lock do not cancel the mode.
@@ -88,6 +88,8 @@ A held key also runs these actions once:
 - `close_other_panes`
 - `close_tab`
 - `close_other_tabs`
+- `close_tabs_right`
+- `open_file_manager`
 - `move_pane_to_tab`
 - `move_pane_to_window`
 - `detach_tab`
@@ -122,6 +124,25 @@ A binding can name a symbol that needs Shift, such as `%` or `+`.
 `Ctrl++` then matches Ctrl+Shift+= on a US layout.
 Shift+Tab matches bindings that name `Shift+Tab`.
 On a non-Latin layout, a key without Ctrl matches the key that the first Latin layout puts there.
+
+### Built-in mode keys
+
+When a keyboard mode is active, the OSD badge shows the mode name and any held prefix keys.
+Press Escape to cancel any active mode.
+
+| Mode | Keys | Result |
+| --- | --- | --- |
+| Copy mode (`copy_mode`) | Arrow keys, `h`, `j`, `k`, `l`, `Home`, `End`, `PgUp`, `PgDown` | Move the copy cursor |
+| Copy mode | `v`, `Shift+V`, `Ctrl+V` | Select characters, lines or rectangles |
+| Copy mode | `y`, `Return` | Copy the selection and exit |
+| Copy mode | `/` | Open search |
+| Copy mode | `Escape`, `q` | Cancel copy mode |
+| Pane overview (`pane_overview`) | Arrow keys | Choose a pane card |
+| Pane overview | `Return`, `1` to `9` | Focus the chosen pane |
+| Pane overview | `Escape` | Close the overview |
+| URL and text hints (`show_urls_open`, `show_urls_copy`, `show_hints`) | Hint letters | Narrow and activate the labeled match |
+| URL and text hints | `Escape` | Cancel hints |
+| Key tables (`table:<name>`) | Table bindings, `pop_key_table`, `Escape` | Run a table action or leave the table |
 
 ### Remap modifiers
 
@@ -268,7 +289,7 @@ By default, it shows while the view scrolls or the pointer is over it, then fade
 
 Copy as HTML (`copy_html`) copies the selection with its colors and attributes, as GNOME Terminal's Copy as HTML does.
 Paste it into a mail, a document or a web page that takes rich text.
-It is in the context menu and the command palette while the pane has a selection, and it has no default key.
+It is in the command palette while the pane has a selection, and it has no default key.
 
 The clipboard gets two forms of the selection:
 
@@ -572,22 +593,18 @@ The menu of a tab opens with a right click on the tab, and with `show_tab_menu` 
 Show Tab Menu has no default key: bind one, or run it from the command palette. It opens the menu below the tab, or at
 the top left of the focused pane when the window shows no tab bar.
 
-The menu has these groups, from the top:
+The pane menu has one level and no submenus. It shows pointer items first, then common pane actions, and ends with Command Palette for every other action:
 
 | Group | Items |
 | --- | --- |
-| A link under the pointer | Open Link, Copy Link Address. For a path: Open File or Open Folder, Copy Path |
-| Clipboard | Copy, Paste |
-| Text | Select All, Copy as HTML, Find…, and Search the Web while the pane has a selection |
-| Command output, when the menu opens over the output of a command that shell integration recorded | Copy Command Output, Select Command Output, Show Command Output in Pager |
-| Terminal | Clear Screen and Scrollback, Clear Scrollback, Save Scrollback…, Reset Terminal |
-| Pane submenu | Change Pane Title…, Open File Manager Here, Zoom Pane, Read-Only, the four splits, Equalize Splits, Move Pane to New Tab, Move Pane to New Window, Close Pane, Close Other Panes |
-| Tab submenu | The items of the menu of the current tab |
-| Session submenu, in the window of a mux session | Rename Session…, Detach Session, Switch Session… |
-| Window submenu | New Window, New Window with Profile…, Switch Profile…, New Profile…, Edit Profile…, Remove Profile…, Change Window Title…, Toggle Fullscreen, Increase Font Size, Decrease Font Size, Reset Font Size, Close Window |
-| Notify submenu | Notify When the Next Command Finishes, Monitor for Activity, Monitor for Silence |
-| Scripts submenu, when a script command has a palette title | The script commands |
-| Bottom | Command Palette…, and the Config submenu: Open Config File, Open Profile File in a window with a profile, Reload Config, Choose Theme…, Packages… |
+| A link or path under the pointer | Open Link, Copy Link Address. For a path: Open File or Open Folder, Copy Path |
+| Command output, when the menu opens over recorded output | Copy Command Output, Select Command Output, Show Command Output in Pager |
+| Selection, when text is selected and `Links.searchUrl` is set | Search the Web |
+| Clipboard and search | Copy, Paste, Find… |
+| Pane | Split Right, Split Down, Close Pane |
+| Bottom | Command Palette… |
+
+Every other action, including pane management, tabs, sessions, profiles, notifications, scripts and configuration, is in the command palette (`Ctrl+Shift+P`, or the Commands button at the right end of the tab bar).
 
 Shift and a right click also open the menu when the program in the pane reports the mouse, as in Ghostty.
 `show_menu` has no default key, so the Menu key and Shift+F10 go to the program.

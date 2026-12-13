@@ -3,16 +3,17 @@
 
 import QtQuick
 import QtQuick.Controls as QQC
+import Phosphor.Design
 
-// The right-click menu, with submenus. Each open panel is a level: the menu
-// itself, then a submenu beside the row that opened it, and so on. Panels
-// keep inside the window, flipping left or up near an edge, and a panel
+// The right-click menu. Afterglow's own pane and tab menus are flat (one
+// level); script menus may still nest submenus, which open beside their row.
+// Panels keep inside the window, flipping left or up near an edge, and a panel
 // taller than the window scrolls. Clicking outside closes everything; the
 // keyboard works on the innermost panel. The keyboard focus follows the
 // highlighted row, so that a screen reader reads it; with no row highlighted,
 // the innermost panel has it.
 //
-// Items: { id, title, shortcut, icon, enabled, checked, items (a submenu) }
+// Items: { id, title, shortcut, keys, icon, enabled, checked, items (submenu) }
 // or { separator: true }.
 Item {
     id: menu
@@ -117,12 +118,12 @@ Item {
         if (!item || !item.items || !panel)
             return;
         const row = panel.rowAt(index);
-        const top = row ? row.mapToItem(menu, 0, 0).y - 5 : panel.y;
+        const top = row ? row.mapToItem(menu, 0, 0).y - Metrics.space6 : panel.y;
         const lv = levels.slice(0, level + 1);
         lv.push({
             items: item.items,
-            left: panel.x + 4,
-            right: panel.x + panel.width - 4,
+            left: panel.x + Metrics.space4,
+            right: panel.x + panel.width - Metrics.space4,
             top: top,
             root: false
         });
@@ -245,14 +246,18 @@ Item {
         }
     }
 
-    QQC.Label {
-        id: menuFont
-        visible: false
+    FontMetrics {
+        id: metrics
+        font.family: Metrics.fontUi
+        font.pixelSize: Metrics.textBody
+        font.weight: Metrics.weightBody
     }
 
     FontMetrics {
-        id: metrics
-        font: menuFont.font
+        id: keyMetrics
+        font.family: Metrics.fontMono
+        font.pixelSize: Metrics.textCaption
+        font.weight: Metrics.weightBody
     }
 
     // Anything outside the panels closes the menu, whatever the button.
@@ -266,7 +271,7 @@ Item {
         id: panels
         model: panelModel
 
-        delegate: QQC.Pane {
+        delegate: Surface {
             id: panel
 
             required property int index
@@ -278,15 +283,28 @@ Item {
                     top: 0,
                     root: true
                 })
+            readonly property bool hasIcons: spec.items.some(item => !item.separator && (item.icon || "").length > 0)
             readonly property real wanted: {
                 let w = 0;
                 for (const item of spec.items) {
                     if (item.separator)
                         continue;
-                    const trailing = item.items ? 20 : (item.shortcut ? metrics.advanceWidth(item.shortcut) + 36 : 0);
-                    w = Math.max(w, metrics.advanceWidth(item.title) + trailing);
+                    let trailing = 0;
+                    if (item.items) {
+                        trailing = Metrics.iconSmall + Metrics.space16;
+                    } else if (item.keys && item.keys.length > 0) {
+                        let kw = 0;
+                        for (const k of item.keys)
+                            kw += Math.max(22, keyMetrics.advanceWidth(k) + 14);
+                        kw += Math.max(0, item.keys.length - 1) * Metrics.space4;
+                        trailing = kw + Metrics.space16;
+                    }
+                    if (item.checked !== undefined)
+                        trailing += Metrics.iconSmall + Metrics.space10;
+                    const leading = hasIcons ? Metrics.iconSmall + Metrics.iconGap : 0;
+                    w = Math.max(w, leading + metrics.advanceWidth(item.title || "") + trailing + 2 * Metrics.space10);
                 }
-                return w + 58; // padding and the icon column
+                return w + 2 * padding;
             }
 
             function rowAt(i: int): Item {
@@ -305,18 +323,19 @@ Item {
             }
 
             z: level
+            padding: Metrics.space6
+            radius: Metrics.radiusCard
             Accessible.role: Accessible.PopupMenu
             Keys.forwardTo: [keys]
             Accessible.name: level === 0 ? qsTr("Context menu") : (menu.itemAt(level - 1, menu.currents[level - 1]) || {}).title || ""
-            width: Math.min(Math.max(spec.root ? 220 : 180, wanted), menu.width - 8)
-            height: Math.min(column.implicitHeight + 10, menu.height - 8)
+            width: Math.min(Math.max(spec.root ? 220 : 180, wanted), menu.width - Metrics.space8)
+            height: Math.min(column.implicitHeight + 2 * padding, menu.height - Metrics.space8)
             // A submenu opens on the side where the text ends, and flips at
             // the edge of the window.
-            readonly property bool fitsRight: spec.right + width + 4 <= menu.width
-            readonly property bool fitsLeft: spec.left - width >= 4
-            x: (keys.mirrored ? !fitsLeft && fitsRight : fitsRight) ? spec.right : Math.max(4, spec.left - width)
-            y: spec.root ? (spec.top + height + 4 <= menu.height ? spec.top : Math.max(4, spec.top - height)) : Math.max(4, Math.min(spec.top, menu.height - height - 4))
-            padding: 5
+            readonly property bool fitsRight: spec.right + width + Metrics.space4 <= menu.width
+            readonly property bool fitsLeft: spec.left - width >= Metrics.space4
+            x: (keys.mirrored ? !fitsLeft && fitsRight : fitsRight) ? spec.right : Math.max(Metrics.space4, spec.left - width)
+            y: spec.root ? (spec.top + height + Metrics.space4 <= menu.height ? spec.top : Math.max(Metrics.space4, spec.top - height)) : Math.max(Metrics.space4, Math.min(spec.top, menu.height - height - Metrics.space4))
 
             // Presses between rows must not close the menu.
             MouseArea {
@@ -381,23 +400,24 @@ Item {
                                 readonly property string literalTitle: entry.modelData.title || ""
                                 text: "<span>" + literalTitle.replace(/&/g, "&&amp;").replace(/</g, "&&lt;").replace(/>/g, "&&gt;") + "</span>"
                                 Accessible.name: literalTitle
-                                icon.name: entry.modelData.icon || ""
+                                iconName: entry.modelData.icon || ""
+                                iconSpace: panel.hasIcons
+                                keys: entry.submenu ? [] : (entry.modelData.keys || [])
                                 checkable: entry.modelData.checked !== undefined
                                 checked: entry.modelData.checked === true
-                                rightPadding: shortcut.implicitWidth + 24
                                 Accessible.description: entry.modelData.shortcut || ""
                                 // The menu's keys, not the button's: Space and
                                 // Return act on the highlighted row.
                                 Keys.forwardTo: [keys]
                                 onTriggered: menu.activate(panel.level, entry.index)
 
-                                QQC.Label {
-                                    id: shortcut
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 10
+                                Icon {
+                                    visible: entry.submenu
+                                    x: menuItem.mirrored ? Metrics.space10 : menuItem.width - width - Metrics.space10
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: entry.submenu ? "›" : (entry.modelData.shortcut || "")
-                                    textFormat: Text.PlainText
+                                    name: menuItem.mirrored ? "chevronLeft" : "chevronRight"
+                                    size: Metrics.iconSmall
+                                    color: Theme.muted
                                 }
                             }
 

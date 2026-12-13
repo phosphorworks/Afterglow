@@ -40,6 +40,8 @@ QVariantList scriptMenuRows(const QVariantList& items, QVariantList& chosen)
             chosen.append(QVariantMap{{QStringLiteral("id"), row.value(QStringLiteral("id"))},
                                       {QStringLiteral("title"), row.value(QStringLiteral("title"))}});
             row.insert(QStringLiteral("id"), ScriptMenuBase + int(chosen.size()) - 1);
+            if (const QString sc = row.value(QStringLiteral("shortcut")).toString(); !sc.isEmpty())
+                row.insert(QStringLiteral("keys"), Keybinds::keyParts(sc));
         }
         rows.append(row);
     }

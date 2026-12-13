@@ -983,6 +983,7 @@ private:
     /// Closes every tab but the one at @p index, after the question of
     /// Terminal.confirmClose. False when it is the only tab.
     bool closeOtherTabs(int index);
+    bool closeTabsRight(int index);
     /// Closes every pane of the tab of @p pane but @p pane, after the same
     /// question. False when it is the only pane of its tab.
     bool closeOtherPanes(Pane* pane);
@@ -2188,7 +2189,6 @@ private:
     Qt::KeyboardModifiers modifiersAfterKey(const QKeyEvent* e) const;
     LinkHover m_menuLink; ///< the link the menu was opened on
     /// The directory of the pane of the menu for Open File Manager Here, as the menu found it.
-    QString m_menuDirectory;
     /// The command output where the menu opened, for its Command Output items.
     std::optional<std::uint64_t> m_menuOutput;
     /// Where the right button went down, while it is down.
@@ -2196,7 +2196,6 @@ private:
     /// The open menu opened while the right button was down: its release
     /// after a drag chooses the item under it.
     bool m_menuFromPress = false;
-    QStringList m_menuCommands; ///< the token of the command that menu id MenuScriptBase + i runs
     /// The pane the context menu was opened on: its items act on it, even
     /// when the focus moved while the menu was open.
     QPointer<Pane> m_menuPane;

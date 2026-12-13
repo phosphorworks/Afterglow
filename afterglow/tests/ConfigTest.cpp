@@ -1548,8 +1548,10 @@ TEST_F(ConfigTest, ActionTraitsGateTextReadsSessionsAndPaneActions)
     }
     EXPECT_EQ(Keybinds::allActions().size(), qsizetype(Action::Count) - 1);
     for (Action a : Keybinds::allActions()) {
-        // Every action is found by its name.
+        // Every action is found by its name and carries a Phosphor icon and group.
         EXPECT_EQ(Keybinds::fromToken(Keybinds::token(a)), a) << Keybinds::token(a).toStdString();
+        EXPECT_FALSE(Keybinds::icon(a).isEmpty()) << Keybinds::token(a).toStdString();
+        EXPECT_FALSE(Keybinds::group(a).isEmpty()) << Keybinds::token(a).toStdString();
         // An action that reads pane text reaches past a session's window too.
         if (Keybinds::readsPaneText(a)) {
             EXPECT_TRUE(Keybinds::reachesThisComputer(a)) << Keybinds::token(a).toStdString();
