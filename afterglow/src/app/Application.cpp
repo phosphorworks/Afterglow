@@ -198,7 +198,9 @@ Application::Application(InstanceSocket& socket, const QString& configPath, cons
           },
           // One budget for every command socket: the limits hold for the process.
           m_commandSocket.budget())
-    , m_services{m_device, m_settings, m_chromeComponent, m_shaders, m_scripts, m_audio}
+    , m_whatsNew(PhosphorPaths::appStateDir() + QStringLiteral("/whatsnew.json"), QStringLiteral(":/whatsnew.json"),
+                 QStringLiteral(":/schemas/whatsnew.schema.json"), QStringLiteral(AFTERGLOW_VERSION))
+    , m_services{m_device, m_settings, m_chromeComponent, m_shaders, m_scripts, m_audio, m_whatsNew}
     , m_launch(*this)
     , m_mailbox(std::make_shared<LaunchMailbox>())
 {

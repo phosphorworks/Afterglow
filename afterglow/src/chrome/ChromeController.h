@@ -74,6 +74,8 @@ class ChromeController : public QObject
     Q_PROPERTY(QVariantMap transferPrompt READ transferPrompt NOTIFY transferPromptChanged)
     Q_PROPERTY(QVariantList transferPrompts READ transferPrompts NOTIFY transferPromptChanged)
     Q_PROPERTY(QVariantMap transferCard READ transferCard NOTIFY transferCardChanged)
+    Q_PROPERTY(QVariantMap whatsNewDialog READ whatsNewDialog NOTIFY whatsNewDialogChanged)
+    Q_PROPERTY(QVariantMap updateToast READ updateToast NOTIFY updateToastChanged)
 
 public:
     using QObject::QObject;
@@ -508,11 +510,38 @@ public:
         Q_EMIT transferCardDismissRequested();
     }
 
+    QVariantMap whatsNewDialog() const
+    {
+        return m_whatsNewDialog;
+    }
+    bool whatsNewOpen() const
+    {
+        return m_whatsNewDialog.value(QStringLiteral("open")).toBool();
+    }
+    void openWhatsNew(const QVariantList& releases, bool failed);
+    Q_INVOKABLE void closeWhatsNew();
+    Q_INVOKABLE void openWhatsNewIssue(const QString& number)
+    {
+        Q_EMIT whatsNewIssueRequested(number);
+    }
+
+    QVariantMap updateToast() const
+    {
+        return m_updateToast;
+    }
+    bool updateToastVisible() const
+    {
+        return m_updateToast.value(QStringLiteral("visible")).toBool();
+    }
+    void showUpdateToast(const QString& text, const QString& actionText);
+    Q_INVOKABLE void activateUpdateToast();
+    Q_INVOKABLE void dismissUpdateToast();
+
     /// True while the chrome takes keyboard input instead of the terminal.
     bool wantsKeyboard() const
     {
         return m_paletteOpen || m_searchOpen || m_pasteConfirmOpen || m_clipboardPromptOpen || contextMenuOpen()
-            || titlePromptOpen() || confirmPromptOpen() || transferPromptOpen()
+            || titlePromptOpen() || confirmPromptOpen() || transferPromptOpen() || whatsNewOpen()
             || m_scriptDialog.value(QStringLiteral("open")).toBool();
     }
 
@@ -608,6 +637,11 @@ Q_SIGNALS:
     void transferCardActionRequested();
     void transferStopRequested();
     void transferCardDismissRequested();
+    void whatsNewDialogChanged();
+    void whatsNewClosed();
+    void whatsNewIssueRequested(const QString& number);
+    void updateToastChanged();
+    void updateToastActivated();
     void menuItemActivated(int id);
     /// The open menu closed, or another replaced it, with no item chosen.
     void contextMenuDismissed();
@@ -673,6 +707,8 @@ private:
     QVariantMap m_transferPrompt;
     QVariantList m_transferPrompts;
     QVariantMap m_transferCard;
+    QVariantMap m_whatsNewDialog;
+    QVariantMap m_updateToast;
 };
 
 } // namespace Afterglow

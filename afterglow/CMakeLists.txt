@@ -71,6 +71,8 @@ qt_add_library(afterglow_app STATIC
     src/app/RestoreStore.h
     src/app/SessionEnd.cpp
     src/app/SessionEnd.h
+    src/app/WhatsNewStore.cpp
+    src/app/WhatsNewStore.h
     src/app/NotificationCenter.cpp
     src/desktop/FileTransfer.cpp
     src/desktop/FileTransfer.h
@@ -267,8 +269,15 @@ qt_add_qml_module(${target}
         qml/TitlePrompt.qml
         qml/TabBar.qml
         qml/TransferPrompt.qml
+        qml/WhatsNewDialog.qml
 )
 endfunction()
+qt_add_resources(afterglow_app afterglow_whatsnew
+    PREFIX /
+    BASE ${PROJECT_SOURCE_DIR}/data
+    FILES
+        ${PROJECT_SOURCE_DIR}/data/whatsnew.json
+        ${PROJECT_SOURCE_DIR}/data/schemas/whatsnew.schema.json)
 afterglow_add_chrome(afterglow)
 
 if(AFTERGLOW_BUILD_TOOLS)
@@ -360,6 +369,7 @@ install(FILES ${AFTERGLOW_LICENSE_TEXTS} DESTINATION ${AFTERGLOW_LICENSEDIR})
 afterglow_install_bundled_notices(${AFTERGLOW_LICENSEDIR})
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/data/shaders/ DESTINATION ${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_SHADER_SUBDIR})
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/data/themes/ DESTINATION ${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_DATA_SUBDIR}/themes)
+install(FILES ${PROJECT_SOURCE_DIR}/data/whatsnew.json DESTINATION ${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_DATA_SUBDIR})
 # The bundled packages go beside the scripts directory, not in it, so that
 # they do not load for every user. docs/PACKAGES.md tells how to turn one on.
 # Their files are not executable, except the hooks, which agents run.

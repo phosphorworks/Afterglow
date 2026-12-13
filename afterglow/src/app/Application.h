@@ -15,6 +15,7 @@
 #include "../scripting/ScriptHost.h"
 #include "../shaders/ShaderLibrary.h"
 #include "Services.h"
+#include "WhatsNewStore.h"
 
 #include <AfterglowRender/GpuDevice.h>
 #include <PhosphorIpc/IpcCallContext.h>
@@ -214,6 +215,7 @@ private:
     // After the scripts and the control target, which calls it.
     RemoteSockets m_remoteSockets;
     AudioController m_audio;
+    WhatsNewStore m_whatsNew;
     Services m_services;
 
     QPointer<TerminalWindow> m_quick;

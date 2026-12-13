@@ -29,7 +29,7 @@ show_last_output show_first_output_on_screen show_last_visited_output copy_mode 
 focus_down equalize_splits toggle_pane_zoom toggle_sync_input resize_left resize_right resize_up resize_down font_bigger font_smaller
 font_reset font_bigger_all font_smaller_all font_reset_all scroll_page_up scroll_page_down scroll_top scroll_bottom jump_prompt_up jump_prompt_down search
 command_palette show_menu show_tab_menu reload_config open_config open_profile new_window_with_profile switch_profile new_profile edit_profile
-remove_profile choose_theme choose_color_scheme manage_packages show_urls_open show_urls_copy unicode_input"
+remove_profile choose_theme choose_color_scheme whats_new manage_packages show_urls_open show_urls_copy unicode_input"
 
 # Completes the command line from words[$1] on as a command of its own.
 _afterglow_offset()

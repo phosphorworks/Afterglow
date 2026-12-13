@@ -1281,6 +1281,9 @@ private:
     /// over @p pane. The chosen one goes to Window.colorScheme in the config
     /// file, which every window reloads. A failure is a notice.
     bool chooseColorScheme(Pane* pane);
+    /// Opens the What is new dialog with the bundled release notes and marks
+    /// the current version seen.
+    bool openWhatsNew();
     /// Packages…: the packages that ScriptHost finds, each on or off, in
     /// a chooser. A choice turns the package off, or on after a question
     /// that lists its permissions, in Scripts.packages of the config file.
@@ -1614,6 +1617,7 @@ private:
     qint64 m_sceneSampleMs = -1000;
     ScriptHost& m_scripts;
     AudioController& m_audio;
+    WhatsNewStore& m_whatsNew;
     /// Which chains read audio. An event chain counts only while it shows.
     struct AudioUse
     {

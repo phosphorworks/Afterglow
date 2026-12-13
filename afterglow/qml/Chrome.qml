@@ -85,8 +85,13 @@ Item {
             return true;
         if (tabBar.visible && y < tabBar.height)
             return true;
-        if (commandPalette.visible || pasteConfirm.visible || root.controller.clipboardPromptOpen || transferPrompt.visible)
+        if (commandPalette.visible || pasteConfirm.visible || root.controller.clipboardPromptOpen || transferPrompt.visible || whatsNewDialog.active)
             return true;
+        if (updateToast.visible) {
+            const p = updateToast.mapFromItem(root, x, y);
+            if (updateToast.contains(p))
+                return true;
+        }
         if (transferCard.visible) {
             const p = transferCard.mapFromItem(root, x, y);
             if (transferCard.contains(p))
@@ -109,7 +114,7 @@ Item {
     // prompt is open) waits; one that closes hands the focus down. The list
     // is the paint order below, topmost first.
     function restoreFocus(): void {
-        const overlays = [transferPrompt, clipboardPrompt, pasteConfirm, confirmPrompt, contextMenu, scriptDialog.item, titlePrompt, commandPalette, searchBar];
+        const overlays = [transferPrompt, clipboardPrompt, pasteConfirm, confirmPrompt, contextMenu, whatsNewDialog.item, scriptDialog.item, titlePrompt, commandPalette, searchBar];
         for (const overlay of overlays) {
             if (overlay && overlay.visible) {
                 // The keys are in it already (Tab reached Cancel): an overlay
@@ -471,6 +476,37 @@ Item {
         }
     }
 
+    // First-start update notice: non-modal toast below modal scrims so it dims
+    // behind prompts and the command palette.
+    Toast {
+        id: updateToast
+        objectName: "updateToast"
+        readonly property var spec: root.controller.updateToast
+        readonly property bool wantShown: spec.visible === true
+        anchors.right: root.right
+        anchors.bottom: transferCard.visible ? transferCard.top : keyModeBadge.visible ? keyModeBadge.top : root.bottom
+        anchors.rightMargin: root.badgeRightInset + Metrics.space12
+        anchors.bottomMargin: (transferCard.visible || keyModeBadge.visible) ? Metrics.space8 : root.badgeBottomInset + Metrics.space12
+        duration: 8000
+        text: spec.text || ""
+        actionText: spec.actionText || ""
+        onWantShownChanged: {
+            if (wantShown)
+                show();
+            else
+                shown = false;
+        }
+        onShownChanged: {
+            if (!shown && wantShown)
+                root.controller.dismissUpdateToast();
+        }
+        Component.onCompleted: {
+            if (wantShown)
+                show();
+        }
+        onAction: root.controller.activateUpdateToast()
+    }
+
     CommandPalette {
         id: commandPalette
         controller: root.controller
@@ -497,6 +533,19 @@ Item {
         onLoaded: root.overlayChanged()
         sourceComponent: Component {
             ScriptDialog {
+                controller: root.controller
+            }
+        }
+    }
+
+    Loader {
+        id: whatsNewDialog
+        anchors.fill: root
+        active: root.controller.whatsNewDialog.open === true
+        onActiveChanged: root.overlayChanged()
+        onLoaded: root.overlayChanged()
+        sourceComponent: Component {
+            WhatsNewDialog {
                 controller: root.controller
             }
         }
