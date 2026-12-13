@@ -21,7 +21,7 @@ implementation and tests for each library, application area, daemon and tool.
 | Area | Files |
 | --- | --- |
 | Window | `afterglow/src/`: `TerminalWindow.cpp` (input routing, render loop, panes and tabs), `TerminalWindowLayout.cpp`, `TerminalWindowOverview.cpp` (overview, tab transitions and pane effects), `TerminalWindowProject.cpp`, `TerminalWindowScript.cpp`, `TerminalWindowControl.cpp` (`afterglow ctl` window calls), `TerminalWindowTransfer.cpp` (transfer prompts and pager), `TerminalWindowDock.cpp` (script docks), `DockArea.cpp`, `TerminalWindowOverlay.cpp` (pane overlays), `PaneOverlay.*`, `Pane.cpp`, `PaneLaunch.cpp`, `SplitTree.cpp`, `KeyMapping.cpp`, `XkbKeyboard.cpp`, `animation/`. |
-| Chrome and QML | `afterglow/src/chrome/`, `afterglow/qml/` (tab bar, command palette, prompts and menus). |
+| Chrome and QML | `afterglow/src/chrome/`, `afterglow/src/app/WhatsNewStore.*`, `afterglow/qml/` (tab bar, command palette, release notes dialog, prompts and menus), and `data/whatsnew.json` (`data/schemas/whatsnew.schema.json`). |
 | Configuration | `afterglow/src/config/`: `Settings.*` (schema, defaults and `SettingsStore` over PhosphorConfig), `Keybinds.*`, `KeyModes.*`, `Theme.*`, and themes in `data/themes/`. |
 | Shader library | `afterglow/src/shaders/`: `ShaderLibrary.*` (pack registry including package packs), `ShaderControls.*`, installed packs in `data/shaders/`, shared contract headers in `data/shaders/shared/`, and example packs in `examples/shaders/`. |
 | Scripting | `afterglow/src/scripting/`: `ScriptHost.*` (Luau VMs, events and effect validation), `ScriptControl.cpp`, `ScriptPackage.*`, `ScriptState.*`, `ScriptTasks.*`, `OverlaySpec.*`, prelude `afterglow.luau`, declarations `afterglow.d.luau`, examples in `examples/scripts/` and `examples/packages/`, and bundled Agent Fleet in `data/packages/agent-fleet/` (tests in `ScriptHostTest.cpp` and `AgentFleetHookTest.cpp`, documented in [AGENT-FLEET.md](AGENT-FLEET.md)). |
@@ -39,7 +39,7 @@ implementation and tests for each library, application area, daemon and tool.
 
 | Area | Files |
 | --- | --- |
-| Tests | `libs/afterglow-image/tests/` (`Image.*`), `libs/afterglow-pty/tests/` (`PtyLib.*`), `libs/*/tests/`, `afterglow/tests/` (GTest, Python acceptance runners, `MuxClientTest.cpp`, `ScriptMuxTest.cpp`), `mux/tests/` (`afterglow_mux_tests` and `TestDaemon.h`), `tools/aglow/tests/` (`aglow_tests` and Python tests), `tools/conformance/`, `tools/fuzz/`. |
+| Tests | `libs/afterglow-image/tests/` (`Image.*`), `libs/afterglow-pty/tests/` (`PtyLib.*`), `libs/*/tests/`, `afterglow/tests/` (GTest, Python acceptance runners, `WhatsNewStoreTest.cpp`, `MuxClientTest.cpp`, `ScriptMuxTest.cpp`), `mux/tests/` (`afterglow_mux_tests` and `TestDaemon.h`), `tools/aglow/tests/` (`aglow_tests` and Python tests), `tools/conformance/`, `tools/fuzz/`. |
 | Tools | `tools/render/` (`afterglow_renderpng`), `tools/bench/`, `tools/generate-reference.py`, `tools/gen_unicode_tables.py`, `tools/vtdiff/`, `tools/sanitizers/`, and `tools/aglow/` (static client with no Qt and no Phosphor, linking only `libs/afterglow-proto`, `libs/afterglow-image` and inline `AfterglowPty/CloseFrom.h`). |
 
 ## See also

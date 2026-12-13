@@ -7,16 +7,16 @@ Afterglow is a terminal for Linux and Wayland. It uses Qt and Vulkan to render t
 
 ## Features
 
-- Tabs, split panes, pane zoom and saved project layouts.
-- Terminal sessions that keep running without a window, with `afterglow mux`.
+- Tabs, split panes, pane zoom, pane overview, quick terminal and saved project layouts.
+- Terminal sessions that keep running without a window, with `afterglow mux`, and logout window restore.
 - Automatic shell integration for Bash, Zsh and Fish.
 - Search, keyboard selection, command output and text hints.
-- Configurable fonts, colors, keybindings and desktop-themed controls.
+- Window profiles, 33 bundled themes, Ghostty, Kitty, Konsole and Plasma color schemes, configurable fonts and keybindings, and Phosphor design language controls with in-app release notes.
 - Unicode text, font shaping, color emoji and optional bidirectional text.
 - Kitty graphics, Sixel and iTerm2 inline images.
 - Shader effects and 3D meshes that respond to system audio, commands and current-tab history.
 - Luau scripts and packages, which `afterglow pkg` installs from Git repositories and archives, updates and turns on and off, and saved script state.
-- Command-line and socket control.
+- Command-line, socket and MCP control (`afterglow ctl`, `afterglow mcp`).
 - Accessible terminal text and input methods.
 - Kitty file transfers, drag and drop, and file downloads.
 - `aglow`, a static client for Kitty file transfer, drag and drop, images and the clipboard, also on remote hosts.

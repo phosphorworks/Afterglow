@@ -15,9 +15,10 @@ class AudioController;
 class ScriptHost;
 class SettingsStore;
 class ShaderLibrary;
+class WhatsNewStore;
 
 /// What every window shares: one GPU device, the settings, the chrome's QML
-/// component, the shader library, the scripts and the audio analyzer.
+/// component, the shader library, the scripts, the audio analyzer and release notes.
 struct Services
 {
     AfterglowRender::GpuDevice& device;
@@ -26,6 +27,7 @@ struct Services
     ShaderLibrary& shaders;
     ScriptHost& scripts;
     AudioController& audio;
+    WhatsNewStore& whatsNew;
 };
 
 } // namespace Afterglow

@@ -20,6 +20,7 @@
 #include "mux/MuxSessions.h"
 
 #include "app/NotificationCenter.h"
+#include "app/WhatsNewStore.h"
 #include "control/Control.h"
 
 #include "KeyMapping.h"
@@ -289,6 +290,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     , m_shaderControls(services.shaders)
     , m_scripts(services.scripts)
     , m_audio(services.audio)
+    , m_whatsNew(services.whatsNew)
     , m_id(s_nextWindowId++)
 {
     installTerminalAccessibility();
@@ -410,6 +412,24 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     connect(m_controller, &ChromeController::titlePromptChanged, this, &TerminalWindow::scheduleRender);
     connect(m_controller, &ChromeController::transferPromptChanged, this, &TerminalWindow::scheduleRender);
     connect(m_controller, &ChromeController::transferCardChanged, this, &TerminalWindow::scheduleRender);
+    connect(m_controller, &ChromeController::whatsNewDialogChanged, this, &TerminalWindow::scheduleRender);
+    connect(m_controller, &ChromeController::updateToastChanged, this, &TerminalWindow::scheduleRender);
+    connect(m_controller, &ChromeController::updateToastActivated, this, [this] {
+        openWhatsNew();
+    });
+    connect(m_controller, &ChromeController::whatsNewIssueRequested, this, [](const QString& number) {
+        if (number.isEmpty())
+            return;
+        for (const QChar ch : number) {
+            if (!ch.isDigit())
+                return;
+        }
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/phosphorworks/Afterglow/issues/") + number));
+    });
+    connect(&m_whatsNew, &WhatsNewStore::unseenChanged, this, [this] {
+        if (m_controller->paletteOpen())
+            updatePaletteActions();
+    });
     m_transferCardTimer.setSingleShot(true);
     connect(&m_transferCardTimer, &QTimer::timeout, this, &TerminalWindow::clearTransferCard);
     connect(m_controller, &ChromeController::transferPromptAnswered, this, [this](quint64 id, int choice) {
@@ -560,15 +580,30 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         } else {
             // The items of the window, which do not need the pane. Find
             // opens the search of the pane that has the focus now.
-            constexpr std::array windowItems{
-                Action::CommandPalette,   Action::Search,         Action::NewWindow,
-                Action::CloseWindow,      Action::OpenConfig,     Action::ReloadConfig,
-                Action::RenameSession,    Action::DetachSession,  Action::SwitchSession,
-                Action::RenameWindow,     Action::ChooseTheme,    Action::ChooseColorScheme,
-                Action::ToggleFullscreen, Action::FontBigger,     Action::FontSmaller,
-                Action::FontReset,        Action::ManagePackages, Action::NewWindowWithProfile,
-                Action::OpenProfileFile,  Action::SwitchProfile,  Action::NewProfile,
-                Action::EditProfile,      Action::RemoveProfile};
+            constexpr std::array windowItems{Action::CommandPalette,
+                                             Action::Search,
+                                             Action::NewWindow,
+                                             Action::CloseWindow,
+                                             Action::OpenConfig,
+                                             Action::ReloadConfig,
+                                             Action::RenameSession,
+                                             Action::DetachSession,
+                                             Action::SwitchSession,
+                                             Action::RenameWindow,
+                                             Action::ChooseTheme,
+                                             Action::ChooseColorScheme,
+                                             Action::WhatsNew,
+                                             Action::ToggleFullscreen,
+                                             Action::FontBigger,
+                                             Action::FontSmaller,
+                                             Action::FontReset,
+                                             Action::ManagePackages,
+                                             Action::NewWindowWithProfile,
+                                             Action::OpenProfileFile,
+                                             Action::SwitchProfile,
+                                             Action::NewProfile,
+                                             Action::EditProfile,
+                                             Action::RemoveProfile};
             if (std::find(windowItems.begin(), windowItems.end(), Action(id)) != windowItems.end())
                 performAction(Action(id));
         }
@@ -737,6 +772,12 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     m_holdRetry.setSingleShot(true);
     m_holdRetry.setTimerType(Qt::PreciseTimer);
     connect(&m_holdRetry, &QTimer::timeout, this, &TerminalWindow::scheduleRender);
+
+    if (!m_quick) {
+        const QString updated = m_whatsNew.takeStartupToast();
+        if (!updated.isEmpty())
+            m_controller->showUpdateToast(tr("Updated to %1").arg(updated), tr("What is new"));
+    }
 
     s_windows.append(this);
 }
@@ -4525,6 +4566,7 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
                                               Action::OpenConfig,
                                               Action::ChooseTheme,
                                               Action::ChooseColorScheme,
+                                              Action::WhatsNew,
                                               Action::ManagePackages,
                                               Action::ReloadConfig,
                                               Action::ToggleFullscreen,
@@ -5067,6 +5109,8 @@ bool TerminalWindow::performAction(Action action)
         return m_focused && chooseTheme(m_focused);
     case Action::ChooseColorScheme:
         return m_focused && chooseColorScheme(m_focused);
+    case Action::WhatsNew:
+        return openWhatsNew();
     case Action::ManagePackages:
         return m_focused && managePackages(m_focused);
     case Action::ChooseTabColor:
@@ -5144,15 +5188,27 @@ bool TerminalWindow::performAction(Action action)
     }
 }
 
+bool TerminalWindow::openWhatsNew()
+{
+    if (m_scriptDialog || chromePromptOpen())
+        return false;
+    stopCopyMode();
+    cancelKeyMode();
+    const QVariantList list = m_whatsNew.releases();
+    m_whatsNew.markSeen();
+    m_controller->openWhatsNew(list, m_whatsNew.failed());
+    return true;
+}
+
 bool TerminalWindow::chromeVisible() const
 {
     return tabBarHeight() > 0 || m_controller->paletteOpen() || m_controller->searchOpen()
         || m_controller->contextMenuOpen() || m_controller->titlePromptOpen() || m_controller->confirmPromptOpen()
         || m_controller->pasteConfirmOpen() || m_controller->clipboardPromptOpen() || m_controller->transferPromptOpen()
-        || m_controller->transferCardVisible() || !m_controller->paneTitles().isEmpty() || m_urlMode.active
-        || m_unicodeInput.has_value() || m_scriptDialog.has_value() || !m_controller->scriptStatus().isEmpty()
-        || !m_controller->keyMode().isEmpty() || m_controller->syncInput()
-        || m_controller->history().value(QStringLiteral("size"), 1.0).toDouble() < 1.0;
+        || m_controller->whatsNewOpen() || m_controller->updateToastVisible() || m_controller->transferCardVisible()
+        || !m_controller->paneTitles().isEmpty() || m_urlMode.active || m_unicodeInput.has_value()
+        || m_scriptDialog.has_value() || !m_controller->scriptStatus().isEmpty() || !m_controller->keyMode().isEmpty()
+        || m_controller->syncInput() || m_controller->history().value(QStringLiteral("size"), 1.0).toDouble() < 1.0;
 }
 
 void TerminalWindow::updateChrome()
@@ -5297,6 +5353,8 @@ void TerminalWindow::updatePaletteActions()
             entry.insert(QStringLiteral("checked"), *checked);
             if (*checked)
                 entry.insert(QStringLiteral("detail"), tr("On"));
+        } else if (a == Action::WhatsNew && m_whatsNew.hasUnseen()) {
+            entry.insert(QStringLiteral("detail"), tr("New"));
         }
         byGroup[group].append(entry);
     }
@@ -6041,8 +6099,8 @@ std::optional<bool> TerminalWindow::actionChecked(Action action, const Pane* pan
 bool TerminalWindow::chromePromptOpen() const
 {
     return m_scriptDialog || m_controller->pasteConfirmOpen() || m_controller->clipboardPromptOpen()
-        || m_controller->transferPromptOpen() || m_controller->contextMenuOpen() || m_controller->titlePromptOpen()
-        || m_controller->confirmPromptOpen();
+        || m_controller->transferPromptOpen() || m_controller->whatsNewOpen() || m_controller->contextMenuOpen()
+        || m_controller->titlePromptOpen() || m_controller->confirmPromptOpen();
 }
 
 bool TerminalWindow::acceptsAccessibleActions() const

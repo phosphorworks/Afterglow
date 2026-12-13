@@ -442,3 +442,4 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `toggle_sync_input` | `[]` |
 | `unicode_input` | `"Ctrl+Shift+U"` |
 | `use_package_shaders` | `[]` |
+| `whats_new` | `[]` |

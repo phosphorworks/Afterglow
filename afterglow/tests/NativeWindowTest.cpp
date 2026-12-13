@@ -18261,6 +18261,63 @@ TEST_F(NativeWindow, ChooseColorSchemeWritesTheChosenSchemeToTheConfigFile)
     chrome->answerScriptDialog(false, {});
 }
 
+TEST_F(NativeWindow, WhatsNewShowsStartupToastOnceAndClearsNewDetailWhenRead)
+{
+    // Seed an older recorded release so the next start looks like an upgrade.
+    const QString stateDir = PhosphorPaths::appStateDir();
+    ASSERT_TRUE(QDir().mkpath(stateDir));
+    QFile stateFile(stateDir + QStringLiteral("/whatsnew.json"));
+    ASSERT_TRUE(stateFile.open(QIODevice::WriteOnly));
+    stateFile.write(R"({"lastSeenVersion":"0.0.1","lastNotifiedVersion":"0.0.1"})");
+    stateFile.close();
+
+    restartApplication(QStringLiteral("afterglow.conf"),
+                       testSettings({{QStringLiteral("Window"), QJsonObject{{QStringLiteral("paneTitles"), true}}}}),
+                       catWithoutEcho());
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    EXPECT_TRUE(chrome->updateToastVisible());
+    EXPECT_FALSE(chrome->wantsKeyboard());
+    EXPECT_EQ(chrome->updateToast().value(QStringLiteral("text")).toString(),
+              QStringLiteral("Updated to %1").arg(QStringLiteral(AFTERGLOW_VERSION)));
+
+    // Command palette marks What Is New… with a "New" detail while unseen.
+    Pane* pane = window->focusedPane();
+    ASSERT_TRUE(window->runAction(pane, Action::CommandPalette));
+    const auto whatsNewDetail = [chrome] {
+        for (const QVariant& entry : chrome->actions()) {
+            const QVariantMap map = entry.toMap();
+            if (map.value(QStringLiteral("id")).toInt() == int(Action::WhatsNew))
+                return map.value(QStringLiteral("detail")).toString();
+        }
+        return QStringLiteral("missing");
+    };
+    EXPECT_EQ(whatsNewDetail(), QStringLiteral("New"));
+    chrome->setPaletteOpen(false);
+
+    // Activating the toast opens the dialog, hides the toast, and marks seen.
+    chrome->activateUpdateToast();
+    EXPECT_FALSE(chrome->updateToastVisible());
+    EXPECT_TRUE(chrome->whatsNewOpen());
+    EXPECT_TRUE(chrome->wantsKeyboard());
+    EXPECT_FALSE(chrome->whatsNewDialog().value(QStringLiteral("failed")).toBool());
+    EXPECT_FALSE(chrome->whatsNewDialog().value(QStringLiteral("releases")).toList().isEmpty());
+    chrome->closeWhatsNew();
+    EXPECT_FALSE(chrome->whatsNewOpen());
+
+    ASSERT_TRUE(window->runAction(pane, Action::CommandPalette));
+    EXPECT_EQ(whatsNewDetail(), QString());
+    chrome->setPaletteOpen(false);
+
+    // Next start does not show the toast again.
+    restartApplication(QStringLiteral("afterglow.conf"),
+                       testSettings({{QStringLiteral("Window"), QJsonObject{{QStringLiteral("paneTitles"), true}}}}),
+                       catWithoutEcho());
+    auto* restartedChrome = window->findChild<ChromeController*>();
+    ASSERT_NE(restartedChrome, nullptr);
+    EXPECT_FALSE(restartedChrome->updateToastVisible());
+}
+
 // Packages… lists the packages with their state, and a choice turns one off,
 // or on after a question that lists its permissions. Each writes
 // Scripts.packages in the config file.

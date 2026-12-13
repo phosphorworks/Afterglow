@@ -20,7 +20,7 @@ set -g __afterglow_actions swap_left swap_right swap_up swap_down rotate_panes_c
     toggle_pane_zoom toggle_sync_input resize_left resize_right resize_up resize_down font_bigger font_smaller font_reset font_bigger_all font_smaller_all font_reset_all \
     scroll_page_up scroll_page_down scroll_top scroll_bottom jump_prompt_up jump_prompt_down search \
     command_palette show_menu show_tab_menu reload_config open_config open_profile new_window_with_profile switch_profile \
-    new_profile edit_profile remove_profile choose_theme choose_color_scheme manage_packages show_urls_open show_urls_copy unicode_input
+    new_profile edit_profile remove_profile choose_theme choose_color_scheme whats_new manage_packages show_urls_open show_urls_copy unicode_input
 
 # Prints the arguments, one on each line, and nothing when there are none.
 function __afterglow_print

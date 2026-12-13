@@ -1,0 +1,31 @@
+{
+    "releases": [
+        {
+            "version": "0.1.0",
+            "date": "2026-12-13",
+            "notes": [
+                {
+                    "kind": "announcement",
+                    "title": "First release of Afterglow",
+                    "paragraphs": [
+                        "This is the first release of Afterglow, a terminal for Linux on Wayland with Vulkan rendering through QRhi.",
+                        "Native desktop tests target KDE Plasma and KWin. Other compositors and screen readers are not individually certified."
+                    ]
+                }
+            ],
+            "highlights": [
+                "New: VT100 to VT500 terminal emulation with scrollback reflow, Unicode 18.0 graphemes, font shaping, color emoji and optional bidirectional layout",
+                "New: Kitty keyboard protocol, xterm modifyOtherKeys, SGR mouse reporting, bracketed paste and focus events",
+                "New: Kitty graphics, Sixel and iTerm2 inline images with isolated child-process decoding, ICC color management and OSC 66 text sizing",
+                "New: Tabs, split panes, pane zoom, pane overview, quick terminal, saved project layouts and logout window restore",
+                "New: Persistent detachable sessions with aglow-mux and remote session attach over SSH",
+                "New: Automatic Bash, Zsh and Fish shell integration with prompt navigation, command output pager, search, keyboard copy mode and URL hints",
+                "New: Window profiles, 33 bundled themes, Ghostty, Kitty, Konsole and Plasma color schemes, light and dark theme pairs and Window.colorScheme",
+                "New: Reactive GLSL shader packs and 3D meshes for panes, tabs, overlays, transitions and cursor trails",
+                "New: Luau scripting and package manager (afterglow pkg) with per-package permissions, custom docks, render graphs and bundled Agent Fleet",
+                "New: Socket control (afterglow ctl), MCP server (afterglow mcp) and static aglow client for file transfers, drag and drop, images and clipboard",
+                "New: Phosphor design language chrome with command palette, search bar, transfer dialogs, flat context menus and AT-SPI accessible terminal text"
+            ]
+        }
+    ]
+}

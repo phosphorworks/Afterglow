@@ -258,4 +258,44 @@ void ChromeController::setTransferCard(const QVariantMap& card)
     Q_EMIT transferCardChanged();
 }
 
+void ChromeController::openWhatsNew(const QVariantList& releases, bool failed)
+{
+    dismissUpdateToast();
+    m_whatsNewDialog = {{QStringLiteral("open"), true},
+                        {QStringLiteral("releases"), releases},
+                        {QStringLiteral("failed"), failed}};
+    Q_EMIT whatsNewDialogChanged();
+}
+
+void ChromeController::closeWhatsNew()
+{
+    if (!whatsNewOpen())
+        return;
+    m_whatsNewDialog.insert(QStringLiteral("open"), false);
+    Q_EMIT whatsNewDialogChanged();
+    Q_EMIT whatsNewClosed();
+}
+
+void ChromeController::showUpdateToast(const QString& text, const QString& actionText)
+{
+    m_updateToast = {{QStringLiteral("visible"), true},
+                     {QStringLiteral("text"), text},
+                     {QStringLiteral("actionText"), actionText}};
+    Q_EMIT updateToastChanged();
+}
+
+void ChromeController::activateUpdateToast()
+{
+    dismissUpdateToast();
+    Q_EMIT updateToastActivated();
+}
+
+void ChromeController::dismissUpdateToast()
+{
+    if (!updateToastVisible())
+        return;
+    m_updateToast.insert(QStringLiteral("visible"), false);
+    Q_EMIT updateToastChanged();
+}
+
 } // namespace Afterglow

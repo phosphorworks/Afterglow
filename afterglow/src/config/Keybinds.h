@@ -52,6 +52,7 @@ enum class Action {
     OpenConfig,
     ChooseTheme,
     ChooseColorScheme,
+    WhatsNew,
     ManagePackages,
     UrlsOpen,
     UrlsCopy,
