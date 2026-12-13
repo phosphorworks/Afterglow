@@ -115,7 +115,7 @@ Native desktop tests use KDE Plasma and KWin. Other compositors and screen reade
 - Animated tab switches, drawn by a replaceable shader pack: the new tab slides in over the tab being left, or the two fade.
 - Panes that fade in as they split and fade out as they close, with a rim in the Phosphor spectrum that is bright at once and then fades.
 - A thin line at the edge of a pane whose shell moves to another host, user or container, in a color for each. The line is bright at the change and stays while the pane is away. `Animation.contextDuration` sets the time of the change.
-- Close Other Tabs (`close_other_tabs`) and Close Other Panes (`close_other_panes`) keep the tab or pane that they come from and close the others. They are in the context menu, the command palette, `afterglow ctl action` and `afterglow.action`, and Close Other Tabs is in the tab menu too.
+- Close Other Tabs (`close_other_tabs`), Close Tabs to the Left (`close_tabs_left`), Close Tabs to the Right (`close_tabs_right`) and Close Other Panes (`close_other_panes`) keep the tab or pane that they come from and close the others. They are in the command palette, `afterglow ctl action` and `afterglow.action`, and the tab actions are in the tab menu too.
 - Last Used Tab (`last_tab`) shows the tab that showed before the current one, as tmux `last-window` does.
 - Clear Scrollback (`clear_scrollback`) removes the history of a pane and keeps its screen, also in a mux session. It is in the context menu, the command palette, `afterglow ctl action` and `afterglow.action`.
 - Save Scrollback (`save_scrollback`) writes the history and the screen of a pane to a file that you choose. It is in the context menu, the command palette, `afterglow ctl action` and `afterglow.action`.

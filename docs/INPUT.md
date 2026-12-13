@@ -88,6 +88,7 @@ A held key also runs these actions once:
 - `close_other_panes`
 - `close_tab`
 - `close_other_tabs`
+- `close_tabs_left`
 - `close_tabs_right`
 - `open_file_manager`
 - `move_pane_to_tab`

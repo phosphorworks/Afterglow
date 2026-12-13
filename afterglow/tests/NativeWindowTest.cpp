@@ -25483,7 +25483,10 @@ TEST_F(NativeWindow, MenusTakeThePaletteTitlesAndKeysAndShareTheTabItems)
     EXPECT_EQ(byTitle.value(QStringLiteral("Move Tab Right")).value(QStringLiteral("shortcut")).toString(),
               window->actionShortcuts(Action::MoveTabRight).value(0));
     EXPECT_TRUE(byTitle.contains(QStringLiteral("Detach Tab to New Window")));
+    EXPECT_TRUE(byTitle.contains(QStringLiteral("Close Tabs to the Left")));
+    EXPECT_FALSE(byTitle.value(QStringLiteral("Close Tabs to the Left")).value(QStringLiteral("enabled")).toBool());
     EXPECT_TRUE(byTitle.contains(QStringLiteral("Close Tabs to the Right")));
+    EXPECT_TRUE(byTitle.value(QStringLiteral("Close Tabs to the Right")).value(QStringLiteral("enabled")).toBool());
     // Input to All Panes of the Tab, of the tab that the menu is of: the
     // other tab, which does not show.
     chrome->closeContextMenu();
@@ -25493,15 +25496,49 @@ TEST_F(NativeWindow, MenusTakeThePaletteTitlesAndKeysAndShareTheTabItems)
     chrome->tabMenu(1, 50, 15);
     ASSERT_TRUE(chrome->contextMenuOpen());
     QVariantMap sync;
-    for (const QVariant& item : chrome->contextMenu().value(QStringLiteral("items")).toList())
-        if (item.toMap().value(QStringLiteral("title")) == Keybinds::title(Action::ToggleSyncInput))
-            sync = item.toMap();
+    QVariantMap closeLeft;
+    for (const QVariant& item : chrome->contextMenu().value(QStringLiteral("items")).toList()) {
+        const QVariantMap entry = item.toMap();
+        if (entry.value(QStringLiteral("title")) == Keybinds::title(Action::ToggleSyncInput))
+            sync = entry;
+        if (entry.value(QStringLiteral("title")) == Keybinds::title(Action::CloseTabsLeft))
+            closeLeft = entry;
+    }
+    ASSERT_FALSE(closeLeft.isEmpty());
+    EXPECT_TRUE(closeLeft.value(QStringLiteral("enabled")).toBool());
     ASSERT_FALSE(sync.isEmpty());
     EXPECT_FALSE(sync.value(QStringLiteral("checked")).toBool());
     chrome->activateMenuItem(sync.value(QStringLiteral("id")).toInt());
     EXPECT_FALSE(window->syncsInput(pane));
     EXPECT_TRUE(window->syncsInput(other));
     EXPECT_EQ(window->focusedPane(), pane);
+}
+
+TEST_F(NativeWindow, CloseTabsLeftClosesTheTabsBeforeTheCurrentTab)
+{
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    Pane* first = window->focusedPane();
+    ASSERT_NE(first, nullptr);
+    PaneLaunchOptions launch;
+    launch.command = catWithoutEcho();
+    QString error;
+    Pane* second = window->openTab(launch, &error);
+    ASSERT_NE(second, nullptr) << error.toStdString();
+    Pane* third = window->openTab(launch, &error);
+    ASSERT_NE(third, nullptr) << error.toStdString();
+    ASSERT_EQ(window->panes().size(), 3);
+    EXPECT_FALSE(window->runAction(first, Action::CloseTabsLeft));
+
+    ASSERT_TRUE(window->runAction(second, Action::CloseTabsLeft));
+    if (chrome->confirmPromptOpen())
+        chrome->answerConfirm(true);
+    ASSERT_TRUE(waitFor([&] {
+        return window->panes().size() == 2;
+    }));
+    EXPECT_FALSE(window->panes().contains(first));
+    EXPECT_TRUE(window->panes().contains(second));
+    EXPECT_TRUE(window->panes().contains(third));
 }
 
 // The pane menu: Copy and Paste alone at the top, then the text and the
