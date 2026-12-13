@@ -15,16 +15,18 @@ Item {
     required property QtObject controller
 
     // Surfaces drawn inside the terminal window have no compositor blur behind
-    // them, so they stay solid. The scheme follows the desktop color scheme.
+    // them, so they stay solid. The scheme follows Window.colorScheme.
     Binding {
         target: Theme
         property: "material"
         value: "solid"
+        restoreMode: Binding.RestoreNone
     }
     Binding {
         target: Theme
         property: "scheme"
-        value: Qt.styleHints.colorScheme === Qt.ColorScheme.Light ? "light" : "dark"
+        value: root.controller.chromeScheme === "auto" ? (Qt.styleHints.colorScheme === Qt.ColorScheme.Light ? "light" : "dark") : root.controller.chromeScheme
+        restoreMode: Binding.RestoreNone
     }
     // Feed token colors for chrome drawn by the terminal renderer (split
     // dividers and default visual bell).

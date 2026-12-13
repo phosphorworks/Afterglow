@@ -109,6 +109,17 @@ struct WindowSettings
     /// session, and restore them at the next start (RestoreStore).
     bool restoreAfterLogout = false;
     int restoreScrollback = 10000; ///< history rows of each pane that the snapshot keeps
+    /// Color scheme of the window chrome (tabs, menus, prompts and search).
+    /// "system" follows the active Qt platform palette, "auto" follows the
+    /// desktop dark or light preference with Phosphor built-in palettes, and
+    /// "dark" or "light" picks one of them directly.
+    enum class ColorScheme {
+        System,
+        Auto,
+        Dark,
+        Light
+    };
+    ColorScheme colorScheme = ColorScheme::System;
     /// Window.profile: the profile of a window that a launch from outside
     /// opens, and of a new mux session that names none (newSessionProfile),
     /// empty for the base config.

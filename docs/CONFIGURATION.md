@@ -310,6 +310,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `backgroundOpacity` | `1` | 0.05–1 | window | Opacity of the default background. Text stays opaque. |
 | `balancePadding` | `false` |  | window | Distribute unused cell space between opposite edges. Otherwise, space remains at the right and bottom. |
 | `blur` | `false` |  | window | Blur content behind translucent backgrounds with KWin. |
+| `colorScheme` | `"system"` | `"system"`, `"auto"`, `"dark"`, `"light"` | app | Color scheme of the window chrome (tabs, menus, prompts and search). The system value follows the active Qt platform palette. The auto value picks the built-in dark or light palette after the desktop preference. The dark and light values pick one of those palettes directly. |
 | `decorations` | `true` |  | window | Show the compositor's title bar and borders on new windows. |
 | `initialColumns` | `100` | 10–1000 | window | Columns of a new window, and of a new session that afterglow mux new, afterglow mcp or a project starts. |
 | `initialRows` | `30` | 4–500 | window | Rows of a new window, and of a new session that afterglow mux new, afterglow mcp or a project starts. |
