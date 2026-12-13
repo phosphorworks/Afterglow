@@ -343,6 +343,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `close_other_tabs` | `[]` |
 | `close_pane` | `"Ctrl+Shift+W"` |
 | `close_tab` | `"Ctrl+Shift+Q"` |
+| `close_tabs_left` | `[]` |
 | `close_tabs_right` | `[]` |
 | `close_window` | `[]` |
 | `command_palette` | `"Ctrl+Shift+P"` |

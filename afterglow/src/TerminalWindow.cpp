@@ -140,6 +140,7 @@ constexpr int TabMenuCloseRight = 40006;
 constexpr int TabMenuDetach = 40007;
 constexpr int TabMenuSyncInput = 40008;
 constexpr int TabMenuColor = 40009;
+constexpr int TabMenuCloseLeft = 40010;
 
 QVariant menuEntry(int id, const QString& title, const QString& icon, const QString& shortcut = {}, bool enabled = true,
                    std::optional<bool> checked = std::nullopt)
@@ -2686,6 +2687,8 @@ bool TerminalWindow::actOnPane(Pane* pane, Action action)
             return true;
         case Action::CloseOtherTabs:
             return closeOtherTabs(tab);
+        case Action::CloseTabsLeft:
+            return closeTabsLeft(tab);
         case Action::CloseTabsRight:
             return closeTabsRight(tab);
         case Action::RenameTab:
@@ -3102,6 +3105,9 @@ void TerminalWindow::runTabMenuItem(int id)
     case TabMenuCloseOthers:
         closeOtherTabs(index);
         break;
+    case TabMenuCloseLeft:
+        closeTabsLeft(index);
+        break;
     case TabMenuCloseRight:
         closeTabsRight(index);
         break;
@@ -3120,6 +3126,18 @@ bool TerminalWindow::closeOtherTabs(int index)
             others << i;
     }
     requestCloseTabs(others);
+    return true;
+}
+
+bool TerminalWindow::closeTabsLeft(int index)
+{
+    if (index <= 0 || index >= int(m_tabs.size()))
+        return false;
+    QList<int> left;
+    for (int i = 0; i < index; ++i) {
+        left << i;
+    }
+    requestCloseTabs(left);
     return true;
 }
 
@@ -3200,6 +3218,7 @@ QVariantList TerminalWindow::tabMenuItems(int index) const
         separator,
         item(TabMenuClose, Action::CloseTab),
         item(TabMenuCloseOthers, Action::CloseOtherTabs, count > 1),
+        item(TabMenuCloseLeft, Action::CloseTabsLeft, index > 0),
         item(TabMenuCloseRight, Action::CloseTabsRight, index < count - 1),
     };
 }
@@ -4492,6 +4511,7 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
                                               Action::CloseOtherPanes,
                                               Action::CloseTab,
                                               Action::CloseOtherTabs,
+                                              Action::CloseTabsLeft,
                                               Action::CloseTabsRight,
                                               Action::OpenFileManager,
                                               Action::MovePaneToTab,
@@ -4852,6 +4872,8 @@ bool TerminalWindow::performAction(Action action)
         return true;
     case Action::CloseOtherTabs:
         return closeOtherTabs(m_currentTab);
+    case Action::CloseTabsLeft:
+        return closeTabsLeft(m_currentTab);
     case Action::CloseTabsRight:
         return closeTabsRight(m_currentTab);
     case Action::CloseOtherPanes:

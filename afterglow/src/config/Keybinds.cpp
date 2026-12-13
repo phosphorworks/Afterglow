@@ -282,6 +282,7 @@ const ActionInfo Actions[] = {
      "Panes",
      OfPane | ThisComputer,
      {}},
+    {Action::CloseTabsLeft, "close_tabs_left", "Close Tabs to the Left", "closeLeft", "Tabs", Structural, {}},
     {Action::CloseTabsRight, "close_tabs_right", "Close Tabs to the Right", "closeRight", "Tabs", Structural, {}},
 };
 

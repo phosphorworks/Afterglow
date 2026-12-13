@@ -184,6 +184,7 @@ const QSet<QString>& freeActions()
         QStringLiteral("new_tab"),
         QStringLiteral("close_tab"),
         QStringLiteral("close_other_tabs"),
+        QStringLiteral("close_tabs_left"),
         QStringLiteral("close_tabs_right"),
         QStringLiteral("rename_tab"),
         QStringLiteral("choose_tab_color"),

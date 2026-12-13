@@ -125,6 +125,7 @@ enum class Action {
     EditProfile, ///< a chooser of the profiles, then opens the file of the chosen one
     RemoveProfile, ///< a chooser of the profiles, then removes the file of the chosen one after a question
     OpenFileManager, ///< opens the focused pane's local directory in the desktop file manager
+    CloseTabsLeft, ///< closes the tabs to the left of the current tab
     CloseTabsRight, ///< closes the tabs to the right of the current tab
     Count, ///< not an action: the number of the values before it, for a test that goes through them
 };

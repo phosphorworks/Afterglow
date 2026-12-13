@@ -983,6 +983,7 @@ private:
     /// Closes every tab but the one at @p index, after the question of
     /// Terminal.confirmClose. False when it is the only tab.
     bool closeOtherTabs(int index);
+    bool closeTabsLeft(int index);
     bool closeTabsRight(int index);
     /// Closes every pane of the tab of @p pane but @p pane, after the same
     /// question. False when it is the only pane of its tab.
