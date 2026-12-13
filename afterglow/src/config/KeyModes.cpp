@@ -105,6 +105,27 @@ QString KeyModes::State::label() const
     return table.isEmpty() ? keys : table + (keys.isEmpty() ? QString() : QStringLiteral(": ") + keys);
 }
 
+QStringList KeyModes::State::keyParts() const
+{
+    QStringList parts;
+    for (int combined : prefix) {
+        const QKeyCombination combo = QKeyCombination::fromCombined(combined);
+        const Qt::KeyboardModifiers mods = combo.keyboardModifiers();
+        if (mods & Qt::ControlModifier)
+            parts << QStringLiteral("Ctrl");
+        if (mods & Qt::AltModifier)
+            parts << QStringLiteral("Alt");
+        if (mods & Qt::ShiftModifier)
+            parts << QStringLiteral("Shift");
+        if (mods & Qt::MetaModifier)
+            parts << QStringLiteral("Meta");
+        const QString base = QKeySequence(combo.key()).toString(QKeySequence::NativeText);
+        if (!base.isEmpty())
+            parts << base;
+    }
+    return parts;
+}
+
 KeyModes KeyModes::fromConfig(const QVariantMap& bindings, const QVariantMap& tables, const QString& leader,
                               int sequenceTimeout, int tableTimeout, const Keybinds& singles, QStringList* errors)
 {

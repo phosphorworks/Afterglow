@@ -54,6 +54,7 @@ struct WindowSettings
             Themes::derivedDivider(defaults.defaultBackground, defaults.defaultForeground));
     }();
     std::uint32_t dividerColor = DefaultDividerColor; ///< RGBA8 in memory order
+    bool dividerColorExplicit = false; ///< true when config or theme set Colors.divider
     /// Unset, halfway from the background to the text in use: here the
     /// defaults.
     static inline const std::uint32_t DefaultPopupBorderColor = [] {
@@ -94,7 +95,7 @@ struct WindowSettings
         Never
     };
     TabBar tabBar = TabBar::Auto;
-    int tabBarHeight = 30; ///< logical pixels
+    int tabBarHeight = 38; ///< logical pixels
     /// The history scrollbar: shown while scrolling or hovered, always, or never.
     enum class Scrollbar {
         Auto,
@@ -397,6 +398,7 @@ struct HighlightColors
     /// The visual bell's flash. A color a program sets with OSC 21
     /// (visual_bell) wins over it.
     AfterglowVt::Rgb visualBell{0xff, 0xff, 0xff};
+    bool visualBellExplicit = false; ///< true when config or theme set Colors.visualBell
     double visualBellIntensity = 0.18; ///< opacity of the flash at its start, 0-1
     bool operator==(const HighlightColors&) const = default;
 };

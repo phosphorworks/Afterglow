@@ -14,10 +14,6 @@ Item {
 
     required property QtObject controller
 
-    SystemPalette {
-        id: systemPalette
-    }
-
     // Surfaces drawn inside the terminal window have no compositor blur behind
     // them, so they stay solid. The scheme follows the desktop color scheme.
     Binding {
@@ -29,6 +25,18 @@ Item {
         target: Theme
         property: "scheme"
         value: Qt.styleHints.colorScheme === Qt.ColorScheme.Light ? "light" : "dark"
+    }
+    // Feed token colors for chrome drawn by the terminal renderer (split
+    // dividers and default visual bell).
+    Binding {
+        target: root.controller
+        property: "chromeDividerColor"
+        value: Theme.line
+    }
+    Binding {
+        target: root.controller
+        property: "chromeBellColor"
+        value: Theme.text
     }
 
     // How long the history scrollbar takes to fade in or out.
@@ -139,57 +147,61 @@ Item {
                 })
             // Keep clear of the history scrollbar on the focused pane.
             readonly property real scrollbarSpace: modelData.focused && historyScroll.visible ? historyScroll.width : 0
-            x: modelData.x + modelData.width - width - 8 - scrollbarSpace
-            y: modelData.y + 6
-            width: Math.min(label.implicitWidth + 16 + (paneStatus.visible ? paneStatus.width + 6 : 0) + (paneContext.visible ? paneContext.width + 6 : 0), modelData.width * 0.5)
-            height: label.implicitHeight + 6
+            x: modelData.x + modelData.width - width - Metrics.space8 - scrollbarSpace
+            y: modelData.y + Metrics.space6
+            width: Math.min(label.implicitWidth + 2 * Metrics.space8 + (paneStatus.visible ? paneStatus.width + Metrics.space6 : 0) + (paneContextHolder.visible ? paneContextHolder.width + Metrics.space6 : 0), modelData.width * 0.5)
+            height: Math.max(24, label.implicitHeight + Metrics.space6)
             radius: height / 2
-            color: Qt.rgba(systemPalette.window.r, systemPalette.window.g, systemPalette.window.b, 0.85)
-            border.color: modelData.focused ? systemPalette.highlight : Qt.rgba(systemPalette.windowText.r, systemPalette.windowText.g, systemPalette.windowText.b, 0.15)
+            color: Theme.card
+            border.width: Metrics.lineWidth
+            border.color: modelData.focused ? Theme.focus : Theme.line
+
             StatusIndicator {
                 id: paneStatus
-                controller: root.controller
                 // The window passes the pointer here only for the scrollbar.
                 hoverable: false
                 status: parent.modelData.status || ({})
                 anchors.left: parent.left
-                anchors.leftMargin: 6
+                anchors.leftMargin: Metrics.space8
                 anchors.verticalCenter: parent.verticalCenter
             }
-            Rectangle {
-                id: paneContext
+
+            Item {
+                id: paneContextHolder
                 readonly property string kind: parent.modelData.contextKind || ""
-                readonly property color tint: kind === "elevated" ? root.controller.badColor : kind === "remote" ? root.controller.warnColor : systemPalette.highlight
-                visible: (parent.modelData.context || "").length > 0
+                readonly property string text: parent.modelData.context || ""
+                visible: text.length > 0
                 anchors.left: paneStatus.visible ? paneStatus.right : parent.left
-                anchors.leftMargin: paneStatus.visible ? 4 : 6
+                anchors.leftMargin: paneStatus.visible ? Metrics.space4 : Metrics.space6
                 anchors.verticalCenter: parent.verticalCenter
-                width: visible ? paneContextText.implicitWidth + 8 : 0
-                height: parent.height - 6
-                radius: 3
-                color: Qt.rgba(tint.r, tint.g, tint.b, 0.2)
-                Text {
-                    id: paneContextText
-                    anchors.centerIn: parent
-                    text: parent.parent.modelData.context || ""
-                    textFormat: Text.PlainText
-                    color: parent.tint
-                    font.pixelSize: 10
-                    font.bold: true
+                width: visible ? paneContextChip.implicitWidth * 0.82 : 0
+                height: paneContextChip.implicitHeight * 0.82
+                Chip {
+                    id: paneContextChip
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: paneContextHolder.text
+                    tone: paneContextHolder.kind === "elevated" ? "danger" : paneContextHolder.kind === "remote" ? "warning" : "accent"
+                    scale: 0.82
+                    transformOrigin: Item.Left
                 }
             }
-            QQC.Label {
+
+            Text {
                 id: label
-                anchors.left: paneContext.visible ? paneContext.right : paneStatus.visible ? paneStatus.right : parent.left
-                anchors.leftMargin: paneContext.visible || paneStatus.visible ? 4 : 8
+                anchors.left: paneContextHolder.visible ? paneContextHolder.right : paneStatus.visible ? paneStatus.right : parent.left
+                anchors.leftMargin: paneContextHolder.visible || paneStatus.visible ? Metrics.space6 : Metrics.space8
+                anchors.right: parent.right
+                anchors.rightMargin: Metrics.space8
                 anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 16 - (paneStatus.visible ? paneStatus.width + 2 : 0) - (paneContext.visible ? paneContext.width + 4 : 0)
                 horizontalAlignment: Text.AlignHCenter
                 text: (parent.modelData.title || "").length > 0 ? parent.modelData.title : qsTr("Shell")
                 textFormat: Text.PlainText
                 elide: Text.ElideMiddle
-                color: systemPalette.windowText
-                opacity: parent.modelData.focused ? 0.95 : 0.6
+                color: parent.modelData.focused ? Theme.text : Theme.muted
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightStrong
             }
         }
     }
@@ -209,7 +221,6 @@ Item {
         height: root.controller.history.height || 0
         width: root.controller.history.width || 0
         orientation: Qt.Vertical
-        // The Basic and Fusion handles show only while active or always on.
         // Whether the bar shows at all is up to visible and opacity below.
         policy: QQC.ScrollBar.AlwaysOn
         size: 1
@@ -286,36 +297,30 @@ Item {
         controller: root.controller
         anchors.top: root.top
         anchors.right: root.right
-        anchors.margins: 8
-        anchors.topMargin: root.paneArea.y + 8
-        anchors.rightMargin: root.paneRightInset + 8
+        anchors.margins: Metrics.space8
+        anchors.topMargin: root.paneArea.y + Metrics.space8
+        anchors.rightMargin: root.paneRightInset + Metrics.space8
         visible: root.controller.searchOpen
         onVisibleChanged: root.overlayChanged()
     }
 
-    // URL mode: a label to type over each link.
+    // URL mode: a Keycap label to type over each link.
     Repeater {
         model: root.controller.urlHints
-        delegate: Rectangle {
+        delegate: Row {
+            id: hintRow
             required property var modelData
             x: modelData.x
             y: modelData.y
-            width: hintText.implicitWidth + 8
-            height: hintText.implicitHeight + 2
-            radius: 3
-            color: root.controller.warnColor
-            Text {
-                id: hintText
-                anchors.centerIn: parent
-                textFormat: Text.StyledText
-                // Typed letters dimmed, the rest bold.
-                function escaped(text: string): string {
-                    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            spacing: Metrics.space2
+            Repeater {
+                model: (hintRow.modelData.label || "").length
+                delegate: Keycap {
+                    required property int index
+                    text: (hintRow.modelData.label || "").charAt(index)
+                    lit: true
+                    dim: index < (hintRow.modelData.typed || 0)
                 }
-                text: "<span style='color:#80000000'>" + escaped(parent.modelData.label.substring(0, parent.modelData.typed)) + "</span><b>" + escaped(parent.modelData.label.substring(parent.modelData.typed)) + "</b>"
-                color: "#000000"
-                font.family: "monospace"
-                font.pixelSize: 12
             }
         }
     }
@@ -323,65 +328,86 @@ Item {
     // Unicode input: the code being typed and what it makes. Below the
     // cursor, or above it when the cursor is on the last rows; always inside
     // the window.
-    Rectangle {
+    Surface {
         visible: root.controller.unicodeInput.active === true
-        readonly property real below: (root.controller.unicodeInput.y || 0) + 4
-        readonly property real above: (root.controller.unicodeInput.top === undefined ? below - 4 : root.controller.unicodeInput.top) - height - 4
+        readonly property real below: (root.controller.unicodeInput.y || 0) + Metrics.space4
+        readonly property real above: (root.controller.unicodeInput.top === undefined ? below - Metrics.space4 : root.controller.unicodeInput.top) - height - Metrics.space4
         x: Math.max(0, Math.min(root.controller.unicodeInput.x || 0, root.width - width))
         y: below + height <= root.height ? below : Math.max(0, above)
-        width: unicodeRow.implicitWidth + 16
-        height: unicodeRow.implicitHeight + 10
-        radius: 6
-        color: systemPalette.window
-        border.color: systemPalette.highlight
+        padding: Metrics.space8
+        radius: Metrics.radiusControl
+        color: Theme.card
+        border.color: Theme.focus
         Row {
-            id: unicodeRow
-            anchors.centerIn: parent
-            spacing: 10
+            spacing: Metrics.space10
             Text {
+                anchors.verticalCenter: parent.verticalCenter
                 text: "U+" + (root.controller.unicodeInput.text || "")
-                color: systemPalette.windowText
-                font.family: "monospace"
-                font.pixelSize: 14
+                textFormat: Text.PlainText
+                color: Theme.text
+                font.family: Metrics.fontMono
+                font.pixelSize: Metrics.textRow
+                font.weight: Metrics.weightBody
             }
             Text {
-                text: root.controller.unicodeInput.preview || "\u2026"
-                color: systemPalette.windowText
-                font.pixelSize: 18
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.controller.unicodeInput.preview || "…"
+                textFormat: Text.PlainText
+                color: Theme.text
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textHeading
+                font.weight: Metrics.weightStrong
             }
         }
     }
 
-    Rectangle {
+    // Active key mode (copy, overview, key table, leader prefix, or script
+    // key mode): mode name plus Keycaps for any held prefix.
+    Osd {
         id: keyModeBadge
         anchors.bottom: root.bottom
         anchors.right: root.right
-        anchors.margins: 12
-        anchors.bottomMargin: root.badgeBottomInset + 12
-        anchors.rightMargin: root.badgeRightInset + 12
+        anchors.bottomMargin: root.badgeBottomInset + Metrics.space12
+        anchors.rightMargin: root.badgeRightInset + Metrics.space12
         visible: root.controller.keyMode.length > 0
-        width: Math.min(keyModeLabel.implicitWidth + 16, scriptStatusBadge.visible ? root.badgeShare : root.badgeArea.width * 0.6)
-        height: keyModeLabel.implicitHeight + 16
-        color: systemPalette.highlight
-        radius: 4
-        // The label says how to leave the mode: only the window knows which
-        // keys do (a script key mode sees Escape itself).
-        QQC.Label {
-            id: keyModeLabel
-            anchors.fill: keyModeBadge
-            anchors.margins: 8
-            horizontalAlignment: Text.AlignHCenter
-            text: root.controller.keyMode
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
-            color: systemPalette.highlightedText
+        iconName: "keyboard"
+        Accessible.name: root.controller.keyMode
+        readonly property real maxContent: Math.max(40, (scriptStatusBadge.visible ? root.badgeShare : root.badgeArea.width * 0.6) - 2 * Metrics.padCard - Metrics.iconSize - Metrics.iconGap)
+        trailing: Row {
+            spacing: Metrics.space6
+            Text {
+                id: keyModeText
+                anchors.verticalCenter: parent.verticalCenter
+                visible: text.length > 0
+                text: root.controller.keyModeName
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                width: Math.min(implicitWidth, Math.max(0, keyModeBadge.maxContent - (keyModeCaps.visible ? keyModeCaps.width + Metrics.space6 : 0)))
+                color: Theme.text
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textRow
+                font.weight: Metrics.weightStrong
+            }
+            Row {
+                id: keyModeCaps
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.controller.keyModeKeys.length > 0
+                spacing: Metrics.space4
+                Repeater {
+                    model: root.controller.keyModeKeys
+                    delegate: Keycap {
+                        required property string modelData
+                        text: modelData
+                    }
+                }
+            }
         }
     }
 
     // The overview keeps its cards above the bottom badges: the key-mode
-    // badge, the taller of the two, with its margin below and above it. Its
-    // height does not change when it hides, so the cards do not move when
-    // the badge goes as the overview closes.
+    // badge, with its margin below and above it. Its height does not change
+    // when it hides, so the cards do not move when the badge goes as the
+    // overview closes.
     Binding {
         target: root.controller
         property: "badgeStrip"
@@ -389,75 +415,52 @@ Item {
     }
 
     // Tab::syncInput: what the user types goes to every pane of the tab.
-    Rectangle {
+    Osd {
         id: syncInputBadge
         objectName: "syncInputBadge"
         anchors.top: root.top
         anchors.right: root.right
-        anchors.topMargin: root.paneArea.y + 12
-        anchors.rightMargin: root.paneRightInset + 12
+        anchors.topMargin: root.paneArea.y + Metrics.space12
+        anchors.rightMargin: root.paneRightInset + Metrics.space12
         // Not over the overview, which takes the keys from the panes.
         visible: root.controller.syncInput && !root.controller.overviewShowing
-        width: syncInputLabel.implicitWidth + 16
-        height: syncInputLabel.implicitHeight + 12
-        color: systemPalette.highlight
-        radius: 4
-        QQC.Label {
-            id: syncInputLabel
-            anchors.fill: syncInputBadge
-            anchors.margins: 6
-            horizontalAlignment: Text.AlignHCenter
-            text: qsTr("Input to all panes")
-            color: systemPalette.highlightedText
-        }
+        iconName: "broadcast"
+        text: qsTr("Input to all panes")
     }
 
     // Pane::readOnly of the focused pane: it takes no input. Below the
     // badge of the tab's input when both show.
-    Rectangle {
+    Osd {
         id: readOnlyBadge
         objectName: "readOnlyBadge"
         anchors.top: syncInputBadge.visible ? syncInputBadge.bottom : root.top
         anchors.right: root.right
-        anchors.topMargin: syncInputBadge.visible ? 6 : root.paneArea.y + 12
-        anchors.rightMargin: root.paneRightInset + 12
+        anchors.topMargin: syncInputBadge.visible ? Metrics.space6 : root.paneArea.y + Metrics.space12
+        anchors.rightMargin: root.paneRightInset + Metrics.space12
         visible: root.controller.readOnly && !root.controller.overviewShowing
-        width: readOnlyLabel.implicitWidth + 16
-        height: readOnlyLabel.implicitHeight + 12
-        color: systemPalette.highlight
-        radius: 4
-        Accessible.role: Accessible.Indicator
-        Accessible.name: readOnlyLabel.text
-        QQC.Label {
-            id: readOnlyLabel
-            anchors.fill: readOnlyBadge
-            anchors.margins: 6
-            horizontalAlignment: Text.AlignHCenter
-            text: qsTr("Read-only")
-            color: systemPalette.highlightedText
-        }
+        iconName: "lock"
+        text: qsTr("Read-only")
     }
 
-    Rectangle {
+    Osd {
         id: scriptStatusBadge
         anchors.bottom: root.bottom
         anchors.left: root.left
-        anchors.margins: 12
-        anchors.bottomMargin: root.badgeBottomInset + 12
-        anchors.leftMargin: root.badgeLeftInset + 12
+        anchors.bottomMargin: root.badgeBottomInset + Metrics.space12
+        anchors.leftMargin: root.badgeLeftInset + Metrics.space12
         visible: root.controller.scriptStatus.length > 0
-        width: Math.min(scriptStatusLabel.implicitWidth + 16, keyModeBadge.visible ? root.badgeShare : root.badgeArea.width * 0.6)
-        height: scriptStatusLabel.implicitHeight + 12
-        color: systemPalette.window
-        radius: 4
-        QQC.Label {
-            id: scriptStatusLabel
-            anchors.fill: scriptStatusBadge
-            anchors.margins: 6
-            textFormat: Text.PlainText
+        iconName: "script"
+        Accessible.name: root.controller.scriptStatus
+        readonly property real maxText: Math.max(40, (keyModeBadge.visible ? root.badgeShare : root.badgeArea.width * 0.6) - 2 * Metrics.padCard - Metrics.iconSize - Metrics.iconGap)
+        trailing: Text {
             text: root.controller.scriptStatus
+            textFormat: Text.PlainText
             elide: Text.ElideRight
-            color: systemPalette.windowText
+            width: Math.min(implicitWidth, scriptStatusBadge.maxText)
+            color: Theme.text
+            font.family: Metrics.fontUi
+            font.pixelSize: Metrics.textRow
+            font.weight: Metrics.weightStrong
         }
     }
 
@@ -533,8 +536,8 @@ Item {
         anchors.fill: parent
         visible: root.controller.tabDropActive
         color: "transparent"
-        border.width: 2
-        border.color: systemPalette.highlight
+        border.width: Metrics.focusWidth
+        border.color: Theme.purple
         z: -1
         enabled: false
     }

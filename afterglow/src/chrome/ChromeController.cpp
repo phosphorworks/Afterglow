@@ -43,17 +43,6 @@ void ChromeController::setTabStatus(const QVariantList& status)
     Q_EMIT tabStatusChanged();
 }
 
-void ChromeController::setStatusColors(const QColor& good, const QColor& warn, const QColor& bad)
-{
-    if (good == m_goodColor && warn == m_warnColor && bad == m_badColor) {
-        return;
-    }
-    m_goodColor = good;
-    m_warnColor = warn;
-    m_badColor = bad;
-    Q_EMIT themeChanged();
-}
-
 void ChromeController::setActions(const QVariantList& actions)
 {
     if (actions == m_actions) {
