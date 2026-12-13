@@ -105,6 +105,7 @@ A held key also runs these actions once:
 - `edit_profile`
 - `remove_profile`
 - `choose_theme`
+- `choose_color_scheme`
 - `manage_packages`
 - `reload_config`
 - `toggle_fullscreen`

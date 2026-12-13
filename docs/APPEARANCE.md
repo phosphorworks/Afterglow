@@ -69,6 +69,7 @@ A development build or a replacement executable starts a separate process.
 Tabs, menus, prompts and search use `Phosphor.Style` with colors from `Window.colorScheme`.
 By default (`system`), the window chrome follows the active Qt platform palette and updates when the desktop color scheme changes.
 Set `Window.colorScheme` to `auto` to follow the desktop dark or light preference with the built-in Phosphor palettes, or set `dark` or `light` directly.
+Choose Color Scheme (`choose_color_scheme`) lets you pick one from the command palette and writes `Window.colorScheme` to the configuration file.
 Terminal fonts and colors have separate settings.
 
 ## Fonts

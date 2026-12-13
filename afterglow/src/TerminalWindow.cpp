@@ -560,12 +560,14 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
             // The items of the window, which do not need the pane. Find
             // opens the search of the pane that has the focus now.
             constexpr std::array windowItems{
-                Action::CommandPalette,       Action::Search,          Action::NewWindow,     Action::CloseWindow,
-                Action::OpenConfig,           Action::ReloadConfig,    Action::RenameSession, Action::DetachSession,
-                Action::SwitchSession,        Action::RenameWindow,    Action::ChooseTheme,   Action::ToggleFullscreen,
-                Action::FontBigger,           Action::FontSmaller,     Action::FontReset,     Action::ManagePackages,
-                Action::NewWindowWithProfile, Action::OpenProfileFile, Action::SwitchProfile, Action::NewProfile,
-                Action::EditProfile,          Action::RemoveProfile};
+                Action::CommandPalette,   Action::Search,         Action::NewWindow,
+                Action::CloseWindow,      Action::OpenConfig,     Action::ReloadConfig,
+                Action::RenameSession,    Action::DetachSession,  Action::SwitchSession,
+                Action::RenameWindow,     Action::ChooseTheme,    Action::ChooseColorScheme,
+                Action::ToggleFullscreen, Action::FontBigger,     Action::FontSmaller,
+                Action::FontReset,        Action::ManagePackages, Action::NewWindowWithProfile,
+                Action::OpenProfileFile,  Action::SwitchProfile,  Action::NewProfile,
+                Action::EditProfile,      Action::RemoveProfile};
             if (std::find(windowItems.begin(), windowItems.end(), Action(id)) != windowItems.end())
                 performAction(Action(id));
         }
@@ -4502,6 +4504,7 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
                                               Action::SaveScrollback,
                                               Action::OpenConfig,
                                               Action::ChooseTheme,
+                                              Action::ChooseColorScheme,
                                               Action::ManagePackages,
                                               Action::ReloadConfig,
                                               Action::ToggleFullscreen,
@@ -5040,6 +5043,8 @@ bool TerminalWindow::performAction(Action action)
         return true;
     case Action::ChooseTheme:
         return m_focused && chooseTheme(m_focused);
+    case Action::ChooseColorScheme:
+        return m_focused && chooseColorScheme(m_focused);
     case Action::ManagePackages:
         return m_focused && managePackages(m_focused);
     case Action::ChooseTabColor:

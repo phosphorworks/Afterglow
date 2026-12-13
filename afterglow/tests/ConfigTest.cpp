@@ -1583,9 +1583,10 @@ TEST_F(ConfigTest, ActionTraitsGateTextReadsSessionsAndPaneActions)
     // The user chooses the file of Save Scrollback: a step between.
     for (Action a : {Action::Search, Action::CopyMode, Action::NewTab, Action::SaveScrollback, Action::None})
         EXPECT_FALSE(Keybinds::readsPaneText(a)) << Keybinds::token(a).toStdString();
-    for (Action a : {Action::NewWindow, Action::OpenConfig, Action::ReloadConfig, Action::UsePackageShaders,
-                     Action::SaveProject, Action::SwitchProject, Action::SwitchSession, Action::EndScriptKeyMode,
-                     Action::CancelOverlay, Action::SaveScrollback, Action::ChooseTheme, Action::ManagePackages})
+    for (Action a :
+         {Action::NewWindow, Action::OpenConfig, Action::ReloadConfig, Action::UsePackageShaders, Action::SaveProject,
+          Action::SwitchProject, Action::SwitchSession, Action::EndScriptKeyMode, Action::CancelOverlay,
+          Action::SaveScrollback, Action::ChooseTheme, Action::ChooseColorScheme, Action::ManagePackages})
         EXPECT_TRUE(Keybinds::reachesThisComputer(a)) << Keybinds::token(a).toStdString();
     for (Action a : {Action::SplitRight, Action::NewTab, Action::CommandPalette, Action::DetachTab,
                      Action::DetachSession, Action::None})
@@ -1593,8 +1594,9 @@ TEST_F(ConfigTest, ActionTraitsGateTextReadsSessionsAndPaneActions)
     for (Action a : {Action::Copy, Action::SplitRight, Action::NewTab, Action::NewWindow, Action::ShowLastVisitedOutput,
                      Action::MovePaneToWindow})
         EXPECT_TRUE(Keybinds::isPaneAction(a)) << Keybinds::token(a).toStdString();
-    for (Action a : {Action::CloseTab, Action::CommandPalette, Action::EndScriptKeyMode, Action::CancelOverlay,
-                     Action::OpenConfig, Action::ChooseTheme, Action::ManagePackages, Action::None})
+    for (Action a :
+         {Action::CloseTab, Action::CommandPalette, Action::EndScriptKeyMode, Action::CancelOverlay, Action::OpenConfig,
+          Action::ChooseTheme, Action::ChooseColorScheme, Action::ManagePackages, Action::None})
         EXPECT_FALSE(Keybinds::isPaneAction(a)) << Keybinds::token(a).toStdString();
 }
 

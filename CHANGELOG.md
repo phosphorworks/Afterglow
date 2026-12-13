@@ -65,7 +65,7 @@ Native desktop tests use KDE Plasma and KWin. Other compositors and screen reade
 - `plasma:NAME` themes, which take the background, text, selection and cursor colors of the desktop color scheme and follow it while Afterglow runs.
 - 33 bundled themes: Afterglow, Ayu, Catppuccin, Dracula, Everforest, GitHub, Gruvbox, Kanagawa, Monokai, Nord, One, Rosé Pine, Solarized and Tokyo Night.
 - `light:NAME,dark:NAME` theme pairs that follow the desktop color scheme.
-- `Window.colorScheme` sets the palette of the window chrome (`system` by default to follow the active Qt platform palette, `auto` for the built-in dark or light palette after the desktop preference, or `dark` and `light` directly).
+- `Window.colorScheme` sets the palette of the window chrome (`system` by default to follow the active Qt platform palette, `auto` for the built-in dark or light palette after the desktop preference, or `dark` and `light` directly). Choose Color Scheme (`choose_color_scheme`) sets it from the command palette, `afterglow ctl action` and `afterglow.action`.
 - Search match and visual bell colors, set in `Colors` or by a theme.
 - A popup border color, set in `Colors` or by a theme. Without one, it is halfway from the background color to the text color. `Colors.popupDim` darkens the pane around a popup.
 - Colors as X11 names, hexadecimal values, `rgb:` and `rgbi:` values, and OKLCH and CIE LAB, such as `oklch(0.7 0.1 200)` and `lab(50 60 40)`. Kitty reads these forms too. `Colors`, themes, `aglow icat --background` and OSC 4, 10 to 12, 17, 19 and 21 take them. A color outside sRGB gets the gamut mapping of CSS Color 4. A color in eight-digit hexadecimal is refused, because it does not say where the alpha is.

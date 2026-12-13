@@ -334,6 +334,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | Action | Keys |
 | --- | --- |
 | `cancel_overlay` | `"Ctrl+Shift+Alt+Escape"` |
+| `choose_color_scheme` | `[]` |
 | `choose_tab_color` | `[]` |
 | `choose_theme` | `[]` |
 | `clear_screen` | `"Ctrl+Shift+K"` |
