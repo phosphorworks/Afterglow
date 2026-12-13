@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
+import QtQuick.Controls as QQC
+import Phosphor.Design
 
 // Asks before a paste that holds a line end when the program has no
 // bracketed paste, because the shell then runs each line as it arrives.
-// Return pastes only while the panel itself has the focus: a focused button
+// Return pastes only while the card itself has the focus: a focused button
 // answers for itself, and Return in the preview does nothing.
 Item {
     id: confirm
@@ -15,8 +15,8 @@ Item {
     required property QtObject controller
 
     // Called by Chrome.qml when this is the topmost open overlay.
-    function takeFocus() {
-        panel.forceActiveFocus();
+    function takeFocus(): void {
+        card.forceActiveFocus();
     }
 
     Scrim {
@@ -24,66 +24,58 @@ Item {
         onDismissed: confirm.controller.answerPaste(false)
     }
 
-    Pane {
-        id: panel
+    DialogCard {
+        id: card
+
         anchors.centerIn: parent
-        width: Math.min(560, parent.width * 0.85)
-        padding: 16
+        width: Math.min(520, parent.width - 2 * Metrics.space16)
+        title: confirm.controller.pasteLines === 1 ? qsTr("Paste 1 line?") : qsTr("Paste %1 lines?").arg(confirm.controller.pasteLines)
+        text: qsTr("The program does not expect a paste, so each line runs when it arrives.")
+        acceptText: qsTr("Paste")
+        rejectText: qsTr("Cancel")
+        defaultAnswer: "accept"
+        onAccepted: confirm.controller.answerPaste(true)
+        onRejected: confirm.controller.answerPaste(false)
 
-        ColumnLayout {
+        Rectangle {
             width: parent.width
-            spacing: 12
+            height: Math.min(Math.max(preview.implicitHeight, Metrics.listRowHeight), 160)
+            radius: Metrics.radiusControl
+            color: Theme.field
+            clip: true
 
-            Label {
-                Layout.fillWidth: true
-                text: confirm.controller.pasteLines === 1 ? qsTr("Paste 1 line?") : qsTr("Paste %1 lines?").arg(confirm.controller.pasteLines)
-                font.bold: true
-            }
-            Label {
-                Layout.fillWidth: true
-                text: qsTr("The program is not expecting a paste, so each line runs as it arrives.")
-                wrapMode: Text.WordWrap
-            }
-            ScrollView {
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(preview.implicitHeight, 160)
+            QQC.ScrollView {
+                anchors.fill: parent
                 clip: true
-                TextArea {
+
+                QQC.TextArea {
                     id: preview
+
+                    width: parent.width
                     text: confirm.controller.pastePreview
                     textFormat: TextEdit.PlainText
-                    font.family: "monospace"
+                    font.family: Metrics.fontMono
+                    font.pixelSize: Metrics.textLabel
+                    color: Theme.text
                     readOnly: true
                     selectByMouse: true
-                }
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: confirm.controller.pasteHiddenBytes > 0
-                text: confirm.controller.pasteHiddenBytes === 1 ? qsTr("The preview leaves out 1 more byte.") : qsTr("The preview leaves out %1 more bytes.").arg(confirm.controller.pasteHiddenBytes)
-                wrapMode: Text.WordWrap
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                Button {
-                    text: qsTr("Cancel")
-                    onClicked: confirm.controller.answerPaste(false)
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEnterPressed: clicked()
-                }
-                Button {
-                    text: qsTr("Paste")
-                    onClicked: confirm.controller.answerPaste(true)
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEnterPressed: clicked()
+                    wrapMode: TextEdit.NoWrap
+                    padding: Metrics.space10
+                    background: null
+                    Keys.onReturnPressed: event => {
+                        event.accepted = true;
+                    }
+                    Keys.onEnterPressed: event => {
+                        event.accepted = true;
+                    }
                 }
             }
         }
 
-        Keys.onReturnPressed: if (panel.Window.activeFocusItem === panel)
-            confirm.controller.answerPaste(true)
-        Keys.onEnterPressed: if (panel.Window.activeFocusItem === panel)
-            confirm.controller.answerPaste(true)
-        Keys.onEscapePressed: confirm.controller.answerPaste(false)
+        InlineMessage {
+            width: parent.width
+            visible: confirm.controller.pasteHiddenBytes > 0
+            text: confirm.controller.pasteHiddenBytes === 1 ? qsTr("The preview leaves out 1 more byte.") : qsTr("The preview leaves out %1 more bytes.").arg(confirm.controller.pasteHiddenBytes)
+        }
     }
 }

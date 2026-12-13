@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
+import Phosphor.Design
 
 // Asks before a program reads or replaces the clipboard (OSC 52 or OSC
 // 5522). A program can open this prompt while the user types, so nothing
@@ -16,9 +15,24 @@ Item {
     required property QtObject controller
     readonly property bool canRemember: controller.clipboardPromptName.length > 0
 
+    function focusNamedButton(item: Item, name: string): bool {
+        if (!item)
+            return false;
+        if (item.objectName === name && item.visible) {
+            item.forceActiveFocus();
+            return true;
+        }
+        for (let i = 0; i < item.children.length; ++i) {
+            if (focusNamedButton(item.children[i], name))
+                return true;
+        }
+        return false;
+    }
+
     // Called by Chrome.qml when this is the topmost open overlay.
-    function takeFocus() {
-        deny.forceActiveFocus();
+    function takeFocus(): void {
+        if (!focusNamedButton(card, "reject"))
+            card.forceActiveFocus();
     }
 
     Scrim {
@@ -26,62 +40,29 @@ Item {
         onDismissed: prompt.controller.answerClipboard(0)
     }
 
-    Pane {
-        id: panel
+    DialogCard {
+        id: card
+
         anchors.centerIn: parent
-        width: Math.min(620, parent.width * 0.85)
-        padding: 16
+        width: Math.min(480, parent.width - 2 * Metrics.space16)
+        title: qsTr("Allow clipboard access?")
+        text: prompt.controller.clipboardPromptText
+        defaultAnswer: "reject"
+        acceptText: qsTr("Allow once")
+        rejectText: qsTr("Deny")
+        // The text above already names the program. A plain label keeps a name
+        // from the terminal out of the mnemonic and rich text steps.
+        extraText: prompt.canRemember ? qsTr("Always allow") : ""
+        onAccepted: prompt.controller.answerClipboard(1)
+        onRejected: prompt.controller.answerClipboard(0)
+        onExtraClicked: prompt.controller.answerClipboard(2)
 
-        ColumnLayout {
-            width: parent.width
-            spacing: 12
-
-            Label {
-                Layout.fillWidth: true
-                text: qsTr("Allow clipboard access?")
-                font.bold: true
-            }
-            Label {
-                Layout.fillWidth: true
-                text: prompt.controller.clipboardPromptText
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-            }
-            Flow {
-                Layout.fillWidth: true
-                spacing: 8
-                Button {
-                    text: qsTr("Allow once")
-                    onClicked: prompt.controller.answerClipboard(1)
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEnterPressed: clicked()
-                }
-                // The text above already names the program. A plain label keeps
-                // a name from the terminal out of the mnemonic and rich text steps.
-                Button {
-                    visible: prompt.canRemember
-                    text: qsTr("Always allow")
-                    onClicked: prompt.controller.answerClipboard(2)
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEnterPressed: clicked()
-                }
-                Button {
-                    id: deny
-                    text: qsTr("Deny")
-                    highlighted: true
-                    onClicked: prompt.controller.answerClipboard(0)
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEnterPressed: clicked()
-                }
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                text: prompt.canRemember ? qsTr("Tab chooses a button and Enter presses it. Press a to always allow. Escape denies.") : qsTr("Tab chooses a button and Enter presses it. Escape denies.")
-            }
+        // Keeps DialogCard's body column visible when text changes from empty
+        // (DialogCard binds body.visible to sentence.visible || children.length > 1).
+        Item {
+            visible: false
         }
 
-        Keys.onEscapePressed: prompt.controller.answerClipboard(0)
         Keys.onPressed: event => {
             if (event.key === Qt.Key_A && prompt.canRemember && !event.isAutoRepeat && (event.modifiers & ~Qt.KeypadModifier) === Qt.NoModifier) {
                 prompt.controller.answerClipboard(2);

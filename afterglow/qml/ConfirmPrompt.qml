@@ -2,21 +2,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
+import Phosphor.Design
 
-// Asks to go ahead with something, such as closing a tab with running jobs.
-// Return accepts only while the panel itself has the focus, so Return on a
-// focused Cancel button cancels.
+// Asks to go ahead with something, such as closing a tab with running jobs
+// or opening an external link. Return accepts only while the card itself has
+// the focus; Return on a focused Cancel button cancels.
 Item {
     id: prompt
 
     required property QtObject controller
     readonly property var spec: controller.confirmPrompt
+    readonly property string previewText: spec.preview || ""
 
     // Called by Chrome.qml when this is the topmost open overlay.
-    function takeFocus() {
-        panel.forceActiveFocus();
+    function takeFocus(): void {
+        card.forceActiveFocus();
     }
 
     Scrim {
@@ -24,52 +24,42 @@ Item {
         onDismissed: prompt.controller.answerConfirm(false)
     }
 
-    Pane {
-        id: panel
+    DialogCard {
+        id: card
+
         anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height * 0.2
-        width: Math.min(460, parent.width * 0.85)
-        padding: 16
+        y: Math.round(parent.height * 0.14)
+        width: Math.min(440, parent.width - 2 * Metrics.space16)
+        title: prompt.spec.heading || ""
+        text: prompt.spec.body || ""
+        acceptText: prompt.spec.accept || qsTr("OK")
+        rejectText: qsTr("Cancel")
+        defaultAnswer: "accept"
+        onAccepted: prompt.controller.answerConfirm(true)
+        onRejected: prompt.controller.answerConfirm(false)
 
-        ColumnLayout {
+        Rectangle {
             width: parent.width
-            spacing: 12
+            height: preview.implicitHeight + 2 * Metrics.space10
+            visible: prompt.previewText.length > 0
+            radius: Metrics.radiusControl
+            color: Theme.field
 
-            Label {
-                Layout.fillWidth: true
-                text: prompt.spec.heading || ""
+            Text {
+                id: preview
+
+                x: Metrics.space12
+                y: Metrics.space10
+                width: parent.width - 2 * Metrics.space12
+                text: prompt.previewText
                 textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
-                font.bold: true
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: text.length > 0
-                text: prompt.spec.body || ""
-                textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                Button {
-                    text: qsTr("Cancel")
-                    onClicked: prompt.controller.answerConfirm(false)
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEnterPressed: clicked()
-                }
-                Button {
-                    text: prompt.spec.accept || qsTr("OK")
-                    onClicked: prompt.controller.answerConfirm(true)
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEnterPressed: clicked()
-                }
+                wrapMode: Text.WrapAnywhere
+                color: Theme.text
+                font.family: Metrics.fontMono
+                font.pixelSize: Metrics.textLabel
+                lineHeight: Metrics.lineBody
+                lineHeightMode: Text.FixedHeight
             }
         }
-
-        Keys.onReturnPressed: if (panel.Window.activeFocusItem === panel)
-            prompt.controller.answerConfirm(true)
-        Keys.onEnterPressed: if (panel.Window.activeFocusItem === panel)
-            prompt.controller.answerConfirm(true)
-        Keys.onEscapePressed: prompt.controller.answerConfirm(false)
     }
 }

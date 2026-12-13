@@ -127,6 +127,7 @@ void TerminalWindow::reparentPane(Pane* pane, TerminalWindow* destination)
         windowAccessibilityChanged(this);
     pane->setParent(destination);
     destination->bindPane(pane);
+    syncTransferPrompts();
     // A pane has no profile of its own: it takes the settings of the
     // window that it moves to, and its overlay's program with it.
     if (&destination->settingsStore() != &settingsStore()) {

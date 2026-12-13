@@ -392,12 +392,64 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     connect(m_controller, &ChromeController::chromeTokensChanged, this, &TerminalWindow::scheduleRender);
     connect(m_controller, &ChromeController::contextMenuChanged, this, &TerminalWindow::scheduleRender);
     connect(m_controller, &ChromeController::titlePromptChanged, this, &TerminalWindow::scheduleRender);
+    connect(m_controller, &ChromeController::transferPromptChanged, this, &TerminalWindow::scheduleRender);
+    connect(m_controller, &ChromeController::transferCardChanged, this, &TerminalWindow::scheduleRender);
+    m_transferCardTimer.setSingleShot(true);
+    connect(&m_transferCardTimer, &QTimer::timeout, this, &TerminalWindow::clearTransferCard);
+    connect(m_controller, &ChromeController::transferPromptAnswered, this, [this](quint64 id, int choice) {
+        bool handled = false;
+        for (const auto& tab : m_tabs) {
+            tab->splits->forEachPane([&](Pane* pane, const QRect&) {
+                if (handled)
+                    return;
+                if (pane->answerTransferPrompt(id, choice)) {
+                    handled = true;
+                    return;
+                }
+                if (PaneOverlay* overlay = pane->overlay();
+                    overlay && overlay->pane()->answerTransferPrompt(id, choice))
+                    handled = true;
+            });
+            if (handled)
+                return;
+        }
+    });
+    connect(m_controller, &ChromeController::transferPromptExpanded, this, [this](quint64 id) {
+        bool handled = false;
+        for (const auto& tab : m_tabs) {
+            tab->splits->forEachPane([&](Pane* pane, const QRect&) {
+                if (handled)
+                    return;
+                if (pane->expandTransferPrompt(id)) {
+                    handled = true;
+                    return;
+                }
+                if (PaneOverlay* overlay = pane->overlay(); overlay && overlay->pane()->expandTransferPrompt(id))
+                    handled = true;
+            });
+            if (handled)
+                return;
+        }
+    });
+    connect(m_controller, &ChromeController::transferCardActionRequested, this, [this] {
+        if (!m_transferOpenFolder.isEmpty())
+            QDesktopServices::openUrl(QUrl::fromLocalFile(m_transferOpenFolder));
+        clearTransferCard();
+    });
+    connect(m_controller, &ChromeController::transferStopRequested, this, [this] {
+        auto stop = std::exchange(m_transferStop, {});
+        clearTransferCard();
+        if (stop)
+            stop();
+    });
+    connect(m_controller, &ChromeController::transferCardDismissRequested, this, &TerminalWindow::clearTransferCard);
     // The window stays the focus object while the chrome takes the keyboard,
     // so the input method hears of the switch only when asked to query again.
     for (auto changed : {&ChromeController::paletteOpenChanged, &ChromeController::searchOpenChanged,
                          &ChromeController::contextMenuChanged, &ChromeController::titlePromptChanged,
                          &ChromeController::confirmPromptChanged, &ChromeController::pasteConfirmChanged,
-                         &ChromeController::clipboardPromptChanged, &ChromeController::scriptDialogChanged}) {
+                         &ChromeController::clipboardPromptChanged, &ChromeController::transferPromptChanged,
+                         &ChromeController::scriptDialogChanged}) {
         connect(m_controller, changed, this, [this] {
             refreshInputMethod();
             const bool held = m_controller->wantsKeyboard();
@@ -985,10 +1037,41 @@ void TerminalWindow::bindPane(Pane* pane)
         else
             guard->refuseUpload();
     });
+    connect(pane, &Pane::transferPromptsChanged, this, &TerminalWindow::syncTransferPrompts);
+    connect(
+        pane, &Pane::downloadProgressChanged, this,
+        [this, guard = QPointer<Pane>(pane)](const QString& name, qint64 received, qint64 total, const QString& rate) {
+            const QLocale locale;
+            const QString detail = total >= 0
+                ? tr("%1 of %2").arg(locale.formattedDataSize(received), locale.formattedDataSize(total))
+                : locale.formattedDataSize(received);
+            const double value = total > 0 ? std::clamp(double(received) / double(total), 0.0, 1.0) : -1.0;
+            showTransferCard({{QStringLiteral("visible"), true},
+                              {QStringLiteral("icon"), QStringLiteral("download")},
+                              {QStringLiteral("text"), name},
+                              {QStringLiteral("detail"), detail},
+                              {QStringLiteral("rate"), rate},
+                              {QStringLiteral("status"), QStringLiteral("working")},
+                              {QStringLiteral("value"), value}},
+                             [guard] {
+                                 if (guard)
+                                     guard->cancelActiveDownload();
+                             });
+        });
     connect(pane, &Pane::downloadFinished, this,
-            [guard = QPointer<Pane>(pane)](const QString& path, bool ok, const QString& error) {
+            [this, guard = QPointer<Pane>(pane)](const QString& path, bool ok, const QString& error) {
                 NotificationCenter::instance().showNotice(guard, ok ? tr("Download saved") : tr("Download not saved"),
                                                           ok ? path : QStringLiteral("%1: %2").arg(path, error));
+                const QFileInfo info(path);
+                const QString folder = info.absolutePath();
+                showTransferCard(
+                    {{QStringLiteral("visible"), true},
+                     {QStringLiteral("icon"), QStringLiteral("download")},
+                     {QStringLiteral("text"), info.fileName()},
+                     {QStringLiteral("detail"), ok ? tr("Saved to %1").arg(QDir::toNativeSeparators(folder)) : error},
+                     {QStringLiteral("status"), ok ? QStringLiteral("done") : QStringLiteral("failed")},
+                     {QStringLiteral("actionText"), ok ? tr("Show in folder") : QString()}},
+                    {}, ok ? folder : QString(), ok);
             });
     pane->setDragAnswerWait(settings().dragAnswerWait);
     pane->setNotificationsEnabled(settings().notifications);
@@ -1053,6 +1136,7 @@ void TerminalWindow::bindPane(Pane* pane)
     });
     // An overlay over the pane, when the pane came from another window with it.
     bindOverlay(pane);
+    syncTransferPrompts();
 }
 
 void TerminalWindow::setProfileVariable(AfterglowPty::SpawnOptions& options, const QVariantMap& environment) const
@@ -5022,10 +5106,11 @@ bool TerminalWindow::chromeVisible() const
 {
     return tabBarHeight() > 0 || m_controller->paletteOpen() || m_controller->searchOpen()
         || m_controller->contextMenuOpen() || m_controller->titlePromptOpen() || m_controller->confirmPromptOpen()
-        || m_controller->pasteConfirmOpen() || m_controller->clipboardPromptOpen()
-        || !m_controller->paneTitles().isEmpty() || m_urlMode.active || m_unicodeInput.has_value()
-        || m_scriptDialog.has_value() || !m_controller->scriptStatus().isEmpty() || !m_controller->keyMode().isEmpty()
-        || m_controller->syncInput() || m_controller->history().value(QStringLiteral("size"), 1.0).toDouble() < 1.0;
+        || m_controller->pasteConfirmOpen() || m_controller->clipboardPromptOpen() || m_controller->transferPromptOpen()
+        || m_controller->transferCardVisible() || !m_controller->paneTitles().isEmpty() || m_urlMode.active
+        || m_unicodeInput.has_value() || m_scriptDialog.has_value() || !m_controller->scriptStatus().isEmpty()
+        || !m_controller->keyMode().isEmpty() || m_controller->syncInput()
+        || m_controller->history().value(QStringLiteral("size"), 1.0).toDouble() < 1.0;
 }
 
 void TerminalWindow::updateChrome()
@@ -5062,6 +5147,7 @@ void TerminalWindow::updateChrome()
     m_controller->setTabStatus(tabStatus);
     m_controller->setTabContexts(tabContexts);
     m_controller->setTabColors(tabColors);
+    syncTransferPrompts();
 }
 
 void TerminalWindow::reportProblems(ProblemSource source, const QStringList& problems, bool again,
@@ -5353,10 +5439,10 @@ void TerminalWindow::confirmOpen(const QUrl& target, std::function<void()> open)
         return;
     m_pendingConfirm = std::move(open);
     m_pendingConfirmPanes.clear();
-    m_controller->askConfirm(QStringLiteral("Open this link?"),
-                             QStringLiteral("The link opens with the handler for “%1:”. Its target is %2.")
-                                 .arg(sanitizedText(target.scheme(), 40), sanitizedText(target.toDisplayString(), 400)),
-                             QStringLiteral("Open"));
+    m_controller->askConfirm(
+        QStringLiteral("Open this link?"),
+        QStringLiteral("The link opens with the handler for “%1:”.").arg(sanitizedText(target.scheme(), 40)),
+        QStringLiteral("Open"), sanitizedText(target.toDisplayString(), 400));
 }
 
 void TerminalWindow::openPath(const PathLinks::Location& file, bool directory, const QString& workingDirectory)
@@ -5912,7 +5998,8 @@ std::optional<bool> TerminalWindow::actionChecked(Action action, const Pane* pan
 bool TerminalWindow::chromePromptOpen() const
 {
     return m_scriptDialog || m_controller->pasteConfirmOpen() || m_controller->clipboardPromptOpen()
-        || m_controller->contextMenuOpen() || m_controller->titlePromptOpen() || m_controller->confirmPromptOpen();
+        || m_controller->transferPromptOpen() || m_controller->contextMenuOpen() || m_controller->titlePromptOpen()
+        || m_controller->confirmPromptOpen();
 }
 
 bool TerminalWindow::acceptsAccessibleActions() const

@@ -315,6 +315,43 @@ public:
     /// @p path, else it takes a free name beside it (DownloadFile), which
     /// downloadFinished() names.
     void answerDownload(const QString& path, quint64 serial = 0, bool replace = false);
+    /// Stops an in-progress download cleanly, releasing its writer and resuming output.
+    void cancelActiveDownload();
+
+    /// An in-window question for a download, upload, or OSC 5113 file transfer.
+    /// Owned by the pane so it follows the pane across windows and outlives
+    /// any window the pane leaves.
+    struct TransferPrompt
+    {
+        quint64 id = 0;
+        QString kind; ///< "download", "upload", "write", or "read"
+        QString title;
+        QString text;
+        QString acceptText;
+        QString rejectText;
+        QString extraText;
+        QString fileName;
+        QString fileSize;
+        bool fileSizeKnown = false;
+        QString clashNotice;
+        QString limitNotice;
+        QVariantList allPaths;
+        bool expanded = false;
+        bool hasDirectory = false;
+        QString noticeText;
+        QString noticeKind;
+        QString cancelKey;
+        std::function<void(int)> answer;
+    };
+    quint64 addTransferPrompt(TransferPrompt prompt);
+    const std::vector<TransferPrompt>& transferPrompts() const noexcept
+    {
+        return m_transferPrompts;
+    }
+    bool answerTransferPrompt(quint64 id, int choice);
+    bool expandTransferPrompt(quint64 id);
+    void cancelTransferPrompts(const QString& cancelKey);
+    static QVariantMap transferPromptMap(const TransferPrompt& prompt);
     /// The window's answer to uploadAsked() that a person gave: @p answer
     /// goes to the program as input (UploadArchive::answer), and nullopt,
     /// the person's cancel, sends Ctrl+C, as iTerm2 does. False when the
@@ -817,6 +854,10 @@ Q_SIGNALS:
     void downloadCancelled();
     /// The download to @p path ended: saved, or not, for @p error.
     void downloadFinished(const QString& path, bool ok, const QString& error);
+    /// Progress of an active download (@p total is -1 when unknown).
+    void downloadProgressChanged(const QString& name, qint64 received, qint64 total, const QString& rate);
+    /// The queued transfer questions of this pane changed.
+    void transferPromptsChanged();
     /// The terminal changed. Emitted on the GUI thread: coalesced for the
     /// output of the pane's own program (the output that a download's
     /// answer lets go too), once for each frame that a session pane applies
@@ -968,6 +1009,13 @@ private:
     /// The question of the download that m_downloadAsked waits for, guarded
     /// by m_mutex: an answer to an older one does nothing.
     quint64 m_downloadSerial = 0;
+    qint64 m_pendingDownloadSize = -1; ///< guarded by m_mutex
+    QString m_downloadName; ///< guarded by m_mutex
+    qint64 m_downloadTotal = -1; ///< guarded by m_mutex
+    qint64 m_downloadReceived = 0; ///< guarded by m_mutex
+    QElapsedTimer m_downloadStarted; ///< guarded by m_mutex
+    qint64 m_downloadLastReportMs = -1000; ///< guarded by m_mutex
+    std::vector<TransferPrompt> m_transferPrompts; ///< GUI thread
     /// The output paused for a download (its question, or its data that
     /// waits for the disk) goes on: the reader feeds what the terminal
     /// held. m_mutex held.

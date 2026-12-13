@@ -1,18 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
+import QtQuick.Controls as QQC
+import Phosphor.Design
 
 Item {
     id: dialog
+
     required property QtObject controller
     readonly property bool selector: controller.scriptDialog.kind === "select"
     readonly property var matches: {
-        const needle = input.text.toLowerCase();
+        const needle = selectPalette.query.toLowerCase();
         const items = controller.scriptDialog.items || [];
         return items.map((item, index) => {
-            const text = item.title.toLowerCase();
+            const text = (item.title || "").toLowerCase();
             let at = 0;
             let score = 0;
             for (let i = 0; i < needle.length; ++i) {
@@ -23,117 +25,88 @@ Item {
                 at = next + 1;
             }
             return {
-                item: item,
+                entry: {
+                    id: item.id,
+                    text: item.title || "",
+                    detail: item.detail || "",
+                    icon: item.icon || ""
+                },
                 score: score,
                 index: index
             };
-        }).filter(entry => entry !== null).sort((a, b) => a.score - b.score || a.index - b.index).map(entry => entry.item);
+        }).filter(entry => entry !== null).sort((a, b) => a.score - b.score || a.index - b.index).map(entry => entry.entry);
     }
-    function accept() {
-        if (!selector)
-            controller.answerScriptDialog(true, input.text);
-        else if (list.currentIndex >= 0 && list.currentIndex < matches.length)
-            controller.answerScriptDialog(true, matches[list.currentIndex].id);
-    }
+
     Component.onCompleted: {
-        input.text = selector ? "" : (controller.scriptDialog.text || "");
-        input.selectAll();
+        if (!selector) {
+            input.text = controller.scriptDialog.text || "";
+            input.selectAll();
+        }
     }
-    function takeFocus() {
-        input.forceActiveFocus();
+
+    function takeFocus(): void {
+        if (selector)
+            selectPalette.takeFocus();
+        else
+            input.forceActiveFocus();
     }
+
     Scrim {
         controller: dialog.controller
         onDismissed: dialog.controller.answerScriptDialog(false, "")
     }
-    Pane {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height * 0.15
-        width: Math.min(620, parent.width * 0.85)
-        height: Math.min(content.implicitHeight + topPadding + bottomPadding, parent.height * 0.75)
-        padding: 12
-        ColumnLayout {
-            id: content
-            anchors.fill: parent
-            spacing: 8
-            Label {
-                Layout.fillWidth: true
-                text: dialog.controller.scriptDialog.title || qsTr("Script")
-                textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
-                font.bold: true
+
+    // Script select list: same surface as the command palette.
+    Surface {
+        visible: dialog.selector
+        anchors.centerIn: parent
+        width: Math.max(0, Math.min(544, parent.width - 2 * Metrics.space16))
+        height: Math.max(0, Math.min(selectPalette.implicitHeight + 2 * padding, parent.height - 2 * Metrics.space16))
+        padding: Metrics.pad
+        radius: Metrics.radiusSurface
+        clip: true
+
+        Palette {
+            id: selectPalette
+
+            width: parent.width
+            height: parent.height
+            placeholderText: dialog.controller.scriptDialog.title || qsTr("Filter choices")
+            model: dialog.matches
+            onQueryChanged: current = 0
+            onActivated: index => {
+                if (index >= 0 && index < dialog.matches.length)
+                    dialog.controller.answerScriptDialog(true, dialog.matches[index].id);
             }
-            TextField {
-                id: input
-                Layout.fillWidth: true
-                maximumLength: 4096
-                placeholderText: dialog.selector ? qsTr("Filter choices") : qsTr("Enter text")
-                Accessible.name: dialog.controller.scriptDialog.title || placeholderText
-                onTextChanged: list.currentIndex = 0
-                Keys.onEscapePressed: dialog.controller.answerScriptDialog(false, "")
-                Keys.onUpPressed: list.currentIndex = Math.max(0, list.currentIndex - 1)
-                Keys.onDownPressed: list.currentIndex = Math.min(list.count - 1, list.currentIndex + 1)
-                onAccepted: dialog.accept()
-            }
-            ListView {
-                id: list
-                visible: dialog.selector
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredHeight: Math.min(contentHeight, 320)
-                clip: true
-                reuseItems: true
-                model: dialog.matches
-                highlightMoveDuration: 0
-                ScrollBar.vertical: ScrollBar {}
-                delegate: ItemDelegate {
-                    id: choice
-                    required property var modelData
-                    required property int index
-                    width: list.width
-                    text: modelData.title
-                    // A second line, when the item has a detail (Packages…).
-                    contentItem: ColumnLayout {
-                        spacing: 0
-                        Label {
-                            Layout.fillWidth: true
-                            text: choice.text
-                            textFormat: Text.PlainText
-                            font: choice.font
-                            color: choice.highlighted ? choice.palette.highlightedText : choice.palette.text
-                            elide: Text.ElideRight
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            visible: text.length > 0
-                            text: choice.modelData.detail || ""
-                            textFormat: Text.PlainText
-                            font.pointSize: choice.font.pointSize * 0.85
-                            color: choice.highlighted ? choice.palette.highlightedText : choice.palette.placeholderText
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 2
-                            elide: Text.ElideRight
-                        }
-                    }
-                    Accessible.description: modelData.detail || ""
-                    highlighted: ListView.isCurrentItem
-                    onClicked: dialog.controller.answerScriptDialog(true, modelData.id)
-                }
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                Button {
-                    text: qsTr("Cancel")
-                    onClicked: dialog.controller.answerScriptDialog(false, "")
-                }
-                Button {
-                    text: qsTr("Accept")
-                    highlighted: true
-                    onClicked: dialog.accept()
-                }
-            }
+            onDismissed: dialog.controller.answerScriptDialog(false, "")
         }
-        Keys.onEscapePressed: dialog.controller.answerScriptDialog(false, "")
+    }
+
+    // Script text prompt.
+    DialogCard {
+        id: inputCard
+
+        visible: !dialog.selector
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.round(parent.height * 0.14)
+        width: Math.min(460, parent.width - 2 * Metrics.space16)
+        title: dialog.controller.scriptDialog.title || qsTr("Script")
+        acceptText: qsTr("Accept")
+        rejectText: qsTr("Cancel")
+        defaultAnswer: "accept"
+        onAccepted: dialog.controller.answerScriptDialog(true, input.text)
+        onRejected: dialog.controller.answerScriptDialog(false, "")
+
+        QQC.TextField {
+            id: input
+
+            width: parent.width
+            maximumLength: 4096
+            placeholderText: qsTr("Enter text")
+            Accessible.name: dialog.controller.scriptDialog.title || placeholderText
+            selectByMouse: true
+            onAccepted: dialog.controller.answerScriptDialog(true, text)
+            Keys.onEscapePressed: dialog.controller.answerScriptDialog(false, "")
+        }
     }
 }

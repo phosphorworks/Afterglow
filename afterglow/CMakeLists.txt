@@ -266,6 +266,7 @@ qt_add_qml_module(${target}
         qml/StatusIndicator.qml
         qml/TitlePrompt.qml
         qml/TabBar.qml
+        qml/TransferPrompt.qml
 )
 endfunction()
 afterglow_add_chrome(afterglow)

@@ -7,6 +7,7 @@
 #include "PaneDialog.h"
 #include "PaneLaunch.h"
 #include "app/NotificationCenter.h"
+#include "chrome/ChromeController.h"
 #include "desktop/Download.h"
 #include "desktop/FileTransfer.h"
 #include "desktop/UploadArchive.h"
@@ -18,9 +19,7 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QLocale>
-#include <QMessageBox>
 #include <QProcess>
-#include <QPushButton>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTemporaryFile>
@@ -32,22 +31,13 @@
 namespace Afterglow {
 
 namespace {
-/// A question about what a program of a pane asks, over nothing yet: the
-/// caller adds its buttons, then puts it over the pane (keepDialogOverPane).
-/// It goes when it closes. Its lambdas must not capture the window: the
-/// dialog follows the pane to another window, and outlives this one.
-QMessageBox* paneQuestion(const QString& title, const QString& text,
-                          QMessageBox::StandardButtons buttons = QMessageBox::NoButton)
+/// The window currently showing @p pane (or its host, for an overlay pane).
+TerminalWindow* windowShowing(Pane* pane)
 {
-    auto* dialog = new QMessageBox(QMessageBox::Question, title, text, buttons);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    // A native message box (Plasma's) is a second box that this one
-    // opens later, and that adds its buttons again each time it shows:
-    // keepDialogOverPane moves a native dialog by a hide and a show.
-    dialog->setOption(QMessageBox::Option::DontUseNativeDialog);
-    // The program chose some of the words.
-    dialog->setTextFormat(Qt::PlainText);
-    return dialog;
+    if (!pane)
+        return nullptr;
+    Pane* const host = pane->overlayHost() ? pane->overlayHost() : pane;
+    return qobject_cast<TerminalWindow*>(host->parent());
 }
 
 /// @p name in @p directory, or "name (N).ext" when that is taken: by a
@@ -71,6 +61,25 @@ QString uniqueDownloadPath(const QString& directory, const QString& name)
     return {};
 }
 
+/// Computes the numbered filename that a download would take if @p name is
+/// already taken in @p directory, without creating @p directory. Empty if free.
+QString downloadClashName(const QString& directory, const QString& name)
+{
+    const QDir dir(directory);
+    const auto taken = [](const QString& path) {
+        return QFileInfo::exists(path) || QFileInfo(path).isSymLink()
+            || QFileInfo::exists(path + QStringLiteral(".part"));
+    };
+    if (!taken(dir.filePath(name)))
+        return {};
+    for (int n = 1; n < DownloadNames; ++n) {
+        const QString candidate = numberedDownloadName(name, n);
+        if (!taken(dir.filePath(candidate)))
+            return candidate;
+    }
+    return {};
+}
+
 /// Answers download question @p serial of @p pane with a free name for
 /// @p file in @p directory, or refuses it when there is none.
 void saveDownloadIn(Pane* pane, const QString& directory, const QString& file, quint64 serial)
@@ -83,6 +92,42 @@ void saveDownloadIn(Pane* pane, const QString& directory, const QString& file, q
     pane->answerDownload(path, serial);
 }
 } // namespace
+
+void TerminalWindow::syncTransferPrompts()
+{
+    QVariantList prompts;
+    for (const auto& tab : m_tabs) {
+        tab->splits->forEachPane([&](Pane* pane, const QRect&) {
+            for (const Pane::TransferPrompt& p : pane->transferPrompts())
+                prompts.append(Pane::transferPromptMap(p));
+            if (PaneOverlay* overlay = pane->overlay()) {
+                for (const Pane::TransferPrompt& p : overlay->pane()->transferPrompts())
+                    prompts.append(Pane::transferPromptMap(p));
+            }
+        });
+    }
+    m_controller->setTransferPrompts(prompts);
+}
+
+void TerminalWindow::showTransferCard(const QVariantMap& card, std::function<void()> stop, QString openFolderPath,
+                                      bool autoDismiss)
+{
+    m_transferStop = std::move(stop);
+    m_transferOpenFolder = std::move(openFolderPath);
+    m_controller->setTransferCard(card);
+    if (autoDismiss)
+        m_transferCardTimer.start(8000);
+    else
+        m_transferCardTimer.stop();
+}
+
+void TerminalWindow::clearTransferCard()
+{
+    m_transferCardTimer.stop();
+    m_transferStop = {};
+    m_transferOpenFolder.clear();
+    m_controller->setTransferCard({});
+}
 
 void TerminalWindow::askDownload(Pane* pane, const QString& name, qint64 size, quint64 serial)
 {
@@ -103,38 +148,40 @@ void TerminalWindow::askDownload(Pane* pane, const QString& name, qint64 size, q
         break;
     }
     // One question, before the data comes, as iTerm2 asks: the program
-    // waits. It starts on Refuse, so a Return typed for the shell refuses.
+    // waits. Deny holds the focus, so a Return typed for the shell denies.
     const QString shown = sanitizedText(file, 200);
-    const QString text = size >= 0
-        ? tr("%1 wants to save the file “%2” (%3).").arg(clipboardAsker(pane), shown, QLocale().formattedDataSize(size))
-        : tr("%1 wants to save the file “%2”. Its size is not known.").arg(clipboardAsker(pane), shown);
-    QMessageBox* dialog = paneQuestion(tr("Download"), text);
     // The root directory has no name of its own.
     const QString place =
         QDir(directory).dirName().isEmpty() ? QDir::toNativeSeparators(directory) : QDir(directory).dirName();
-    QPushButton* save = dialog->addButton(tr("Save to %1").arg(place), QMessageBox::AcceptRole);
-    QPushButton* saveAs = dialog->addButton(tr("Save As…"), QMessageBox::ActionRole);
-    QPushButton* refuse = dialog->addButton(tr("Refuse"), QMessageBox::RejectRole);
-    dialog->setDefaultButton(refuse);
-    dialog->setEscapeButton(refuse);
-    keepDialogOverPane(dialog, pane);
+    const QString clash = downloadClashName(directory, file);
+    Pane::TransferPrompt prompt;
+    prompt.kind = QStringLiteral("download");
+    prompt.title = tr("Save %1?").arg(shown);
+    prompt.text = tr("%1 sends this file.").arg(clipboardAsker(pane));
+    prompt.acceptText = tr("Save to %1").arg(place);
+    prompt.rejectText = tr("Deny");
+    prompt.extraText = tr("Save as");
+    prompt.fileName = shown;
+    prompt.fileSize = size >= 0 ? QLocale().formattedDataSize(size) : tr("Size not known");
+    prompt.fileSizeKnown = size >= 0;
+    if (!clash.isEmpty())
+        prompt.clashNotice =
+            tr("%1 has a file with this name. The new file gets the name %2.").arg(place, sanitizedText(clash, 200));
+    prompt.cancelKey = QStringLiteral("download");
     const QPointer<Pane> guard(pane);
     // The answer names its question: a later download of the pane waits
     // for an answer of its own.
-    connect(dialog, &QDialog::finished, dialog, [guard, dialog, save, saveAs, directory, file, serial] {
+    prompt.answer = [guard, directory, file, serial](int choice) {
         if (!guard)
             return;
-        if (dialog->clickedButton() == save)
+        if (choice == 1)
             saveDownloadIn(guard, directory, file, serial);
-        else if (dialog->clickedButton() == saveAs)
+        else if (choice == 2)
             saveDownloadAs(guard, directory, file, serial);
         else
             guard->answerDownload({}, serial);
-    });
-    // The download ended before the answer, or the pane closed.
-    connect(pane, &Pane::downloadCancelled, dialog, &QDialog::reject);
-    connect(pane, &QObject::destroyed, dialog, &QDialog::reject);
-    dialog->open();
+    };
+    pane->addTransferPrompt(std::move(prompt));
     if (!isActive())
         alert(0);
 }
@@ -151,25 +198,22 @@ void TerminalWindow::askUpload(Pane* pane)
     // The limit of the question that the user answers, also when the
     // settings change before the files are chosen.
     const std::size_t limit = settings.uploadLimit;
-    // The picker is the consent, as in iTerm2. A question first: a folder
-    // and files are two pickers, and Refuse is the default, so a Return
-    // typed for the shell refuses.
-    const QString text =
-        tr("%1 asks for files. The files that you choose go to it as typed input, at most %2 MiB compressed.")
-            .arg(clipboardAsker(pane), QString::number(limit >> 20));
-    QMessageBox* dialog = paneQuestion(tr("Upload"), text);
-    QPushButton* files = dialog->addButton(tr("Choose Files…"), QMessageBox::AcceptRole);
-    QPushButton* folder = dialog->addButton(tr("Choose a Folder…"), QMessageBox::ActionRole);
-    QPushButton* refuse = dialog->addButton(tr("Refuse"), QMessageBox::RejectRole);
-    dialog->setDefaultButton(refuse);
-    dialog->setEscapeButton(refuse);
-    keepDialogOverPane(dialog, pane);
+    const QString who = clipboardAsker(pane);
+    Pane::TransferPrompt prompt;
+    prompt.kind = QStringLiteral("upload");
+    prompt.title = tr("Send files to %1?").arg(who);
+    prompt.text = tr("%1 asks for files. The files that you choose go to it as typed input.").arg(who);
+    prompt.limitNotice = tr("The limit is %1 MiB after compression.").arg(QString::number(limit >> 20));
+    prompt.acceptText = tr("Choose files");
+    prompt.rejectText = tr("Deny");
+    prompt.extraText = tr("Choose a folder");
+    prompt.cancelKey = QStringLiteral("upload");
     const QPointer<Pane> guard(pane);
-    connect(dialog, &QDialog::finished, dialog, [guard, dialog, files, folder, limit] {
+    prompt.answer = [guard, limit, who](int choice) {
         if (!guard)
             return;
-        const bool directory = dialog->clickedButton() == folder;
-        if (!directory && dialog->clickedButton() != files) {
+        const bool directory = choice == 2;
+        if (choice != 1 && !directory) {
             guard->answerUpload(std::nullopt);
             return;
         }
@@ -179,6 +223,18 @@ void TerminalWindow::askUpload(Pane* pane)
         picker->setFileMode(directory ? QFileDialog::Directory : QFileDialog::ExistingFiles);
         picker->setDirectory(QDir::homePath());
         keepDialogOverPane(picker, guard);
+        if (auto* win = windowShowing(guard)) {
+            const QPointer<QFileDialog> pickerGuard(picker);
+            win->showTransferCard({{QStringLiteral("visible"), true},
+                                   {QStringLiteral("icon"), QStringLiteral("upload")},
+                                   {QStringLiteral("text"), tr("Upload to %1").arg(who)},
+                                   {QStringLiteral("detail"), tr("Waiting for the file picker")},
+                                   {QStringLiteral("status"), QStringLiteral("blocked")}},
+                                  [pickerGuard] {
+                                      if (pickerGuard)
+                                          pickerGuard->reject();
+                                  });
+        }
         // Answered once: the files, or a cancel when it closes without them.
         auto answered = std::make_shared<bool>(false);
         connect(picker, &QFileDialog::filesSelected, picker, [guard, answered, limit](const QStringList& paths) {
@@ -187,17 +243,17 @@ void TerminalWindow::askUpload(Pane* pane)
                 sendUpload(guard, paths, limit);
         });
         connect(picker, &QDialog::finished, picker, [guard, answered] {
-            if (!*answered && guard)
+            if (!*answered && guard) {
+                if (auto* win = windowShowing(guard))
+                    win->clearTransferCard();
                 guard->answerUpload(std::nullopt);
+            }
         });
         connect(guard, &Pane::uploadCancelled, picker, &QDialog::reject);
         connect(guard, &QObject::destroyed, picker, &QDialog::reject);
         picker->open();
-    });
-    // The command that asked ended: no answer goes, and no question stays.
-    connect(pane, &Pane::uploadCancelled, dialog, &QDialog::reject);
-    connect(pane, &QObject::destroyed, dialog, &QDialog::reject);
-    dialog->open();
+    };
+    pane->addTransferPrompt(std::move(prompt));
     if (!isActive())
         alert(0);
 }
@@ -209,20 +265,53 @@ void TerminalWindow::sendUpload(Pane* pane, const QStringList& paths, std::size_
         std::optional<std::string> answer;
         QString error;
     };
-    // The pane's: it answers in whichever window shows the pane then, and
+    const QString label =
+        paths.size() == 1 ? QFileInfo(paths.front()).fileName() : tr("%n files", "", int(paths.size()));
+    const QString targetName = sanitizedText(pane->title(), 100);
+    if (auto* win = windowShowing(pane)) {
+        win->showTransferCard({{QStringLiteral("visible"), true},
+                               {QStringLiteral("icon"), QStringLiteral("upload")},
+                               {QStringLiteral("text"), label},
+                               {QStringLiteral("detail"), tr("Compressing files")},
+                               {QStringLiteral("status"), QStringLiteral("working")},
+                               {QStringLiteral("value"), -1.0}});
+    }
+    // Owned by the pane: it answers in whichever window shows the pane then, and
     // goes with the pane, which no longer waits.
     auto* watcher = new QFutureWatcher<Made>(pane);
-    connect(watcher, &QFutureWatcherBase::finished, watcher, [watcher, pane] {
+    connect(watcher, &QFutureWatcherBase::finished, watcher, [watcher, pane, label, targetName] {
         const Made made = watcher->result();
         watcher->deleteLater();
+        auto* win = windowShowing(pane);
         if (!made.answer) {
             pane->answerUpload(std::nullopt);
             NotificationCenter::instance().showNotice(pane, tr("Upload refused"), made.error);
+            if (win) {
+                win->showTransferCard({{QStringLiteral("visible"), true},
+                                       {QStringLiteral("icon"), QStringLiteral("upload")},
+                                       {QStringLiteral("text"), label},
+                                       {QStringLiteral("detail"), made.error},
+                                       {QStringLiteral("status"), QStringLiteral("failed")}});
+            }
         } else if (!pane->answerUpload(made.answer)) {
-            NotificationCenter::instance().showNotice(
-                pane, tr("Upload refused"),
+            const QString reason =
                 tr("The files did not go to the program. Its input was full, and it got "
-                   "Ctrl+C, or the command that asked for them ended."));
+                   "Ctrl+C, or the command that asked for them ended.");
+            NotificationCenter::instance().showNotice(pane, tr("Upload refused"), reason);
+            if (win) {
+                win->showTransferCard({{QStringLiteral("visible"), true},
+                                       {QStringLiteral("icon"), QStringLiteral("upload")},
+                                       {QStringLiteral("text"), label},
+                                       {QStringLiteral("detail"), reason},
+                                       {QStringLiteral("status"), QStringLiteral("failed")}});
+            }
+        } else if (win) {
+            win->showTransferCard({{QStringLiteral("visible"), true},
+                                   {QStringLiteral("icon"), QStringLiteral("upload")},
+                                   {QStringLiteral("text"), label},
+                                   {QStringLiteral("detail"), tr("Sent to %1").arg(targetName)},
+                                   {QStringLiteral("status"), QStringLiteral("done")}},
+                                  {}, {}, true);
         }
     });
     watcher->setFuture(QtConcurrent::run([paths, limit] {
@@ -242,6 +331,18 @@ void TerminalWindow::saveDownloadAs(Pane* pane, const QString& directory, const 
     dialog->setDirectory(directory);
     dialog->selectFile(name);
     keepDialogOverPane(dialog, pane);
+    if (auto* win = windowShowing(pane)) {
+        const QPointer<QFileDialog> dialogGuard(dialog);
+        win->showTransferCard({{QStringLiteral("visible"), true},
+                               {QStringLiteral("icon"), QStringLiteral("download")},
+                               {QStringLiteral("text"), sanitizedText(name, 200)},
+                               {QStringLiteral("detail"), tr("Waiting for the file picker")},
+                               {QStringLiteral("status"), QStringLiteral("blocked")}},
+                              [dialogGuard] {
+                                  if (dialogGuard)
+                                      dialogGuard->reject();
+                              });
+    }
     const QPointer<Pane> guard(pane);
     // Answered once: a chosen file, or a refusal when the dialog closes
     // without one.
@@ -253,8 +354,11 @@ void TerminalWindow::saveDownloadAs(Pane* pane, const QString& directory, const 
             guard->answerDownload(path, serial, true);
     });
     connect(dialog, &QDialog::finished, dialog, [guard, answered, serial] {
-        if (!*answered && guard)
+        if (!*answered && guard) {
+            if (auto* win = windowShowing(guard))
+                win->clearTransferCard();
             guard->answerDownload({}, serial);
+        }
     });
     connect(pane, &Pane::downloadCancelled, dialog, &QDialog::reject);
     connect(pane, &QObject::destroyed, dialog, &QDialog::reject);
@@ -298,7 +402,7 @@ void TerminalWindow::writeScrollback(Pane* pane, const QString& path)
     const QString text = pane->text(AfterglowVt::Terminal::TextScope::All, format, &arriving, &truncated,
                                     std::numeric_limits<std::size_t>::max());
     if (arriving) {
-        fail(tr("The rows of the pane are still on their way from the session's daemon. Try again."));
+        fail(tr("The rows of the pane are still on their way from the session daemon. Try again."));
         return;
     }
     QSaveFile file(path);
@@ -332,29 +436,67 @@ void TerminalWindow::askFileTransfer(Pane* pane, const QString& token, bool writ
         guard->approve(token, false);
         return;
     }
-    // The dialog keeps the paths that it shows: a Yes approves those, and
-    // the files that come later get a dialog of their own, unless the
-    // worker refuses them.
-    const FileTransfer::Question question =
-        FileTransfer::question(writing, paths, total, othersRefused, clipboardAsker(pane));
-    QMessageBox* dialog = paneQuestion(tr("File transfer"), question.text, QMessageBox::Yes | QMessageBox::No);
-    dialog->setDefaultButton(QMessageBox::No);
-    if (!question.detail.isEmpty())
-        dialog->setDetailedText(question.detail);
-    // This window closes. A pane that moved to another window still asks, over that one.
-    keepDialogOverPane(dialog, pane);
-    connect(dialog, &QDialog::finished, dialog, [guard, token](int result) {
-        if (guard)
-            guard->approve(token, result == QMessageBox::Yes);
-    });
-    if (guard) {
-        connect(guard, &QObject::destroyed, dialog, &QDialog::reject);
-        connect(guard, &FileTransfer::sessionClosed, dialog, [dialog, token](const QString& closed) {
-            if (closed == token)
-                dialog->reject();
-        });
+    const QString who = clipboardAsker(pane);
+    const QString resolvesPrefix = FileTransfer::tr("  resolves to %1").arg(QString());
+    Pane::TransferPrompt prompt;
+    prompt.kind = writing ? QStringLiteral("write") : QStringLiteral("read");
+    prompt.title = writing
+        ? (total == 1 ? tr("Let %1 write 1 file?").arg(who) : tr("Let %1 write %2 files?").arg(who).arg(total))
+        : (total == 1 ? tr("Let %1 read 1 path?").arg(who) : tr("Let %1 read %2 paths?").arg(who).arg(total));
+    prompt.text = writing ? tr("%1 writes these files on this computer. Existing files can be replaced.").arg(who)
+                          : tr("%1 reads these paths on this computer.").arg(who);
+    prompt.acceptText = tr("Allow");
+    prompt.rejectText = tr("Deny");
+    prompt.cancelKey = QStringLiteral("ft:") + token;
+
+    for (const QString& entry : paths) {
+        const qsizetype nl = entry.indexOf(QLatin1Char('\n'));
+        const QString displayPath = nl >= 0 ? entry.left(nl) : entry;
+        QString target;
+        if (nl >= 0) {
+            const QString second = entry.mid(nl + 1);
+            target = second.startsWith(resolvesPrefix) ? second.mid(resolvesPrefix.size()) : second.trimmed();
+        }
+        const bool folder = !writing && displayPath.endsWith(QLatin1Char('/'));
+        if (folder)
+            prompt.hasDirectory = true;
+        QString chip;
+        QString chipTone;
+        if (writing) {
+            const QString checkPath = target.isEmpty() ? displayPath : target;
+            const QFileInfo info(checkPath);
+            if (info.exists() && !info.isDir()) {
+                chip = tr("Replaces a file");
+                chipTone = QStringLiteral("warning");
+            }
+        }
+        prompt.allPaths.append(QVariantMap{{QStringLiteral("path"), displayPath},
+                                           {QStringLiteral("folder"), folder},
+                                           {QStringLiteral("chip"), chip},
+                                           {QStringLiteral("chipTone"), chipTone},
+                                           {QStringLiteral("target"), target}});
     }
-    dialog->open();
+
+    const int rest = total - int(paths.size());
+    if (writing && othersRefused) {
+        prompt.noticeKind = QStringLiteral("warning");
+        prompt.noticeText = rest > 0 ? tr("Files not in this list: %1. Afterglow refuses them and any files that "
+                                          "arrive while this question shows.")
+                                           .arg(rest)
+                                     : tr("Afterglow refuses each file that is not in this list.");
+    } else if (rest > 0) {
+        prompt.noticeKind = QStringLiteral("info");
+        prompt.noticeText = writing ? tr("Files not in this list: %1. They get a question of their own.").arg(rest)
+                                    : tr("Requested files not in this list: %1. They are refused.").arg(rest);
+    }
+
+    prompt.answer = [guard, token](int choice) {
+        if (guard)
+            guard->approve(token, choice == 1);
+    };
+    pane->addTransferPrompt(std::move(prompt));
+    if (!isActive())
+        alert(0);
 }
 
 bool TerminalWindow::showOutputInPager(Pane* pane, std::optional<std::uint64_t> region)

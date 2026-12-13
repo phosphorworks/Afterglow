@@ -70,6 +70,9 @@ class ChromeController : public QObject
     Q_PROPERTY(QVariantMap contextMenu READ contextMenu NOTIFY contextMenuChanged)
     Q_PROPERTY(QVariantMap titlePrompt READ titlePrompt NOTIFY titlePromptChanged)
     Q_PROPERTY(QVariantMap confirmPrompt READ confirmPrompt NOTIFY confirmPromptChanged)
+    Q_PROPERTY(QVariantMap transferPrompt READ transferPrompt NOTIFY transferPromptChanged)
+    Q_PROPERTY(QVariantList transferPrompts READ transferPrompts NOTIFY transferPromptChanged)
+    Q_PROPERTY(QVariantMap transferCard READ transferCard NOTIFY transferCardChanged)
 
 public:
     using QObject::QObject;
@@ -438,7 +441,7 @@ public:
     Q_INVOKABLE void answerTitle(const QString& title);
     Q_INVOKABLE void cancelTitle();
 
-    /// Asks to go ahead with something: { open, heading, body, accept (the button's words) }.
+    /// Asks to go ahead with something: { open, heading, body, accept, preview }.
     QVariantMap confirmPrompt() const
     {
         return m_confirmPrompt;
@@ -447,14 +450,57 @@ public:
     {
         return m_confirmPrompt.value(QStringLiteral("open")).toBool();
     }
-    void askConfirm(const QString& heading, const QString& body, const QString& accept);
+    void askConfirm(const QString& heading, const QString& body, const QString& accept, const QString& preview = {});
     Q_INVOKABLE void answerConfirm(bool accepted);
+
+    /// Active file transfer question (download, upload, OSC 5113 read/write).
+    QVariantMap transferPrompt() const
+    {
+        return m_transferPrompt;
+    }
+    bool transferPromptOpen() const
+    {
+        return m_transferPrompt.value(QStringLiteral("open")).toBool();
+    }
+    /// All queued file transfer questions across this window.
+    QVariantList transferPrompts() const
+    {
+        return m_transferPrompts;
+    }
+    void setTransferPrompts(const QVariantList& prompts);
+    /// 0 deny/refuse, 1 accept (Save / Choose files / Allow), 2 extra (Save as / Choose a folder).
+    Q_INVOKABLE void answerTransferPrompt(quint64 id, int choice);
+    Q_INVOKABLE void expandTransferPrompt(quint64 id);
+
+    /// Corner status card for an active, waiting, finished, or failed transfer.
+    QVariantMap transferCard() const
+    {
+        return m_transferCard;
+    }
+    bool transferCardVisible() const
+    {
+        return m_transferCard.value(QStringLiteral("visible")).toBool();
+    }
+    void setTransferCard(const QVariantMap& card);
+    Q_INVOKABLE void transferCardAction()
+    {
+        Q_EMIT transferCardActionRequested();
+    }
+    Q_INVOKABLE void stopTransfer()
+    {
+        Q_EMIT transferStopRequested();
+    }
+    Q_INVOKABLE void dismissTransferCard()
+    {
+        Q_EMIT transferCardDismissRequested();
+    }
 
     /// True while the chrome takes keyboard input instead of the terminal.
     bool wantsKeyboard() const
     {
         return m_paletteOpen || m_searchOpen || m_pasteConfirmOpen || m_clipboardPromptOpen || contextMenuOpen()
-            || titlePromptOpen() || confirmPromptOpen() || m_scriptDialog.value(QStringLiteral("open")).toBool();
+            || titlePromptOpen() || confirmPromptOpen() || transferPromptOpen()
+            || m_scriptDialog.value(QStringLiteral("open")).toBool();
     }
 
     Q_INVOKABLE void activateTab(int index)
@@ -541,6 +587,13 @@ Q_SIGNALS:
     void titleAnswered(const QString& title);
     void confirmPromptChanged();
     void confirmAnswered(bool accepted);
+    void transferPromptChanged();
+    void transferPromptAnswered(quint64 id, int choice);
+    void transferPromptExpanded(quint64 id);
+    void transferCardChanged();
+    void transferCardActionRequested();
+    void transferStopRequested();
+    void transferCardDismissRequested();
     void menuItemActivated(int id);
     /// The open menu closed, or another replaced it, with no item chosen.
     void contextMenuDismissed();
@@ -602,6 +655,9 @@ private:
     QVariantMap m_contextMenu;
     QVariantMap m_titlePrompt;
     QVariantMap m_confirmPrompt;
+    QVariantMap m_transferPrompt;
+    QVariantList m_transferPrompts;
+    QVariantMap m_transferCard;
 };
 
 } // namespace Afterglow

@@ -33,6 +33,7 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QLocale>
 #include <QSysInfo>
 #include <QThread>
 
@@ -134,6 +135,7 @@ Pane::~Pane()
     DownloadFile::release(std::move(open));
     for (auto& entry : ending)
         DownloadFile::release(std::move(entry.second));
+    m_transferPrompts.clear();
     m_dragDrop.reset();
     m_transferQueue.store(nullptr);
     m_fileTransfers.reset();
@@ -1450,6 +1452,7 @@ void Pane::orphanUploadLocked()
     if (!m_uploadAsked.load() || m_uploadOrphaned.exchange(true))
         return;
     queueRequest([this] {
+        cancelTransferPrompts(QStringLiteral("upload"));
         Q_EMIT uploadCancelled();
     });
 }
@@ -3216,12 +3219,106 @@ void Pane::resumeOutputLocked()
         m_pty->pauseOutput(false);
 }
 
+quint64 Pane::addTransferPrompt(TransferPrompt prompt)
+{
+    static std::atomic<quint64> nextId{1};
+    prompt.id = nextId.fetch_add(1, std::memory_order_relaxed);
+    const quint64 id = prompt.id;
+    m_transferPrompts.push_back(std::move(prompt));
+    Q_EMIT transferPromptsChanged();
+    return id;
+}
+
+bool Pane::answerTransferPrompt(quint64 id, int choice)
+{
+    const auto it = std::find_if(m_transferPrompts.begin(), m_transferPrompts.end(), [id](const TransferPrompt& p) {
+        return p.id == id;
+    });
+    if (it == m_transferPrompts.end())
+        return false;
+    auto answer = std::move(it->answer);
+    m_transferPrompts.erase(it);
+    Q_EMIT transferPromptsChanged();
+    if (answer)
+        answer(choice);
+    return true;
+}
+
+bool Pane::expandTransferPrompt(quint64 id)
+{
+    const auto it = std::find_if(m_transferPrompts.begin(), m_transferPrompts.end(), [id](const TransferPrompt& p) {
+        return p.id == id;
+    });
+    if (it == m_transferPrompts.end() || it->expanded)
+        return false;
+    it->expanded = true;
+    Q_EMIT transferPromptsChanged();
+    return true;
+}
+
+void Pane::cancelTransferPrompts(const QString& cancelKey)
+{
+    const auto removed = std::erase_if(m_transferPrompts, [&cancelKey](const TransferPrompt& p) {
+        return p.cancelKey == cancelKey;
+    });
+    if (removed > 0)
+        Q_EMIT transferPromptsChanged();
+}
+
+QVariantMap Pane::transferPromptMap(const TransferPrompt& prompt)
+{
+    constexpr qsizetype VisiblePaths = 5;
+    QVariantList shownPaths = prompt.allPaths;
+    int more = 0;
+    if (!prompt.expanded && prompt.allPaths.size() > VisiblePaths) {
+        shownPaths = prompt.allPaths.mid(0, VisiblePaths);
+        more = int(prompt.allPaths.size() - VisiblePaths);
+    }
+    const QString moreText = more > 0
+        ? (prompt.kind == QLatin1String("read") ? tr("%n more paths", "", more) : tr("%n more files", "", more))
+        : QString();
+    return {
+        {QStringLiteral("open"), true},
+        {QStringLiteral("id"), QVariant::fromValue(prompt.id)},
+        {QStringLiteral("kind"), prompt.kind},
+        {QStringLiteral("title"), prompt.title},
+        {QStringLiteral("text"), prompt.text},
+        {QStringLiteral("acceptText"), prompt.acceptText},
+        {QStringLiteral("rejectText"), prompt.rejectText},
+        {QStringLiteral("extraText"), prompt.extraText},
+        {QStringLiteral("fileName"), prompt.fileName},
+        {QStringLiteral("fileSize"), prompt.fileSize},
+        {QStringLiteral("fileSizeKnown"), prompt.fileSizeKnown},
+        {QStringLiteral("clashNotice"), prompt.clashNotice},
+        {QStringLiteral("limitNotice"), prompt.limitNotice},
+        {QStringLiteral("paths"), shownPaths},
+        {QStringLiteral("allPaths"), prompt.allPaths},
+        {QStringLiteral("more"), more},
+        {QStringLiteral("moreText"), moreText},
+        {QStringLiteral("hasDirectory"), prompt.hasDirectory},
+        {QStringLiteral("noticeText"), prompt.noticeText},
+        {QStringLiteral("noticeKind"), prompt.noticeKind},
+    };
+}
+
+void Pane::cancelActiveDownload()
+{
+    std::unique_ptr<DownloadFile> open;
+    {
+        std::lock_guard lock(m_mutex);
+        open = std::move(m_download);
+        resumeOutputLocked();
+    }
+    DownloadFile::release(std::move(open));
+}
+
 bool Pane::downloadBegin(std::string_view name, std::int64_t size)
 {
     // m_mutex held: the reader thread, or for a session pane the GUI thread.
     // The window asks first, as iTerm2 does; meanwhile the terminal holds the
     // output, and the reader pauses it (ptyData()).
     m_downloadAsked = true;
+    m_pendingDownloadSize = size;
     const quint64 serial = ++m_downloadSerial;
     queueRequest([this, clean = cleanDownloadName(name), size, serial] {
         Q_EMIT downloadRequested(clean, size, serial);
@@ -3255,40 +3352,75 @@ void Pane::answerDownload(const QString& path, quint64 serial, bool replace)
     }
     // Declared after the file: a file that the question no longer wants goes
     // after the lock.
-    const auto lock = lockTerminal();
-    if (!m_downloadAsked || serial != m_downloadSerial)
-        return;
-    m_downloadAsked = false;
-    const bool accept = file != nullptr;
-    m_download = std::move(file);
-    if (m_session) {
-        m_session->answerDownload(m_sessionPane,
-                                  accept ? AfterglowMux::Attach::DownloadReply::Accept
-                                         : AfterglowMux::Attach::DownloadReply::Refuse);
-        return;
+    QString startedName;
+    qint64 startedTotal = -1;
+    bool emitProgress = false;
+    {
+        const auto lock = lockTerminal();
+        if (!m_downloadAsked || serial != m_downloadSerial)
+            return;
+        m_downloadAsked = false;
+        const bool accept = file != nullptr;
+        m_download = std::move(file);
+        if (accept) {
+            m_downloadName = QFileInfo(path).fileName();
+            m_downloadTotal = m_pendingDownloadSize;
+            m_downloadReceived = 0;
+            m_downloadStarted.start();
+            m_downloadLastReportMs = -1000;
+            startedName = m_downloadName;
+            startedTotal = m_downloadTotal;
+            emitProgress = true;
+        }
+        if (m_session) {
+            m_session->answerDownload(m_sessionPane,
+                                      accept ? AfterglowMux::Attach::DownloadReply::Accept
+                                             : AfterglowMux::Attach::DownloadReply::Refuse);
+        } else {
+            m_terminal.answerDownload(accept);
+            // The reader parses the output that waited, on its own thread: nothing
+            // of the download waits for the GUI thread. A pane without a PTY has no reader.
+            if (m_pty)
+                resumeOutputLocked();
+            else
+                m_terminal.feed({});
+        }
     }
-    m_terminal.answerDownload(accept);
-    // The reader parses the output that waited, on its own thread: nothing
-    // of the download waits for the GUI thread. A pane without a PTY (a
-    // test's feed) has no reader.
-    if (m_pty)
-        resumeOutputLocked();
-    else
-        m_terminal.feed({});
+    if (emitProgress)
+        Q_EMIT downloadProgressChanged(startedName, 0, startedTotal, {});
 }
 
 bool Pane::downloadData(std::string_view bytes)
 {
-    // m_mutex held. The download's writer takes the bytes.
-    return m_download && m_download->write(bytes);
+    // m_mutex held. The download writer takes the bytes.
+    if (!m_download || !m_download->write(bytes))
+        return false;
+    m_downloadReceived += qint64(bytes.size());
+    if (m_downloadStarted.isValid()) {
+        const qint64 elapsed = m_downloadStarted.elapsed();
+        if (elapsed - m_downloadLastReportMs >= 100) {
+            m_downloadLastReportMs = elapsed;
+            const QString rate = elapsed > 0
+                ? QLocale().formattedDataSize((m_downloadReceived * 1000) / elapsed) + QStringLiteral("/s")
+                : QString();
+            const QString name = m_downloadName;
+            const qint64 received = m_downloadReceived;
+            const qint64 total = m_downloadTotal;
+            queueRequest([this, name, received, total, rate] {
+                Q_EMIT downloadProgressChanged(name, received, total, rate);
+            });
+        }
+    }
+    return true;
 }
 
 void Pane::downloadEnd(bool complete)
 {
-    // m_mutex held. Before an answer: the window's question goes, and the
+    // m_mutex held. Before an answer: the question goes, and the
     // output that it paused goes on (a reset ended it on the GUI thread).
     if (std::exchange(m_downloadAsked, false)) {
         queueRequest([this] {
+            cancelTransferPrompts(QStringLiteral("download"));
             Q_EMIT downloadCancelled();
         });
         resumeOutputLocked();
@@ -3321,6 +3453,9 @@ FileTransfer* Pane::fileTransfers()
         });
         connect(m_fileTransfers.get(), &FileTransfer::permissionRequested, this,
                 &Pane::fileTransferPermissionRequested);
+        connect(m_fileTransfers.get(), &FileTransfer::sessionClosed, this, [this](const QString& token) {
+            cancelTransferPrompts(QStringLiteral("ft:") + token);
+        });
         // The worker writes the replies of a command after its command
         // closure returned. Until then the reports after it wait.
         connect(m_fileTransfers.get(), &FileTransfer::answering, this, [this] {
