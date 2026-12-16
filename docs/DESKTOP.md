@@ -68,17 +68,20 @@ This includes the areas of the panes that show in the current tab, while the pan
 The geometry of a pane object does not include the areas of that pane.
 An area with items is a toolbar. An area without items is read-only static text.
 Its name is the text of the area, one line for each row.
+A script can give a run another text for accessibility clients, or none (`accessible_text`). The name then has that text in place of the cells of the run.
+The description of an area is "Script area". It has no value and no text interface, so a client gets the text of the area only from its name.
 Each run with an `item` that takes cells is a button in the area.
 Adjacent runs on one row with the same `item` are one button.
 
 | Button property | Value |
 | --- | --- |
-| Name | The text of the button cells, without leading and trailing spaces. When that text is empty, the `item`. |
+| Name | The text of the button cells, without leading and trailing spaces. A run with `accessible_text` gives that text in place of its cells. When the text is empty, the `item`. |
 | State | Not focusable. The keyboard stays with the panes. |
 | Geometry | The cells of the button |
-| Action | `Press` sends `on_dock_click` with `button` set to `left`, as a left click does. |
+| Action | `Press` sends `on_dock_click` with `button` set to `left`, as a left click does, and with `source` set to `accessibility`. A click of the user has `source` set to `pointer`. |
 
 `Press` does nothing when a prompt, a menu or another part of the window controls covers the button, as for a click.
+A script can refuse a `Press` where only the user must decide. Agent Fleet answers no request of an agent for a `Press` (see [Agent Fleet](AGENT-FLEET.md#assistive-technology)).
 Each press counts toward the handler call limit of the script.
 A mouse click does not count.
 
@@ -104,6 +107,8 @@ A screen reader that speaks inserted text then reads the new output, not the who
 AT-SPI uses a separate D-Bus bus, the accessibility bus.
 While accessibility is active, any client on that bus can read the viewport text, as with other toolkits.
 Any client on it can also run the pane actions, for example Paste, Close Pane and New Window, and press docked-area buttons.
+A script learns of such a press from the `source` of its `on_dock_click` event.
+A row of the command palette that a client ran gives its command the `source` `accessibility` (see [scripting](SCRIPTING.md#run-a-command)).
 The access settings of the control socket (`Control.enabled`, `Control.allowReadText`) and of scripts do not apply to these clients.
 
 ## Input methods and directionality

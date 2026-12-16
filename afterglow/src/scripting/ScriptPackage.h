@@ -17,7 +17,7 @@ struct ScriptCommand
     QString name;
     QString summary;
     QString usage; ///< the arguments, for help: "DIR [LAYOUT]"
-    QString palette; ///< the palette and menu title, empty when it is in neither
+    QString palette; ///< the palette title, empty when the command is not in the palette
     bool input = false; ///< gets the client's stdin
     bool runtime = false; ///< added by afterglow.set_commands, not the manifest
     bool remote = false; ///< `aglow run` on a remote host can run it (Terminal.sshRemoteCommands)

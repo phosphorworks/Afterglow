@@ -379,7 +379,12 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     connect(m_controller, &ChromeController::actionRequested, this, [this](int id) {
         if (id >= ScriptCommandBase) {
             if (id - ScriptCommandBase < m_paletteCommands.size()) {
-                runScriptCommand(m_paletteCommands[id - ScriptCommandBase], m_focused, QStringLiteral("palette"));
+                // The palette runs a row for a key or a button of the user, which the chrome
+                // handles now. A row that runs with neither is one that an accessibility client
+                // pressed: no choice of the user, and the script learns it from the source.
+                const bool byUser = ChromeLayer::handlesUserPress();
+                runScriptCommand(m_paletteCommands[id - ScriptCommandBase], m_focused,
+                                 byUser ? QStringLiteral("palette") : QStringLiteral("accessibility"));
             }
             return;
         }
@@ -7919,12 +7924,17 @@ void TerminalWindow::emitDockEvent(const DockArea& dock, const QString& handler,
     Q_EMIT scriptDockEvent(dock.owner(), handler, pane, event, limited);
 }
 
-void TerminalWindow::emitDockClick(const DockArea& dock, const QString& item, const QString& button, bool limited,
+void TerminalWindow::emitDockClick(const DockArea& dock, const QString& item, const QString& button, PressSource source,
                                    const QPointF& at)
 {
+    const bool limited = source == PressSource::Accessibility;
     m_dockClickAt = at;
     emitDockEvent(dock, QStringLiteral("on_dock_click"),
-                  {{QStringLiteral("item"), item}, {QStringLiteral("button"), button}}, limited);
+                  {{QStringLiteral("item"), item},
+                   {QStringLiteral("button"), button},
+                   {QStringLiteral("source"),
+                    source == PressSource::Pointer ? QStringLiteral("pointer") : QStringLiteral("accessibility")}},
+                  limited);
 }
 
 bool TerminalWindow::pressDock(QMouseEvent* e)
@@ -7941,7 +7951,7 @@ bool TerminalWindow::pressDock(QMouseEvent* e)
         : e->button() == Qt::RightButton                 ? QStringLiteral("right")
                                                          : QString();
     if (!item.isEmpty() && !button.isEmpty())
-        emitDockClick(*dock, item, button, false, e->position());
+        emitDockClick(*dock, item, button, PressSource::Pointer, e->position());
     // The left button on an item can drag it.
     if (e->button() == Qt::LeftButton && !item.isEmpty()) {
         m_dockDrag =

@@ -167,7 +167,7 @@ export type ConfigChangedEvent = {
 -- reason: "end_key" (end_script_key_mode), "error" (a handler failed), "overview" (the overview that the
 -- mode drove closed), "replaced" (a key mode of this script in another window) or "window_closed".
 export type KeyModeEndedEvent = { window: number, reason: "end_key" | "error" | "overview" | "profile_changed" | "replaced" | "window_closed", terminal: State }
--- A command run. A run from the palette, a key, the menu or `afterglow ctl action` has
+-- A command run. A run from the palette, a key, an accessibility client or `afterglow ctl action` has
 -- no arguments. It ends when the handler returns, also after it waited.
 export type CommandEvent = {
     args: { string }, -- at most 256, each at most 4096 UTF-16 units
@@ -181,7 +181,9 @@ export type CommandEvent = {
     -- A run with more than Scripts.commandStdinLimit does not start, and aglow run refuses
     -- stdin that is not UTF-8 text (exit status 2).
     stdin: string?,
-    source: "shell" | "palette" | "key" | "menu" | "control" | "remote",
+    -- "accessibility": a row of the palette that ran with no key, mouse button or touch of the user, as for
+    -- the press of an accessibility client. Any program on the accessibility bus of the session can send it.
+    source: "shell" | "palette" | "key" | "control" | "remote" | "accessibility",
     remote: { host: string }?, -- for source "remote": the host of the ssh session as afterglow ssh named it, or of the mux session as --ssh named it
     run: string, -- for afterglow.output, output_error and exit
     terminal: State,
@@ -197,6 +199,7 @@ export type DockColor = number | string
 export type DockRun = { text: string?, fg: DockColor?, bg: DockColor?, bold: boolean?, italic: boolean?,
     underline: boolean?,
     item: string?, -- 1-64 characters, no control characters; names the run's cells in on_dock_click, on_dock_hover, on_dock_wheel and on_dock_drag
+    accessible_text: string?, -- what an accessibility client gets in place of the cells of the run, in the name of the area and of the item; "" hides the cells from it, and a button whose runs give no text has its item as its name
     spacer: boolean? } -- no text: takes the cells the other runs of its line leave, shared among the spacers
 -- A field that is not listed here refuses the dock.
 export type DockSpec = {
@@ -213,8 +216,10 @@ export type DockSpec = {
 }
 -- Every dock event below has dock, scope and window. scope: the dock's scope. pane: a pane
 -- dock's pane, or the window's focused pane for a window dock.
+-- source: "pointer" for a mouse button of the user, "accessibility" for the press action of an
+-- accessibility client, which a program on the accessibility bus of the session can send.
 export type DockClickEvent = { pane: Pane?, dock: string, scope: "window" | "pane", item: string, button: "left" | "middle" | "right",
-    window: number, terminal: State }
+    source: "pointer" | "accessibility", window: number, terminal: State }
 -- item: the item under the pointer; nil when the pointer left the dock's items.
 export type DockHoverEvent = { pane: Pane?, dock: string, scope: "window" | "pane", item: string?, window: number, terminal: State }
 -- steps: whole wheel notches, at least 1. item: the item under the pointer, if any.

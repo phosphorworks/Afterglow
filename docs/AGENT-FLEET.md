@@ -497,7 +497,8 @@ same time, and the first answer counts. For Antigravity, the dialog comes only a
 - A request of a tool that writes a file (`Write`, `Edit` and others) shows the tool and the path, with
   "(the terminal shows the content)". **Allow once** then allows a content that the tab does not show. Answer in the
   terminal when the content matters.
-- Only the left mouse button answers.
+- Only the left mouse button answers. A press that an accessibility client sends answers nothing (see
+  [Assistive technology](#assistive-technology)).
 - The buttons of the tab can move or come with no action of yours. A request ends with no answer, a new request
   moves the entries below it, the scroll goes back at a change of the focus, or a program shows the tab.
   For 1 to 2 seconds after that, **Allow once**, **Deny** and **Submit** answer nothing.
@@ -513,8 +514,8 @@ same time, and the first answer counts. For Antigravity, the dialog comes only a
 ### Answer with a key
 
 The commands `allow` and `deny` answer the oldest open permission request, as its buttons do. They answer only
-from a key, the palette or a menu. A run from a program, such as `aglow run`, answers nothing and ends with
-status 2.
+from a key or the palette. A run from a program, such as `aglow run`, answers nothing and ends with
+status 2. A palette row that an accessibility client pressed counts as a run from a program.
 
 - `allow` answers only when the "Needs you" tab of the focused window shows the whole card of the request. Else it
   shows the tab, scrolled to the top of the card, and answers nothing, so that you read the call first. Run it again
@@ -528,6 +529,38 @@ status 2.
 The command `focus-need` focuses the pane of the first entry of the tab: a request, then a blocked pane, then a row
 of `needs_command` that names a pane. With nothing to act on, each command prints why and does nothing. The palette
 lists the 3 commands, and the footer shows their keys when you bind them (see [Keys](#keys)).
+
+### Assistive technology
+
+Only your mouse or your keyboard answers a request.
+A screen reader presses a button through the accessibility bus of the session. Any program on that bus can send the
+same press, and Agent Fleet cannot tell the two apart. Thus a press from that bus answers no request.
+With a screen reader, answer a request in the terminal of the agent. **Focus** takes you to its pane.
+
+| Item | A press of an accessibility client | Reason |
+| --- | --- | --- |
+| **Allow once**, **Deny**, **Submit**, **Ask in the terminal**, **In the pane** | Answers nothing and ends no wait. A notice tells you to press with the mouse, or to answer in the terminal | The press would answer the request, or end its wait |
+| An option of a question, **Other…** | Changes nothing, with the same notice | The options are a part of the answer that **Submit** sends |
+| The palette rows of `allow` and `deny` | Answer nothing. A notice says why | The commands answer as the buttons do |
+| **Focus**, a row, a pane in the sidebar, the label of a pane header, a tab of the top bar | Focuses the pane or the tab | A focus answers nothing. Any client can already focus a pane (see [pane actions](DESKTOP.md#pane-actions)) |
+| The tabs and the scopes of the inspector, the pill of the top bar, the buttons that show or hide a dock | Shows or hides, as a click does. The buttons of a "Needs you" tab that such a press showed answer nothing for 1 to 2 seconds | They change only what shows |
+| The buttons that start the menu, triage or the overview | Starts the mode. The keys of that mode answer nothing and type nothing, as in a mode that a program started | The keys of the user must not answer in a mode that the user did not start |
+| An action of a row of `needs_command`, `sections` or `topbar_items` | Runs the argument list of the action, as a click does | The action runs a command that your own command printed. Agent Fleet answers no request with it |
+| Every other item (Git actions, worktrees, spawn, **diff** and **×** of a pane header) | As a click | They answer no request |
+
+- After a press from that bus, the keys of a menu or a triage that you started answer nothing and type nothing.
+  Start the mode again with a key or a click.
+- A row action runs for every press. When a program on that bus must not approve a call, give a row no action that
+  approves it.
+- An accessibility client reads the names of the docks and of their buttons, and no other text of them. It gets the
+  pane and the tool of a request, and "The call shows in the terminal of the agent" in place of the call. It gets
+  the number of each option of a question, and not its text. The buttons have names such as "Allow Bash once, PANE".
+- In the card of a request, a client gets none of the title, the lines and the footer of the merged row of
+  `needs_command`. It gets the titles of the actions of that row, because they are the names of their buttons.
+- The same holds for the pane header and for a row with `pane_details`: they tell a client that a request waits.
+- Afterglow gives the text of each pane to accessibility clients (see
+  [desktop integration](DESKTOP.md#terminal-text)). The dialog of the agent shows the call in its pane, so a client
+  can read the call there. Agent Fleet does not change that.
 
 ### The request command
 

@@ -163,13 +163,15 @@ local function sectionRow(
             line(runs)
         end
         local asks = ctx and ctx.request(pane.id) or nil
+        -- The text of a request is for the eyes of the user only: assistive technology gets that a request waits.
+        local spoken = asks and "▲ a request waits" or nil
         if not asks and st.effectiveState(meta) == "blocked" and meta.text ~= "" then
             asks = meta.text
         end
         if asks then
             line({
                 { text = indent, fg = T.text_muted },
-                { text = st.truncate("▲ asks: " .. asks, math.max(4, innerW - 5)), fg = st.COLORS.blocked.text },
+                { text = st.truncate("▲ asks: " .. asks, math.max(4, innerW - 5)), fg = st.COLORS.blocked.text, accessible_text = spoken },
             })
         end
         local shown = 0
