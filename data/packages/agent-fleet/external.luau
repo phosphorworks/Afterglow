@@ -1,10 +1,10 @@
 -- SPDX-FileCopyrightText: 2026 Phosphor Works Team
 -- SPDX-License-Identifier: GPL-3.0-or-later
 
--- Rows that a command of the user prints as JSON, for the "Needs you" tab.
--- The command runs with no shell, at most 5 seconds, and prints at most
--- 64 KiB. An action of a row runs only the argument list that the command
--- printed for that row.
+-- Rows that a command of the user prints as JSON, for the "Needs you" tab,
+-- the sections of the sidebar and the items of the top bar. A command runs
+-- with no shell, at most 5 seconds, and prints at most 64 KiB. An action of
+-- a row runs only the argument list that the command printed for that row.
 local st = require("state")
 local json = require("json")
 
@@ -15,11 +15,38 @@ export type Action = { title: string, argv: { string } }
 export type Row = {
     title: string,
     state: st.AgentState?,
+    -- A percentage from 0 to 100, which a section draws as a meter.
+    meter: number?,
     lines: { string },
     pane_var: { name: string, value: string }?,
     actions: { Action },
+    -- True for the row that stands for a command that failed.
+    failed: boolean?,
 }
 
+-- A section of the sidebar or an item of the top bar: a command of the
+-- user, and the rows of its last run.
+export type Source = {
+    kind: string, -- "section" or "topbar"
+    id: string,
+    -- Names the tasks of this source. A source with another command has another serial,
+    -- so the result of a command that the options no longer name goes nowhere.
+    serial: string,
+    title: string,
+    argv: { string }?, -- nil for an entry that is refused
+    refresh: number,
+    rows: { Row },
+    ran: boolean, -- a run gave a result
+    signature: string,
+    -- Changes with the rows. An item of a row names it, so a click on an old row runs nothing.
+    generation: number,
+    last_run: number,
+}
+
+M.MaxSources = 4
+M.MinRefresh = 5
+M.MaxRefresh = 300
+M.DefaultRefresh = 30
 M.MaxRows = 32
 M.MaxBytes = 65536
 M.TimeoutMs = 5000
@@ -82,7 +109,11 @@ function M.parseRows(stdout: any): ({ Row }?, string?)
         if not title then
             return nil, "row " .. tostring(i) .. " has no title"
         end
-        local row: Row = { title = title, state = st.validState(raw.state), lines = {}, pane_var = nil, actions = {} }
+        local row: Row = { title = title, state = st.validState(raw.state), meter = nil, lines = {}, pane_var = nil, actions = {} }
+        local meter = raw.meter
+        if type(meter) == "number" and meter >= 0 and meter <= 100 then
+            row.meter = math.floor(meter + 0.5)
+        end
         if type(raw.lines) == "table" then
             for _, line in ipairs(raw.lines) do
                 local clean = cleanLine(line, st.MaxText)
@@ -122,9 +153,11 @@ function M.signature(rows: { Row }): string
         table.insert(parts, json.encode({
             title = row.title,
             state = row.state or "",
+            meter = row.meter or -1,
             lines = table.concat(row.lines, "\n"),
             pane_var = row.pane_var and (row.pane_var.name .. "=" .. row.pane_var.value) or "",
             actions = json.encode(row.actions),
+            failed = row.failed == true,
         }))
     end
     return table.concat(parts, "\n")
@@ -132,7 +165,117 @@ end
 
 -- The one row that stands for a command that failed or broke a limit.
 function M.errorRow(why: string): Row
-    return { title = "The command failed", state = "error", lines = { st.cleanText(why, st.MaxText) }, pane_var = nil, actions = {} }
+    return { title = "The command failed", state = "error", lines = { st.cleanText(why, st.MaxText) }, pane_var = nil, actions = {}, failed = true }
+end
+
+local generations = 0
+local serials = 0
+
+-- Replaces the rows of a source. The same rows keep their generation, so a
+-- run with no news takes no click away.
+function M.setRows(source: Source, rows: { Row })
+    local signature = M.signature(rows)
+    if source.ran and signature == source.signature and #rows == #source.rows then
+        return
+    end
+    generations += 1
+    source.ran = true
+    source.signature = signature
+    source.rows = rows
+    source.generation = generations
+end
+
+-- The sources of the option `sections` or `topbar_items`: a list of at most
+-- 4 entries, each with `id`, `command` and `refresh_seconds`, and `title`
+-- for a section. An entry that breaks a rule stays in the list with one
+-- error row, so that the user sees it. A source of @p old with the same
+-- id, command and interval keeps its rows.
+function M.sources(raw: any, kind: string, old: { Source }): { Source }
+    local kept: { [string]: Source } = {}
+    for _, source in ipairs(old) do
+        kept[source.id] = source
+    end
+    local out: { Source } = {}
+    local seen: { [string]: boolean } = {}
+    if type(raw) ~= "table" then
+        return out
+    end
+    for i, entry in ipairs(raw) do
+        if #out >= M.MaxSources then
+            break
+        end
+        local problem: string? = nil
+        local id = type(entry) == "table" and entry.id
+        if type(id) ~= "string" or #id > 32 or not string.match(id, "^[%w_%-]+$") then
+            -- "#" is in no id of the user, so this name is the name of no other entry.
+            problem = "the entry has no id of 1 to 32 letters, digits, _ or -"
+            id = "#" .. tostring(i)
+        elseif seen[id] then
+            problem = "the id " .. id .. " names two entries"
+            id = "#" .. tostring(i)
+        end
+        seen[id] = true
+        local argv = type(entry) == "table" and M.argv(entry.command) or nil
+        if not problem and not argv then
+            problem = "command is not a list of 1 to 64 strings"
+        end
+        local refresh = M.DefaultRefresh
+        local seconds = type(entry) == "table" and entry.refresh_seconds
+        if type(seconds) == "number" and seconds == seconds then
+            refresh = math.clamp(math.floor(seconds), M.MinRefresh, M.MaxRefresh)
+        end
+        local title = type(entry) == "table" and cleanLine(entry.title, 32) or id
+        local before = kept[id]
+        local same = before ~= nil and not problem and before.argv ~= nil and before.refresh == refresh
+        if same then
+            same = table.concat((before :: Source).argv :: { string }, "\0") == table.concat(argv :: { string }, "\0")
+        end
+        if same then
+            local source = before :: Source
+            source.title = title
+            table.insert(out, source)
+        else
+            serials += 1
+            local source: Source = {
+                kind = kind,
+                id = id,
+                serial = tostring(serials),
+                title = title,
+                argv = if problem then nil else argv,
+                refresh = refresh,
+                rows = {},
+                ran = false,
+                signature = "",
+                generation = 0,
+                last_run = -999,
+            }
+            if problem then
+                M.setRows(source, { M.errorRow(problem) })
+            end
+            table.insert(out, source)
+        end
+    end
+    return out
+end
+
+-- The source and the row that the item of a dock names: "<prefix>:<generation>:<id>:<row>"
+-- and, for an action, ":<action>". Returns nil for rows that are gone.
+function M.rowOfItem(sources: { Source }, item: string, prefix: string): (Source?, Row?, Action?)
+    local gen, id, rowText, rest = string.match(item, "^" .. prefix .. ":(%d+):([%w_%-]+):(%d+)(.*)$")
+    if not gen then
+        return nil, nil, nil
+    end
+    for _, source in ipairs(sources) do
+        if source.id == id then
+            if source.generation ~= tonumber(gen) then
+                return source, nil, nil
+            end
+            local row = source.rows[tonumber(rowText) or 0]
+            local actionText = string.match(rest, "^:(%d+)$")
+            return source, row, row and actionText and row.actions[tonumber(actionText) or 0] or nil
+        end
+    end
+    return nil, nil, nil
 end
 
 -- Why a run of the command gave no rows, from the result event of its exec.

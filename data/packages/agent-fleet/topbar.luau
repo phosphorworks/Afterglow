@@ -5,11 +5,49 @@
 -- tab and a pill that counts what needs the user. It hides while the pane
 -- overview shows.
 local st = require("state")
+local extMod = require("external")
 local T = st.THEME
 
 local M = {}
 
 local MaxTabs = 24
+-- A top bar item shows its first rows only, each cut to this many columns.
+M.ItemRows = 2
+M.ItemCols = 32
+
+-- The runs of the items of the `topbar_items` option: the title of each
+-- row in the color of its state. They take at most @p room columns, and a
+-- text with no room does not show.
+local function itemRuns(items: { extMod.Source }, hoveredItem: string?, room: number): { any }
+    local runs = {}
+    local used = 0
+    for _, source in ipairs(items) do
+        for ri = 1, math.min(#source.rows, M.ItemRows) do
+            local row = source.rows[ri]
+            local text = row.title
+            if row.failed then
+                text = "✕ " .. source.id .. ": " .. (row.lines[1] or "the command failed")
+            end
+            text = " " .. st.truncate(text, M.ItemCols) .. " "
+            local width = st.displayWidth(text) + 1
+            if used + width > room then
+                return runs
+            end
+            used += width
+            local item = row.pane_var and string.format("top_focus:%d:%s:%d", source.generation, source.id, ri) or nil
+            local hover = item ~= nil and hoveredItem == item
+            local palette = row.state and st.COLORS[row.state] or nil
+            table.insert(runs, {
+                text = text,
+                fg = hover and T.text_strong or (palette and palette.text or T.text_muted),
+                bg = hover and T.hover_bg or T.surface,
+                item = item,
+            })
+            table.insert(runs, { text = " ", bg = T.bar_bg })
+        end
+    end
+    return runs
+end
 
 local function windowTabs(terminal: any, windowId: number)
     local tabs = {}
@@ -156,7 +194,8 @@ function M.build(
     dockCols: number?,
     inspectorOpen: boolean?,
     extraNeeds: number?,
-    tabEntries: number?
+    tabEntries: number?,
+    items: { extMod.Source }?
 )
     local runs = {}
     local cols = dockCols or window.cols or 100
@@ -177,6 +216,13 @@ function M.build(
     -- The right side is measured first: the tabs get the columns that are left,
     -- so that a window with many tabs never pushes the attention pill out.
     local right = rightRuns(terminal, panesMeta, muxSessions, hoveredItem, activeMode, inspectorOpen, extraNeeds or 0, tabEntries or 0)
+    -- The items of the user come before the counts, in at most half of the bar. A key mode hides them.
+    if activeMode ~= "triage" and activeMode ~= "menu" then
+        local external = itemRuns(items or {}, hoveredItem, math.floor(cols / 2))
+        for i, run in ipairs(external) do
+            table.insert(right, i, run)
+        end
+    end
     local addButton = 4 -- " " and " + "
     local tabAvail = math.max(0, cols - st.displayWidth(brand) - 1 - addButton - runsWidth(right) - 1)
 

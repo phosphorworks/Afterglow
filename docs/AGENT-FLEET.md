@@ -78,6 +78,7 @@ The packs show only while the package is loaded.
 Agent Fleet arranges each window around Git worktrees and active agent sessions.
 
 - **Left sidebar (`fleet_sidebar`):** Pins panes and detached mux sessions that need attention at the top. Below that,
+  it shows the sections of your own commands (see [Sections and top bar items](#sections-and-top-bar-items)). Then
   it groups active panes and linked worktrees by repository and branch, showing PR badges and diff stats. Click the mode
   button (`⎇` / `⊞`) or run `toggle-sidebar-mode` to switch between worktree grouping and flat window view.
 - **Right inspector (`fleet_inspector`):** Has four tabs. Three follow the focused pane: **Chg** (changed files in
@@ -85,10 +86,12 @@ Agent Fleet arranges each window around Git worktrees and active agent sessions.
   status, CI checks via `gh`, and actions to send failing CI logs or unresolved PR comments to the agent), and **WT**
   (create, switch, fan out or remove Git worktrees). The **▲** tab is "Needs you": it lists what waits for you in
   all panes (see [Requests that wait for you](#requests-that-wait-for-you)).
-- **Top bar (`fleet_topbar`):** Replaces the tab bar with agent status icons, a pill that counts what needs you, an
-  overview button (`⊞`) and an inspector toggle (`◫`). A click on the pill shows the "Needs you" tab.
+- **Top bar (`fleet_topbar`):** Replaces the tab bar with agent status icons, the items of your own commands, a pill
+  that counts what needs you, an overview button (`⊞`) and an inspector toggle (`◫`). A click on the pill shows the
+  "Needs you" tab.
 - **Pane headers (`fleet_pane`):** Show each pane's agent state, the call that waits for you, branch, diff stats, PR
-  badge, progress, active subagents, a meter of the agent's context window, and a `diff` button.
+  badge, progress, the extra fields of the pane, active subagents, a meter of the agent's context window, and a
+  `diff` button.
 - **Footer (`fleet_footer`):** Shows bound fleet shortcuts, active key modes, and hover details for items in both the
   left sidebar and the right inspector.
 
@@ -155,6 +158,52 @@ Add or override agent entries in `Scripts.config.agent-fleet.agents`:
 
 Set `prompt_flag` to the option before an initial prompt (`"-i"` for `agy`), to `""` for a positional prompt argument,
 or omit it when the command takes no initial prompt.
+
+A preset has these fields:
+
+| Field | Value | What it does |
+| --- | --- | --- |
+| `id` | Required. At most 48 bytes | The ID of the preset. A preset with the ID of a built-in preset replaces it |
+| `title` | At most 80 bytes | The text in the list of programs. The default is the ID |
+| `argv` | A list of arguments, none empty, or one program name | The command of the agent, with no shell. No `argv` or an empty list starts the shell |
+| `prompt_flag` | A text | The option before an initial prompt |
+| `env` | A map of at most 16 variable names to texts. A name has at most 64 letters, digits and `_`, with no digit first. A text has at most 4,096 bytes | The environment variables of the agent and of the check |
+| `cwd` | An absolute path, `~` or a path that starts with `~/`, at most 4,096 bytes | The directory of the preset. It is the first choice of the directory dialog |
+| `check` | A list of 1 to 64 arguments | A command that runs before the agent starts. The agent starts only when it ends with status 0 |
+| `open` | `"split"`, `"tab"` or `"detached"` | The default place of the preset. It is the first choice of the place dialog |
+
+This preset starts an agent with another configuration directory, after a check of that directory:
+
+```json
+{
+  "id": "worker-2",
+  "title": "Worker (second configuration)",
+  "argv": ["my-agent"],
+  "prompt_flag": "",
+  "env": { "MY_AGENT_CONFIG_DIR": "/home/me/.config/my-agent-second" },
+  "cwd": "~/work",
+  "check": ["test", "-d", "/home/me/.config/my-agent-second"],
+  "open": "tab"
+}
+```
+
+- The check runs with no shell and with the `env` of the preset. It has 10 seconds and can print 64 KiB. A check
+  over a limit fails.
+- The check runs in the directory of the agent. For a new worktree, it runs in the directory of the pane, before
+  Agent Fleet makes the worktree.
+- A check that fails starts nothing and makes no worktree. The error shows its status and the first 256 bytes of
+  what it printed.
+- A check that passes shows what it printed in a notice.
+- `spawn-fanout` runs the check of each preset one time, in the directory of the pane, before it makes a worktree.
+  Its place dialog starts with the `open` of the first preset.
+- A detached session takes the `env` through the `env` program. The values are then part of the command of the
+  session, so do not put a secret in `env`.
+- A preset with `env` cannot start detached when its `argv` is empty or the first argument of its `argv` has `=`.
+  It also cannot when its `env` variables and its `argv` together have more than 61 entries. The place dialog of
+  `spawn` has no detached session for such a preset.
+- `env`, `cwd` and `check` work only in a pane of this computer. In a pane of another host, the preset starts nothing.
+- A preset with a field that breaks a rule starts nothing, and the error names the field. It still replaces the
+  built-in preset with its ID.
 
 ## Hide a tab
 
@@ -318,10 +367,12 @@ A value of the wrong type takes the default, and a number goes into its range.
 | `request_wait_seconds` | `300` | 5 to 540 | The seconds that a request waits for your answer in the "Needs you" tab. Keep it below `Scripts.commandTimeout` and below the `timeout` of the hook |
 | `needs_command` | `[]` | 1 to 64 arguments | A command, as a list of arguments, whose rows show in the "Needs you" tab (see [Rows of a command](#rows-of-a-command)) |
 | `needs_refresh_seconds` | `30` | 5 to 300 | The seconds between two runs of `needs_command` |
+| `sections` | `[]` | up to 4 sections | The sections of the sidebar that show the rows of a command (see [Sections and top bar items](#sections-and-top-bar-items)) |
+| `topbar_items` | `[]` | up to 4 items | The items of the top bar that show the rows of a command |
 | `signal_channel` | `6` | 0 to 7 | The signal channel of the agent states. Set the `channel` parameter of `agent-fleet.rim` to the same value |
 | `agent_sessions` | `false` | | Starts detached sessions as agent sessions (see [Agent sessions](#agent-sessions)) |
 | `default_agent` | `""` | 64 bytes | Agent preset ID pinned at the top of the spawn list |
-| `agents` | `[]` | up to 32 presets | Custom agent presets merged ahead of the built-in presets |
+| `agents` | `[]` | up to 32 presets | Custom agent presets merged ahead of the built-in presets (see [Custom agent presets](#custom-agent-presets)) |
 | `worktree_dir` | `".worktrees"` | 128 bytes | Directory for newly created worktrees (relative to repo root, `~/...`, or absolute) |
 | `worktree_setup_cmd` | `""` | 256 bytes | Optional shell command run inside each newly created worktree |
 | `review_submit_mode` | `"ask"` | `"ask"`, `"submit"`, `"paste"` | Whether sending review comments or PR feedback asks, submits with Enter, or pastes only |
@@ -352,6 +403,13 @@ Other user variables add details:
 | `agent_limits` | The usage windows of the account: `5h:PERCENT:RESET` and `7d:PERCENT:RESET` with a comma between them. `RESET` is in seconds since the epoch | Agent Fleet does not show it. Other packages and programs read it |
 | `agent_pr` | A pull request, such as `#42` | The sidebar and the pane header |
 | `agent_port` | A TCP port | The pane header |
+| `agent_x_NAME`, with a name of your own | A text | The pane header, as an extra field |
+
+The pane header shows the values of the variables whose name starts with `agent_x_`, in the order of their names,
+with ` · ` between them. It shows at most 4 values, each cut to 32 columns. A control character shows as a space.
+An empty value removes the field. For example, `afterglow ctl set-user-var agent_x_account=second` shows `second`.
+Agent Fleet keeps at most 16 `agent_` variables for each pane, each cut to 64 bytes. It does not keep a 17th
+variable until another one is empty.
 
 `report` and `subagent` need the pane of the run: run them in a pane of Afterglow, or in a session of it.
 An unknown state exits with status 2.
@@ -458,9 +516,14 @@ JSON, `{"rows": [...]}` or the list of rows itself:
 | --- | --- |
 | `title` | Required. At most 128 bytes |
 | `state` | `working`, `blocked`, `done`, `error` or `idle`: the icon of the row |
-| `lines` | At most 4 lines of text |
-| `pane_var` | The `name` and the `value` of an `agent_` user variable. A click on the row focuses the pane that has it |
-| `actions` | At most 4 actions, each with a `title` (at most 24 bytes) and an `argv` list |
+| `meter` | A number from 0 to 100. A section shows it as a meter with the percentage. The "Needs you" tab does not show it |
+| `lines` | At most 4 lines of text, each at most 256 bytes |
+| `pane_var` | The `name` (at most 64 bytes) and the `value` (at most 64 bytes) of an `agent_` user variable. A click on the row focuses the first pane whose variable `name` has exactly this value |
+| `actions` | At most 4 actions, each with a `title` (at most 24 bytes) and an `argv` list of 1 to 64 arguments, each at most 4,096 bytes |
+
+A field of another type, a state that is not in the list or a meter out of the range is as if it was absent. A row
+with no title, an action with no title or no `argv` list, or text that is not JSON refuses the whole output. Control
+characters in a text show as spaces. Empty output gives no rows.
 
 An action runs only the `argv` list that the command printed for its row. Agent Fleet uses no shell, so a `;` or a
 `$` in an argument is text.
@@ -472,6 +535,85 @@ One action runs at a time. A click while an action still runs gives a notice, an
 | Rows | 32 | The tab shows one error row |
 | Output of the command | 64 KiB | The tab shows one error row |
 | Run time of the command or of an action | 5 seconds | Afterglow stops it. The tab shows one error row |
+
+## Sections and top bar items
+
+The options `sections` and `topbar_items` show the rows of commands of your own in the sidebar and in the top bar.
+A section can list other programs that you manage, and a top bar item can show a short status text. Agent Fleet
+runs each command with no shell and reads its rows. The format and the limits of the rows are those of
+[Rows of a command](#rows-of-a-command).
+
+```json
+{
+  "Scripts": {
+    "config": {
+      "agent-fleet": {
+        "sections": [
+          { "id": "workers", "title": "Workers", "command": ["my-status", "rows"], "refresh_seconds": 30 }
+        ],
+        "topbar_items": [
+          { "id": "queue", "command": ["my-status", "queue"], "refresh_seconds": 60 }
+        ]
+      }
+    }
+  }
+}
+```
+
+| Field of an entry | Value |
+| --- | --- |
+| `id` | Required. 1 to 32 letters, digits, `_` or `-`. Each section has another ID, and each top bar item has another ID |
+| `title` | For a section: its header, at most 32 bytes. The default is the ID |
+| `command` | Required. A list of 1 to 64 arguments, never one shell string |
+| `refresh_seconds` | The seconds between two runs of the command, from 5 to 300. A number out of the range goes into it. The default is 30 |
+
+A section shows these parts of each row:
+
+| Part | Where it shows |
+| --- | --- |
+| `title` and `state` | The first line of the row, with the icon of the state |
+| `meter` | At the right of the first line, as 5 cells and the percentage |
+| `lines` | One line each under the title, cut to the width of the sidebar |
+| `actions` | Buttons under the lines |
+| `pane_var` | A click on the row focuses the pane |
+
+A top bar item shows the titles of the first 2 rows of its command. Each title is cut to 32 columns and has the
+color of its state. A click on a text whose row has a `pane_var` focuses the pane. An item shows no meter, no lines
+and no actions. The items take at most half of the columns of the bar, and a text with no room does not show. The
+items do not show while triage or the fleet menu has the keys.
+
+The rows of a section or of an item do not count in the pill of the top bar. For a row that waits for you, use
+`needs_command`.
+
+### Read the rows again
+
+Agent Fleet runs a command again after its `refresh_seconds`, and after each action of its rows. A program that
+changes what a command tells can ask for a new run at once:
+
+```sh
+aglow run agent-fleet refresh workers
+```
+
+- `refresh ID` runs the command of the section and of the top bar item with that ID, and nothing else. It prints
+  `refreshed`. An ID that names nothing gives an error and status 2. An entry that breaks a rule has no command to
+  run.
+- `refresh` with no ID runs every command again: those of `sections`, `topbar_items` and `needs_command`. It also
+  reads the Git and pull request state again.
+- A refresh while the command still runs starts one more run after that run ends.
+- From a program that runs outside a pane, `aglow run` needs the display of the window or `AFTERGLOW_SOCKET`.
+
+### Actions and limits
+
+An action of a row runs only the `argv` list that the command printed for that row, with no shell. A click on a row
+that the command has replaced since the dock drew it runs nothing. One action of a section runs at a time.
+
+| Limit | Value | At the limit |
+| --- | --- | --- |
+| Sections, and top bar items | 4 each | The entries after the fourth do not show |
+| Rows of a command | 32 | The section shows one error row, and the item one error text |
+| Output of a command | 64 KiB | The section shows one error row, and the item one error text |
+| Run time of a command or of an action | 5 seconds | Afterglow stops it. The section shows one error row, and the item one error text |
+| Fields of an entry | The rules of the table of fields | The section shows one error row that names the rule, and the item one error text. An entry with no ID, or with the ID of an earlier entry, has the name `#` and its place in the list |
 
 ## Agent hooks
 
@@ -612,6 +754,8 @@ packs and scripts of your panes do not use.
 | PR tab says `gh CLI not installed` or unavailable | Install and authenticate `gh`, then click `↻` in the inspector or run `refresh`. |
 | A pane stays idle while its agent works | The agent reports no state. Add the [agent hooks](#agent-hooks), or report with `aglow run agent-fleet report`. |
 | A blocked pane of Claude Code shows "Answer in the pane" and no buttons | The `PermissionRequest` hook has no `--wait`, the hook withheld the call, no window showed the pane when the agent asked, or the request waited longer than `request_wait_seconds`. |
+| A section of the sidebar shows "The command failed", or the top bar shows `✕` and the ID of an item | The command of the entry broke a limit, ended with a status other than 0 or printed no JSON, or the entry breaks a rule. The text tells which. |
+| A spawn fails with "The check of the preset … failed" | The `check` command of the preset ended with a status other than 0. The error shows what it printed. |
 | The "Needs you" tab shows "The command failed" | The command of `needs_command` broke a limit, ended with a status other than 0 or printed no JSON. The row tells which. |
 | The pane header shows no context meter | The status line of the agent does not run `aglow-agent-hook --statusline`, or the session has no context data yet. |
 | `report` fails with "no pane" | The run has no pane. Run it in a pane of Afterglow, where `AFTERGLOW_PANE_ID` is set. |

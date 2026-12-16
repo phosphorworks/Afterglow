@@ -3,12 +3,39 @@
 
 -- The header of each pane: a pane dock of one row with the agent's state,
 -- the call that waits for the user, Git branch, diff stat, PR/CI badge, the
--- progress and the context meter. It also shows on the pane's overview card.
+-- progress, the extra fields and the context meter. It also shows on the
+-- pane's overview card.
 local st = require("state")
 local gitMod = require("git")
 local T = st.THEME
 
 local M = {}
+
+M.MaxFields = 4
+M.FieldCols = 32
+
+-- The extra fields of a pane: the values of its user variables whose name
+-- starts with agent_x_, in name order, at most 4, each cut to 32 columns.
+function M.fields(meta: st.PaneMeta?): { string }
+    local names: { string } = {}
+    for name in pairs(meta and meta.vars or {}) do
+        if string.sub(name, 1, 8) == "agent_x_" then
+            table.insert(names, name)
+        end
+    end
+    table.sort(names)
+    local out: { string } = {}
+    for _, name in ipairs(names) do
+        if #out >= M.MaxFields then
+            break
+        end
+        local value = string.match(st.cleanText((meta :: st.PaneMeta).vars[name]), "^%s*(.-)%s*$") or ""
+        if value ~= "" then
+            table.insert(out, st.truncate(value, M.FieldCols))
+        end
+    end
+    return out
+end
 
 function M.build(
     terminal: any,
@@ -49,6 +76,10 @@ function M.build(
     if meta and meta.progress ~= "" then
         local step = meta.step ~= "" and (" · " .. st.truncate(meta.step, 32)) or ""
         branchPart = branchPart .. "  [" .. meta.progress .. step .. "]"
+    end
+    local fields = M.fields(meta)
+    if #fields > 0 then
+        branchPart = branchPart .. "  " .. table.concat(fields, " · ")
     end
     local activeSubs = st.activeSubagentCount(meta)
     local subBadge = activeSubs > 0 and (" ↳" .. tostring(activeSubs) .. " ") or ""

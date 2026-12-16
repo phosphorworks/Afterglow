@@ -8,8 +8,14 @@
 local st = require("state")
 local triageMod = require("triage")
 local wtMod = require("worktree")
+local extMod = require("external")
 
 local M = {}
+
+M.MaxEnv = 16
+M.CheckTimeoutMs = 10000
+M.CheckMaxBytes = 65536
+local checks = 0
 
 export type Harness = {
     id: string,
@@ -17,6 +23,11 @@ export type Harness = {
     argv: { string },
     bin: string?,
     prompt_flag: string?, -- nil = no CLI prompt arg, "" = positional arg, "-i" = flag before prompt
+    env: { [string]: string }?, -- variables of the agent and of the check
+    cwd: string?, -- the directory of the preset: absolute, "~" or "~/..."
+    check: { string }?, -- a command that must end with status 0 before the agent starts
+    open: string?, -- the default place: a place ID of PLACES
+    problem: string?, -- why the preset cannot start: a field that breaks a rule
 }
 
 export type Spawned = {
@@ -24,7 +35,71 @@ export type Spawned = {
     session: string?,
     label: string,
     working: boolean,
+    notice: string?, -- what the check of the preset printed
 }
+
+-- The values of `open` of a preset, and the place that each one names.
+local OPEN_PLACE: { [string]: string } = { split = "split-right", tab = "new-tab", detached = "mux-detach" }
+
+-- Reads the fields env, cwd, check and open of a preset into @p harness. A
+-- field that breaks a rule sets `problem`: the preset then starts nothing,
+-- so that a preset never runs without its check or its environment.
+local function readLaunchFields(harness: Harness, raw: any)
+    if raw.env ~= nil then
+        local env: { [string]: string } = {}
+        local count = 0
+        local ok = type(raw.env) == "table"
+        if ok then
+            for name, value in pairs(raw.env) do
+                count += 1
+                if
+                    type(name) ~= "string"
+                    or not string.match(name, "^[%a_][%w_]*$")
+                    or #name > 64
+                    or type(value) ~= "string"
+                    or #value > 4096
+                    or string.find(value, "\0", 1, true)
+                then
+                    ok = false
+                    break
+                end
+                env[name] = value
+            end
+        end
+        if not ok or count > M.MaxEnv then
+            harness.problem = "env is not a map of at most 16 variable names to texts"
+            return
+        end
+        harness.env = env
+    end
+    if raw.cwd ~= nil then
+        local cwd = raw.cwd
+        local ok = type(cwd) == "string" and #cwd <= 4096 and not string.find(cwd, "%c")
+        if ok and not (cwd == "~" or string.sub(cwd, 1, 2) == "~/" or string.sub(cwd, 1, 1) == "/") then
+            ok = false
+        end
+        if not ok then
+            harness.problem = 'cwd is not an absolute path, "~" or a path that starts with "~/"'
+            return
+        end
+        harness.cwd = cwd
+    end
+    if raw.check ~= nil then
+        local check = extMod.argv(raw.check)
+        if not check then
+            harness.problem = "check is not a list of 1 to 64 strings"
+            return
+        end
+        harness.check = check
+    end
+    if raw.open ~= nil then
+        if type(raw.open) ~= "string" or not OPEN_PLACE[raw.open] then
+            harness.problem = "open is not split, tab or detached"
+            return
+        end
+        harness.open = OPEN_PLACE[raw.open]
+    end
+end
 
 M.DEFAULT_HARNESSES = {
     { id = "agy", title = "Antigravity (agy)", argv = { "agy" }, bin = "agy", prompt_flag = "-i" },
@@ -63,19 +138,39 @@ function M.resolveHarnesses(config: any?): { Harness }
                             break
                         end
                     end
+                    -- A map, or a list with a hole, has keys that the loop did not read.
+                    local keys = 0
+                    for _ in pairs(rawCmd) do
+                        keys += 1
+                    end
+                    if keys ~= #argv then
+                        validArgv = false
+                    end
                 elseif type(rawCmd) == "string" and rawCmd ~= "" then
                     argv = { rawCmd }
+                elseif rawCmd ~= nil then
+                    -- A value of another type is no command: only no argv and an empty list start the shell.
+                    validArgv = false
                 end
-                if validArgv and not byId[id] then
+                if not byId[id] then
                     local title = type(raw.title) == "string" and raw.title ~= "" and st.cleanText(raw.title, 80) or id
                     local pf = type(raw.prompt_flag) == "string" and raw.prompt_flag or nil
-                    table.insert(list, {
+                    local harness: Harness = {
                         id = id,
                         title = title,
                         argv = argv,
                         bin = argv[1],
                         prompt_flag = pf,
-                    })
+                    }
+                    if validArgv then
+                        readLaunchFields(harness, raw)
+                    else
+                        -- The preset keeps its ID, so that no built-in preset starts in its place.
+                        harness.argv = {}
+                        harness.bin = nil
+                        harness.problem = "argv is not a text or a list of texts that are not empty"
+                    end
+                    table.insert(list, harness)
                     byId[id] = #list
                 end
             end
@@ -201,6 +296,111 @@ local function findHarness(harnesses: { Harness }, id: string): Harness?
     return nil
 end
 
+-- The directory of a preset with "~" as the home directory, or nil for a
+-- preset with none.
+local function presetDir(harness: Harness, homeDir: string?): string?
+    local cwd = harness.cwd
+    if not cwd then
+        return nil
+    end
+    if homeDir and homeDir ~= "" then
+        if cwd == "~" then
+            return homeDir
+        elseif string.sub(cwd, 1, 2) == "~/" then
+            return homeDir .. string.sub(cwd, 2)
+        end
+    end
+    return cwd
+end
+
+-- Why @p harness cannot start from @p pane, or nil. A preset with a field
+-- that breaks a rule starts nothing. The environment, the directory and
+-- the check of a preset are for this computer only.
+local function presetProblem(harness: Harness, pane: any): string?
+    if harness.problem then
+        return string.format('The preset "%s" starts nothing: %s', harness.id, harness.problem)
+    end
+    if (harness.env or harness.cwd or harness.check) and ((pane.context or "") ~= "" or (pane.session_host or "") ~= "") then
+        return string.format('The preset "%s" has env, cwd or check, which work only in a pane of this computer', harness.id)
+    end
+    return nil
+end
+
+-- Runs the check of a preset in @p dir, with the environment of the preset
+-- and no shell. Returns true and what the check printed, or false and why
+-- the agent does not start. A preset with no check passes with no text.
+local function runCheck(harness: Harness, dir: string?): (boolean, string?)
+    if not harness.check then
+        return true, nil
+    end
+    local options = {
+        cwd = (dir and string.sub(dir, 1, 1) == "/") and dir or nil,
+        env = harness.env,
+        timeout_ms = M.CheckTimeoutMs,
+        max_bytes = M.CheckMaxBytes,
+    }
+    -- A name of its own, so that the checks of two spawn dialogs run side by side.
+    checks += 1
+    local data, err, res = afterglow.await(afterglow.exec("spawn-check:" .. tostring(checks), harness.check, options))
+    local printed = data or (res and res.data) or {}
+    local text = (type(printed.stdout) == "string" and printed.stdout or "") .. "\n" .. (type(printed.stderr) == "string" and printed.stderr or "")
+    text = st.cleanText(string.match(text, "^%s*(.-)%s*$") or "", st.MaxText)
+    if data then
+        return true, if text ~= "" then text else nil
+    end
+    local why = "it gave no result"
+    local code = err and err.code or ""
+    if code == "process_failed" then
+        why = "status " .. tostring(printed.exit_code or "?")
+    elseif code == "timeout" then
+        why = "it ran longer than 10 seconds"
+    elseif code == "output_limit" then
+        why = "it printed more than 64 KiB"
+    elseif code == "spawn_failed" then
+        why = "it could not start"
+    elseif err and type(err.message) == "string" then
+        why = st.cleanText(err.message, 128)
+    end
+    return false, string.format('The check of the preset "%s" failed (%s)%s', harness.id, why, text ~= "" and (": " .. text) or "")
+end
+
+-- Why @p harness cannot start in a detached session, or nil. A session
+-- takes no environment: the env program sets it, with no shell. That
+-- program cannot start the shell, and it reads a first argument with "="
+-- as one more variable.
+local function detachProblem(harness: Harness): string?
+    if not harness.env or next(harness.env) == nil then
+        return nil
+    end
+    if #harness.argv == 0 then
+        return string.format('The preset "%s" has env and no argv, so it cannot start in a detached session', harness.id)
+    end
+    if string.find(harness.argv[1], "=", 1, true) then
+        return string.format('The preset "%s" has env and "=" in the first argument of its argv, so it cannot start in a detached session', harness.id)
+    end
+    -- The env program, the variables and the command are one argument list, with room for a prompt and its option.
+    local count = 0
+    for _ in pairs(harness.env) do
+        count += 1
+    end
+    if 1 + count + #harness.argv + 2 > extMod.MaxArgs then
+        return string.format('The preset "%s" has too many env variables and arguments for a detached session', harness.id)
+    end
+    return nil
+end
+
+-- The places of a spawn, with the default place of the preset first.
+local function placeItems(harness: Harness, items: { { id: string, title: string } }): { { id: string, title: string } }
+    for i, item in ipairs(items) do
+        if item.id == harness.open then
+            table.remove(items, i)
+            table.insert(items, 1, { id = item.id, title = item.title .. " (preset default)" })
+            break
+        end
+    end
+    return items
+end
+
 local function launchOne(
     pane: any,
     placeId: string,
@@ -208,14 +408,37 @@ local function launchOne(
     targetCwd: string?,
     label: string,
     muxSessions: { st.MuxSession },
-    agentSessions: boolean
+    agentSessions: boolean,
+    presetEnv: { [string]: string }?
 ): (Spawned?, string?)
     if placeId == "mux-detach" then
+        local command = argv
+        if presetEnv and next(presetEnv) ~= nil then
+            -- The callers refuse a preset with a detachProblem before they make a worktree. This is the last guard.
+            if #argv == 0 or string.find(argv[1], "=", 1, true) then
+                return nil, "The preset cannot start in a detached session"
+            end
+            local names: { string } = {}
+            for name in pairs(presetEnv) do
+                table.insert(names, name)
+            end
+            table.sort(names)
+            command = { "env" }
+            for _, name in ipairs(names) do
+                table.insert(command, name .. "=" .. presetEnv[name])
+            end
+            for _, arg in ipairs(argv) do
+                table.insert(command, arg)
+            end
+            if #command > extMod.MaxArgs then
+                return nil, "The command of the preset with its env has more than 64 arguments"
+            end
+        end
         local sessName = M.freeSessionName(label, muxSessions)
         local created, err = afterglow.await(afterglow.mux_new({
             name = sessName,
             cwd = targetCwd,
-            command = argv,
+            command = command,
             agent = agentSessions,
             detach = true,
         }))
@@ -225,7 +448,9 @@ local function launchOne(
         return { session = created.name or sessName, label = label, working = #argv > 0 }, nil
     end
 
-    local options = { cwd = targetCwd, env = { AFTERGLOW_AGENT_NAME = label } }
+    local env: { [string]: string } = table.clone(presetEnv or {})
+    env.AFTERGLOW_AGENT_NAME = label
+    local options = { cwd = targetCwd, env = env }
     local launchEffect
     if placeId == "split-right" then
         launchEffect = afterglow.split(pane, "right", argv, options)
@@ -264,17 +489,32 @@ function M.runInDirectory(
     if not h then
         return nil, "Unknown agent preset"
     end
-    local place = afterglow.await(afterglow.select(pane, "Spawn agent · Place", {
+    local problem = presetProblem(h, pane)
+    if problem then
+        return nil, problem
+    end
+    local place = afterglow.await(afterglow.select(pane, "Spawn agent · Place", placeItems(h, {
         { id = "new-tab", title = "New tab" },
         { id = "split-right", title = "Split right" },
         { id = "split-down", title = "Split down" },
         { id = "mux-detach", title = "Detached mux session" },
-    }))
+    })))
     if not place then
         return nil, nil
     end
+    if place.id == "mux-detach" and detachProblem(h) then
+        return nil, detachProblem(h)
+    end
+    local passed, printed = runCheck(h, targetDir)
+    if not passed then
+        return nil, printed
+    end
     local label = branchLabel and branchLabel ~= "" and (h.id .. ":" .. M.sanitizeName(branchLabel)) or h.id
-    return launchOne(pane, place.id, h.argv, targetDir, label, muxSessions, config and config.agent_sessions == true)
+    local made, err = launchOne(pane, place.id, h.argv, targetDir, label, muxSessions, config and config.agent_sessions == true, h.env)
+    if made then
+        made.notice = printed
+    end
+    return made, err
 end
 
 -- Parallel fan-out across 2 or 3 isolated Git worktrees (capped at 3 to stay
@@ -336,6 +576,13 @@ function M.runFanout(
         end
     end
 
+    for _, h in ipairs(picks) do
+        local problem = presetProblem(h, pane)
+        if problem then
+            return {}, problem
+        end
+    end
+
     local stemRes = afterglow.await(afterglow.prompt(pane, "Branch prefix for fan-out worktrees", "feat/"))
     local stem = stemRes and type(stemRes.text) == "string" and (string.match(stemRes.text, "^%s*(.-)%s*$") or "") or ""
     if stem == "" then
@@ -353,13 +600,21 @@ function M.runFanout(
         return {}, nil
     end
 
-    local placeChoice = afterglow.await(afterglow.select(pane, "Fan-out · Place", {
+    local placeChoice = afterglow.await(afterglow.select(pane, "Fan-out · Place", placeItems(picks[1], {
         { id = "new-tab", title = "New tabs (one per worktree)" },
         { id = "split-right", title = "Splits in current tab" },
         { id = "mux-detach", title = "Detached mux sessions" },
-    }))
+    })))
     if not placeChoice then
         return {}, nil
+    end
+    if placeChoice.id == "mux-detach" then
+        for _, h in ipairs(picks) do
+            local problem = detachProblem(h)
+            if problem then
+                return {}, problem
+            end
+        end
     end
 
     local promptRes = afterglow.await(afterglow.prompt(pane, "Initial prompt for all workers (optional)", ""))
@@ -368,6 +623,22 @@ function M.runFanout(
     local root, rootErr = wtMod.repoRoot(pane.cwd)
     if not root then
         return {}, rootErr or "Could not find the root of the Git repository"
+    end
+
+    -- The check of each preset runs once, in the directory of the pane, before any worktree is made.
+    local checked: { [string]: boolean } = {}
+    local notices: { string } = {}
+    for _, h in ipairs(picks) do
+        if not checked[h.id] then
+            checked[h.id] = true
+            local passed, printed = runCheck(h, pane.cwd)
+            if not passed then
+                return {}, printed
+            end
+            if printed then
+                table.insert(notices, printed)
+            end
+        end
     end
 
     local sameMode = pattern.id == "same-2" or pattern.id == "same-3"
@@ -405,9 +676,13 @@ function M.runFanout(
                 wtPath,
                 label,
                 muxSessions,
-                config and config.agent_sessions == true
+                config and config.agent_sessions == true,
+                h.env
             )
             if made then
+                if #spawned == 0 and #notices > 0 then
+                    made.notice = table.concat(notices, " · ")
+                end
                 table.insert(spawned, made)
             else
                 table.insert(errors, branch .. ": " .. (lErr or "launch failed"))
@@ -453,11 +728,19 @@ function M.run(
     if not harness then
         return {}, "Unknown agent preset"
     end
+    local problem = presetProblem(harness, pane)
+    if problem then
+        return {}, problem
+    end
 
-    -- 2. The directory: current, new worktree, or existing worktree
+    -- 2. The directory: of the preset, current, new worktree, or existing worktree
     local isoItems = {
         { id = "current", title = "Current directory (" .. st.truncate(st.basename(pane.cwd), 40) .. ")" },
     }
+    local presetCwd = presetDir(harness, homeDir)
+    if presetCwd then
+        table.insert(isoItems, 1, { id = "preset", title = "Directory of the preset (" .. st.truncate(presetCwd, 40) .. ")" })
+    end
     local existingWorktrees = {}
     if not localProblem then
         local wtDirLabel = (type(config) == "table" and type(config.worktree_dir) == "string" and config.worktree_dir ~= "")
@@ -479,8 +762,12 @@ function M.run(
 
     local targetCwd = (not localProblem) and pane.cwd or nil
     local label = harness.id
+    local checked = false
+    local passed: boolean, printed: string? = true, nil
 
-    if iso.id == "worktree" then
+    if iso.id == "preset" then
+        targetCwd = presetCwd
+    elseif iso.id == "worktree" then
         local branchRes = afterglow.await(afterglow.prompt(pane, "Branch of the worktree", "feat/"))
         local branch = branchRes and type(branchRes.text) == "string" and (string.match(branchRes.text, "^%s*(.-)%s*$") or "") or ""
         if branch == "" then
@@ -498,6 +785,12 @@ function M.run(
                 return {}, nil
             end
         end
+        -- The check runs before the worktree exists, in the directory of the pane: a check that fails makes nothing.
+        passed, printed = runCheck(harness, pane.cwd)
+        if not passed then
+            return {}, printed
+        end
+        checked = true
         local wtPath, wtErr = wtMod.create(
             pane.cwd,
             branch,
@@ -538,17 +831,26 @@ function M.run(
     end
 
     -- 3. The place
-    local placeItems = {
+    local places = {
         { id = "split-right", title = "Split right" },
         { id = "split-down", title = "Split down" },
         { id = "new-tab", title = "New tab" },
     }
-    if targetCwd then
-        table.insert(placeItems, { id = "mux-detach", title = "Detached mux session" })
+    -- A preset that cannot start detached does not offer that place.
+    if targetCwd and not detachProblem(harness) then
+        table.insert(places, { id = "mux-detach", title = "Detached mux session" })
     end
-    local place = afterglow.await(afterglow.select(pane, "Spawn agent · Place", placeItems))
+    local place = afterglow.await(afterglow.select(pane, "Spawn agent · Place", placeItems(harness, places)))
     if not place then
         return {}, nil
+    end
+
+    -- 4. The check of the preset, in the directory of the agent. A check that fails starts nothing.
+    if not checked then
+        passed, printed = runCheck(harness, targetCwd)
+        if not passed then
+            return {}, printed
+        end
     end
 
     local made, err = launchOne(
@@ -558,11 +860,13 @@ function M.run(
         targetCwd,
         label,
         muxSessions,
-        config and config.agent_sessions == true
+        config and config.agent_sessions == true,
+        harness.env
     )
     if not made then
         return {}, err
     end
+    made.notice = printed
     return { made }, nil
 end
 
