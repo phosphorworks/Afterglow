@@ -18,6 +18,8 @@
 #include <atomic>
 #include <optional>
 #include <vector>
+#include <QColor>
+#include <QFont>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
@@ -2569,6 +2571,9 @@ TEST_F(NativeWindow, AScriptDialogShowsItsNote)
                              {QStringLiteral("note"), note}};
     const QVariantMap plain{{QStringLiteral("kind"), QStringLiteral("prompt")},
                             {QStringLiteral("title"), QStringLiteral("Why")}};
+    // The title of the select, a muted label above its field: a prompt shows its title the same way.
+    QColor labelColor;
+    QFont labelFont;
     for (const QVariantMap& dialog : {select, prompt, plain}) {
         // Shared with the reply: the window can answer the dialog after a failed check returns.
         const auto answered = std::make_shared<bool>(false);
@@ -2589,6 +2594,21 @@ TEST_F(NativeWindow, AScriptDialogShowsItsNote)
                 return visibleText(layer->rootItem(), QStringLiteral("Why")) != nullptr;
             }));
             EXPECT_EQ(visibleText(layer->rootItem(), note), nullptr);
+        }
+        const QString title = dialog.value(QStringLiteral("title")).toString();
+        ASSERT_TRUE(waitFor([&] {
+            return visibleText(layer->rootItem(), title) != nullptr;
+        }));
+        const QQuickItem* titleItem = visibleText(layer->rootItem(), title);
+        if (dialog.value(QStringLiteral("kind")) == QLatin1String("select")) {
+            labelColor = titleItem->property("color").value<QColor>();
+            labelFont = titleItem->property("font").value<QFont>();
+        } else {
+            EXPECT_EQ(titleItem->property("color").value<QColor>(), labelColor);
+            const QFont font = titleItem->property("font").value<QFont>();
+            EXPECT_EQ(font.pixelSize(), labelFont.pixelSize());
+            EXPECT_EQ(font.weight(), labelFont.weight());
+            EXPECT_EQ(font.family(), labelFont.family());
         }
         if (dialog.value(QStringLiteral("kind")) == QLatin1String("select")) {
             const QVariantList items = chrome->scriptDialog().value(QStringLiteral("items")).toList();
