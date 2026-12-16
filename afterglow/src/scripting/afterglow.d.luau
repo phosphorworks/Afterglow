@@ -39,6 +39,11 @@
 -- on_file_changed and results of a handler that had none) such an effect fails: pass
 -- ev.terminal.active_pane instead.
 
+-- The options of afterglow.select and afterglow.prompt.
+export type DialogOptions = {
+    note: string?, -- a text below the dialog's field or list, at most 512 characters
+}
+
 -- A row of afterglow.menu: an item to choose (id, with title, shortcut, enabled and checked), a submenu
 -- (title and items, with enabled), or { separator = true }. title and shortcut show as plain text.
 export type MenuItem = {
@@ -524,8 +529,10 @@ declare afterglow: {
     -- The run's exit status, 0-255. A run that sets none exits with 0.
     exit: (run: string | CommandEvent, code: number) -> Effect,
     -- An item without a title shows its id.
-    select: (pane: PaneRef, title: string, items: { { id: string, title: string? } }) -> Effect,
-    prompt: (pane: PaneRef, title: string, text: string?) -> Effect,
+    -- tone colors an item: "muted", "accent", "blocked", "error" or "done".
+    -- options.note shows below the list, at most 512 characters.
+    select: (pane: PaneRef, title: string, items: { { id: string, title: string?, tone: string? } }, options: DialogOptions?) -> Effect,
+    prompt: (pane: PaneRef, title: string, text: string?, options: DialogOptions?) -> Effect,
     -- A menu that looks and works as the context menu: at the last click on an item of a docked area of the
     -- pane's window, else at the pointer, or at the pane's text cursor with at = "cursor".
     -- The result is the { id, title } of the chosen item; a dismissed menu fails with canceled.

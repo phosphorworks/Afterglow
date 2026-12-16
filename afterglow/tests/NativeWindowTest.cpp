@@ -2468,6 +2468,67 @@ TEST_F(NativeWindow, AnEndedRunClosesOnlyItsOwnDialog)
     EXPECT_EQ(**answer, QStringLiteral("Dialog canceled"));
     EXPECT_FALSE(chrome->scriptDialog().value(QStringLiteral("open")).toBool());
 }
+// The visible item of @p root and its children whose text property is @p text, or nullptr.
+QQuickItem* visibleText(QQuickItem* root, const QString& text)
+{
+    if (!root)
+        return nullptr;
+    if (root->isVisible() && root->property("text").toString() == text)
+        return root;
+    for (QQuickItem* child : root->childItems())
+        if (QQuickItem* found = visibleText(child, text))
+            return found;
+    return nullptr;
+}
+// The note of a script dialog shows below its list or its field, and only
+// when the script gives one.
+TEST_F(NativeWindow, AScriptDialogShowsItsNote)
+{
+    Pane* pane = window->focusedPane();
+    auto* chrome = window->findChild<ChromeController*>();
+    auto* layer = window->findChild<ChromeLayer*>();
+    ASSERT_NE(chrome, nullptr);
+    ASSERT_NE(layer, nullptr);
+    const QString note = QStringLiteral("The answer goes to the worker of T-12.");
+    const auto settle = [] {
+        QEventLoop loop;
+        QTimer::singleShot(50, &loop, &QEventLoop::quit);
+        loop.exec();
+    };
+    const QVariantMap select{{QStringLiteral("kind"), QStringLiteral("select")},
+                             {QStringLiteral("title"), QStringLiteral("Choose")},
+                             {QStringLiteral("note"), note},
+                             {QStringLiteral("items"),
+                              QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("a")},
+                                                       {QStringLiteral("title"), QStringLiteral("Stop")},
+                                                       {QStringLiteral("tone"), QStringLiteral("error")}}}}};
+    const QVariantMap prompt{{QStringLiteral("kind"), QStringLiteral("prompt")},
+                             {QStringLiteral("title"), QStringLiteral("Why")},
+                             {QStringLiteral("note"), note}};
+    const QVariantMap plain{{QStringLiteral("kind"), QStringLiteral("prompt")},
+                            {QStringLiteral("title"), QStringLiteral("Why")}};
+    for (const QVariantMap& dialog : {select, prompt, plain}) {
+        // Shared with the reply: the window can answer the dialog after a failed check returns.
+        const auto answered = std::make_shared<bool>(false);
+        ASSERT_TRUE(window
+                        ->showScriptDialog(QStringLiteral("a@1"), pane, dialog,
+                                           [answered](const QString&, const QVariantMap&) {
+                                               *answered = true;
+                                           })
+                        .isEmpty());
+        settle();
+        const bool withNote = dialog.contains(QStringLiteral("note"));
+        EXPECT_EQ(visibleText(layer->rootItem(), note) != nullptr, withNote)
+            << dialog.value(QStringLiteral("kind")).toString().toStdString();
+        if (dialog.value(QStringLiteral("kind")) == QLatin1String("select")) {
+            const QVariantList items = chrome->scriptDialog().value(QStringLiteral("items")).toList();
+            ASSERT_EQ(items.size(), 1);
+            EXPECT_EQ(items[0].toMap().value(QStringLiteral("tone")), QStringLiteral("error"));
+        }
+        chrome->answerScriptDialog(false, {});
+        EXPECT_TRUE(*answered);
+    }
+}
 // The first press of a key that stays down: repeatAndRelease() ends it.
 void keyDown(TerminalWindow* window, int key, Qt::KeyboardModifiers modifiers, const QString& text)
 {

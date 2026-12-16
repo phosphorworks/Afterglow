@@ -4184,11 +4184,40 @@ void ScriptHost::applyEffect(const ScriptPtr& script, const QVariantMap& raw, qu
                     error = QStringLiteral("Invalid or duplicate entry");
                     break;
                 }
+                QVariantMap entry{{QStringLiteral("id"), id}, {QStringLiteral("title"), title.isEmpty() ? id : title}};
+                // A tone colors the entry in the list: one of the names the dialog knows.
+                const QVariant tone = map.value(QStringLiteral("tone"));
+                if (tone.isValid()) {
+                    static const QSet<QString> Tones{QStringLiteral("muted"), QStringLiteral("accent"),
+                                                     QStringLiteral("blocked"), QStringLiteral("error"),
+                                                     QStringLiteral("done")};
+                    if (tone.typeId() != QMetaType::QString || !Tones.contains(tone.toString())) {
+                        error = QStringLiteral("An entry tone is muted, accent, blocked, error or done");
+                        break;
+                    }
+                    entry.insert(QStringLiteral("tone"), tone.toString());
+                }
                 ids.insert(id);
-                checked << QVariantMap{{QStringLiteral("id"), id},
-                                       {QStringLiteral("title"), title.isEmpty() ? id : title}};
+                checked << entry;
             }
             effect.insert(QStringLiteral("items"), checked);
+        }
+        if (kind == QLatin1String("select") || kind == QLatin1String("prompt")) {
+            // The options of a dialog: only a note, a text below the field or the list.
+            const QVariant value = raw.value(QStringLiteral("options"));
+            const QVariantMap options = value.toMap();
+            if (value.isValid() && value.typeId() != QMetaType::QVariantMap
+                && !(value.typeId() == QMetaType::QVariantList && value.toList().isEmpty()))
+                error = QStringLiteral("Dialog options must be an object");
+            for (auto it = options.begin(); error.isEmpty() && it != options.end(); ++it) {
+                if (it.key() != QLatin1String("note"))
+                    error = QStringLiteral("Unknown dialog option %1").arg(it.key().left(64));
+                else if (it.value().typeId() != QMetaType::QString || it.value().toString().size() > 512)
+                    error = QStringLiteral("A dialog note is a string of at most 512 characters");
+            }
+            const QString note = options.value(QStringLiteral("note")).toString();
+            if (error.isEmpty() && !note.isEmpty())
+                effect.insert(QStringLiteral("note"), note);
         }
         if (kind == QLatin1String("set_commands")) {
             // The shape and the rules of the manifest's commands table.

@@ -10,6 +10,8 @@ Item {
 
     required property QtObject controller
     readonly property bool selector: controller.scriptDialog.kind === "select"
+    // A text of the script below the list or the field, for example what an answer does.
+    readonly property string note: controller.scriptDialog.note || ""
     readonly property var matches: {
         const needle = selectPalette.query.toLowerCase();
         const items = controller.scriptDialog.items || [];
@@ -29,7 +31,8 @@ Item {
                     id: item.id,
                     text: item.title || "",
                     detail: item.detail || "",
-                    icon: item.icon || ""
+                    icon: item.icon || "",
+                    tone: item.tone || ""
                 },
                 score: score,
                 index: index
@@ -61,7 +64,7 @@ Item {
         visible: dialog.selector
         anchors.centerIn: parent
         width: Math.max(0, Math.min(544, parent.width - 2 * Metrics.space16))
-        height: Math.max(0, Math.min(selectPalette.implicitHeight + 2 * padding, parent.height - 2 * Metrics.space16))
+        height: Math.max(0, Math.min(selectPalette.implicitHeight + selectNote.space + 2 * padding, parent.height - 2 * Metrics.space16))
         padding: Metrics.pad
         radius: Metrics.radiusSurface
         clip: true
@@ -70,7 +73,7 @@ Item {
             id: selectPalette
 
             width: parent.width
-            height: parent.height
+            height: parent.height - selectNote.space
             placeholderText: dialog.controller.scriptDialog.title || qsTr("Filter choices")
             model: dialog.matches
             onQueryChanged: current = 0
@@ -79,6 +82,14 @@ Item {
                     dialog.controller.answerScriptDialog(true, dialog.matches[index].id);
             }
             onDismissed: dialog.controller.answerScriptDialog(false, "")
+        }
+
+        DialogNote {
+            id: selectNote
+
+            anchors.bottom: parent.bottom
+            width: parent.width
+            text: dialog.note
         }
     }
 
@@ -108,5 +119,27 @@ Item {
             onAccepted: dialog.controller.answerScriptDialog(true, text)
             Keys.onEscapePressed: dialog.controller.answerScriptDialog(false, "")
         }
+
+        DialogNote {
+            width: parent.width
+            text: dialog.note
+        }
+    }
+
+    // The note of the script: plain text, muted, on as many lines as it needs.
+    component DialogNote: Text {
+        // The height that the note takes below the list, with its gap: none without a note.
+        readonly property real space: visible ? implicitHeight + Metrics.gap : 0
+
+        visible: text !== ""
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        maximumLineCount: 6
+        elide: Text.ElideRight
+        color: Theme.muted
+        font.family: Metrics.fontUi
+        font.pixelSize: Metrics.textLabel
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
     }
 }

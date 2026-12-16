@@ -433,8 +433,8 @@ afterglow = {
     -- The run's exit status, 0 to 255. A run that sets none exits with 0. The
     -- run ends when its handler does.
     exit = function(run, code) return { kind = "exit", run = runId(run), code = code } end,
-    select = function(pane, title, items) return {kind="select", pane=paneId(pane), title=title, items=items} end,
-    prompt = function(pane, title, text) return {kind="prompt", pane=paneId(pane), title=title, text=text or ""} end,
+    select = function(pane, title, items, options) return {kind="select", pane=paneId(pane), title=title, items=items, options=options} end,
+    prompt = function(pane, title, text, options) return {kind="prompt", pane=paneId(pane), title=title, text=text or "", options=options} end,
     -- A menu as the context menu, at the pointer or at the pane's cursor. Await it: the
     -- result is the {id, title} of the chosen item. The host checks the items whole.
     menu = function(pane, items, options)
