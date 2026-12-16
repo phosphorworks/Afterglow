@@ -761,6 +761,8 @@ public:
     {
         AfterglowVt::StatusState state = AfterglowVt::StatusState::Idle;
         QString text;
+        /// Why a blocked record waits. None for another state.
+        AfterglowVt::BlockKind kind = AfterglowVt::BlockKind::None;
     };
     NewestStatus newestStatus() const;
 

@@ -10621,10 +10621,32 @@ TEST_F(NativeWindow, ControlSendsStatusAndContextOnlyWhenTheyChange)
                          if (from == pane->id())
                              states.append({state, text});
                      });
+    // What on_status of the scripts gets: the state, the text and the kind of a blocked record.
+    QStringList kinds;
+    QObject::connect(&control, &Control::statusKindChanged, &listener,
+                     [&](quint32 from, const QString& state, const QString& text, const QString& kind) {
+                         if (from == pane->id())
+                             kinds.append(state + QLatin1Char('|') + text + QLatin1Char('|') + kind);
+                     });
     QObject::connect(&control, &Control::contextChanged, &listener, [&](quint32 from, const QString& context) {
         if (from == pane->id())
             contexts.append(context);
     });
+    // A blocked record with its kind, then the same record with another kind: the scripts get both, and the
+    // control clients get one event, because the state and the text are the same.
+    pane->withTerminal([](AfterglowVt::Terminal& t) {
+        t.feed("\x1b]7501;state=blocked:kind=permission\x1b\\");
+    });
+    ASSERT_TRUE(waitFor([&] {
+        return kinds.contains(QStringLiteral("blocked||permission"));
+    }));
+    pane->withTerminal([](AfterglowVt::Terminal& t) {
+        t.feed("\x1b]7501;state=blocked:kind=question\x1b\\");
+    });
+    ASSERT_TRUE(waitFor([&] {
+        return kinds.contains(QStringLiteral("blocked||question"));
+    }));
+    EXPECT_EQ(states.count(qMakePair(QStringLiteral("blocked"), QString())), 1);
     pane->withTerminal([](AfterglowVt::Terminal& t) {
         t.feed("\x1b]7501;state=working\x1b\\");
     });
@@ -10638,6 +10660,8 @@ TEST_F(NativeWindow, ControlSendsStatusAndContextOnlyWhenTheyChange)
     // The feed queues its delivery before it returns.
     ASSERT_TRUE(settleQueued());
     EXPECT_EQ(states.count(qMakePair(QStringLiteral("working"), QString())), 1);
+    // A state that is not blocked has no kind.
+    EXPECT_EQ(kinds.last(), QStringLiteral("working||"));
     // A reset clears the last record: the state is idle, not empty.
     pane->withTerminal([](AfterglowVt::Terminal& t) {
         t.reset();

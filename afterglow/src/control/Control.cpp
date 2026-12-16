@@ -253,11 +253,19 @@ void Control::attachPane(Pane* pane)
         // also changes for progress alone, which this signal does not carry.
         // With no record left (cleared, or a reset), the pane is idle.
         Pane::NewestStatus newest = guard->newestStatus();
-        const QPair<QString, QString> current{statusStateName(newest.state), std::move(newest.text)};
-        if (const auto last = m_status.constFind(id); last != m_status.cend() && *last == current)
+        // Only a blocked record has a kind, also when a daemon of another version sends one with another state.
+        const QString kind = newest.state == AfterglowVt::StatusState::Blocked ? blockKindName(newest.kind) : QString();
+        const SentStatus current{statusStateName(newest.state), std::move(newest.text), kind};
+        const auto last = m_status.constFind(id);
+        if (last != m_status.cend() && *last == current)
             return;
+        // The control clients get the state and the text: a kind that changes alone is no event for them.
+        const bool sameForClients =
+            last != m_status.cend() && last->state == current.state && last->text == current.text;
         m_status.insert(id, current);
-        Q_EMIT statusChanged(id, current.first, current.second);
+        if (!sameForClients)
+            Q_EMIT statusChanged(id, current.state, current.text);
+        Q_EMIT statusKindChanged(id, current.state, current.text, current.kind);
     });
     Q_EMIT paneCreated(id);
 }
@@ -457,6 +465,22 @@ std::optional<quint32> Control::focusedPane() const
     if (m_lastActive && m_lastActive->focusedPane())
         return m_lastActive->focusedPane()->id();
     return std::nullopt;
+}
+
+QString Control::blockKindName(AfterglowVt::BlockKind kind)
+{
+    using AfterglowVt::BlockKind;
+    switch (kind) {
+    case BlockKind::Permission:
+        return QStringLiteral("permission");
+    case BlockKind::Question:
+        return QStringLiteral("question");
+    case BlockKind::Auth:
+        return QStringLiteral("auth");
+    case BlockKind::None:
+        break;
+    }
+    return {};
 }
 
 QString Control::statusStateName(AfterglowVt::StatusState state)

@@ -207,6 +207,8 @@ public:
     static bool isStructuralAction(const QString& action);
     /// The name of a program status state (OSC 7501): idle, working, done, blocked or error.
     static QString statusStateName(AfterglowVt::StatusState state);
+    /// Why a blocked program status record waits: permission, question or auth. Empty for none.
+    static QString blockKindName(AfterglowVt::BlockKind kind);
 
     QString openDirectory(const QString& cwd, const QString& layout, QVariantMap& result);
     void setScriptDiagnostics(std::function<QVariantList()> read)
@@ -691,8 +693,13 @@ Q_SIGNALS:
     void bell(quint32 pane);
     void commandStarted(quint32 pane, const QString& command);
     void commandFinished(quint32 pane, const QString& command, int exitCode, qint64 durationMs);
-    /// Program status (OSC 7501): the pane's newest status record.
+    /// Program status (OSC 7501): the pane's newest status record. Sent
+    /// when the state or the text changes.
     void statusChanged(quint32 pane, const QString& state, const QString& text);
+    /// The same record with @p kind, blockKindName() of a blocked record and
+    /// empty for another state. Sent when the state, the text or the kind
+    /// changes: on_status of the scripts.
+    void statusKindChanged(quint32 pane, const QString& state, const QString& text, const QString& kind);
     void focusChanged(quint32 pane);
     /// A program set an iTerm2 user variable (OSC 1337 SetUserVar).
     void userVarChanged(quint32 pane, const QString& name, const QString& value);
@@ -871,7 +878,14 @@ private:
     QList<QPointer<TerminalWindow>> m_windows;
     QPointer<TerminalWindow> m_lastActive;
     QHash<quint32, QPair<quint32, quint32>> m_closingPanes;
-    QHash<quint32, QPair<QString, QString>> m_status; ///< the state and text last sent for each pane
+    struct SentStatus
+    {
+        QString state;
+        QString text;
+        QString kind;
+        bool operator==(const SentStatus&) const = default;
+    };
+    QHash<quint32, SentStatus> m_status; ///< the state, text and kind last sent for each pane
     QHash<quint32, QString> m_context; ///< the context last sent for each pane
     /// A script's area in a window, and the pane it last docked it through:
     /// window docks belong to windows, and a pane can move or close. Pane

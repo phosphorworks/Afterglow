@@ -514,10 +514,11 @@ void connectScriptEvents(ScriptHost& host, Control& control)
         },
         Queued);
     QObject::connect(
-        &control, &Control::statusChanged, &host,
-        [&host](quint32 pane, const QString& state, const QString& text) {
-            host.dispatch(QStringLiteral("on_status"), pane,
-                          {{QStringLiteral("state"), state}, {QStringLiteral("text"), text}});
+        &control, &Control::statusKindChanged, &host,
+        [&host](quint32 pane, const QString& state, const QString& text, const QString& kind) {
+            host.dispatch(
+                QStringLiteral("on_status"), pane,
+                {{QStringLiteral("state"), state}, {QStringLiteral("text"), text}, {QStringLiteral("kind"), kind}});
         },
         Queued);
 }

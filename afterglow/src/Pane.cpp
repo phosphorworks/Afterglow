@@ -2997,7 +2997,7 @@ Pane::NewestStatus Pane::newestStatus() const
     if (!newest)
         return {};
     const std::string& text = newest->msg.empty() ? newest->title : newest->msg;
-    return {newest->state, QString::fromUtf8(text.data(), qsizetype(text.size()))};
+    return {newest->state, QString::fromUtf8(text.data(), qsizetype(text.size())), newest->kind};
 }
 
 void Pane::ptyDataEnd()
