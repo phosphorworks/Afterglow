@@ -58,8 +58,8 @@ targets:
 ## Build and test
 
 ```sh
-cmake --workflow --preset dev            # configure into build/, build, test
-ctest --test-dir build -R <name>         # one test
+../workspace/tools/run-slot cmake --workflow --preset dev     # configure into build/, build, test
+../workspace/tools/run-slot ctest --test-dir build -R <name>  # one test
 ```
 
 - The suite has about 2,000 unit and renderer tests. CI's jobs have no Wayland display, so the Vulkan tests and the
@@ -108,8 +108,8 @@ ctest --test-dir build -R <name>         # one test
   turns, or a long run that `wait` watches for its first `FAILED`. Use `run` for shell commands in a pane: the
   guard checks its command, not what `send` types.
 - A pane of the agent session runs in a systemd scope of its own (`aglow-mux-pane-*.scope`, Terminal.paneScopes),
-  so systemd-oomd ends that pane, not the user's sessions. Builds and tests there keep the
-  `systemd-run --user --scope` prefix: the cap protects the pane itself. Its `AFTERGLOW_SOCKET` and `AFTERGLOW_PANE_ID` are those of the agent
+  so systemd-oomd ends that pane, not the user's sessions. Run builds and tests there through
+  `../workspace/tools/run-slot` so the memory cap protects the pane itself. Its `AFTERGLOW_SOCKET` and `AFTERGLOW_PANE_ID` are those of the agent
   session, so `afterglow ctl` and `aglow` there act on that session. `afterglow mux`, `afterglow mcp` and a
   window of `afterglow` reach the user's daemon and display from a pane too.
 
@@ -129,27 +129,6 @@ ctest --test-dir build -R <name>         # one test
   callbacks are the exception: they let the lock go while the decoder runs (`Pane::decodeOutsideLock`).
 - Logging uses categories named `afterglow.<area>`.
 - Match the surrounding code: its comment density, naming and idiom. A comment says why, not what.
-
-## Skills and agents
-
-Afterglow's own skills and agents come from the `afterglow` plugin. The shared ones come from `phosphor-works`.
-
-- `phosphor-works:build`, then `afterglow:build` for Afterglow's extras: build directories, the Phosphor checkout,
-  warnings, the test suite, generated files.
-- `afterglow:verify-live`: native window tests in a headless nested KWin, and the expected skips there.
-- `phosphor-works:debug`, then `afterglow:debug` for Afterglow's cautions (never the user's terminal or mux, gdb in
-  an agent pane): a crash or a hang in a test or a program.
-- `afterglow:shader-pack`: pack layout, contract changes and their C++ mirrors, previews with `afterglow_renderpng`.
-- `afterglow:add-setting`: the files that a new setting touches, and the reference regeneration.
-- `afterglow:script-api`: a new script effect, event or helper, from the prelude to the docs.
-- `phosphor-works:code-audit`: the audit and fix loop, with the reviewers below.
-- `phosphor-works:lessons`: searches the lesson index.
-
-The reviewers report findings for one area each. They never build or edit. Afterglow's own: `afterglow:vt-reviewer`,
-`afterglow:platform-reviewer`, `afterglow:render-reviewer` and `afterglow:window-reviewer`. The shared ones read
-Afterglow's notes for their domain (`afterglow:review-notes`): `phosphor-works:shader-reviewer`,
-`phosphor-works:luau-reviewer`, `phosphor-works:config-reviewer`, `phosphor-works:build-reviewer` and
-`phosphor-works:cpp-qt-reviewer`. `phosphor-works:crash-triage` takes a core or a hang to its mechanism.
 
 ## Other repositories
 
