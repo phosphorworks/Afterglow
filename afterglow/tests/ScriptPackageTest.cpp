@@ -87,7 +87,8 @@ TEST(ScriptPackage, ReadsAndChecksItsCommands)
                    QJsonObject{{QStringLiteral("open"),
                                 QJsonObject{{QStringLiteral("summary"), QStringLiteral("Open a project")},
                                             {QStringLiteral("usage"), QStringLiteral("DIR [LAYOUT]")},
-                                            {QStringLiteral("palette"), QStringLiteral("Open project…")}}},
+                                            {QStringLiteral("palette"), QStringLiteral("Open project…")},
+                                            {QStringLiteral("tone"), QStringLiteral("error")}}},
                                {QStringLiteral("import"),
                                 QJsonObject{{QStringLiteral("summary"), QStringLiteral("Add projects from stdin")},
                                             {QStringLiteral("stdin"), true}}}}}}));
@@ -100,6 +101,8 @@ TEST(ScriptPackage, ReadsAndChecksItsCommands)
     EXPECT_EQ(p.commands[1].usage, QStringLiteral("DIR [LAYOUT]"));
     EXPECT_EQ(p.commands[1].palette, QStringLiteral("Open project…"));
     EXPECT_FALSE(p.commands[1].input);
+    EXPECT_EQ(p.commands[1].tone, QStringLiteral("error"));
+    EXPECT_TRUE(p.commands[0].tone.isEmpty());
     const std::pair<QJsonValue, const char*> bad[] = {
         {QJsonArray{QStringLiteral("open")}, "commands must map command names"},
         {QJsonObject{{QStringLiteral("open"), QStringLiteral("Open")}}, "must be a table of fields"},
@@ -123,6 +126,10 @@ TEST(ScriptPackage, ReadsAndChecksItsCommands)
                       QJsonObject{{QStringLiteral("summary"), QStringLiteral("x")},
                                   {QStringLiteral("palette"), QStringLiteral("  ")}}}},
          "palette must not be blank"},
+        {QJsonObject{{QStringLiteral("open"),
+                      QJsonObject{{QStringLiteral("summary"), QStringLiteral("x")},
+                                  {QStringLiteral("tone"), QStringLiteral("red")}}}},
+         "tone must be muted"},
         {QJsonObject{{QStringLiteral("open"), QJsonObject{{QStringLiteral("summary"), QStringLiteral("a\tb")}}}},
          "no control characters"},
         {QJsonObject{{QStringLiteral("open"),

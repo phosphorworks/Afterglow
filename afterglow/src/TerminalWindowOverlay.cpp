@@ -167,6 +167,7 @@ void TerminalWindow::startOverlayFade(Pane* host, qreal target)
     fade.last.reset();
     fade.lastPopup.reset();
     fade.lastTitle.clear();
+    fade.lastFooter.clear();
     const qreal from = fade.progress.isAnimating() ? std::clamp(fade.progress.value(), 0.0, 1.0) : 1.0 - target;
     // A fade that turns one that still runs goes on from where it is.
     keepOrDrawSeed(fade.seed, fade.progress.isAnimating());
@@ -236,6 +237,7 @@ void TerminalWindow::overlayEnded(Pane* host, PaneOverlay* overlay, bool hostClo
         fade->second.last = std::move(last);
         fade->second.lastPopup = overlay->popup() ? std::optional(overlay->placement()) : std::nullopt;
         fade->second.lastTitle = overlay->borderTitle();
+        fade->second.lastFooter = overlay->borderFooter();
     }
     // The host has the input again, its view and cursor where they were.
     if (focused && !hostCloses) {
@@ -298,6 +300,7 @@ void TerminalWindow::prepareOverlay(Pane* pane, const QRect& layoutRect, Aftergl
     std::shared_ptr<AfterglowRender::PaneSnapshot> last;
     std::optional<OverlaySpec::Placement> lastPopup;
     std::string lastTitle;
+    std::string lastFooter;
     if (fade != m_overlayFades.end()) {
         auto& value = fade->second.progress;
         value.advance();
@@ -311,6 +314,7 @@ void TerminalWindow::prepareOverlay(Pane* pane, const QRect& layoutRect, Aftergl
             last = fade->second.last;
             lastPopup = fade->second.lastPopup;
             lastTitle = fade->second.lastTitle;
+            lastFooter = fade->second.lastFooter;
         } else {
             // Settled: an overlay that runs shows whole, one that ended is gone.
             m_overlayFades.erase(fade);
@@ -324,9 +328,10 @@ void TerminalWindow::prepareOverlay(Pane* pane, const QRect& layoutRect, Aftergl
         shown.seed = fade->second.seed;
     // A popup's grid is its own part of the host's, wherever the host is drawn.
     if (overlay && overlay->popup())
-        preparePopup(overlay->placement(), overlay->borderTitle(), wp.params.contentOrigin, shown);
+        preparePopup(overlay->placement(), overlay->borderTitle(), overlay->borderFooter(), wp.params.contentOrigin,
+                     shown);
     else if (!overlay && lastPopup)
-        preparePopup(*lastPopup, lastTitle, wp.params.contentOrigin, shown);
+        preparePopup(*lastPopup, lastTitle, lastFooter, wp.params.contentOrigin, shown);
     if (overlay) {
         Pane* program = overlay->pane();
         AfterglowRender::FrameBuilder::PaneParams own;
@@ -353,25 +358,27 @@ void TerminalWindow::prepareOverlay(Pane* pane, const QRect& layoutRect, Aftergl
     wp.overlay = shown;
 }
 
-void TerminalWindow::preparePopup(const OverlaySpec::Placement& placement, const std::string& title, QPoint origin,
+void TerminalWindow::preparePopup(const OverlaySpec::Placement& placement, const std::string& title,
+                                  const std::string& footer, QPoint origin,
                                   AfterglowRender::WindowRenderer::Pane::Overlay& shown) const
 {
     const auto& m = m_renderer->fonts().fonts->metrics();
     const QRect grid = placement.grid;
-    shown.popup = popupLook(settings(), placement.border, title);
+    shown.popup = popupLook(settings(), placement.border, title, footer);
     shown.popup->rect = QRect(origin + QPoint(grid.x() * m.cellWidth, grid.y() * m.cellHeight),
                               QSize(grid.width() * m.cellWidth, grid.height() * m.cellHeight));
 }
 
 AfterglowRender::WindowRenderer::Pane::Overlay::Popup popupLook(const Settings& settings, bool border,
-                                                                const std::string& title)
+                                                                const std::string& title, const std::string& footer)
 {
     AfterglowRender::WindowRenderer::Pane::Overlay::Popup popup;
     popup.border = border;
     popup.title = title;
+    popup.footer = footer;
     popup.roundedCorners = settings.window.popupCorners == WindowSettings::PopupCorners::Rounded;
     popup.bidi = settings.terminal.bidi;
-    // The settings': the popup border for the line, the text color for the title.
+    // The settings': the popup border for the line, the text color for the title and the footer.
     popup.borderColor = settings.window.popupBorderColor;
     popup.titleColor = AfterglowRender::packRgba(settings.terminal.defaultForeground);
     popup.dim = float(settings.window.popupDim);

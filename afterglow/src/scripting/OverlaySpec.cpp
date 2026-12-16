@@ -158,13 +158,13 @@ std::optional<OverlaySpec> OverlaySpec::read(const QStringList& argv, const QVar
     spec.argv = argv;
     for (auto it = options.cbegin(); it != options.cend(); ++it) {
         static const QStringList Known = {
-            QStringLiteral("stdin"),  QStringLiteral("capture"),  QStringLiteral("cwd"),
-            QStringLiteral("env"),    QStringLiteral("title"),    QStringLiteral("width"),
-            QStringLiteral("height"), QStringLiteral("position"), QStringLiteral("border")};
+            QStringLiteral("stdin"),  QStringLiteral("capture"), QStringLiteral("cwd"),    QStringLiteral("env"),
+            QStringLiteral("title"),  QStringLiteral("width"),   QStringLiteral("height"), QStringLiteral("position"),
+            QStringLiteral("border"), QStringLiteral("footer")};
         if (!Known.contains(it.key()))
             return refuse(QStringLiteral("Unknown overlay option %1").arg(it.key()));
     }
-    for (const char* key : {"stdin", "capture", "cwd", "title"}) {
+    for (const char* key : {"stdin", "capture", "cwd", "title", "footer"}) {
         const QVariant v = option(key);
         if (given(v) && v.typeId() != QMetaType::QString)
             return refuse(QStringLiteral("The overlay option %1 must be a string").arg(QLatin1String(key)));
@@ -200,6 +200,12 @@ std::optional<OverlaySpec> OverlaySpec::read(const QStringList& argv, const QVar
     if (std::any_of(spec.title.begin(), spec.title.end(), unprintable))
         return refuse(
             QStringLiteral("The overlay title has a control character, a line break or a bidirectional control"));
+    spec.footer = option("footer").toString();
+    if (spec.footer.size() > MaxTitle)
+        return refuse(QStringLiteral("The overlay footer is over %1 UTF-16 units").arg(MaxTitle));
+    if (std::any_of(spec.footer.begin(), spec.footer.end(), unprintable))
+        return refuse(
+            QStringLiteral("The overlay footer has a control character, a line break or a bidirectional control"));
     if (const QString problem = EnvironmentOverrides::read(option("env"), spec.env); !problem.isEmpty())
         return refuse(problem);
     // Unset and null both leave an option at its default.

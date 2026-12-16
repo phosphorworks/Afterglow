@@ -599,23 +599,54 @@ end
 Wait for the result of `select(pane, title, items, options?)` or `prompt(pane, title, initial_text?, options?)` with
 `afterglow.await`.
 You can also wrap the effect with `afterglow.request`.
-Selectors accept 1 to 500 unique `{id, title, tone?}` items and provide fuzzy filtering.
+Selectors accept 1 to 500 unique `{id, title, detail?, tone?, actions?}` items and provide fuzzy filtering.
+The title of the dialog shows above the field, and the characters that match the typed text are underlined.
 An item without a `title` shows its `id`.
+The `detail` of an item is a second text in a muted color, at most 128 UTF-16 units.
 The `tone` of an item colors its title: `muted`, `accent`, `blocked`, `error` or `done`.
-`options` is a table with one field, `note`: a string of at most 512 UTF-16 units that shows below the list or the
-field.
-Selection results contain `id`, `title` and the `tone` of the item. Prompt results contain `text`.
+
+`actions` gives an item a panel of actions, `{title?, note?, items}`.
+`items` holds 1 to 32 unique `{id, title, detail?, tone?}` actions.
+Enter on the item opens the panel beside the list, with the `title` at its top and the `note` below it.
+Up and Down move in the panel, and Enter chooses an action. Escape or Left goes back to the list.
+The result of such an item also has `action`, the `{id, title}` of the chosen action.
+
+```lua
+local r = afterglow.await(afterglow.select(ev.pane, "Builds", {
+    { id = "b7", title = "b7 failed", tone = "error", actions = {
+        title = "b7 · actions",
+        note = "Each action asks the build server.",
+        items = {
+            { id = "log", title = "Open the log", detail = "(less)" },
+            { id = "stop", title = "Stop the build", tone = "error" },
+        },
+    } },
+}, { hints = { { keys = "enter", label = "actions" }, { keys = "esc", label = "close" } } }))
+-- r.id is "b7", r.action.id is "log" or "stop"
+```
+
+`options` is a table with these fields:
+
+| Field | What it does |
+| --- | --- |
+| `note` | A string of at most 512 UTF-16 units that shows below the list or the field |
+| `hints` | For `select` only. At most 8 `{keys, label}` key hints in a line below the list. `keys` has 1 to 16 UTF-16 units, `label` has 1 to 24 |
+
+Selection results contain `id`, `title`, and the `detail` and `tone` of the item. Prompt results contain `text`.
 These values refuse the effect with `invalid_effect`:
 
 - A tone that is not in the list.
-- A note that is not a string, or that is over its limit.
-- Another field of `options`, or `options` that is not a table.
+- A detail, a note or an actions title over its limit, or of another type.
+- A hint without keys or a label, with another field, or over its limits.
+- A line break, a control character or a bidirectional control in a detail, an action title, an actions title or a hint.
+- An `actions` table with no items, more than 32 items, a repeated action `id` or another field.
+- Another field of `options`, `hints` in the options of a prompt, or `options` that is not a table.
 
 Escape, pane closure or window closure cancels a dialog.
 A second dialog in the same window returns `busy`.
 A dialog also returns `busy` while an [overlay](#overlays) has the focus, or when its pane has an overlay.
 A pane that closed before the dialog opened returns `no_pane`.
-Dialogs use the desktop Qt Quick Controls theme.
+Dialogs follow `Window.colorScheme`, as the rest of the window chrome does.
 
 `status(pane, text?, tab_title?)` replaces the status label and tab suffix.
 Empty strings clear these contributions.
@@ -624,6 +655,15 @@ Empty strings clear these contributions.
 | --- | --- |
 | Selector item `id` | 1 to 64 UTF-16 units |
 | Selector item `title` | 512 UTF-16 units |
+| Selector item `detail` | 128 UTF-16 units |
+| Actions `title` | 128 UTF-16 units |
+| Actions `note` | 512 UTF-16 units |
+| Actions of an item | 1 to 32 |
+| Action `id` | 1 to 64 UTF-16 units |
+| Action `title` | 512 UTF-16 units |
+| Dialog hints | 8 |
+| Hint `keys` | 1 to 16 UTF-16 units |
+| Hint `label` | 1 to 24 UTF-16 units |
 | Dialog title | 512 UTF-16 units |
 | Prompt text | 4,096 UTF-16 units |
 | Dialog note | 512 UTF-16 units |
@@ -765,6 +805,7 @@ The command is a list of 1 to 64 strings of at most 4,096 characters each, or a 
 | `title` | Shows as the pane's title while the overlay runs, at most 512 UTF-16 units. It follows the character rules of command text (see [Commands](#commands)): no control character, line break or bidirectional control. A border shows it in its top edge. |
 | `width`, `height` | Make the overlay a popup. Give a whole number of cells, such as `60`, or a percentage of the pane's grid as a string, such as `"80%"`. The border is part of the size. A side that you do not give takes the whole grid. Without `width` and `height`, the overlay takes the whole pane. |
 | `position` | Where a popup is in the pane: `"center"` (the default), `"top"`, `"bottom"`, `"left"`, `"right"`, `"top-left"`, `"top-right"`, `"bottom-left"` or `"bottom-right"`. It has no effect without `width` or `height`. |
+| `footer` | Shows in the bottom edge of the border, for example the keys that the program takes: `"q close"`. It has the limits and the character rules of `title`. A popup with no border does not show it. |
 | `border` | `true` puts a line one cell wide around the program's grid, in the popup border color, with the title in its top edge. `true` without `width` and `height` makes a popup that fills the pane. The default is `true` for a popup and `false` for a full-pane overlay. |
 
 An option that is not in this table, or a value of the wrong type, refuses the effect with `invalid_effect`.
@@ -880,6 +921,7 @@ script.metadata = {
 | `palette` | Optional palette title, not blank, at most 512 UTF-16 units. Commands that have it appear in the palette and the context menu |
 | `stdin` | Optional boolean, default `false`. Only a command with `stdin = true` gets the client's stdin |
 | `remote` | Optional boolean, default `false`. Only a command with `remote = true` can run from a remote host (see [remote commands](CONTROL.md#remote-commands)) |
+| `tone` | Optional. Colors the palette title: `muted`, `accent`, `blocked`, `error` or `done` |
 | Commands of a script | At most 64, with those of `set_commands` |
 
 `summary`, `usage` and `palette` must not contain control characters, such as a line break or a tab.

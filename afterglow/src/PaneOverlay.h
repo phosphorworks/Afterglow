@@ -80,6 +80,11 @@ public:
     {
         return m_borderTitle;
     }
+    /// The spec's footer in UTF-8, which the bottom edge of a popup's border shows.
+    const std::string& borderFooter() const
+    {
+        return m_borderFooter;
+    }
     /// A box over its host, which shows around it (OverlaySpec::popup).
     bool popup() const
     {
@@ -117,6 +122,7 @@ private:
     OverlaySpec::Capture m_capture = OverlaySpec::Capture::Stdout;
     std::unique_ptr<QTemporaryFile> m_resultFile;
     std::string m_borderTitle;
+    std::string m_borderFooter;
     OverlaySpec m_shape; ///< the size, position and border only
     OverlaySpec::Placement m_placement;
     QString m_owner;

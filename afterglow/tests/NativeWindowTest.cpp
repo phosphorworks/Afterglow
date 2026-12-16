@@ -2599,6 +2599,114 @@ TEST_F(NativeWindow, AScriptDialogShowsItsNote)
         EXPECT_TRUE(*answered);
     }
 }
+// An item with actions opens a panel of them beside the list. Enter in the
+// panel answers with the item and the action. Escape goes back to the list.
+// An answer without an action of the item, or with one it does not have, is
+// a cancel. The key hints show below the list.
+TEST_F(NativeWindow, AScriptSelectItemWithActionsAnswersWithTheChosenAction)
+{
+    Pane* pane = window->focusedPane();
+    auto* chrome = window->findChild<ChromeController*>();
+    auto* layer = window->findChild<ChromeLayer*>();
+    ASSERT_NE(chrome, nullptr);
+    ASSERT_NE(layer, nullptr);
+    auto action = [](const char* id, const char* title) {
+        return QVariantMap{{QStringLiteral("id"), QString::fromLatin1(id)},
+                           {QStringLiteral("title"), QString::fromLatin1(title)}};
+    };
+    const QVariantMap actions{{QStringLiteral("title"), QStringLiteral("T-1 · actions")},
+                              {QStringLiteral("note"), QStringLiteral("Each action asks the server.")},
+                              {QStringLiteral("items"), QVariantList{action("open", "Open"), action("stop", "Stop")}}};
+    const QVariantMap select{{QStringLiteral("kind"), QStringLiteral("select")},
+                             {QStringLiteral("title"), QStringLiteral("Tasks")},
+                             {QStringLiteral("hints"),
+                              QVariantList{QVariantMap{{QStringLiteral("keys"), QStringLiteral("enter")},
+                                                       {QStringLiteral("label"), QStringLiteral("actions")}}}},
+                             {QStringLiteral("items"),
+                              QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("t1")},
+                                                       {QStringLiteral("title"), QStringLiteral("T-1")},
+                                                       {QStringLiteral("actions"), actions}},
+                                           QVariantMap{{QStringLiteral("id"), QStringLiteral("t2")},
+                                                       {QStringLiteral("title"), QStringLiteral("T-2")}}}}};
+    struct Answer
+    {
+        bool done = false;
+        QString error;
+        QVariantMap data;
+    };
+    auto open = [&](std::shared_ptr<Answer> answer) {
+        return window
+            ->showScriptDialog(QStringLiteral("a@1"), pane, select,
+                               [answer](const QString& error, const QVariantMap& data) {
+                                   *answer = {true, error, data};
+                               })
+            .isEmpty();
+    };
+
+    auto answer = std::make_shared<Answer>();
+    ASSERT_TRUE(open(answer));
+    ASSERT_TRUE(waitFor([&] {
+        return visibleText(layer->rootItem(), QStringLiteral("actions")) != nullptr
+            && visibleText(layer->rootItem(), QStringLiteral("Tasks")) != nullptr;
+    }));
+    EXPECT_EQ(visibleText(layer->rootItem(), QStringLiteral("T-1 · actions")), nullptr);
+    ASSERT_TRUE(waitFor([&] {
+        return chromeFocusReady(layer);
+    }));
+    sendKey(window, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+    ASSERT_TRUE(waitFor([&] {
+        return visibleText(layer->rootItem(), QStringLiteral("T-1 · actions")) != nullptr
+            && visibleText(layer->rootItem(), QStringLiteral("Each action asks the server.")) != nullptr;
+    }));
+    EXPECT_FALSE(answer->done);
+    // The repeats of a held Escape stay in the panel: they neither close it nor cancel the dialog.
+    sendKey(window, Qt::Key_Escape, Qt::NoModifier, {}, true);
+    sendKey(window, Qt::Key_Escape, Qt::NoModifier, {}, true);
+    QCoreApplication::processEvents();
+    EXPECT_NE(visibleText(layer->rootItem(), QStringLiteral("T-1 · actions")), nullptr);
+    EXPECT_FALSE(answer->done);
+    // Escape goes back to the list, and Enter opens the panel again.
+    sendKey(window, Qt::Key_Escape);
+    ASSERT_TRUE(waitFor([&] {
+        return visibleText(layer->rootItem(), QStringLiteral("T-1 · actions")) == nullptr;
+    }));
+    EXPECT_FALSE(answer->done);
+    sendKey(window, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+    ASSERT_TRUE(waitFor([&] {
+        return visibleText(layer->rootItem(), QStringLiteral("T-1 · actions")) != nullptr;
+    }));
+    sendKey(window, Qt::Key_Down);
+    sendKey(window, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+    ASSERT_TRUE(waitFor([&] {
+        return answer->done;
+    }));
+    EXPECT_TRUE(answer->error.isEmpty()) << answer->error.toStdString();
+    EXPECT_EQ(answer->data.value(QStringLiteral("id")), QStringLiteral("t1"));
+    EXPECT_EQ(answer->data.value(QStringLiteral("action")).toMap(), action("stop", "Stop"));
+    EXPECT_FALSE(answer->data.contains(QStringLiteral("actions")));
+
+    // No action, or an action that the item does not have: a cancel.
+    for (const QString& chosen : {QString(), QStringLiteral("other")}) {
+        auto refused = std::make_shared<Answer>();
+        ASSERT_TRUE(open(refused));
+        chrome->answerScriptDialog(true, QStringLiteral("t1"), chosen);
+        ASSERT_TRUE(refused->done);
+        EXPECT_EQ(refused->error, QStringLiteral("Dialog canceled"));
+    }
+    // An item with no actions: an action is a cancel, and no action answers with the item.
+    auto other = std::make_shared<Answer>();
+    ASSERT_TRUE(open(other));
+    chrome->answerScriptDialog(true, QStringLiteral("t2"), QStringLiteral("open"));
+    ASSERT_TRUE(other->done);
+    EXPECT_EQ(other->error, QStringLiteral("Dialog canceled"));
+    auto plain = std::make_shared<Answer>();
+    ASSERT_TRUE(open(plain));
+    chrome->answerScriptDialog(true, QStringLiteral("t2"));
+    ASSERT_TRUE(plain->done);
+    EXPECT_TRUE(plain->error.isEmpty());
+    EXPECT_EQ(plain->data.value(QStringLiteral("id")), QStringLiteral("t2"));
+    EXPECT_FALSE(plain->data.contains(QStringLiteral("action")));
+}
 // The first press of a key that stays down: repeatAndRelease() ends it.
 void keyDown(TerminalWindow* window, int key, Qt::KeyboardModifiers modifiers, const QString& text)
 {
@@ -26900,6 +27008,76 @@ TEST_F(NativeWindow, ThePaletteShowsTheStateOfACheckItem)
     ASSERT_TRUE(window->runAction(pane, Action::CommandPalette));
     EXPECT_EQ(entryOf(Action::MonitorActivity).value(QStringLiteral("checked")), QVariant(true));
     EXPECT_EQ(entryOf(Action::ToggleSyncInput).value(QStringLiteral("checked")), QVariant(false));
+    chrome->setPaletteOpen(false);
+}
+
+// The command palette has its name above the field and its keys below the
+// list. While the user types, it says how many commands match and underlines
+// the typed words in each title.
+TEST_F(NativeWindow, ThePaletteNamesItselfCountsTheMatchesAndMarksThem)
+{
+    auto* chrome = window->findChild<ChromeController*>();
+    auto* layer = window->findChild<ChromeLayer*>();
+    ASSERT_NE(chrome, nullptr);
+    ASSERT_NE(layer, nullptr);
+    Pane* pane = window->focusedPane();
+    ASSERT_TRUE(window->runAction(pane, Action::CommandPalette));
+    ASSERT_TRUE(waitFor([&] {
+        return visibleText(layer->rootItem(), QStringLiteral("Command palette")) != nullptr
+            && visibleText(layer->rootItem(), QStringLiteral("close")) != nullptr && chromeFocusReady(layer);
+    }));
+    // No count before the user types.
+    QQuickItem* palette = nullptr;
+    std::function<void(QQuickItem*)> find = [&](QQuickItem* item) {
+        if (!palette && item->property("placeholderText").isValid() && item->property("query").isValid())
+            palette = item;
+        for (QQuickItem* child : item->childItems())
+            find(child);
+    };
+    find(layer->rootItem());
+    ASSERT_NE(palette, nullptr);
+    palette->setProperty("query", QStringLiteral("monitor"));
+    int matching = 0;
+    for (const QVariant& entry : chrome->actions())
+        if (entry.toMap()
+                .value(QStringLiteral("title"))
+                .toString()
+                .contains(QLatin1String("monitor"), Qt::CaseInsensitive))
+            ++matching;
+    ASSERT_GT(matching, 0);
+    EXPECT_TRUE(waitFor([&] {
+        return visibleText(layer->rootItem(),
+                           matching == 1 ? QStringLiteral("1 match") : QStringLiteral("%1 matches").arg(matching))
+            != nullptr;
+    }));
+    // A marked title is styled text with the typed word underlined.
+    std::function<bool(QQuickItem*)> marked = [&](QQuickItem* item) {
+        if (item->objectName() == QLatin1String("itemText") && item->isVisible()
+            && item->property("text").toString().contains(QLatin1String("<u>")))
+            return true;
+        for (QQuickItem* child : item->childItems())
+            if (marked(child))
+                return true;
+        return false;
+    };
+    EXPECT_TRUE(marked(layer->rootItem()));
+    // The summary of the current command shows below the list, and only that one.
+    palette->setProperty("query", QString());
+    chrome->setActions(
+        QVariantList{QVariantMap{{QStringLiteral("id"), 1},
+                                 {QStringLiteral("title"), QStringLiteral("Free slot 1")},
+                                 {QStringLiteral("summary"), QStringLiteral("Stops the run that holds slot 1")}},
+                     QVariantMap{{QStringLiteral("id"), 2},
+                                 {QStringLiteral("title"), QStringLiteral("Show the slots")},
+                                 {QStringLiteral("summary"), QStringLiteral("Shows the Slots tab")}}});
+    EXPECT_TRUE(waitFor([&] {
+        return visibleText(layer->rootItem(), QStringLiteral("Stops the run that holds slot 1")) != nullptr;
+    }));
+    EXPECT_EQ(visibleText(layer->rootItem(), QStringLiteral("Shows the Slots tab")), nullptr);
+    palette->setProperty("current", 1);
+    EXPECT_TRUE(waitFor([&] {
+        return visibleText(layer->rootItem(), QStringLiteral("Shows the Slots tab")) != nullptr;
+    }));
     chrome->setPaletteOpen(false);
 }
 

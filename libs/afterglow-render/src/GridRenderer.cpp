@@ -1776,7 +1776,7 @@ const PaneSnapshot& WindowRenderer::popupFrame(const Pane::Overlay& overlay, int
     frame.seenFrame = m_frameCounter + 1;
     const std::uint32_t background = overlay.snapshot->defaultBg;
     if (frame.snapshot && frame.cols == cols && frame.rows == rows && frame.title == popup.title
-        && frame.roundedCorners == popup.roundedCorners && frame.bidi == popup.bidi
+        && frame.footer == popup.footer && frame.roundedCorners == popup.roundedCorners && frame.bidi == popup.bidi
         && frame.borderColor == popup.borderColor && frame.titleColor == popup.titleColor
         && frame.background == background)
         return *frame.snapshot;
@@ -1785,6 +1785,7 @@ const PaneSnapshot& WindowRenderer::popupFrame(const Pane::Overlay& overlay, int
     frame.cols = cols;
     frame.rows = rows;
     frame.title = popup.title;
+    frame.footer = popup.footer;
     frame.roundedCorners = popup.roundedCorners;
     frame.bidi = popup.bidi;
     frame.borderColor = popup.borderColor;
@@ -1832,91 +1833,96 @@ const PaneSnapshot& WindowRenderer::popupFrame(const Pane::Overlay& overlay, int
     put(0, bottom, round ? U'\u2570' : U'\u2514', popup.borderColor);
     put(right, bottom, round ? U'\u256F' : U'\u2518', popup.borderColor);
 
-    // The title in the top edge, "─ title ─", cut with an ellipsis where it
-    // does not fit: a grapheme cluster to a cell or two.
-    int room = s.cols - 6;
-    if (room >= 1 && !popup.title.empty()) {
-        struct Cluster
-        {
-            std::u32string text;
-            int width = 1;
-        };
-        std::vector<Cluster> clusters;
-        AfterglowVt::Unicode::GraphemeSegmenter segmenter;
-        for (const char32_t cp : QString::fromStdString(popup.title).toStdU32String()) {
-            if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0))
-                continue;
-            const AfterglowVt::Unicode::Props props = AfterglowVt::Unicode::props(cp);
-            if (segmenter.breaksBefore(props) || clusters.empty()) {
-                // A zero-width character with nothing to join (a format
-                // character, a lone mark) would take a blank cell.
-                if (props.width == 0)
+    // A text in an edge, "─ text ─", cut with an ellipsis where it does not
+    // fit: a grapheme cluster to a cell or two. The title is in the top edge
+    // and the footer in the bottom edge.
+    auto edgeText = [&](const std::string& utf8, int y) {
+        int room = s.cols - 6;
+        if (room >= 1 && !utf8.empty()) {
+            struct Cluster
+            {
+                std::u32string text;
+                int width = 1;
+            };
+            std::vector<Cluster> clusters;
+            AfterglowVt::Unicode::GraphemeSegmenter segmenter;
+            for (const char32_t cp : QString::fromStdString(utf8).toStdU32String()) {
+                if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0))
                     continue;
-                clusters.push_back({std::u32string(1, cp), std::clamp(int(props.width), 1, 2)});
-            } else {
-                clusters.back().text += cp;
-                if (cp == AfterglowVt::Unicode::VariationSelector16
-                    && AfterglowVt::Unicode::props(clusters.back().text.front()).widensWithVs16)
-                    clusters.back().width = 2;
+                const AfterglowVt::Unicode::Props props = AfterglowVt::Unicode::props(cp);
+                if (segmenter.breaksBefore(props) || clusters.empty()) {
+                    // A zero-width character with nothing to join (a format
+                    // character, a lone mark) would take a blank cell.
+                    if (props.width == 0)
+                        continue;
+                    clusters.push_back({std::u32string(1, cp), std::clamp(int(props.width), 1, 2)});
+                } else {
+                    clusters.back().text += cp;
+                    if (cp == AfterglowVt::Unicode::VariationSelector16
+                        && AfterglowVt::Unicode::props(clusters.back().text.front()).widensWithVs16)
+                        clusters.back().width = 2;
+                }
             }
-        }
-        int width = 0;
-        for (const Cluster& c : clusters)
-            width += c.width;
-        if (clusters.empty())
-            room = 0;
-        else if (width > room) {
-            // Keep what fits beside the ellipsis.
-            int kept = 0;
-            std::size_t count = 0;
-            while (count < clusters.size() && kept + clusters[count].width <= room - 1)
-                kept += clusters[count++].width;
-            clusters.resize(count);
-            clusters.push_back({std::u32string(1, U'\u2026'), 1});
-        }
-        if (popup.bidi != AfterglowVt::BidiMode::Off && clusters.size() > 1) {
-            // Each cluster in its visual place, by its first character, as
-            // PaneSnapshot::applyBidi places a pane's.
-            const auto count = FriBidiStrIndex(clusters.size());
-            std::vector<FriBidiChar> characters;
+            int width = 0;
             for (const Cluster& c : clusters)
-                characters.push_back(FriBidiChar(c.text.front()));
-            std::vector<FriBidiCharType> types(clusters.size());
-            std::vector<FriBidiBracketType> brackets(clusters.size());
-            std::vector<FriBidiLevel> levels(clusters.size());
-            std::vector<FriBidiStrIndex> map(clusters.size());
-            std::iota(map.begin(), map.end(), FriBidiStrIndex(0));
-            fribidi_get_bidi_types(characters.data(), count, types.data());
-            fribidi_get_bracket_types(characters.data(), count, types.data(), brackets.data());
-            FriBidiParType direction = popup.bidi == AfterglowVt::BidiMode::LeftToRight ? FRIBIDI_PAR_LTR
-                : popup.bidi == AfterglowVt::BidiMode::RightToLeft                      ? FRIBIDI_PAR_RTL
-                                                                                        : FRIBIDI_PAR_ON;
-            if (fribidi_get_par_embedding_levels_ex(types.data(), brackets.data(), count, &direction, levels.data())
-                && fribidi_reorder_line(0, types.data(), count, 0, direction, levels.data(), nullptr, map.data())) {
-                std::vector<Cluster> visual;
-                visual.reserve(clusters.size());
-                for (const FriBidiStrIndex logical : map)
-                    visual.push_back(std::move(clusters[std::size_t(logical)]));
-                clusters = std::move(visual);
+                width += c.width;
+            if (clusters.empty())
+                room = 0;
+            else if (width > room) {
+                // Keep what fits beside the ellipsis.
+                int kept = 0;
+                std::size_t count = 0;
+                while (count < clusters.size() && kept + clusters[count].width <= room - 1)
+                    kept += clusters[count++].width;
+                clusters.resize(count);
+                clusters.push_back({std::u32string(1, U'\u2026'), 1});
             }
-        }
-        int x = 3;
-        if (room > 0)
-            put(2, 0, U' ', popup.borderColor);
-        for (const Cluster& c : clusters) {
-            SnapshotCell* cell = put(x, 0, c.text.front(), popup.titleColor);
-            cell->width = std::uint8_t(c.width);
-            if (c.text.size() > 1) {
-                s.graphemes.emplace_back(c.text.substr(1));
-                cell->grapheme = std::uint32_t(s.graphemes.size());
+            if (popup.bidi != AfterglowVt::BidiMode::Off && clusters.size() > 1) {
+                // Each cluster in its visual place, by its first character, as
+                // PaneSnapshot::applyBidi places a pane's.
+                const auto count = FriBidiStrIndex(clusters.size());
+                std::vector<FriBidiChar> characters;
+                for (const Cluster& c : clusters)
+                    characters.push_back(FriBidiChar(c.text.front()));
+                std::vector<FriBidiCharType> types(clusters.size());
+                std::vector<FriBidiBracketType> brackets(clusters.size());
+                std::vector<FriBidiLevel> levels(clusters.size());
+                std::vector<FriBidiStrIndex> map(clusters.size());
+                std::iota(map.begin(), map.end(), FriBidiStrIndex(0));
+                fribidi_get_bidi_types(characters.data(), count, types.data());
+                fribidi_get_bracket_types(characters.data(), count, types.data(), brackets.data());
+                FriBidiParType direction = popup.bidi == AfterglowVt::BidiMode::LeftToRight ? FRIBIDI_PAR_LTR
+                    : popup.bidi == AfterglowVt::BidiMode::RightToLeft                      ? FRIBIDI_PAR_RTL
+                                                                                            : FRIBIDI_PAR_ON;
+                if (fribidi_get_par_embedding_levels_ex(types.data(), brackets.data(), count, &direction, levels.data())
+                    && fribidi_reorder_line(0, types.data(), count, 0, direction, levels.data(), nullptr, map.data())) {
+                    std::vector<Cluster> visual;
+                    visual.reserve(clusters.size());
+                    for (const FriBidiStrIndex logical : map)
+                        visual.push_back(std::move(clusters[std::size_t(logical)]));
+                    clusters = std::move(visual);
+                }
             }
-            if (c.width == 2)
-                put(x + 1, 0, 0, popup.titleColor)->width = 0;
-            x += c.width;
+            int x = 3;
+            if (room > 0)
+                put(2, y, U' ', popup.borderColor);
+            for (const Cluster& c : clusters) {
+                SnapshotCell* cell = put(x, y, c.text.front(), popup.titleColor);
+                cell->width = std::uint8_t(c.width);
+                if (c.text.size() > 1) {
+                    s.graphemes.emplace_back(c.text.substr(1));
+                    cell->grapheme = std::uint32_t(s.graphemes.size());
+                }
+                if (c.width == 2)
+                    put(x + 1, y, 0, popup.titleColor)->width = 0;
+                x += c.width;
+            }
+            if (room > 0)
+                put(x, y, U' ', popup.borderColor);
         }
-        if (room > 0)
-            put(x, 0, U' ', popup.borderColor);
-    }
+    };
+    edgeText(popup.title, 0);
+    edgeText(popup.footer, bottom);
     ++s.version;
     return s;
 }
@@ -2281,9 +2287,9 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
             countGlyphs(*dock.snapshot);
         if (const Pane::Overlay* popup = popupOver(pane)) {
             countGlyphs(*popup->snapshot);
-            // Its border: the edges, and the title in the top one.
-            glyphBound +=
-                2 * std::size_t(popup->snapshot->cols + popup->snapshot->rows) + 8 + popup->popup->title.size();
+            // Its border: the edges, the title in the top one and the footer in the bottom one.
+            glyphBound += 2 * std::size_t(popup->snapshot->cols + popup->snapshot->rows) + 8
+                + popup->popup->title.size() + popup->popup->footer.size();
         }
     }
     // A window dock's own docks are not drawn (setDocks).
