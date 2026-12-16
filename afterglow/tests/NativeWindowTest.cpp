@@ -2614,20 +2614,20 @@ TEST_F(NativeWindow, AScriptSelectItemWithActionsAnswersWithTheChosenAction)
         return QVariantMap{{QStringLiteral("id"), QString::fromLatin1(id)},
                            {QStringLiteral("title"), QString::fromLatin1(title)}};
     };
-    const QVariantMap actions{{QStringLiteral("title"), QStringLiteral("T-1 · actions")},
+    const QVariantMap actions{{QStringLiteral("title"), QStringLiteral("Item one · actions")},
                               {QStringLiteral("note"), QStringLiteral("Each action asks the server.")},
                               {QStringLiteral("items"), QVariantList{action("open", "Open"), action("stop", "Stop")}}};
     const QVariantMap select{{QStringLiteral("kind"), QStringLiteral("select")},
-                             {QStringLiteral("title"), QStringLiteral("Tasks")},
+                             {QStringLiteral("title"), QStringLiteral("Items")},
                              {QStringLiteral("hints"),
                               QVariantList{QVariantMap{{QStringLiteral("keys"), QStringLiteral("enter")},
                                                        {QStringLiteral("label"), QStringLiteral("actions")}}}},
                              {QStringLiteral("items"),
                               QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("t1")},
-                                                       {QStringLiteral("title"), QStringLiteral("T-1")},
+                                                       {QStringLiteral("title"), QStringLiteral("Item one")},
                                                        {QStringLiteral("actions"), actions}},
                                            QVariantMap{{QStringLiteral("id"), QStringLiteral("t2")},
-                                                       {QStringLiteral("title"), QStringLiteral("T-2")}}}}};
+                                                       {QStringLiteral("title"), QStringLiteral("Item two")}}}}};
     struct Answer
     {
         bool done = false;
@@ -2647,15 +2647,15 @@ TEST_F(NativeWindow, AScriptSelectItemWithActionsAnswersWithTheChosenAction)
     ASSERT_TRUE(open(answer));
     ASSERT_TRUE(waitFor([&] {
         return visibleText(layer->rootItem(), QStringLiteral("actions")) != nullptr
-            && visibleText(layer->rootItem(), QStringLiteral("Tasks")) != nullptr;
+            && visibleText(layer->rootItem(), QStringLiteral("Items")) != nullptr;
     }));
-    EXPECT_EQ(visibleText(layer->rootItem(), QStringLiteral("T-1 · actions")), nullptr);
+    EXPECT_EQ(visibleText(layer->rootItem(), QStringLiteral("Item one · actions")), nullptr);
     ASSERT_TRUE(waitFor([&] {
         return chromeFocusReady(layer);
     }));
     sendKey(window, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
     ASSERT_TRUE(waitFor([&] {
-        return visibleText(layer->rootItem(), QStringLiteral("T-1 · actions")) != nullptr
+        return visibleText(layer->rootItem(), QStringLiteral("Item one · actions")) != nullptr
             && visibleText(layer->rootItem(), QStringLiteral("Each action asks the server.")) != nullptr;
     }));
     EXPECT_FALSE(answer->done);
@@ -2663,17 +2663,17 @@ TEST_F(NativeWindow, AScriptSelectItemWithActionsAnswersWithTheChosenAction)
     sendKey(window, Qt::Key_Escape, Qt::NoModifier, {}, true);
     sendKey(window, Qt::Key_Escape, Qt::NoModifier, {}, true);
     QCoreApplication::processEvents();
-    EXPECT_NE(visibleText(layer->rootItem(), QStringLiteral("T-1 · actions")), nullptr);
+    EXPECT_NE(visibleText(layer->rootItem(), QStringLiteral("Item one · actions")), nullptr);
     EXPECT_FALSE(answer->done);
     // Escape goes back to the list, and Enter opens the panel again.
     sendKey(window, Qt::Key_Escape);
     ASSERT_TRUE(waitFor([&] {
-        return visibleText(layer->rootItem(), QStringLiteral("T-1 · actions")) == nullptr;
+        return visibleText(layer->rootItem(), QStringLiteral("Item one · actions")) == nullptr;
     }));
     EXPECT_FALSE(answer->done);
     sendKey(window, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
     ASSERT_TRUE(waitFor([&] {
-        return visibleText(layer->rootItem(), QStringLiteral("T-1 · actions")) != nullptr;
+        return visibleText(layer->rootItem(), QStringLiteral("Item one · actions")) != nullptr;
     }));
     sendKey(window, Qt::Key_Down);
     sendKey(window, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
@@ -27065,18 +27065,18 @@ TEST_F(NativeWindow, ThePaletteNamesItselfCountsTheMatchesAndMarksThem)
     palette->setProperty("query", QString());
     chrome->setActions(
         QVariantList{QVariantMap{{QStringLiteral("id"), 1},
-                                 {QStringLiteral("title"), QStringLiteral("Free slot 1")},
-                                 {QStringLiteral("summary"), QStringLiteral("Stops the run that holds slot 1")}},
+                                 {QStringLiteral("title"), QStringLiteral("Open the log")},
+                                 {QStringLiteral("summary"), QStringLiteral("Shows the log of the last build")}},
                      QVariantMap{{QStringLiteral("id"), 2},
-                                 {QStringLiteral("title"), QStringLiteral("Show the slots")},
-                                 {QStringLiteral("summary"), QStringLiteral("Shows the Slots tab")}}});
+                                 {QStringLiteral("title"), QStringLiteral("Show the queue")},
+                                 {QStringLiteral("summary"), QStringLiteral("Shows the jobs that wait")}}});
     EXPECT_TRUE(waitFor([&] {
-        return visibleText(layer->rootItem(), QStringLiteral("Stops the run that holds slot 1")) != nullptr;
+        return visibleText(layer->rootItem(), QStringLiteral("Shows the log of the last build")) != nullptr;
     }));
-    EXPECT_EQ(visibleText(layer->rootItem(), QStringLiteral("Shows the Slots tab")), nullptr);
+    EXPECT_EQ(visibleText(layer->rootItem(), QStringLiteral("Shows the jobs that wait")), nullptr);
     palette->setProperty("current", 1);
     EXPECT_TRUE(waitFor([&] {
-        return visibleText(layer->rootItem(), QStringLiteral("Shows the Slots tab")) != nullptr;
+        return visibleText(layer->rootItem(), QStringLiteral("Shows the jobs that wait")) != nullptr;
     }));
     chrome->setPaletteOpen(false);
 }
