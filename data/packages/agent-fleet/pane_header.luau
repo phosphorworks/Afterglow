@@ -120,7 +120,15 @@ function M.build(
         table.insert(runs, { text = subBadge, fg = T.mux_fg, bg = T.mux_bg, bold = true, item = "focus" })
     end
     if detailText ~= "" then
-        table.insert(runs, { text = detailText, fg = waits and st.COLORS.blocked.text or detailFg, bg = T.header_bg, item = "focus" })
+        -- The header draws the call of a request. Assistive technology gets no text of a request: a program on
+        -- the accessibility bus of the session reads the names of every dock. It gets the branch and the fields.
+        table.insert(runs, {
+            text = detailText,
+            fg = waits and st.COLORS.blocked.text or detailFg,
+            bg = T.header_bg,
+            item = "focus",
+            accessible_text = waits and ("  ▲ a request waits" .. branchPart) or nil,
+        })
     end
     table.insert(runs, { spacer = true, bg = T.header_bg, item = "focus" })
     if meterText ~= "" then

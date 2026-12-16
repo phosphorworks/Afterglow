@@ -2559,6 +2559,50 @@ void holdKey(TerminalWindow* window, int key, Qt::KeyboardModifiers modifiers, c
     keyDown(window, key, modifiers, text);
     repeatAndRelease(window, key, modifiers, text, repeats);
 }
+// Types @p query into the open palette, as its filter: the list makes rows
+// only for the entries that show. False when no palette is there.
+bool filterPalette(ChromeLayer* layer, const QString& query)
+{
+    for (QQuickItem* item : visualDescendants(layer->rootItem())) {
+        const QMetaObject* meta = item->metaObject();
+        if (item->isVisible() && meta->indexOfProperty("query") >= 0 && meta->indexOfProperty("current") >= 0)
+            return item->setProperty("query", query);
+    }
+    return false;
+}
+// The row of the open palette whose title ends with @p title, in the
+// accessible tree below @p from, as an accessibility client finds it.
+QAccessibleInterface* paletteRow(QAccessibleInterface* from, const QString& title)
+{
+    if (!from)
+        return nullptr;
+    if (from->role() == QAccessible::ListItem && from->text(QAccessible::Name).endsWith(title))
+        return from;
+    for (int i = 0; i < from->childCount(); ++i)
+        if (QAccessibleInterface* found = paletteRow(from->child(i), title))
+            return found;
+    return nullptr;
+}
+// Chooses the row of the palette titled @p title as the user does: the
+// palette opens, the title filters it, and Return runs the row. A command of
+// a script then runs with the source "palette". False when the row did not show.
+[[nodiscard]] bool chooseInPalette(TerminalWindow* window, const QString& title)
+{
+    auto* chrome = window->findChild<ChromeController*>();
+    auto* layer = window->findChild<ChromeLayer*>();
+    if (!chrome || !layer)
+        return false;
+    chrome->setPaletteOpen(true);
+    if (!waitFor([&] {
+            return chromeFocusReady(layer) && filterPalette(layer, title)
+                && paletteRow(window->accessibleChrome(), title) != nullptr;
+        }))
+        return false;
+    sendKey(window, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+    return waitFor([&] {
+        return !chrome->paletteOpen();
+    });
+}
 // Writes @p source as the script @p name in the scripts directory beside
 // the test's config, where a test's Application finds its scripts. False
 // when the file could not be written.
@@ -2634,7 +2678,11 @@ return {
     const QVariantList entries = scriptEntries();
     ASSERT_EQ(entries.size(), 1);
     EXPECT_EQ(title(entries[0]), QStringLiteral("marker: Mark this pane"));
-    chrome->runAction(entries[0].toMap().value(QStringLiteral("id")).toInt());
+    {
+        // The palette reads its rows from the accessible tree of the window controls.
+        const AccessibilityOn accessibility;
+        ASSERT_TRUE(chooseInPalette(window, QStringLiteral("marker: Mark this pane")));
+    }
     EXPECT_TRUE(waitFor([&] {
         return second->userTitle() == QLatin1String("mark 1 from palette with 0");
     })) << second->userTitle().toStdString();
@@ -2682,7 +2730,10 @@ return {
     }
     ASSERT_FALSE(scriptAction.isEmpty());
     EXPECT_EQ(scriptAction.value(QStringLiteral("title")).toString(), QStringLiteral("marker: Mark this pane"));
-    chrome->runAction(scriptAction.value(QStringLiteral("id")).toInt());
+    {
+        const AccessibilityOn accessibility;
+        ASSERT_TRUE(chooseInPalette(window, QStringLiteral("marker: Mark this pane")));
+    }
     EXPECT_TRUE(waitFor([&] {
         return first->userTitle() == QLatin1String("mark 4 from palette with 0");
     })) << first->userTitle().toStdString();
@@ -3078,6 +3129,334 @@ TEST_F(NativeWindow, AccessiblePaneRunsThePaneActionsOfThePalette)
     otherActions->doAction(QAccessibleActionInterface::setFocusAction());
     EXPECT_EQ(window->focusedPane(), other);
 }
+// A run with accessible_text gives an accessibility client that text in
+// place of its cells: in the name of the area and in the name of its button.
+TEST_F(NativeWindow, AccessibleTextOfARunTakesThePlaceOfItsCellsForAClient)
+{
+    const AccessibilityOn accessibility;
+    const auto named = [](const QVariant& of, const QString& name) {
+        QVariantMap run = of.toMap();
+        run.insert(QStringLiteral("accessible_text"), name);
+        return QVariant(run);
+    };
+    ASSERT_TRUE(window
+                    ->setScriptDock(QStringLiteral("a@1"),
+                                    dockEffect(QStringLiteral("ask"), QStringLiteral("bottom"), 1,
+                                               {dockRun(QStringLiteral("Allow Tool? ")),
+                                                named(dockRun(QStringLiteral("secret-call --now ")), QString()),
+                                                named(dockRun(QStringLiteral("[Yes]"), QStringLiteral("yes")),
+                                                      QStringLiteral("Allow Tool once")),
+                                                dockRun(QStringLiteral(" ")),
+                                                dockRun(QStringLiteral("[No]"), QStringLiteral("no"))}))
+                    .isEmpty());
+    QAccessibleInterface* area = nullptr;
+    ASSERT_TRUE(waitFor([&] {
+        area = dockAreaNamed(window, "Allow Tool?");
+        return area != nullptr;
+    }));
+    // The cells show the call. The client gets none of it.
+    const DockArea* drawn = shownDock(window, "ask");
+    ASSERT_NE(drawn, nullptr);
+    EXPECT_EQ(area->text(QAccessible::Name), QStringLiteral("Allow Tool? Allow Tool once [No]"));
+    EXPECT_EQ(area->text(QAccessible::Description), QStringLiteral("Script area"));
+    EXPECT_EQ(area->text(QAccessible::Value), QString());
+    EXPECT_EQ(area->textInterface(), nullptr);
+    ASSERT_EQ(area->childCount(), 2);
+    EXPECT_EQ(area->child(0)->text(QAccessible::Name), QStringLiteral("Allow Tool once"));
+    EXPECT_EQ(area->child(0)->text(QAccessible::Description), QString());
+    EXPECT_EQ(area->child(0)->text(QAccessible::Value), QString());
+    EXPECT_EQ(area->child(1)->text(QAccessible::Name), QStringLiteral("[No]"));
+}
+// A press of an accessibility client on a row of the palette runs the
+// command of the row with the source "accessibility", not "palette": a
+// script can tell it from the choice of the user.
+TEST_F(NativeWindow, AnAccessibilityPressOnAPaletteRowRunsItsCommandWithThatSource)
+{
+    ASSERT_TRUE(writeScript(directory, QStringLiteral("marker.luau"), R"(
+return {
+    metadata = { commands = { mark = { summary = "Title the pane", palette = "Mark this pane" } } },
+    run_command = function(command, ev)
+        return afterglow.set_title(ev.pane, command .. " from " .. ev.source)
+    end,
+}
+)"));
+    restartApplication(QStringLiteral("press.conf"),
+                       testSettings({{QStringLiteral("Scripts"), QJsonObject{{QStringLiteral("enabled"), true}}}}),
+                       {QStringLiteral("cat")});
+    if (HasFatalFailure())
+        return;
+    const AccessibilityOn accessibility;
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    auto* layer = window->findChild<ChromeLayer*>();
+    ASSERT_NE(layer, nullptr);
+    Pane* pane = window->focusedPane();
+    ASSERT_NE(pane, nullptr);
+    ASSERT_TRUE(waitFor([&] {
+        for (const QVariant& entry : chrome->actions())
+            if (entry.toMap().value(QStringLiteral("title")).toString() == QLatin1String("marker: Mark this pane"))
+                return true;
+        return false;
+    }));
+    const QString title = QStringLiteral("marker: Mark this pane");
+    const auto openPalette = [&] {
+        chrome->setPaletteOpen(true);
+        return waitFor([&] {
+            return chromeFocusReady(layer) && filterPalette(layer, QStringLiteral("marker"))
+                && paletteRow(window->accessibleChrome(), title) != nullptr;
+        });
+    };
+    ASSERT_TRUE(openPalette());
+    QAccessibleInterface* found = paletteRow(window->accessibleChrome(), title);
+    // Qt lists no press action for an item with the role of a list item, so the accessibility bridge
+    // of Qt 6.12 offers none to a client. The item still takes the press: a role that lists the
+    // action, or another bridge, must not make the choice of a client the choice of the user.
+    ASSERT_NE(found->actionInterface(), nullptr);
+    found->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+    EXPECT_TRUE(waitFor([&] {
+        return pane->userTitle() == QLatin1String("mark from accessibility");
+    })) << pane->userTitle().toStdString();
+    EXPECT_FALSE(chrome->paletteOpen());
+
+    // The Return key of the user on the same row has the source "palette", also after the press of a client.
+    ASSERT_TRUE(chooseInPalette(window, title));
+    EXPECT_TRUE(waitFor([&] {
+        return pane->userTitle() == QLatin1String("mark from palette");
+    })) << pane->userTitle().toStdString();
+
+    // A left click of the user on the row has the source "palette" too.
+    pane->setUserTitle(QString());
+    ASSERT_TRUE(openPalette());
+    found = paletteRow(window->accessibleChrome(), title);
+    ASSERT_NE(found, nullptr);
+    // The scene of the window controls has the coordinates of the window.
+    QPointer<QQuickItem> rowItem = qobject_cast<QQuickItem*>(found->object());
+    ASSERT_TRUE(rowItem);
+    // The palette can still move as it opens: the pointer goes over the row until the row takes the hover.
+    QPointF centre;
+    ASSERT_TRUE(waitFor([&] {
+        if (!rowItem)
+            return false;
+        centre = rowItem->mapToScene(QPointF(rowItem->width() / 2, rowItem->height() / 2));
+        hoverAt(window, centre);
+        return rowItem->property("hovered").toBool();
+    })) << "the row at "
+        << centre.x() << "," << centre.y() << " takes no hover";
+    clickLeft(window, centre);
+    EXPECT_TRUE(waitFor([&] {
+        return pane->userTitle() == QLatin1String("mark from palette");
+    })) << "title: "
+        << pane->userTitle().toStdString() << ", at " << centre.x() << "," << centre.y();
+    EXPECT_FALSE(chrome->paletteOpen());
+}
+// The Agent Fleet package in a window, with a request that waits for the
+// user. The press action of an accessibility client on Allow once and on
+// Deny answers nothing, and neither does its press on the palette row of the
+// allow command: a program on the accessibility bus of the session can send
+// both. The mouse of the user on the same button answers. No name that a
+// client reads has the call.
+TEST_F(NativeWindow, AnAccessibilityPressAnswersNoRequestOfAgentFleetAndTheMouseDoes)
+{
+    REQUIRE_AGLOW(aglow);
+    // The package beside the config of the test, with no git, ports or screen scan.
+    const QDir source(QStringLiteral(AFTERGLOW_DATA_PACKAGES "/agent-fleet"));
+    ASSERT_TRUE(source.exists());
+    const QString target = directory.filePath(QStringLiteral("scripts/agent-fleet"));
+    QDirIterator files(source.absolutePath(), QDir::Files, QDirIterator::Subdirectories);
+    while (files.hasNext()) {
+        const QString from = files.next();
+        const QString to = target + QLatin1Char('/') + source.relativeFilePath(from);
+        ASSERT_TRUE(QDir().mkpath(QFileInfo(to).absolutePath()));
+        ASSERT_TRUE(QFile::copy(from, to)) << to.toStdString();
+    }
+    ASSERT_TRUE(writeScript(directory, QStringLiteral("agent-fleet/config.json"),
+                            R"({"git":false,"ports":false,"subagent_scan":false,"inspector_tab":"needs"})"));
+    // The window serves the request command on a socket of the test's own. The client below names
+    // that socket itself, so it can reach no other Afterglow.
+    const QString socketPath = directory.filePath(QStringLiteral("fleet.sock"));
+    ASSERT_EQ(testSocket().listen(socketPath), InstanceSocket::Listen::Listening);
+    const auto closeSocket = qScopeGuard([] {
+        testSocket().close();
+    });
+    const QJsonArray permissions{QStringLiteral("terminal.read"), QStringLiteral("terminal.input"),
+                                 QStringLiteral("process"),       QStringLiteral("open_url"),
+                                 QStringLiteral("mux"),           QStringLiteral("mux.agent"),
+                                 QStringLiteral("remote")};
+    restartApplication(
+        QStringLiteral("fleet.conf"),
+        testSettings({{QStringLiteral("Scripts"),
+                       QJsonObject{{QStringLiteral("enabled"), true},
+                                   {QStringLiteral("packages"),
+                                    QJsonObject{{QStringLiteral("agent-fleet"),
+                                                 QJsonObject{{QStringLiteral("enabled"), true},
+                                                             {QStringLiteral("permissions"), permissions}}}}}}}}),
+        {QStringLiteral("/bin/sh")});
+    if (HasFatalFailure())
+        return;
+    // The notices of the package, on the private bus of the test.
+    RegisteredNotificationServer notices;
+    ASSERT_TRUE(notices.registered);
+    const auto noticeWith = [&](const QString& text) {
+        return waitFor([&] {
+            for (const QString& body : std::as_const(notices.server.bodies))
+                if (body.contains(text))
+                    return true;
+            return false;
+        });
+    };
+    const AccessibilityOn accessibility;
+    window->resize(1000, 700);
+    Pane* pane = window->focusedPane();
+    ASSERT_NE(pane, nullptr);
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    auto* layer = window->findChild<ChromeLayer*>();
+    ASSERT_NE(layer, nullptr);
+    ASSERT_TRUE(waitFor(
+        [&] {
+            return shownDock(window, "fleet_inspector") != nullptr;
+        },
+        15000));
+
+    const QString call = QStringLiteral("git push origin release-of-the-week");
+    const QString outPath = directory.filePath(QStringLiteral("request.out"));
+    const auto output = [&] {
+        QFile file(outPath);
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+    };
+    const QString request = QStringLiteral(R"({"v":1,"kind":"permission","tool":"Bash","text":"%1"})").arg(call);
+    ASSERT_TRUE(pane->sendInput(
+        QStringLiteral("printf '%s' '%1' | env -u AFTERGLOW_SESSION AFTERGLOW_SOCKET='%2' '%3' run agent-fleet request "
+                       "> '%4' 2>&1; echo \"status=$?\" >> '%4'\n")
+            .arg(request, socketPath, aglow, outPath)
+            .toStdString()));
+    ASSERT_TRUE(waitFor(
+        [&] {
+            return output().contains(QStringLiteral("\"waiting\":true"))
+                || output().contains(QStringLiteral("status="));
+        },
+        15000))
+        << output().toStdString();
+    ASSERT_FALSE(output().contains(QStringLiteral("status="))) << output().toStdString();
+
+    // The item of the inspector with the id @p id, and its button in the accessible tree.
+    const auto itemIndex = [&](const QString& id) {
+        const DockArea* dock = shownDock(window, "fleet_inspector");
+        for (std::size_t i = 0; dock && i < dock->items().size(); ++i)
+            if (dock->items()[i].id == id)
+                return int(i);
+        return -1;
+    };
+    const auto button = [&](const QString& id) -> QAccessibleInterface* {
+        const DockArea* dock = shownDock(window, "fleet_inspector");
+        const int index = itemIndex(id);
+        if (index < 0)
+            return nullptr;
+        const QRect place = window->accessibleDockItemRect(dock, std::size_t(index));
+        QAccessibleInterface* root = window->accessibleRoot();
+        for (int i = 0; root && i < root->childCount(); ++i) {
+            QAccessibleInterface* area = root->child(i);
+            if (!area || area->object() != nullptr)
+                continue;
+            for (int k = 0; k < area->childCount(); ++k)
+                if (QAccessibleInterface* item = area->child(k);
+                    item && item->role() == QAccessible::Button && item->rect() == place)
+                    return item;
+        }
+        return nullptr;
+    };
+    ASSERT_TRUE(waitFor(
+        [&] {
+            return button(QStringLiteral("req_allow:1")) && button(QStringLiteral("req_deny:1"));
+        },
+        10000));
+    // The buttons came with no action of the user: the package lets them answer only 1 to 2 seconds
+    // later. A wait past that keeps a refusal below from passing for that reason alone.
+    constexpr int ButtonsSettleMs = 2500;
+    drain(ButtonsSettleMs);
+
+    // No area and no button gives the call to a client. The buttons name the tool and the pane.
+    QAccessibleInterface* root = window->accessibleRoot();
+    int areas = 0;
+    for (int i = 0; i < root->childCount(); ++i) {
+        QAccessibleInterface* area = root->child(i);
+        if (!area || area->object() != nullptr)
+            continue;
+        ++areas;
+        QStringList texts{area->text(QAccessible::Name), area->text(QAccessible::Description),
+                          area->text(QAccessible::Value)};
+        for (int k = 0; k < area->childCount(); ++k)
+            texts << area->child(k)->text(QAccessible::Name) << area->child(k)->text(QAccessible::Description)
+                  << area->child(k)->text(QAccessible::Value);
+        for (const QString& text : std::as_const(texts)) {
+            EXPECT_FALSE(text.contains(QStringLiteral("git push"))) << text.toStdString();
+            EXPECT_FALSE(text.contains(QStringLiteral("release-of-the-week"))) << text.toStdString();
+        }
+    }
+    EXPECT_GE(areas, 2);
+    QAccessibleInterface* allowButton = button(QStringLiteral("req_allow:1"));
+    ASSERT_NE(allowButton, nullptr);
+    EXPECT_TRUE(allowButton->text(QAccessible::Name).startsWith(QStringLiteral("Allow Bash once, ")))
+        << allowButton->text(QAccessible::Name).toStdString();
+    QAccessibleInterface* denyButton = button(QStringLiteral("req_deny:1"));
+    ASSERT_NE(denyButton, nullptr);
+    EXPECT_TRUE(denyButton->text(QAccessible::Name).startsWith(QStringLiteral("Deny Bash, ")))
+        << denyButton->text(QAccessible::Name).toStdString();
+
+    // The press action of a client on each button: the package refuses it with a notice, and the run
+    // gets no decision.
+    for (const QString& id : {QStringLiteral("req_allow:1"), QStringLiteral("req_deny:1")}) {
+        SCOPED_TRACE(id.toStdString());
+        notices.server.bodies.clear();
+        QAccessibleInterface* pressed = button(id);
+        ASSERT_NE(pressed, nullptr);
+        ASSERT_NE(pressed->actionInterface(), nullptr);
+        pressed->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+        EXPECT_TRUE(noticeWith(QStringLiteral("An accessibility press answers no request")))
+            << notices.server.bodies.join(QLatin1Char('|')).toStdString();
+        EXPECT_FALSE(output().contains(QStringLiteral("decision"))) << output().toStdString();
+        EXPECT_FALSE(output().contains(QStringLiteral("status="))) << output().toStdString();
+        EXPECT_GE(itemIndex(QStringLiteral("req_allow:1")), 0);
+    }
+
+    // The allow command from the palette answers for the user. From the press of a client on its row
+    // it answers nothing.
+    const QString allowTitle = QStringLiteral("Allow the oldest agent request");
+    chrome->setPaletteOpen(true);
+    ASSERT_TRUE(waitFor([&] {
+        return chromeFocusReady(layer) && filterPalette(layer, QStringLiteral("oldest agent"))
+            && paletteRow(window->accessibleChrome(), allowTitle) != nullptr;
+    }));
+    QAccessibleInterface* row = paletteRow(window->accessibleChrome(), allowTitle);
+    ASSERT_NE(row, nullptr);
+    ASSERT_NE(row->actionInterface(), nullptr);
+    notices.server.bodies.clear();
+    row->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+    ASSERT_TRUE(waitFor([&] {
+        return !chrome->paletteOpen();
+    }));
+    // The command refuses the run, and its error shows as a notice of the pane.
+    EXPECT_TRUE(noticeWith(QStringLiteral("allow answers no press of an accessibility client")))
+        << notices.server.bodies.join(QLatin1Char('|')).toStdString();
+    EXPECT_FALSE(output().contains(QStringLiteral("decision"))) << output().toStdString();
+    EXPECT_FALSE(output().contains(QStringLiteral("status="))) << output().toStdString();
+
+    // The mouse of the user on Allow once answers the run with allow.
+    drain(ButtonsSettleMs);
+    const int allow = itemIndex(QStringLiteral("req_allow:1"));
+    ASSERT_GE(allow, 0);
+    const DockArea* inspector = shownDock(window, "fleet_inspector");
+    ASSERT_NE(inspector, nullptr);
+    clickLeft(window, QRectF(inspector->itemRect(std::size_t(allow))).center() / window->devicePixelRatio());
+    EXPECT_TRUE(waitFor(
+        [&] {
+            return output().contains(QStringLiteral("status="));
+        },
+        5000))
+        << output().toStdString();
+    EXPECT_TRUE(output().contains(QStringLiteral("\"decision\":\"allow\""))) << output().toStdString();
+    EXPECT_TRUE(output().contains(QStringLiteral("status=0"))) << output().toStdString();
+}
 TEST_F(NativeWindow, AccessibleDockItemsAreButtonsThatSendTheirClick)
 {
     const AccessibilityOn accessibility;
@@ -3147,6 +3526,8 @@ TEST_F(NativeWindow, AccessibleDockItemsAreButtonsThatSendTheirClick)
     EXPECT_EQ(clicks[0].click[QStringLiteral("item")], QStringLiteral("deploy"));
     EXPECT_EQ(clicks[0].click[QStringLiteral("button")], QStringLiteral("left"));
     EXPECT_EQ(clicks[0].click[QStringLiteral("window")].toUInt(), window->id());
+    // The script learns that no pointer of the user made this press.
+    EXPECT_EQ(clicks[0].click[QStringLiteral("source")], QStringLiteral("accessibility"));
     // A client can press without end: its presses count toward the limit.
     EXPECT_TRUE(clicks[0].limited);
 
@@ -8662,6 +9043,9 @@ TEST_F(NativeWindow, ScriptDocksTakeCellsFromThePanesAndCanReplaceTheTabBar)
     EXPECT_EQ(clicks[1][QStringLiteral("dock")], QStringLiteral("side"));
     EXPECT_EQ(clicks[1][QStringLiteral("item")], QStringLiteral("first"));
     EXPECT_EQ(clicks[1][QStringLiteral("button")], QStringLiteral("left"));
+    // The script learns that the press came from the pointer of the user.
+    EXPECT_EQ(clicks[0][QStringLiteral("source")], QStringLiteral("pointer"));
+    EXPECT_EQ(clicks[1][QStringLiteral("source")], QStringLiteral("pointer"));
     clickLeft(window, QPointF(window->width() - 2, bottomRow)); // the status dock, past its text
     EXPECT_EQ(clicks.size(), 2);
 
@@ -12544,15 +12928,18 @@ return {
     auto* chrome = window->findChild<ChromeController*>();
     ASSERT_NE(chrome, nullptr);
     Pane* pane = window->focusedPane();
-    // The palette's entry point.
-    int id = -1;
+    // The palette's entry point, as the user chooses it.
     ASSERT_TRUE(waitFor([&] {
         for (const QVariant& entry : chrome->actions())
             if (entry.toMap().value(QStringLiteral("title")).toString() == QLatin1String("picker: Pick a line"))
-                id = entry.toMap().value(QStringLiteral("id")).toInt();
-        return id >= 0;
+                return true;
+        return false;
     }));
-    chrome->runAction(id);
+    {
+        // The palette reads its rows from the accessible tree of the window controls.
+        const AccessibilityOn accessibility;
+        ASSERT_TRUE(chooseInPalette(window, QStringLiteral("picker: Pick a line")));
+    }
     // The overlay closes first, then the handler resumes with "cancelled".
     // The time limit runs from the start of the run: the listener connects
     // as soon as the overlay shows, before a wait that the limit can outlast.

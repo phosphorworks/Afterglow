@@ -2456,6 +2456,13 @@ local function actionArgv(ev: any, action: extMod.Action, current: () -> extMod.
     return argv
 end
 
+-- Whether a press on an item of a dock is the user's own, with the mouse. The press action of an
+-- accessibility client (ev.source "accessibility") is not: any program on the accessibility bus of the
+-- session can send it. A press with no known source is not the user's either.
+local function userPress(ev: any): boolean
+    return ev.source == "pointer"
+end
+
 -- A click in the "Needs you" tab. Returns nil for an item of another kind.
 -- An answer goes to the run of its request and to nothing else: no key is
 -- typed. A request that is gone takes no answer, and a notice says so.
@@ -2489,6 +2496,15 @@ local function needsClick(ev: any, item: string): { any }?
             or action == "opt"
             or action == "other"
             or action == "pane"
+        if answers and not userPress(ev) then
+            -- Only the user answers a request, and chooses the answers of a question. The press of an
+            -- accessibility client does neither, and the user learns why.
+            local anchor = ev.pane and afterglow.panes(terminal, "pane", ev.pane)[1]
+            if anchor then
+                add(out, afterglow.notify("Agent Fleet", "An accessibility press answers no request. Press with the mouse, or answer in the terminal of the agent", anchor))
+            end
+            return out
+        end
         if answers and ev.button ~= "left" then
             -- Only the left button answers: another button on a row does nothing.
             return out
@@ -2623,8 +2639,17 @@ function script.on_dock_click(ev)
     if not item then
         return nil
     end
-    -- The rows that this press moves in the tab are the user's own move.
-    reqMod.touch(requests, tick)
+    if userPress(ev) then
+        -- The rows that this press moves in the tab are the user's own move.
+        reqMod.touch(requests, tick)
+    else
+        -- The press of an accessibility client is no action of the user. The rows that it moves count as
+        -- moved by a program, also right after a press of the user, and a mode that it starts or moves is not
+        -- the user's: its keys answer nothing.
+        reqMod.untouch(requests)
+        modeByUser = false
+        triage.by_user = false
+    end
     if ev.dock == "fleet_sidebar" or ev.dock == "fleet_topbar" then
         local handled = sourceClick(ev, item)
         if handled then
@@ -2655,7 +2680,7 @@ function script.on_dock_click(ev)
 
     if item == "open_menu" and ev.pane then
         leaveModes()
-        modeByUser = true
+        modeByUser = userPress(ev)
         appendAll(out, fleetMenu.open(menuState, ev.pane))
         return redraw(out, ev.terminal, true)
     elseif item == "open_diff" and ev.pane then
@@ -2724,9 +2749,9 @@ function script.on_dock_click(ev)
     elseif item == "open_triage" then
         local wasMenu = menuState.active
         fleetMenu.close(menuState)
-        modeByUser = true
+        modeByUser = userPress(ev)
         local effects, jumped = jumpAttentionOrAttach(ev.terminal, true)
-        triage.by_user = triage.active
+        triage.by_user = triage.active and modeByUser
         if wasMenu and not (jumped and triage.active) then
             add(out, afterglow.end_key_mode())
         end
@@ -2746,7 +2771,7 @@ function script.on_dock_click(ev)
             local _, _, fresh = awaitFresh(afterglow.end_key_mode(), terminal)
             terminal = fresh
         end
-        modeByUser = true
+        modeByUser = userPress(ev)
         local effects, freshTerm = overviewMod.open(overviewState, ev.pane, terminal, keybinds, config)
         appendAll(out, effects)
         return redraw(out, freshTerm, true)
@@ -3193,7 +3218,7 @@ end
 ------------------------------------------------------------------------------
 -- Commands
 
-local FocusSources: { [string]: boolean } = { palette = true, key = true, menu = true }
+local FocusSources: { [string]: boolean } = { palette = true, key = true }
 
 -- A key mode that a program started (aglow run, afterglow ctl action) answers
 -- nothing in triage: a program in a pane must not turn the keys that the user
@@ -3538,15 +3563,19 @@ local function hideTab(ev: any, target: any?): any
 end
 
 -- The commands "allow" and "deny": they answer the oldest open permission
--- request, as its buttons in the "Needs you" tab do. Only a key, the
--- palette or a menu answers: a program in a pane cannot. "allow" answers
+-- request, as its buttons in the "Needs you" tab do. Only a key or the
+-- palette answers: a program in a pane or an accessibility client cannot. "allow" answers
 -- only a request whose whole card the tab of the focused window shows. Else
 -- it shows the card there and answers nothing. A card taller than the tab
 -- never shows whole: only its Allow once button allows that call.
 -- The output never has the call: a client gets no text of a request.
 local function answerOldest(ev: any, command: string): { any }
+    if ev.source == "accessibility" then
+        -- A palette row that an accessibility client pressed: any program on that bus can press it.
+        return fail(ev, command .. " answers no press of an accessibility client. Run it with a key, or choose it in the palette", 2)
+    end
     if not FocusSources[ev.source] then
-        return fail(ev, command .. " answers only from a key, the palette or a menu", 2)
+        return fail(ev, command .. " answers only from a key or the palette", 2)
     end
     local req: reqMod.Request? = nil
     for _, open in ipairs(reqMod.open(requests)) do
@@ -3617,6 +3646,9 @@ function script.run_command(command, ev)
     if FocusSources[ev.source] then
         -- A command of the user: the rows that it moves in the tab are the user's own move.
         reqMod.touch(requests, tick)
+    elseif ev.source == "accessibility" then
+        -- A palette row of an accessibility client: the rows that it moves are no move of the user.
+        reqMod.untouch(requests)
     end
 
     if command == "menu" then

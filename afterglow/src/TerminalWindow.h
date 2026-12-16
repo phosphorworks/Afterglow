@@ -1147,9 +1147,16 @@ private:
     QPoint dockCell(const DockArea& dock, const QPoint& pixel) const;
     /// A press on a dock: sends its item's click. False when no dock is there.
     bool pressDock(QMouseEvent* e);
-    /// @p limited: the click counts toward the script's callback limit.
+    /// How a press on a dock item came: the script gets it as ev.source,
+    /// and tells the press of the user from one that a program can send.
+    enum class PressSource : std::uint8_t {
+        Pointer, ///< a mouse button of the user
+        Accessibility, ///< the press action of an accessibility client
+    };
+    /// A press of an accessibility client counts toward the script's
+    /// callback limit, as a click of the pointer does not.
     /// @p at, window logical pixels, is where a tab menu opens after it.
-    void emitDockClick(const DockArea& dock, const QString& item, const QString& button, bool limited,
+    void emitDockClick(const DockArea& dock, const QString& item, const QString& button, PressSource source,
                        const QPointF& at);
     void emitDockEvent(const DockArea& dock, const QString& handler, QVariantMap event, bool limited);
     /// The wheel over a dock: whole steps go to its script.

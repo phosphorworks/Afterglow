@@ -4131,6 +4131,45 @@ end }
     EXPECT_EQ(rec.applied[0][QStringLiteral("text")], QStringLiteral("refused"));
 }
 
+// A run can give assistive technology another text than its cells show. The
+// text counts toward the text limit of the dock.
+TEST_F(ScriptHostTest, ADockRunTakesAccessibleTextOnlyAsAString)
+{
+    WRITE(user, QStringLiteral("docks.luau"), R"(
+return { on_bell = function(ev)
+    local d = function(run) return afterglow.dock(ev.pane, {id="bar", edge="top", lines={{run}}}) end
+    return {
+        d({text="rm -rf /", accessible_text=""}),
+        d({text="[Y]", item="yes", accessible_text="Allow Bash"}),
+        d({spacer=true, item="gap", accessible_text="Gap"}),
+        d({text="A", accessible_text=5}),
+        d({text="A", accessible_text=true}),
+        d({text=string.rep("x", 8192), accessible_text=string.rep("y", 8193)}),
+    }
+end }
+)");
+    host->setEnabled(true);
+    host->dispatch(QStringLiteral("on_bell"), 7);
+    const char* reasons[] = {"accessible_text must be a string", "accessible_text must be a string",
+                             "exceed 16384 bytes"};
+    constexpr int accepted = 3;
+    ASSERT_EQ(rec.results.size(), accepted + int(std::size(reasons)));
+    for (int i = 0; i < accepted; ++i)
+        EXPECT_TRUE(rec.results[i].second.isEmpty()) << i << ' ' << rec.results[i].second.toStdString();
+    for (int i = accepted; i < rec.results.size(); ++i)
+        EXPECT_TRUE(rec.results[i].second.contains(QLatin1String(reasons[i - accepted])))
+            << i << ' ' << rec.results[i].second.toStdString();
+    ASSERT_EQ(rec.applied.size(), accepted);
+    const auto firstRun = [&](int effect) {
+        return rec.applied[effect][QStringLiteral("lines")].toList().at(0).toList().at(0).toMap();
+    };
+    // An empty text is kept: it hides the cells of the run from assistive technology.
+    ASSERT_TRUE(firstRun(0).contains(QStringLiteral("accessible_text")));
+    EXPECT_EQ(firstRun(0)[QStringLiteral("accessible_text")], QString());
+    EXPECT_EQ(firstRun(1)[QStringLiteral("accessible_text")], QStringLiteral("Allow Bash"));
+    EXPECT_EQ(firstRun(2)[QStringLiteral("accessible_text")], QStringLiteral("Gap"));
+}
+
 TEST_F(ScriptHostTest, DockEffectsAreCheckedBeforeTheyReachTheWindow)
 {
     WRITE(user, QStringLiteral("docks.luau"), R"(
@@ -11941,6 +11980,7 @@ TEST_F(ScriptHostTest, AgentFleetTogglesSidebarAndFooterPerWindow)
                    {{QStringLiteral("dock"), QStringLiteral("fleet_footer")},
                     {QStringLiteral("scope"), QStringLiteral("window")},
                     {QStringLiteral("window"), 2},
+                    {QStringLiteral("source"), QStringLiteral("pointer")},
                     {QStringLiteral("item"), QStringLiteral("hide_footer")},
                     {QStringLiteral("button"), QStringLiteral("left")}});
     pump();
@@ -13064,15 +13104,68 @@ protected:
     }
 
     /// A click on @p item of the inspector of @p window, with the focus in @p pane.
-    void click(const QString& item, const QString& button = QStringLiteral("left"), quint32 pane = 7, int window = 1)
+    /// @p source is how the press came: "pointer" for the mouse of the user,
+    /// "accessibility" for the press action of an accessibility client.
+    void click(const QString& item, const QString& button = QStringLiteral("left"), quint32 pane = 7, int window = 1,
+               const QString& source = QStringLiteral("pointer"),
+               const QString& dock = QStringLiteral("fleet_inspector"))
     {
         host->dispatch(QStringLiteral("on_dock_click"), pane,
-                       {{QStringLiteral("dock"), QStringLiteral("fleet_inspector")},
+                       {{QStringLiteral("dock"), dock},
                         {QStringLiteral("scope"), QStringLiteral("window")},
                         {QStringLiteral("window"), window},
                         {QStringLiteral("button"), button},
+                        {QStringLiteral("source"), source},
                         {QStringLiteral("item"), item}});
         pump();
+    }
+
+    /// The press action of an accessibility client on @p item of the window dock @p dock.
+    void accessiblePress(const QString& item, const QString& dock = QStringLiteral("fleet_inspector"))
+    {
+        click(item, QStringLiteral("left"), 7, 1, QStringLiteral("accessibility"), dock);
+    }
+
+    /// What assistive technology gets of the newest dock @p id: for each run its
+    /// accessible_text, or its text when it has none, as DockArea gives it.
+    QString accessibleText(const QString& id) const
+    {
+        for (qsizetype i = rec.applied.size() - 1; i >= 0; --i) {
+            const QVariantMap& eff = rec.applied[i];
+            if (eff.value(QStringLiteral("kind")) != QLatin1String("dock") || eff.value(QStringLiteral("id")) != id)
+                continue;
+            QString text;
+            for (const QVariant& line : eff.value(QStringLiteral("lines")).toList()) {
+                for (const QVariant& value : line.toList()) {
+                    const QVariantMap run = value.toMap();
+                    text += run.value(QStringLiteral("accessible_text"), run.value(QStringLiteral("text"))).toString();
+                }
+                text += QLatin1Char('\n');
+            }
+            return text;
+        }
+        return {};
+    }
+
+    /// The accessible name of @p item in the newest dock @p id: the texts of its runs, as DockArea joins them.
+    QString accessibleName(const QString& id, const QString& item) const
+    {
+        for (qsizetype i = rec.applied.size() - 1; i >= 0; --i) {
+            const QVariantMap& eff = rec.applied[i];
+            if (eff.value(QStringLiteral("kind")) != QLatin1String("dock") || eff.value(QStringLiteral("id")) != id)
+                continue;
+            QString name;
+            for (const QVariant& line : eff.value(QStringLiteral("lines")).toList()) {
+                for (const QVariant& value : line.toList()) {
+                    const QVariantMap run = value.toMap();
+                    if (run.value(QStringLiteral("item")) == item)
+                        name +=
+                            run.value(QStringLiteral("accessible_text"), run.value(QStringLiteral("text"))).toString();
+                }
+            }
+            return name.trimmed();
+        }
+        return {};
     }
 
     /// A key of triage, with the focus in @p pane.
@@ -13700,6 +13793,292 @@ TEST_F(AgentFleetRequestTest, ATriageKeyNeverAllowsARequestAndATriageOfAProgramA
     pump();
     ASSERT_NO_FATAL_FAILURE(triageKey(QStringLiteral("y")));
     EXPECT_EQ(appliedOf(QStringLiteral("send_text")).size(), 1);
+    expectNoScriptErrors();
+}
+
+// The press action of an accessibility client answers no request: a program
+// on the accessibility bus of the session can send it. A notice tells the
+// user to press with the mouse or to answer in the terminal. The press of
+// the mouse on the same button answers.
+TEST_F(AgentFleetRequestTest, AnAccessibilityPressAnswersNoRequestAndSaysSo)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& allowed = request(permission(QStringLiteral("git push origin main")), 7);
+    Client& denied = request(permission(QStringLiteral("make clean")), 8);
+    Client& held = request(permission(QStringLiteral("make install"), QStringLiteral(R"(,"holds_dialog":true)")), 8);
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_pane:3")));
+    settle();
+
+    for (const QString& item : {QStringLiteral("req_allow:1"), QStringLiteral("req_deny:2"),
+                                QStringLiteral("req_allow:3"), QStringLiteral("req_pane:3")}) {
+        SCOPED_TRACE(item.toStdString());
+        rec.applied.clear();
+        accessiblePress(item);
+        EXPECT_FALSE(ended(allowed, 150)) << allowed.out.toStdString();
+        EXPECT_FALSE(denied.status.has_value()) << denied.out.toStdString();
+        EXPECT_FALSE(held.status.has_value()) << held.out.toStdString();
+        EXPECT_TRUE(lastNotice().contains(QStringLiteral("Press with the mouse, or answer in the terminal")))
+            << lastNotice().toStdString();
+        EXPECT_TRUE(appliedOf(QStringLiteral("send_text")).isEmpty());
+        EXPECT_TRUE(appliedOf(QStringLiteral("focus")).isEmpty());
+    }
+    // An event with no source is no press of the user either.
+    host->dispatch(QStringLiteral("on_dock_click"), 7,
+                   {{QStringLiteral("dock"), QStringLiteral("fleet_inspector")},
+                    {QStringLiteral("scope"), QStringLiteral("window")},
+                    {QStringLiteral("window"), 1},
+                    {QStringLiteral("button"), QStringLiteral("left")},
+                    {QStringLiteral("item"), QStringLiteral("req_allow:1")}});
+    pump();
+    EXPECT_FALSE(ended(allowed, 150)) << allowed.out.toStdString();
+
+    // The focus of the pane of a request answers nothing, so an accessibility press does it.
+    rec.applied.clear();
+    accessiblePress(QStringLiteral("req_focus:2"));
+    ASSERT_EQ(appliedOf(QStringLiteral("focus")).size(), 1);
+    EXPECT_EQ(appliedOf(QStringLiteral("focus"))[0].value(QStringLiteral("pane")).toUInt(), 8u);
+    EXPECT_FALSE(denied.status.has_value());
+
+    // The mouse of the user answers each request.
+    settle();
+    click(QStringLiteral("req_allow:1"));
+    ASSERT_TRUE(ended(allowed));
+    EXPECT_TRUE(decision(allowed).contains(QLatin1String("\"decision\":\"allow\""))) << allowed.out.toStdString();
+    settle();
+    click(QStringLiteral("req_deny:2"));
+    ASSERT_TRUE(ended(denied));
+    EXPECT_TRUE(decision(denied).contains(QLatin1String("\"decision\":\"deny\""))) << denied.out.toStdString();
+    settle();
+    click(QStringLiteral("req_pane:3"));
+    ASSERT_TRUE(ended(held));
+    EXPECT_TRUE(decision(held).contains(QLatin1String("\"decision\":\"none\""))) << held.out.toStdString();
+    expectNoScriptErrors();
+}
+
+// An accessibility press changes no answer of a question and submits none.
+TEST_F(AgentFleetRequestTest, AnAccessibilityPressChoosesNoOptionAndSubmitsNoAnswer)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& c = request(QStringLiteral(R"({"v":1,"kind":"question","tool":"AskUserQuestion","questions":[)"
+                                       R"({"question":"Which framework?","header":"Framework","multi":false,)"
+                                       R"("options":[{"label":"React"},{"label":"Vue"}]}]})"));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_opt:1:1:2")));
+    settle();
+    accessiblePress(QStringLiteral("req_opt:1:1:1"));
+    EXPECT_TRUE(lastNotice().contains(QStringLiteral("Press with the mouse, or answer in the terminal")))
+        << lastNotice().toStdString();
+    accessiblePress(QStringLiteral("req_other:1:1"));
+    pump();
+    EXPECT_FALSE(bool(pendingReply));
+    EXPECT_FALSE(dockText(QStringLiteral("fleet_inspector")).contains(QStringLiteral("req_submit:1")))
+        << dockText(QStringLiteral("fleet_inspector")).toStdString();
+
+    // The user chooses. The accessibility press changes no choice, submits nothing and ends no wait.
+    click(QStringLiteral("req_opt:1:1:2"));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_submit:1")));
+    accessiblePress(QStringLiteral("req_opt:1:1:1"));
+    accessiblePress(QStringLiteral("req_submit:1"));
+    accessiblePress(QStringLiteral("req_pane:1"));
+    EXPECT_FALSE(ended(c, 300)) << c.out.toStdString();
+    EXPECT_TRUE(dockText(QStringLiteral("fleet_inspector")).contains(QStringLiteral("(*) |req_opt:1:1:2")))
+        << dockText(QStringLiteral("fleet_inspector")).toStdString();
+    click(QStringLiteral("req_submit:1"));
+    ASSERT_TRUE(ended(c));
+    EXPECT_TRUE(decision(c).contains(QStringLiteral(R"("Which framework?":"Vue")"))) << c.out.toStdString();
+    expectNoScriptErrors();
+}
+
+// A triage or a tab that an accessibility press started or showed is no
+// action of the user: the keys of that triage answer nothing and type
+// nothing, and the buttons of the tab that the press showed answer nothing
+// for a moment, as after a program showed it.
+TEST_F(AgentFleetRequestTest, ATriageOrATabOfAnAccessibilityPressIsNotOfTheUser)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& c = request(permission(QStringLiteral("git tag v1.0.0")), 8);
+    fleetRun(QStringLiteral("report"), {QStringLiteral("blocked"), QStringLiteral("Allow Bash")}, 8);
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:1")));
+    settle();
+
+    accessiblePress(QStringLiteral("open_triage"), QStringLiteral("fleet_footer"));
+    ASSERT_FALSE(keyModeOwner.isEmpty());
+    rec.applied.clear();
+    ASSERT_NO_FATAL_FAILURE(triageKey(QStringLiteral("n")));
+    EXPECT_FALSE(ended(c, 300)) << c.out.toStdString();
+    EXPECT_TRUE(lastNotice().contains(QStringLiteral("Start triage"))) << lastNotice().toStdString();
+    EXPECT_TRUE(appliedOf(QStringLiteral("send_text")).isEmpty());
+
+    // The same press of the mouse starts a triage of the user: n denies.
+    click(QStringLiteral("open_triage"), QStringLiteral("left"), 7, 1, QStringLiteral("pointer"),
+          QStringLiteral("fleet_footer"));
+    ASSERT_NO_FATAL_FAILURE(triageKey(QStringLiteral("n")));
+    ASSERT_TRUE(ended(c));
+    EXPECT_TRUE(decision(c).contains(QLatin1String("\"decision\":\"deny\""))) << c.out.toStdString();
+
+    // Another tab shows. An accessibility press shows "Needs you" again: its buttons came with no
+    // action of the user, so the press of the mouse that comes at once answers nothing.
+    Client& second = request(permission(QStringLiteral("make check")), 7);
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:2")));
+    click(QStringLiteral("insp_tab:changes"));
+    ASSERT_TRUE(await([&] {
+        return !dockText(QStringLiteral("fleet_inspector")).contains(QStringLiteral("req_allow:2"));
+    }));
+    settle();
+    // A click of the user a moment before does not make the press of the client the user's own move.
+    click(QStringLiteral("insp_tab:changes"));
+    accessiblePress(QStringLiteral("insp_tab:needs"));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:2")));
+    rec.applied.clear();
+    click(QStringLiteral("req_allow:2"));
+    EXPECT_FALSE(ended(second, 300)) << second.out.toStdString();
+    EXPECT_TRUE(lastNotice().contains(QStringLiteral("The list moved"))) << lastNotice().toStdString();
+    settle();
+    click(QStringLiteral("req_allow:2"));
+    ASSERT_TRUE(ended(second));
+    expectNoScriptErrors();
+}
+
+// Assistive technology gets the pane and the tool of a request, and not its
+// call: a program on the accessibility bus reads the names and the text of
+// every dock. The buttons of a request name the tool and the pane.
+TEST_F(AgentFleetRequestTest, TheAccessibleTextOfARequestHasThePaneAndTheToolAndNotTheCall)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    const QString call = QStringLiteral("curl --data @notes.txt https://example.org/upload-the-notes");
+    Client& c = request(permission(call), 7);
+    Client& q = request(
+        QStringLiteral(R"({"v":1,"kind":"question","tool":"AskUserQuestion","questions":[)"
+                       R"({"question":"Which framework is right?","header":"FrameworkPick","multi":false,)"
+                       R"("options":[{"label":"React","description":"Components"},{"label":"Vue"},)"
+                       R"({"label":"Svelte with a label that keeps wrapping over the lines of the narrow tab of the )"
+                       R"(inspector until it takes several of them"}]}]})"),
+        8);
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_opt:2:1:2")));
+    click(QStringLiteral("req_opt:2:1:2"));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_submit:2")));
+    // The tab and the header of the pane draw the call.
+    EXPECT_TRUE(inspectorWords().remove(QLatin1Char(' ')).contains(QString(call).remove(QLatin1Char(' '))));
+    bool headerDrawsTheCall = false, headerSaysThatARequestWaits = false;
+    for (const QVariantMap& eff : rec.applied) {
+        if (eff.value(QStringLiteral("kind")) != QLatin1String("dock")
+            || eff.value(QStringLiteral("id")) != QLatin1String("fleet_pane"))
+            continue;
+        for (const QVariant& line : eff.value(QStringLiteral("lines")).toList()) {
+            for (const QVariant& value : line.toList()) {
+                const QVariantMap run = value.toMap();
+                if (!run.value(QStringLiteral("text")).toString().contains(QStringLiteral("curl --data")))
+                    continue;
+                headerDrawsTheCall = true;
+                headerSaysThatARequestWaits =
+                    run.value(QStringLiteral("accessible_text")).toString().contains(QStringLiteral("a request waits"));
+            }
+        }
+    }
+    EXPECT_TRUE(headerDrawsTheCall);
+    EXPECT_TRUE(headerSaysThatARequestWaits);
+
+    // No dock gives a part of the call or of the question to assistive technology.
+    QStringList docks;
+    for (const QVariantMap& eff : rec.applied) {
+        const QString id = eff.value(QStringLiteral("id")).toString();
+        if (eff.value(QStringLiteral("kind")) == QLatin1String("dock") && !docks.contains(id))
+            docks.append(id);
+    }
+    ASSERT_TRUE(docks.contains(QStringLiteral("fleet_inspector")));
+    ASSERT_TRUE(docks.contains(QStringLiteral("fleet_pane")));
+    ASSERT_TRUE(docks.contains(QStringLiteral("fleet_sidebar")));
+    for (const QString& id : docks) {
+        // Every draw of the dock, not only the newest: a header of another pane has the same id.
+        for (const QVariantMap& eff : rec.applied) {
+            if (eff.value(QStringLiteral("kind")) != QLatin1String("dock") || eff.value(QStringLiteral("id")) != id)
+                continue;
+            QString spoken;
+            for (const QVariant& line : eff.value(QStringLiteral("lines")).toList()) {
+                for (const QVariant& value : line.toList()) {
+                    const QVariantMap run = value.toMap();
+                    spoken +=
+                        run.value(QStringLiteral("accessible_text"), run.value(QStringLiteral("text"))).toString();
+                    // The id of an item is its name when it has no text.
+                    spoken += QLatin1Char(' ') + run.value(QStringLiteral("item")).toString() + QLatin1Char(' ');
+                }
+            }
+            for (const char* secret : {"curl", "notes.txt", "example.org", "upload", "Which framework", "FrameworkPick",
+                                       "React", "Components", "Vue", "Svelte", "wrapping"})
+                EXPECT_FALSE(spoken.contains(QLatin1String(secret), Qt::CaseInsensitive))
+                    << id.toStdString() << " gives " << secret << ": " << spoken.toStdString();
+        }
+    }
+    // The tab tells where the call is, and names each button with the tool and the pane.
+    const QString spoken = accessibleText(QStringLiteral("fleet_inspector"));
+    EXPECT_TRUE(spoken.contains(QStringLiteral("Allow Bash?"))) << spoken.toStdString();
+    EXPECT_TRUE(spoken.contains(QStringLiteral("The call shows in the terminal"))) << spoken.toStdString();
+    EXPECT_TRUE(spoken.contains(QStringLiteral("The question shows in the terminal"))) << spoken.toStdString();
+    const QString allow = accessibleName(QStringLiteral("fleet_inspector"), QStringLiteral("req_allow:1"));
+    EXPECT_TRUE(allow.startsWith(QStringLiteral("Allow Bash once, "))) << allow.toStdString();
+    const QString deny = accessibleName(QStringLiteral("fleet_inspector"), QStringLiteral("req_deny:1"));
+    EXPECT_TRUE(deny.startsWith(QStringLiteral("Deny Bash, "))) << deny.toStdString();
+    // The label of the pane is the one that the card shows.
+    const QString pane = allow.mid(QStringLiteral("Allow Bash once, ").size());
+    EXPECT_FALSE(pane.isEmpty());
+    EXPECT_TRUE(accessibleName(QStringLiteral("fleet_inspector"), QStringLiteral("req_focus:1")).contains(pane))
+        << pane.toStdString();
+    EXPECT_EQ(deny, QStringLiteral("Deny Bash, ") + pane);
+    EXPECT_TRUE(accessibleName(QStringLiteral("fleet_inspector"), QStringLiteral("req_submit:2"))
+                    .startsWith(QStringLiteral("Submit the answers, ")));
+    EXPECT_TRUE(accessibleName(QStringLiteral("fleet_inspector"), QStringLiteral("req_opt:2:1:2"))
+                    .startsWith(QStringLiteral("Option 2 of question 1, chosen")));
+    EXPECT_TRUE(accessibleName(QStringLiteral("fleet_inspector"), QStringLiteral("req_opt:2:1:1"))
+                    .startsWith(QStringLiteral("Option 1 of question 1, not chosen")));
+    // Each line of an option that wraps is a button of its own, with the name of the option, not its item.
+    int optionLines = 0;
+    for (const QString& line : dockLines(QStringLiteral("fleet_inspector"))) {
+        if (line.contains(QStringLiteral("|req_opt:2:1:3|")))
+            ++optionLines;
+    }
+    EXPECT_GE(optionLines, 2);
+    for (qsizetype i = rec.applied.size() - 1; i >= 0; --i) {
+        const QVariantMap& eff = rec.applied[i];
+        if (eff.value(QStringLiteral("kind")) != QLatin1String("dock")
+            || eff.value(QStringLiteral("id")) != QLatin1String("fleet_inspector"))
+            continue;
+        for (const QVariant& line : eff.value(QStringLiteral("lines")).toList()) {
+            QString name;
+            bool ofOption = false;
+            for (const QVariant& value : line.toList()) {
+                const QVariantMap run = value.toMap();
+                if (run.value(QStringLiteral("item")) != QLatin1String("req_opt:2:1:3"))
+                    continue;
+                ofOption = true;
+                name += run.value(QStringLiteral("accessible_text"), run.value(QStringLiteral("text"))).toString();
+            }
+            if (ofOption) {
+                EXPECT_EQ(name.trimmed(), QStringLiteral("Option 3 of question 1, not chosen"));
+            }
+        }
+        break;
+    }
+    EXPECT_FALSE(c.status.has_value());
+    EXPECT_FALSE(q.status.has_value());
+    expectNoScriptErrors();
+}
+
+// A request of a tool that writes a file has the path and the note of the
+// hook that the tab does not show the content. It keeps Allow once, which
+// answers allow.
+TEST_F(AgentFleetRequestTest, ARequestOfAToolThatWritesAFileKeepsAllowOnceWithItsNote)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& c = request(QStringLiteral(R"({"v":1,"kind":"permission","tool":"Write",)"
+                                       R"j("text":"Write /src/auth.py (the terminal shows the content)"})j"));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:1")));
+    EXPECT_TRUE(inspectorWords().contains(QStringLiteral("Allow Write?"))) << inspectorWords().toStdString();
+    EXPECT_TRUE(inspectorWords().contains(QStringLiteral("Write /src/auth.py (the terminal shows the content)")))
+        << inspectorWords().toStdString();
+    EXPECT_TRUE(dockText(QStringLiteral("fleet_inspector")).contains(QStringLiteral("req_deny:1")));
+    settle();
+    click(QStringLiteral("req_allow:1"));
+    ASSERT_TRUE(ended(c));
+    EXPECT_TRUE(decision(c).contains(QLatin1String("\"decision\":\"allow\""))) << c.out.toStdString();
     expectNoScriptErrors();
 }
 
@@ -14454,6 +14833,7 @@ protected:
                         {QStringLiteral("scope"), QStringLiteral("window")},
                         {QStringLiteral("window"), 1},
                         {QStringLiteral("button"), QStringLiteral("left")},
+                        {QStringLiteral("source"), QStringLiteral("pointer")},
                         {QStringLiteral("item"), item}});
         pump();
     }
@@ -14858,6 +15238,13 @@ JSON)SH"));
     EXPECT_FALSE(QRegularExpression(QStringLiteral("ext_focus:\\d+:1\\|")).match(tab).hasMatch()) << tab.toStdString();
     EXPECT_TRUE(dockText(QStringLiteral("fleet_topbar")).contains(QStringLiteral("2 NEED YOU")))
         << dockText(QStringLiteral("fleet_topbar")).toStdString();
+    // The row tells of the call: assistive technology gets none of its title, lines and footer. Its
+    // action keeps its title, the name of its button. The other row is an entry of its own and keeps its text.
+    const QString spoken = accessibleText(dock);
+    for (const char* hidden : {"Deploy", "T-12", "the build is green", "The queue waits"})
+        EXPECT_FALSE(spoken.contains(QLatin1String(hidden))) << hidden << ": " << spoken.toStdString();
+    EXPECT_TRUE(spoken.contains(QStringLiteral("Later"))) << spoken.toStdString();
+    EXPECT_TRUE(spoken.contains(QStringLiteral("another row"))) << spoken.toStdString();
 
     // Allow once answers the request, and the row is an entry of its own again.
     click(QStringLiteral("req_allow:1"), QStringLiteral("left"), 8);
@@ -14903,7 +15290,7 @@ JSON)SH"));
 }
 
 // The commands allow and deny answer the oldest open permission request,
-// only from a key, the palette or a menu. Allow needs the whole card on the
+// only from a key or the palette. Allow needs the whole card on the
 // screen. focus-need focuses the pane of the first entry of the "Needs you"
 // tab. With nothing to act on, each says so and does nothing.
 TEST_F(AgentFleetSectionsTest, TheAllowDenyAndFocusNeedCommandsActOnTheOldestEntry)
@@ -15898,6 +16285,7 @@ TEST_F(ScriptHostTest, AgentFleetAsksBeforeAMiddleClickClosesAPane)
                        {{QStringLiteral("dock"), QStringLiteral("fleet_sidebar")},
                         {QStringLiteral("scope"), QStringLiteral("window")},
                         {QStringLiteral("window"), 1},
+                        {QStringLiteral("source"), QStringLiteral("pointer")},
                         {QStringLiteral("item"), QStringLiteral("pane:8")},
                         {QStringLiteral("button"), QStringLiteral("middle")}});
         pump(20);
@@ -16088,6 +16476,7 @@ TEST_F(ScriptHostTest, AgentFleetMenusAskBeforeTheyCloseAPaneOrEndASession)
                        {{QStringLiteral("dock"), QStringLiteral("fleet_sidebar")},
                         {QStringLiteral("scope"), QStringLiteral("window")},
                         {QStringLiteral("window"), 1},
+                        {QStringLiteral("source"), QStringLiteral("pointer")},
                         {QStringLiteral("item"), item},
                         {QStringLiteral("button"), QStringLiteral("right")}});
         pump(20);
@@ -16208,6 +16597,7 @@ TEST_F(ScriptHostTest, AgentFleetGroupsByWorktreeAndTogglesSidebarMode)
                    {{QStringLiteral("dock"), QStringLiteral("fleet_sidebar")},
                     {QStringLiteral("scope"), QStringLiteral("window")},
                     {QStringLiteral("window"), 1},
+                    {QStringLiteral("source"), QStringLiteral("pointer")},
                     {QStringLiteral("item"), QStringLiteral("toggle_sidebar_mode")},
                     {QStringLiteral("button"), QStringLiteral("left")}});
     pump();
@@ -16286,6 +16676,7 @@ elif cmd == "pr-comments":
                        {{QStringLiteral("dock"), QStringLiteral("fleet_inspector")},
                         {QStringLiteral("scope"), QStringLiteral("window")},
                         {QStringLiteral("window"), 1},
+                        {QStringLiteral("source"), QStringLiteral("pointer")},
                         {QStringLiteral("item"), item},
                         {QStringLiteral("button"), QStringLiteral("left")}});
         pump();

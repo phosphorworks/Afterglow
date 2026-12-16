@@ -242,6 +242,41 @@ TEST(DockArea, RunsKeepTheirStyleAndColors)
     EXPECT_EQ(snap.at(1, 0).bg, 0u);
 }
 
+// A run with accessible_text gives assistive technology that text in place
+// of its cells: in the text of the area and in the name of its item. The
+// cells draw the text of the run as before.
+TEST(DockArea, AccessibleTextTakesThePlaceOfTheCellsOfItsRunForAssistiveTechnology)
+{
+    auto withName = [](QVariantMap r, const QString& name) {
+        r.insert(QStringLiteral("accessible_text"), name);
+        return r;
+    };
+    auto area = dock(
+        QVariantList{run(QStringLiteral("Allow?")), run(QStringLiteral(" ")),
+                     withName(run(QStringLiteral("rm -rf /")), QString()), run(QStringLiteral(" ")),
+                     withName(run(QStringLiteral("[Y"), QStringLiteral("yes")), QStringLiteral("Allow Bash")),
+                     withName(run(QStringLiteral("es]"), QStringLiteral("yes")), QString()), run(QStringLiteral(" ")),
+                     withName(run(QStringLiteral("x"), QStringLiteral("gone")), QString())},
+        30);
+    EXPECT_EQ(rowText(area).trimmed(), QStringLiteral("Allow? rm -rf / [Yes] x"));
+    EXPECT_EQ(area->text(), QStringLiteral("Allow?  Allow Bash"));
+    ASSERT_EQ(area->items().size(), 2u);
+    EXPECT_EQ(area->items()[0].id, QStringLiteral("yes"));
+    EXPECT_EQ(area->items()[0].text, QStringLiteral("Allow Bash"));
+    // An item with no accessible text has an empty one: its id names it.
+    EXPECT_EQ(area->items()[1].text, QString());
+    EXPECT_EQ(itemAtColumn(area, 16), QStringLiteral("yes"));
+
+    // A run that the edge cuts off whole gives no text, as its cells give none.
+    auto cut = dock(QVariantList{run(QStringLiteral("0123456789")),
+                                 withName(run(QStringLiteral("Q"), QStringLiteral("q")), QStringLiteral("Quit"))},
+                    10);
+    EXPECT_EQ(cut->text(), QStringLiteral("0123456789"));
+    EXPECT_TRUE(cut->items().empty());
+    // A control character in the text is a space, as in the cells.
+    auto control = dock(QVariantList{withName(run(QStringLiteral("a")), QStringLiteral("b\x1b[2Jc"))}, 10);
+    EXPECT_EQ(control->text(), QStringLiteral("b [2Jc"));
+}
 TEST(DockArea, LinesPastTheRowsDoNotShowAndAResizeLaysTheTextOutAgain)
 {
     DockArea area(QStringLiteral("owner@1"), QStringLiteral("bar"), AfterglowVt::TerminalOptions{});

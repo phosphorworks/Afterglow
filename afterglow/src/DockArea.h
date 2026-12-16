@@ -110,7 +110,8 @@ public:
     const AfterglowRender::PaneSnapshot& snapshot();
     /// The item of the run under @p point (framebuffer pixels), or empty.
     QString itemAt(const QPoint& point) const;
-    /// The text as drawn, one line for each row, for accessibility.
+    /// The text for accessibility, one line for each row: the cells as
+    /// drawn, with the accessible_text of a run in place of its cells.
     const QString& text() const noexcept
     {
         return m_text;
@@ -122,7 +123,9 @@ public:
     {
         int row, from, to; ///< columns [from, to)
         QString id;
-        QString text; ///< the cells that show, without trailing blanks
+        /// The cells that show, without trailing blanks, with the
+        /// accessible_text of a run in place of its cells.
+        QString text;
     };
     const std::vector<Item>& items() const noexcept
     {

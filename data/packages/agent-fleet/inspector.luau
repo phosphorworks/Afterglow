@@ -74,7 +74,7 @@ end
 local function lineCost(runs: { any }): (number, number)
     local bytes = 0
     for _, run in ipairs(runs) do
-        bytes += #(run.text or "") + #(run.item or "")
+        bytes += #(run.text or "") + #(run.item or "") + #(run.accessible_text or "")
     end
     return #runs, bytes
 end
@@ -122,7 +122,8 @@ local function statusColor(status: string): string
     return T.text_muted
 end
 
-local function actionPill(runs: { any }, text: string, item: string, hoveredItem: string?, fg: string?, bg: string?)
+-- @p spoken is the name of the button for assistive technology, when the label alone does not tell what it acts on.
+local function actionPill(runs: { any }, text: string, item: string, hoveredItem: string?, fg: string?, bg: string?, spoken: string?)
     local isHover = hoveredItem == item
     table.insert(runs, {
         text = text,
@@ -130,6 +131,7 @@ local function actionPill(runs: { any }, text: string, item: string, hoveredItem
         bg = isHover and T.hover_bg or (bg or T.surface),
         bold = isHover,
         item = item,
+        accessible_text = spoken,
     })
     table.insert(runs, { text = " ", bg = T.sidebar_bg })
 end
@@ -577,11 +579,12 @@ function M.needsCount(terminal: any, panesMeta: { [number]: st.PaneMeta }, needs
 end
 
 -- A text on as many lines as it needs, or on at most maxLines lines with a cut at the end of the last.
-local function textLines(pushBody: (any) -> (), text: string, innerW: number, maxLines: number?, fg: string, item: string?)
+-- With @p spoken, assistive technology gets that text in place of the lines: on the first line, and nothing on the others.
+local function textLines(pushBody: (any) -> (), text: string, innerW: number, maxLines: number?, fg: string, item: string?, spoken: string?)
     local lines = if maxLines then wrapLines(text, math.max(8, innerW - 4), maxLines) else wrapCached(text, math.max(8, innerW - 4))
-    for _, line in ipairs(lines) do
+    for li, line in ipairs(lines) do
         pushBody(withLeftBorder({
-            { text = "   " .. line, fg = fg, bg = T.sidebar_bg, item = item },
+            { text = "   " .. line, fg = fg, bg = T.sidebar_bg, item = item, accessible_text = spoken and (li == 1 and ("   " .. spoken) or "") or nil },
             { spacer = true, bg = T.sidebar_bg, item = item },
         }))
     end
@@ -602,12 +605,17 @@ local function needsHeader(pushBody: (any) -> (), icon: string, iconFg: string, 
     pushBody(withLeftBorder(runs))
 end
 
+-- What assistive technology gets in place of the call and of the questions of a request. A program on the
+-- accessibility bus of the session reads the names and the text of every dock, so the tab gives it no text of a request.
+local SpokenCall = "The call shows in the terminal of the agent"
+local SpokenQuestion = "The question shows in the terminal of the agent"
+
 -- The call of a request as code: on the color of a surface, on as many lines as it needs.
 local function codeLines(pushBody: (any) -> (), text: string, innerW: number)
-    for _, line in ipairs(wrapCached(text, math.max(8, innerW - 6))) do
+    for li, line in ipairs(wrapCached(text, math.max(8, innerW - 6))) do
         pushBody(withLeftBorder({
             { text = "   ", bg = T.sidebar_bg },
-            { text = " " .. line .. " ", fg = T.text_strong, bg = T.surface },
+            { text = " " .. line .. " ", fg = T.text_strong, bg = T.surface, accessible_text = li == 1 and SpokenCall or "" },
             { spacer = true, bg = T.sidebar_bg },
         }))
     end
@@ -615,18 +623,31 @@ end
 
 -- The lines of a row of the command: a plain line wraps on 2 lines at most,
 -- a line with spans keeps its colors on one line.
-local function rowLines(pushBody: (any) -> (), row: extMod.Row, innerW: number)
+-- With @p silent, assistive technology gets none of the text of the runs.
+local function silence(runs: { any }, silent: boolean?): { any }
+    if silent then
+        for _, run in ipairs(runs) do
+            if run.text then
+                run.accessible_text = ""
+            end
+        end
+    end
+    return runs
+end
+
+-- With @p silent, assistive technology gets none of the lines.
+local function rowLines(pushBody: (any) -> (), row: extMod.Row, innerW: number, silent: boolean?)
     for li, line in ipairs(row.lines) do
         local spans = row.line_spans[li]
         if spans then
             local runs = { { text = "   ", bg = T.sidebar_bg } }
-            for _, run in ipairs(extMod.spanRuns(line, spans, math.max(4, innerW - 4), T.text_muted, T.sidebar_bg)) do
+            for _, run in ipairs(silence(extMod.spanRuns(line, spans, math.max(4, innerW - 4), T.text_muted, T.sidebar_bg), silent)) do
                 table.insert(runs, run)
             end
             table.insert(runs, { spacer = true, bg = T.sidebar_bg })
             pushBody(withLeftBorder(runs))
         else
-            textLines(pushBody, line, innerW, 2, T.text_muted, nil)
+            textLines(pushBody, line, innerW, 2, T.text_muted, nil, silent and "" or nil)
         end
     end
 end
@@ -676,21 +697,23 @@ end
 
 -- The title of a row of the command as a line of the card of a request: its
 -- parts keep their colors, and a long title wraps when it has no parts.
-local function rowTitle(pushBody: (any) -> (), row: extMod.Row, innerW: number)
+-- With @p silent, assistive technology gets none of the title.
+local function rowTitle(pushBody: (any) -> (), row: extMod.Row, innerW: number, silent: boolean?)
     if row.title_spans then
         local runs = { { text = "   ", bg = T.sidebar_bg } }
-        for _, run in ipairs(extMod.spanRuns(row.title, row.title_spans, math.max(4, innerW - 4), T.text_strong, T.sidebar_bg, nil, true)) do
+        for _, run in ipairs(silence(extMod.spanRuns(row.title, row.title_spans, math.max(4, innerW - 4), T.text_strong, T.sidebar_bg, nil, true), silent)) do
             table.insert(runs, run)
         end
         table.insert(runs, { spacer = true, bg = T.sidebar_bg })
         pushBody(withLeftBorder(runs))
     else
-        textLines(pushBody, row.title, innerW, 2, T.text_strong, nil)
+        textLines(pushBody, row.title, innerW, 2, T.text_strong, nil, silent and "" or nil)
     end
 end
 
-local function footerLine(pushBody: (any) -> (), text: string, innerW: number)
-    textLines(pushBody, text, innerW, 2, T.text_subtle, nil)
+-- With @p silent, assistive technology gets none of the footer.
+local function footerLine(pushBody: (any) -> (), text: string, innerW: number, silent: boolean?)
+    textLines(pushBody, text, innerW, 2, T.text_subtle, nil, silent and "" or nil)
 end
 
 local function buildNeedsTab(
@@ -725,6 +748,9 @@ local function buildNeedsTab(
         end
         local tag = req.host ~= "" and ("@" .. st.truncate(req.host, 12)) or ""
         local focusItem = "req_focus:" .. h
+        -- The buttons of a request tell assistive technology the tool and the pane, and never the call.
+        local spokenPane = ", " .. st.truncate(label, 64)
+        local spokenTool = req.tool ~= "" and (" " .. req.tool) or ""
         if req.kind == "permission" then
             -- The row of the command that tells more of this call: its title, lines, actions and footer.
             local ri = merge.by_request[req.handle]
@@ -737,19 +763,20 @@ local function buildNeedsTab(
                 textLines(pushBody, "Allow " .. req.tool .. "?", innerW, nil, T.text_muted, nil)
             end
             if row then
-                -- The title of the row of the command, in its colors, on as many lines as it needs.
-                rowTitle(pushBody, row, innerW)
+                -- The title of the row of the command, in its colors, on as many lines as it needs. It tells of
+                -- the call, so assistive technology gets none of it, as of the call.
+                rowTitle(pushBody, row, innerW, true)
             end
             if req.text ~= "" then
                 -- The whole call: the user allows what the tab shows, and scrolls to read a long one.
                 codeLines(pushBody, req.text, innerW)
             end
             if row then
-                rowLines(pushBody, row, innerW)
+                rowLines(pushBody, row, innerW, true)
             end
             local actRuns = { { text = "   ", bg = T.sidebar_bg } }
-            actionPill(actRuns, " Allow once ", "req_allow:" .. h, hoveredItem, st.COLORS.done.solid_fg, st.COLORS.done.solid_bg)
-            actionPill(actRuns, " Deny ", "req_deny:" .. h, hoveredItem, st.COLORS.error.text, T.surface)
+            actionPill(actRuns, " Allow once ", "req_allow:" .. h, hoveredItem, st.COLORS.done.solid_fg, st.COLORS.done.solid_bg, "Allow" .. spokenTool .. " once" .. spokenPane)
+            actionPill(actRuns, " Deny ", "req_deny:" .. h, hoveredItem, st.COLORS.error.text, T.surface, "Deny" .. spokenTool .. spokenPane)
             -- The buttons of the request are on this row of the body: the actions of the row come after them.
             answerRows[req.handle] = rows + 1
             if row and #row.actions > 0 then
@@ -763,12 +790,12 @@ local function buildNeedsTab(
                 local askRuns = { { text = "   ", bg = T.sidebar_bg } }
                 -- The short label fits the narrowest tab.
                 local ask = innerW >= 25 and " Ask in the terminal " or " In terminal "
-                actionPill(askRuns, ask, "req_pane:" .. h, hoveredItem, T.text_muted, T.surface)
+                actionPill(askRuns, ask, "req_pane:" .. h, hoveredItem, T.text_muted, T.surface, "Ask in the terminal" .. spokenPane)
                 table.insert(askRuns, { spacer = true, bg = T.sidebar_bg })
                 pushBody(withLeftBorder(askRuns))
             end
             if row and row.footer then
-                footerLine(pushBody, row.footer, innerW)
+                footerLine(pushBody, row.footer, innerW, true)
             elseif not req.holds then
                 footerLine(pushBody, "Also in the terminal. The first answer counts.", innerW)
             end
@@ -778,22 +805,23 @@ local function buildNeedsTab(
             for qi, q in ipairs(req.questions) do
                 if q.header ~= "" then
                     pushBody(withLeftBorder({
-                        { text = "   " .. st.truncate(q.header, math.max(6, innerW - 4)), fg = T.accent, bg = T.sidebar_bg, bold = true },
+                        { text = "   " .. st.truncate(q.header, math.max(6, innerW - 4)), fg = T.accent, bg = T.sidebar_bg, bold = true, accessible_text = "" },
                         { spacer = true, bg = T.sidebar_bg },
                     }))
                 end
-                textLines(pushBody, q.question, innerW, nil, T.text, nil)
+                textLines(pushBody, q.question, innerW, nil, T.text, nil, SpokenQuestion)
                 for oi, opt in ipairs(q.options) do
                     local item = string.format("req_opt:%s:%d:%d", h, qi, oi)
                     local isHover = hoveredItem == item
                     local on = q.chosen[oi] == true
                     local mark = q.multi and (on and "[x] " or "[ ] ") or (on and "(*) " or "( ) ")
                     local bg = isHover and T.hover_bg or T.sidebar_bg
+                    local spokenOption = string.format("Option %d of question %d, %s", oi, qi, on and "chosen" or "not chosen")
                     -- The whole label, on as many lines as it needs: the user chooses what the agent gets.
                     for li, labelLine in ipairs(wrapCached(opt.label, math.max(4, innerW - 8))) do
                         pushBody(withLeftBorder({
-                            { text = "   " .. (li == 1 and mark or "    "), fg = on and T.accent or T.text_subtle, bg = bg, bold = on, item = item },
-                            { text = labelLine, fg = (on or isHover) and T.text_strong or T.text, bg = bg, bold = on, item = item },
+                            { text = "   " .. (li == 1 and mark or "    "), fg = on and T.accent or T.text_subtle, bg = bg, bold = on, item = item, accessible_text = spokenOption },
+                            { text = labelLine, fg = (on or isHover) and T.text_strong or T.text, bg = bg, bold = on, item = item, accessible_text = "" },
                             { spacer = true, bg = bg, item = item },
                         }))
                     end
@@ -804,24 +832,32 @@ local function buildNeedsTab(
                 local otherMark = q.multi and (otherOn and "[x] " or "[ ] ") or (otherOn and "(*) " or "( ) ")
                 local otherBg = otherHover and T.hover_bg or T.sidebar_bg
                 pushBody(withLeftBorder({
-                    { text = "   " .. otherMark, fg = otherOn and T.accent or T.text_subtle, bg = otherBg, bold = otherOn, item = otherItem },
+                    {
+                        text = "   " .. otherMark,
+                        fg = otherOn and T.accent or T.text_subtle,
+                        bg = otherBg,
+                        bold = otherOn,
+                        item = otherItem,
+                        accessible_text = string.format("Other answer of question %d, %s", qi, otherOn and "set" or "not set"),
+                    },
                     {
                         text = st.truncate(otherOn and ("Other: " .. q.other) or "Other…", math.max(4, innerW - 8)),
                         fg = (otherOn or otherHover) and T.text_strong or T.text_muted,
                         bg = otherBg,
                         item = otherItem,
+                        accessible_text = "",
                     },
                     { spacer = true, bg = otherBg, item = otherItem },
                 }))
             end
             local actRuns = { { text = "   ", bg = T.sidebar_bg } }
             if reqMod.complete(req) then
-                actionPill(actRuns, " Submit ", "req_submit:" .. h, hoveredItem, st.COLORS.done.solid_fg, st.COLORS.done.solid_bg)
+                actionPill(actRuns, " Submit ", "req_submit:" .. h, hoveredItem, st.COLORS.done.solid_fg, st.COLORS.done.solid_bg, "Submit the answers" .. spokenPane)
             else
                 table.insert(actRuns, { text = " Submit ", fg = T.text_subtle, bg = T.surface })
                 table.insert(actRuns, { text = " ", bg = T.sidebar_bg })
             end
-            actionPill(actRuns, " In the pane ", "req_pane:" .. h, hoveredItem, T.text_muted, T.surface)
+            actionPill(actRuns, " In the pane ", "req_pane:" .. h, hoveredItem, T.text_muted, T.surface, "Answer in the pane" .. spokenPane)
             table.insert(actRuns, { spacer = true, bg = T.sidebar_bg })
             pushBody(withLeftBorder(actRuns))
             answerRows[req.handle] = rows

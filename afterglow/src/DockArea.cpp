@@ -169,6 +169,9 @@ void DockArea::draw()
     // so this does too.
     AfterglowVt::Unicode::GraphemeSegmenter clusters;
     QString shown;
+    // What assistive technology gets of the row: the cells, with the
+    // accessible_text of a run in place of the cells of that run.
+    QString spoken;
     // Writes @p text in the colors of @p sgr until the row is full, one
     // code point at a time. Returns false once the row is full: the rest
     // of the row is cut.
@@ -223,6 +226,7 @@ void DockArea::draw()
         }
         m_terminal.feed(home);
         shown.clear();
+        spoken.clear();
         int spacer = 0;
         for (const QVariant& value : runs) {
             const QVariantMap run = value.toMap();
@@ -247,9 +251,19 @@ void DockArea::draw()
             const qsizetype start = shown.size();
             const bool room = write(sgr + 'm', text);
             const int to = std::min(column(), m_columns);
+            // A run that the edge cut off whole gives no text, as it gives no cells.
+            QString cells = shown.mid(start);
+            if (const auto named = run.constFind(QStringLiteral("accessible_text")); named != run.cend() && to > from) {
+                cells = named->toString();
+                // As in the cells: a control character is a space.
+                for (QChar& c : cells) {
+                    if (c.category() == QChar::Other_Control)
+                        c = QLatin1Char(' ');
+                }
+            }
+            spoken += cells;
             const QString item = run.value(QStringLiteral("item")).toString();
             if (!item.isEmpty() && to > from) {
-                const QString cells = shown.mid(start);
                 // A styled label in several runs is one control.
                 if (!m_items.empty() && m_items.back().row == row && m_items.back().to == from
                     && m_items.back().id == item) {
@@ -265,10 +279,10 @@ void DockArea::draw()
         if (row > 0)
             m_text += QLatin1Char('\n');
         // Spacers make no text of their own past the last run.
-        qsizetype end = shown.size();
-        while (end > 0 && shown.at(end - 1) == QLatin1Char(' '))
+        qsizetype end = spoken.size();
+        while (end > 0 && spoken.at(end - 1) == QLatin1Char(' '))
             --end;
-        m_text += shown.left(end);
+        m_text += spoken.left(end);
     }
     for (Item& item : m_items) {
         qsizetype end = item.text.size();

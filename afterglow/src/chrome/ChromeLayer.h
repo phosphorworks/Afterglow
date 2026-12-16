@@ -82,6 +82,13 @@ public:
     bool menuReleaseAt(const QPointF& pos);
     /// Sends an input event to the QML scene.
     void deliver(QEvent* event);
+    /// Whether a scene handles a key or a button of the user now: true
+    /// only inside deliver() for a key, a mouse button or a touch. What a
+    /// scene starts outside it is no choice of the user at the keyboard or
+    /// the mouse. The press action of an accessibility client is such a
+    /// start, and any program on the accessibility bus of the session can
+    /// send it. GUI thread.
+    static bool handlesUserPress() noexcept;
     void queryInputMethod(QInputMethodQueryEvent* event) const;
     QQuickItem* rootItem() const
     {

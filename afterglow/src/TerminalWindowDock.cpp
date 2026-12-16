@@ -852,8 +852,10 @@ void TerminalWindow::pressDockItem(const DockArea* dock, std::size_t index)
     if (chromeVisible() && m_chrome->wantsPointer(centre))
         return;
     // A client can press as fast as it can call: the presses count toward
-    // the script's callback limit, as a pointer's clicks need not.
-    emitDockClick(*dock, dock->items()[index].id, QStringLiteral("left"), true, centre);
+    // the script's callback limit, as a pointer's clicks need not. Any
+    // program on the accessibility bus of the session can be that client:
+    // the script learns that no pointer of the user made the press.
+    emitDockClick(*dock, dock->items()[index].id, QStringLiteral("left"), PressSource::Accessibility, centre);
 }
 
 } // namespace Afterglow

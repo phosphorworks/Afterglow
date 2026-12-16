@@ -265,7 +265,7 @@ So the results of the effects that those two limits let through cannot disable a
 Requested `sleep`, `cancel`, `end_key_mode`, `undock`, `output`, `output_error` and `exit` effects are outside both limits, and their results add to the count.
 The result of an `output` or `output_error` with text, to a run with a client, is not counted each second. `Scripts.commandOutputLimit` and `Scripts.commandTimeout` bound it.
 An `output` with empty text writes nothing, so its result counts. A run with no client drops its stdout at once, so the result of its output counts too.
-A run from the palette, a key, the menu or `afterglow ctl action` has no client.
+A run from the palette, a key, an accessibility client or `afterglow ctl action` has no client.
 As a result, such a run that waits for each of more than 128 lines in a second disables its script.
 Wait for each line only when `ev.source` is `shell` or `remote`.
 Do not wait for each line when `ev.source` is `control`, because `afterglow ctl action` also starts runs with that source.
@@ -886,7 +886,6 @@ script.metadata = {
 They also must not contain the line separator (U+2028), the paragraph separator (U+2029) or a bidirectional control.
 The bidirectional controls are U+061C, U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069.
 The command palette shows `<id>: <palette>`, for example `marker: Mark this pane`.
-The Scripts submenu of the context menu shows the `palette` title alone.
 
 A manifest that breaks a rule stops the script from loading. `afterglow ctl scripts` shows the error.
 A script with commands must have a `run_command` function.
@@ -897,12 +896,15 @@ A script with commands must have a `run_command` function.
 | --- | --- |
 | `shell` | `aglow run <id> <command> [ARGS…]` (see [control](CONTROL.md#aglow-run)). The `run_script_command` tool of the [MCP server](MCP.md#run_script_command) also runs a command as `shell`, through the window that shows the agent's session. A handler cannot tell its runs from those of `aglow run`. |
 | `palette` | The command palette, for a command with `palette` |
-| `menu` | The Scripts submenu of the context menu, for a command with `palette` |
 | `key` | `script:<id>.<command>` in `Keybinds.bindings`, in a key table or in a key sequence (see [input](INPUT.md)) |
 | `control` | `afterglow ctl action script:<id>.<command>`, or a `SCRIPT.COMMAND` call of the `commands` target. Also `afterglow ctl --session NAME action script:<id>.<command>`, only while a window shows the session. A client in a mux session of another host cannot run a command this way (see [MUX.md](MUX.md#control-of-a-session)). |
 | `remote` | `aglow run <id> <command> [ARGS…]` on a remote host, for a command with `remote`. The client runs in an `afterglow ssh` session, or in a pane of a mux session of another host. |
+| `accessibility` | A row of the command palette that runs with no key, mouse button or touch of the user. The press of an accessibility client on the row is such a run. |
 
-The palette, a key, the menu and `afterglow ctl action` pass no arguments.
+Any program on the accessibility bus of the session can be an accessibility client.
+A command that only the user must run acts for `palette` and `key`, and not for `accessibility`.
+
+The palette, a key, an accessibility client and `afterglow ctl action` pass no arguments.
 The handler of a command with `palette` must work with `args` empty.
 `afterglow ctl action` starts the command and returns at once. `aglow run` waits for the end of the run.
 
@@ -924,7 +926,7 @@ Remote runs and local runs share `Scripts.commandRunLimit`. A remote process can
 | `cwd` | The client's directory. Else the pane's directory. Else an empty string, for a run with neither. At most 4,096 UTF-16 units: a run with a longer directory does not start. For a `remote` run, a directory on the remote host, as text, or an empty string when the client gives none. Do not use it as a local path. An overlay with this `cwd` starts in `$HOME` when the directory does not exist on this computer |
 | `pane` | For a shell run: `--pane N`, else the pane that runs the shell, else the focused pane. For a run of `run_script_command`, the pane of the agent's session that the tool names. For `control`, the pane that `afterglow ctl` names, else the focused pane. For `remote`, the pane that runs the ssh session, or the pane of the client in a mux session of another host. For other sources, the pane of the palette, key or menu. Only `{ id }` when the pane closed before the run started. `nil` when there is no pane |
 | `stdin` | All of the client's stdin as one string, for a command with `stdin = true` that runs from the shell or from a remote host. `nil` for another source. `nil` also when `aglow run` reads no stdin: with `-n`, or when stdin is a terminal. A run with more stdin than `Scripts.commandStdinLimit` does not start. `aglow run` refuses stdin that is not UTF-8 text and exits with status 2 |
-| `source` | `"shell"`, `"palette"`, `"key"`, `"menu"`, `"control"` or `"remote"` |
+| `source` | `"shell"`, `"palette"`, `"key"`, `"control"`, `"remote"` or `"accessibility"` |
 | `remote` | For `remote`: `{ host }`, the host of the ssh session as `afterglow ssh` names it, or the host of the mux session as `--ssh` names it. 1 to 255 characters with no control characters. `nil` for another source |
 | `run` | The run ID, for the output effects |
 | `terminal` | The terminal snapshot |
@@ -964,7 +966,7 @@ end
 - When the run ends for any reason, Afterglow releases the shader packs that it pushed with [`push_shader`](SHADERS.md#pushed-packs).
   It also ends the [render graphs](#render-graphs) that the run made with `lifetime = "run"`, also those that still compile.
 
-A run with no client (from the palette, a key, the menu or `afterglow ctl action`) drops its stdout.
+A run with no client (from the palette, a key, an accessibility client or `afterglow ctl action`) drops its stdout.
 When it writes to stderr or ends with a status other than 0, a notification shows on its pane.
 A run with no pane shows a desktop notification that belongs to no pane.
 The notification has the palette title of the command, else `<id> <command>`.
@@ -1086,10 +1088,15 @@ Lines past the bottom of a `left` or `right` area do not show.
 | `fg`, `bg` | A palette index from 0 to 255, or `"#rrggbb"`. Indices 0 to 15 follow the theme. |
 | `bold`, `italic`, `underline` | `true` or `false` |
 | `item` | 1 to 64 characters, with no control characters. A click on the cells of the run sends `on_dock_click`. `on_dock_hover`, `on_dock_wheel` and `on_dock_drag` name the item under the pointer. |
+| `accessible_text` | The text that an accessibility client gets in place of the cells of the run. It goes into the name of the area and into the name of the button of the `item`. An empty string gives the client nothing of the run. A control character goes as a space. Without the field, the client gets the cells that show. A button whose runs give no text has its `item` as its name. |
 | `spacer` | `true` makes an empty run that takes the cells the other runs of its line leave. Several spacers share them. |
 
 Without `fg`, a run uses the theme's foreground color. Without `bg`, it uses the area's `fill`.
 A spacer cannot have `text`.
+A run that the edge of the area cuts off whole gives no `accessible_text`.
+`accessible_text` counts toward the text limit of the area, in the limits table at the end of this section.
+Any program on the accessibility bus of the session reads the names of an area and of its buttons.
+Set `accessible_text` on a run with a text that no program must read, and give a button a name that tells what it acts on.
 You cannot click a run that takes no cells, such as a run with empty text.
 A field that is not in these tables refuses the effect with `invalid_effect`.
 A value of the wrong type or outside its range also refuses the effect with `invalid_effect`.
@@ -1102,13 +1109,16 @@ Afterglow sends it when a mouse button goes down on a run with an `item`, or whe
 | `dock` | The `id` of the area |
 | `item` | The `item` of the run |
 | `button` | `left`, `middle` or `right` |
+| `source` | `pointer` for a mouse button or a touch of the user. `accessibility` for the press of an accessibility client |
 | `window` | The window ID |
 | `scope` | `window` or `pane`, as in the `dock` effect |
 | `pane` | For a `window` area, the focused pane of the window, if the window has one. For a `pane` area, the pane of the area. |
 
 Other mouse buttons send no event.
 A click on a run without an item, or on empty cells, does nothing.
-Accessibility clients see each item as a button. Its press sends the event of a left click.
+Accessibility clients see each item as a button. Its press sends the event of a left click, with `source` set to `accessibility`.
+Any program on the accessibility bus of the session can send that press.
+When an item does what only the user must decide, act only for `ev.source == "pointer"`.
 See [desktop integration](DESKTOP.md#docked-areas).
 Clicks and the mouse wheel on an area never reach the panes.
 A click on a pane area does not focus its pane. The script can return `focus(ev.pane)` to do that.
@@ -1217,7 +1227,7 @@ When a window closes, its areas close with it.
 | Lines of a `left` or `right` area | 256 | `invalid_effect` |
 | Runs in a line | 128 | `invalid_effect` |
 | Runs in an area | 1,024 | `invalid_effect` |
-| UTF-8 text and items of an area | 16,384 bytes | `invalid_effect` |
+| UTF-8 `text`, `item` and `accessible_text` of the runs of an area | 16,384 bytes | `invalid_effect` |
 
 A new area past a count limit gets `rate_limited`. Remove an area to make room.
 New text for an existing area is not refused at the count limits.

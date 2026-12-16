@@ -239,12 +239,13 @@ local function answer(
     if not paneId or paneId ~= triage.current_pane then
         return nil, false
     end
-    -- Triage that a program started answers nothing and types nothing. A held key answers nothing.
+    -- Triage that a program started, or that a press of an accessibility client changed, answers nothing and
+    -- types nothing. A held key answers nothing.
     if not triage.by_user or ev["repeat"] then
         if ev["repeat"] then
             return {}, true
         end
-        return { afterglow.notify("Agent Fleet", "Start triage with its key or from the palette to answer here", ev.pane) }, true
+        return { afterglow.notify("Agent Fleet", "This triage answers nothing. A program or an accessibility client started or changed it. Start triage again with its key or from the palette", ev.pane) }, true
     end
     local req = reqMod.forPane(requests, paneId)[1]
     -- The first request of the pane is the one that its header shows.

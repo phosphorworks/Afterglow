@@ -396,13 +396,43 @@ bool ChromeLayer::menuReleaseAt(const QPointF& pos)
     return result;
 }
 
+namespace {
+// The deliver() calls for a key or a button that run now, in all layers. Not
+// a member: a handler of the scene can close the window, and its layer.
+int s_userPresses = 0;
+} // namespace
+
+bool ChromeLayer::handlesUserPress() noexcept
+{
+    return s_userPresses > 0;
+}
+
 void ChromeLayer::deliver(QEvent* event)
 {
+    // The presses of the user, which can choose a row or a button. A move,
+    // a wheel turn and text of an input method choose nothing.
+    bool press = false;
+    switch (event->type()) {
+    case QEvent::KeyPress:
+    case QEvent::KeyRelease:
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonRelease:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+        press = true;
+        break;
+    default:
+        break;
+    }
+    s_userPresses += press;
     if (event->type() == QEvent::InputMethod && focusedItem()) {
         QCoreApplication::sendEvent(focusedItem(), event);
     } else if (m_window) {
         QCoreApplication::sendEvent(m_window.get(), event);
     }
+    s_userPresses -= press;
 }
 
 namespace {

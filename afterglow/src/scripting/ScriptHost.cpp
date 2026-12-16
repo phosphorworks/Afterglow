@@ -377,7 +377,7 @@ QString checkDock(const QVariantMap& raw, QVariantMap& effect)
         bytes += s.size() > MaxDockText ? s.size() : s.toUtf8().size();
         return bytes <= MaxDockText;
     };
-    const QString tooMuchText = QStringLiteral("Dock text and items exceed %1 bytes").arg(MaxDockText);
+    const QString tooMuchText = QStringLiteral("Dock text, items and accessible_text exceed %1 bytes").arg(MaxDockText);
     QVariantList checkedLines;
     qsizetype runCount = 0;
     for (const QVariant& line : *lines) {
@@ -399,6 +399,13 @@ QString checkDock(const QVariantMap& raw, QVariantMap& effect)
                 if (key == QLatin1String("text")) {
                     if (v.typeId() != QMetaType::QString)
                         return QStringLiteral("Dock run text must be a string");
+                    if (!withinText(v.toString()))
+                        return tooMuchText;
+                    checked.insert(key, v.toString());
+                } else if (key == QLatin1String("accessible_text")) {
+                    // What assistive technology gets in place of the cells of the run. Empty hides them.
+                    if (v.typeId() != QMetaType::QString)
+                        return QStringLiteral("Dock run accessible_text must be a string");
                     if (!withinText(v.toString()))
                         return tooMuchText;
                     checked.insert(key, v.toString());

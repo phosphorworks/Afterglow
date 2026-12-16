@@ -318,6 +318,12 @@ function M.touch(store: Store, tick: number)
     store.touched_tick = tick
 end
 
+-- A press that is not the user's: the rows that it moves are no move of the
+-- user, also within a second of the last touch of the user.
+function M.untouch(store: Store)
+    store.touched_tick = -999
+end
+
 -- Records where the tab of a window shows the buttons of each request (by
 -- its handle) and its other entries (by a name). With nil, the window does
 -- not show the tab. The rows count as moved when the user did not act at
