@@ -280,10 +280,26 @@ function M.build(
         table.insert(entries, { raw = firstBinding(cmds, "diff"), label = "Diff", item = "open_diff" })
         table.insert(entries, { raw = firstBinding(cmds, "toggle-sidebar"), label = "Sidebar", item = "toggle_sidebar" })
         table.insert(entries, { raw = firstBinding(cmds, "toggle-inspector"), label = "Inspector", item = "toggle_inspector" })
+        -- The commands that answer and move to what waits, and the hide of a tab: only when a key runs them.
+        for _, spec in ipairs({ { "allow", "Allow once" }, { "deny", "Deny" }, { "focus-need", "Focus" }, { "hide-tab", "Hide tab" } }) do
+            local raw = firstBinding(cmds, spec[1])
+            if raw then
+                table.insert(entries, { raw = raw, label = spec[2] })
+            end
+        end
+        -- The hints of the user, as they wrote them.
+        local hints = (config and type(config.footer_hints) == "table") and config.footer_hints or {}
+        for _, h in ipairs(hints) do
+            table.insert(entries, { keys = h.keys, label = h.label })
+        end
+        local note = (config and type(config.footer_note) == "string" and config.footer_note ~= "") and (st.truncate(config.footer_note, 96) .. "  ") or nil
+        if note then
+            leftBudget = math.max(0, leftBudget - st.displayWidth(note))
+        end
 
         local wideTotal = 1
         for _, e in ipairs(entries) do
-            local k = e.raw and formatShortcut(e.raw, leader, leaderLabel, false) or nil
+            local k = e.keys or (e.raw and formatShortcut(e.raw, leader, leaderLabel, false) or nil)
             wideTotal += hintWidth(k, e.label)
         end
         local compact = wideTotal > leftBudget
@@ -291,7 +307,7 @@ function M.build(
         table.insert(runs, { text = " ", bg = T.bar_bg })
         local used = 1
         for _, e in ipairs(entries) do
-            local k = e.raw and formatShortcut(e.raw, leader, leaderLabel, compact) or nil
+            local k = e.keys or (e.raw and formatShortcut(e.raw, leader, leaderLabel, compact) or nil)
             local itemW = hintWidth(k, e.label)
             if used + itemW <= leftBudget then
                 hint(runs, k, e.label, e.item, footerHover)
@@ -299,6 +315,9 @@ function M.build(
             end
         end
         table.insert(runs, { spacer = true, bg = T.bar_bg })
+        if note and used + st.displayWidth(note) <= cols - rightCols then
+            table.insert(runs, { text = note, fg = T.text_muted, bg = T.bar_bg })
+        end
         if cols >= rightCols + 2 then
             table.insert(runs, { text = summary, fg = T.text_subtle, bg = T.bar_bg })
         end

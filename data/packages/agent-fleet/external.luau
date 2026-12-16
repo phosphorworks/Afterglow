@@ -10,19 +10,43 @@ local json = require("json")
 
 local M = {}
 
-export type Action = { title: string, argv: { string } }
+-- An action runs its argument list. With a prompt, a click first asks for a
+-- text, which goes after the list as one more argument.
+export type Action = { title: string, argv: { string }, prompt: string? }
+
+-- A part of a text in a color of its own (a tone, see M.Tones).
+export type Span = { text: string, tone: string? }
 
 export type Row = {
     title: string,
+    -- The parts of the title with their tones, or nil for a title of one color.
+    title_spans: { Span }?,
     state: st.AgentState?,
     -- A percentage from 0 to 100, which a section draws as a meter.
     meter: number?,
+    -- With a label, the meter has a line of its own: "LABEL ▬▬▬ N%".
+    meter_label: string?,
     lines: { string },
+    -- The parts of each line with their tones, by the index of the line.
+    line_spans: { [number]: { Span } },
+    -- A short text at the right of the title, in the color of the state.
+    badge: string?,
+    -- One character in place of the icon of the state.
+    icon: string?,
     pane_var: { name: string, value: string }?,
+    -- Draw the context meter, the open request and the subagents of the linked pane.
+    pane_details: boolean?,
+    -- "options": the actions are rows of their own, one under the other.
+    layout: string?,
+    -- A muted line after the actions.
+    footer: string?,
     actions: { Action },
     -- True for the row that stands for a command that failed.
     failed: boolean?,
 }
+
+-- What a command tells beside its rows.
+export type Meta = { subtitle: string?, tone: string? }
 
 -- A section of the sidebar or an item of the top bar: a command of the
 -- user, and the rows of its last run.
@@ -33,6 +57,11 @@ export type Source = {
     -- so the result of a command that the options no longer name goes nowhere.
     serial: string,
     title: string,
+    -- "top" or "bottom": where a section shows in the sidebar.
+    place: string,
+    -- The subtitle and the tone of the last output of the command.
+    subtitle: string?,
+    tone: string?,
     argv: { string }?, -- nil for an entry that is refused
     refresh: number,
     rows: { Row },
@@ -50,7 +79,25 @@ M.DefaultRefresh = 30
 M.MaxRows = 32
 M.MaxBytes = 65536
 M.TimeoutMs = 5000
-M.MaxLines = 4
+M.MaxLines = 8
+M.MaxSpans = 16
+M.MaxBadge = 16
+M.MaxMeterLabel = 12
+M.MaxFooter = 256
+M.MaxPrompt = 128
+M.MaxSubtitle = 64
+
+-- The names of the colors that a command can give a text.
+M.Tones = { "muted", "strong", "accent", "working", "blocked", "done", "error", "idle", "violet" }
+local toneSet: { [string]: boolean } = {}
+for _, tone in ipairs(M.Tones) do
+    toneSet[tone] = true
+end
+
+-- @p value when it names a tone, else nil.
+function M.tone(value: any): string?
+    return if type(value) == "string" and toneSet[value] then value else nil
+end
 M.MaxActions = 4
 M.MaxArgs = 64
 M.MaxArgBytes = 4096
@@ -79,46 +126,172 @@ local function cleanLine(value: any, limit: number): string?
     return if clean ~= "" then clean else nil
 end
 
+-- @p value when it is one character of at most 4 bytes, with no control
+-- character and no space, else nil.
+function M.icon(value: any): string?
+    if type(value) ~= "string" or #value < 1 or #value > 4 or utf8.len(value) ~= 1 then
+        return nil
+    end
+    local code = utf8.codepoint(value)
+    if code <= 0x20 or (code >= 0x7F and code <= 0xA0) or code == 0x2028 or code == 0x2029
+        or (code >= 0x200B and code <= 0x200F) or (code >= 0x202A and code <= 0x202E)
+        or (code >= 0x2066 and code <= 0x2069) or code == 0xFEFF then
+        return nil
+    end
+    return value
+end
+
+-- The color of @p tone, or @p fallback for no tone.
+function M.toneColor(tone: string?, fallback: string): string
+    local T = st.THEME
+    if tone == "muted" then
+        return T.text_muted
+    elseif tone == "strong" then
+        return T.text_strong
+    elseif tone == "accent" then
+        return T.accent
+    elseif tone == "violet" then
+        return T.violet
+    elseif tone and st.COLORS[tone] then
+        return st.COLORS[tone].text
+    end
+    return fallback
+end
+
+-- The runs of a text with its spans, at most @p width columns wide: a span
+-- with a tone has the color of its tone, the others @p fg.
+function M.spanRuns(text: string, spans: { Span }?, width: number, fg: string, bg: string, item: string?, bold: boolean?): { any }
+    if not spans then
+        return { { text = st.truncate(text, math.max(1, width)), fg = fg, bg = bg, item = item, bold = bold } }
+    end
+    local runs = {}
+    local left = math.max(1, width)
+    local whole = st.displayWidth(text)
+    for _, span in ipairs(spans) do
+        if left <= 0 then
+            break
+        end
+        local spanText = span.text
+        local spanWidth = st.displayWidth(spanText)
+        -- The part at the cut gets the ellipsis of a cut text, also when it fills the room exactly.
+        if whole > width and spanWidth >= left then
+            spanText = st.truncate(spanText .. " ", left)
+            spanWidth = left
+        end
+        if spanText ~= "" then
+            table.insert(runs, { text = spanText, fg = M.toneColor(span.tone, fg), bg = bg, item = item, bold = bold })
+        end
+        left -= spanWidth
+    end
+    return runs
+end
+
+-- A text of a row: a string, or a list of at most 16 spans. Returns the
+-- plain text, cut to @p limit bytes, and the spans when the value had them.
+-- Returns nil for an empty text or another value.
+function M.rich(value: any, limit: number): (string?, { Span }?)
+    if type(value) == "string" then
+        return cleanLine(value, limit), nil
+    end
+    if type(value) ~= "table" or #value < 1 or #value > M.MaxSpans then
+        return nil, nil
+    end
+    local spans: { Span } = {}
+    local used = 0
+    for _, raw in ipairs(value) do
+        if type(raw) ~= "table" or type(raw.text) ~= "string" then
+            return nil, nil
+        end
+        local text = st.cleanText(raw.text, math.max(0, limit - used))
+        if text ~= "" then
+            used += #text
+            table.insert(spans, { text = text, tone = M.tone(raw.tone) })
+        end
+    end
+    -- The plain text has no space at its ends, as a string field has none.
+    while #spans > 0 and string.match(spans[1].text, "^%s*$") do
+        table.remove(spans, 1)
+    end
+    while #spans > 0 and string.match(spans[#spans].text, "^%s*$") do
+        table.remove(spans)
+    end
+    if #spans == 0 then
+        return nil, nil
+    end
+    spans[1].text = string.match(spans[1].text, "^%s*(.-)$") or spans[1].text
+    spans[#spans].text = string.match(spans[#spans].text, "^(.-)%s*$") or spans[#spans].text
+    local parts: { string } = {}
+    for _, span in ipairs(spans) do
+        table.insert(parts, span.text)
+    end
+    return table.concat(parts), spans
+end
+
 -- Reads what the command printed: {"rows": [...]} or the list of rows itself.
--- Returns the rows, or nil and why the output is refused. One wrong row
--- refuses all of them, so that a broken command never shows half a list.
-function M.parseRows(stdout: any): ({ Row }?, string?)
+-- Returns the rows, or nil and why the output is refused, and the subtitle
+-- and the tone of the output. One wrong row refuses all of them, so that a
+-- broken command never shows half a list.
+function M.parseRows(stdout: any): ({ Row }?, string?, Meta)
+    local meta: Meta = {}
     if type(stdout) ~= "string" or #stdout > M.MaxBytes then
-        return nil, "the output is over 64 KiB"
+        return nil, "the output is over 64 KiB", meta
     end
     if string.match(stdout, "^%s*$") then
-        return {}, nil
+        return {}, nil, meta
     end
     local data, err = json.decode(stdout)
     if type(data) ~= "table" then
-        return nil, "the output is not JSON" .. (err and (": " .. err) or "")
+        return nil, "the output is not JSON" .. (err and (": " .. err) or ""), meta
     end
     local list = data
     if data[1] == nil and next(data) ~= nil then
         list = data.rows
         if type(list) ~= "table" then
-            return nil, 'the output has no "rows" list'
+            return nil, 'the output has no "rows" list', meta
         end
+        meta.subtitle = cleanLine(data.subtitle, M.MaxSubtitle)
+        meta.tone = M.tone(data.tone)
     end
     if #list > M.MaxRows then
-        return nil, "the output has more than " .. tostring(M.MaxRows) .. " rows"
+        return nil, "the output has more than " .. tostring(M.MaxRows) .. " rows", meta
     end
     local rows: { Row } = {}
     for i, raw in ipairs(list) do
-        local title = type(raw) == "table" and cleanLine(raw.title, 128)
-        if not title then
-            return nil, "row " .. tostring(i) .. " has no title"
+        local title, titleSpans = nil, nil
+        if type(raw) == "table" then
+            title, titleSpans = M.rich(raw.title, 128)
         end
-        local row: Row = { title = title, state = st.validState(raw.state), meter = nil, lines = {}, pane_var = nil, actions = {} }
+        if not title then
+            return nil, "row " .. tostring(i) .. " has no title", meta
+        end
+        local row: Row = {
+            title = title,
+            title_spans = titleSpans,
+            state = st.validState(raw.state),
+            meter = nil,
+            lines = {},
+            line_spans = {},
+            pane_var = nil,
+            actions = {},
+        }
         local meter = raw.meter
         if type(meter) == "number" and meter >= 0 and meter <= 100 then
             row.meter = math.floor(meter + 0.5)
+            row.meter_label = cleanLine(raw.meter_label, M.MaxMeterLabel)
         end
+        row.badge = cleanLine(raw.badge, M.MaxBadge)
+        row.icon = M.icon(raw.icon)
+        row.footer = cleanLine(raw.footer, M.MaxFooter)
+        row.pane_details = raw.pane_details == true or nil
+        row.layout = if raw.layout == "options" then "options" else nil
         if type(raw.lines) == "table" then
             for _, line in ipairs(raw.lines) do
-                local clean = cleanLine(line, st.MaxText)
+                local clean, spans = M.rich(line, st.MaxText)
                 if clean and #row.lines < M.MaxLines then
                     table.insert(row.lines, clean)
+                    if spans then
+                        row.line_spans[#row.lines] = spans
+                    end
                 end
             end
         end
@@ -134,16 +307,32 @@ function M.parseRows(stdout: any): ({ Row }?, string?)
                 local actionTitle = type(action) == "table" and cleanLine(action.title, 24)
                 local argv = type(action) == "table" and M.argv(action.argv)
                 if not actionTitle or not argv then
-                    return nil, "row " .. tostring(i) .. " has an action with no title or no argv list"
+                    return nil, "row " .. tostring(i) .. " has an action with no title or no argv list", meta
+                end
+                -- A prompt adds one argument: the list must have room for it.
+                local prompt = cleanLine(action.prompt, M.MaxPrompt)
+                if prompt and #argv >= M.MaxArgs then
+                    return nil, "row " .. tostring(i) .. " has an action with a prompt and no room for its text", meta
                 end
                 if #row.actions < M.MaxActions then
-                    table.insert(row.actions, { title = actionTitle, argv = argv })
+                    table.insert(row.actions, { title = actionTitle, argv = argv, prompt = prompt })
                 end
             end
         end
         table.insert(rows, row)
     end
-    return rows, nil
+    return rows, nil, meta
+end
+
+-- The spans of the lines as one text: the index of each line with its spans.
+local function lineSpansKey(spans: { [number]: { Span } }): string
+    local parts: { string } = {}
+    for index = 1, M.MaxLines do
+        if spans[index] then
+            table.insert(parts, tostring(index) .. "=" .. json.encode(spans[index]))
+        end
+    end
+    return table.concat(parts, ";")
 end
 
 -- A text that is the same for two lists of rows only when the lists are the same.
@@ -158,6 +347,14 @@ function M.signature(rows: { Row }): string
             pane_var = row.pane_var and (row.pane_var.name .. "=" .. row.pane_var.value) or "",
             actions = json.encode(row.actions),
             failed = row.failed == true,
+            title_spans = row.title_spans and json.encode(row.title_spans) or "",
+            line_spans = lineSpansKey(row.line_spans),
+            meter_label = row.meter_label or "",
+            badge = row.badge or "",
+            icon = row.icon or "",
+            pane_details = row.pane_details == true,
+            layout = row.layout or "",
+            footer = row.footer or "",
         }))
     end
     return table.concat(parts, "\n")
@@ -165,15 +362,26 @@ end
 
 -- The one row that stands for a command that failed or broke a limit.
 function M.errorRow(why: string): Row
-    return { title = "The command failed", state = "error", lines = { st.cleanText(why, st.MaxText) }, pane_var = nil, actions = {}, failed = true }
+    return {
+        title = "The command failed",
+        state = "error",
+        lines = { st.cleanText(why, st.MaxText) },
+        line_spans = {},
+        pane_var = nil,
+        actions = {},
+        failed = true,
+    }
 end
 
 local generations = 0
 local serials = 0
 
 -- Replaces the rows of a source. The same rows keep their generation, so a
--- run with no news takes no click away.
-function M.setRows(source: Source, rows: { Row })
+-- run with no news takes no click away. @p meta is what the output told
+-- beside its rows. Without it, the source keeps no subtitle and no tone.
+function M.setRows(source: Source, rows: { Row }, meta: Meta?)
+    source.subtitle = meta and meta.subtitle or nil
+    source.tone = meta and meta.tone or nil
     local signature = M.signature(rows)
     if source.ran and signature == source.signature and #rows == #source.rows then
         return
@@ -225,6 +433,7 @@ function M.sources(raw: any, kind: string, old: { Source }): { Source }
             refresh = math.clamp(math.floor(seconds), M.MinRefresh, M.MaxRefresh)
         end
         local title = type(entry) == "table" and cleanLine(entry.title, 32) or id
+        local place = if type(entry) == "table" and entry.place == "bottom" then "bottom" else "top"
         local before = kept[id]
         local same = before ~= nil and not problem and before.argv ~= nil and before.refresh == refresh
         if same then
@@ -233,6 +442,7 @@ function M.sources(raw: any, kind: string, old: { Source }): { Source }
         if same then
             local source = before :: Source
             source.title = title
+            source.place = place
             table.insert(out, source)
         else
             serials += 1
@@ -241,6 +451,7 @@ function M.sources(raw: any, kind: string, old: { Source }): { Source }
                 id = id,
                 serial = tostring(serials),
                 title = title,
+                place = place,
                 argv = if problem then nil else argv,
                 refresh = refresh,
                 rows = {},
