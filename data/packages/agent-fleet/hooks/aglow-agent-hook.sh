@@ -21,7 +21,8 @@
 # Without python3, only STATE works, its MESSAGE keeps only printable ASCII,
 # a hook event does nothing, and --statusline only runs COMMAND.
 # AFTERGLOW_AGENT_NAME names the agent in the sidebar and the pane header.
-# An unknown STATE exits with status 1. Everything else exits with status 0.
+# An unknown STATE exits with status 1. --statusline exits with the status of
+# COMMAND. Everything else exits with status 0.
 
 set -u
 

@@ -180,6 +180,8 @@ local sections: { extMod.Source } = {}
 local topItems: { extMod.Source } = {}
 local muxSessions: { st.MuxSession } = {}
 local triage = triageMod.new()
+-- Whether the user started the key mode that is active: with a key, the palette, a menu or a click.
+local modeByUser: boolean = false
 local overviewState = overviewMod.new()
 local menuState = fleetMenu.new()
 
@@ -516,6 +518,9 @@ local function flush(out: { any }, terminal: any, limit: number?): number
 
     local liveWin: { [number]: boolean } = {}
     local livePane: { [number]: boolean } = {}
+    -- The inspector of each window as this call builds it: the key of its dock, and where the
+    -- "Needs you" tab has its entries.
+    local tabLayouts: { [number]: { key: string, rows: { [any]: number }? } } = {}
     local pending: { { slot: string, key: string, effect: any } } = {}
     local function want(slot: string, spec: any?, anchor: any, id: string, scope: string?)
         if spec then
@@ -572,8 +577,8 @@ local function flush(out: { any }, terminal: any, limit: number?): number
 
             local inspSpec = nil
             if inspectorOn(window.id) then
-                local offset, irefs
-                inspSpec, offset, irefs = inspector.build(
+                local offset, irefs, answerRows
+                inspSpec, offset, irefs, answerRows = inspector.build(
                     terminal,
                     window,
                     panesMeta,
@@ -589,8 +594,10 @@ local function flush(out: { any }, terminal: any, limit: number?): number
                 )
                 inspectorScroll[window.id] = offset
                 inspectorRefsByWin[window.id] = irefs
+                tabLayouts[window.id] = { key = dockKey(inspSpec), rows = answerRows }
             else
                 inspectorRefsByWin[window.id] = nil
+                tabLayouts[window.id] = { key = "", rows = nil }
             end
 
             local tbSpec = topbarOn(window.id)
@@ -661,6 +668,15 @@ local function flush(out: { any }, terminal: any, limit: number?): number
         end
     end
     dirty = left
+
+    -- What the screen has is what was sent. A dock that waits for room is not on the screen yet,
+    -- so its layout counts at the call that sends it: the wait after a move starts when the user sees it.
+    for wid, built in pairs(tabLayouts) do
+        if (lastDockKey["w:" .. tostring(wid) .. ":fleet_inspector"] or "") == built.key then
+            reqMod.drawn(requests, wid, built.rows, tick)
+        end
+    end
+    reqMod.forgetWindows(requests, liveWin)
 
     -- Clean up closed windows and panes.
     for slot in pairs(lastDockKey) do
@@ -1734,7 +1750,8 @@ end
 function script.on_pane_closed(ev)
     local id = ev.pane.id
     -- The runs of its requests end with no answer: the agent asks in its terminal.
-    reqMod.dropPane(requests, id, "the pane closed")
+    reqMod.dropPane(requests, id, "the pane closed", tick)
+    requests.ended[id] = nil
     panesMeta[id] = nil
     lastSignal[id] = nil
     jobs["subscan:" .. tostring(id)] = nil
@@ -1790,7 +1807,7 @@ local function agentReported(paneId: number, state: st.AgentState, subId: string
     if state == "blocked" then
         reqMod.arm(requests, paneId, subId)
     else
-        reqMod.reported(requests, paneId, subId)
+        reqMod.reported(requests, paneId, subId, tick)
     end
 end
 
@@ -1836,7 +1853,7 @@ function script.on_command_finished(ev)
         invalidateGit(ev.pane.cwd, touchPr)
     end
     if st.isInteractiveCommand(ev.command) then
-        reqMod.dropPane(requests, ev.pane.id, "the program ended")
+        reqMod.dropPane(requests, ev.pane.id, "the program ended", tick)
         st.finishActiveSubagents(panesMeta, ev.pane.id, "idle", nil, tick)
         jobs["subscan:" .. tostring(ev.pane.id)] = nil
     end
@@ -2191,6 +2208,7 @@ function script.on_dock_wheel(ev)
         end
         return redraw({}, ev.terminal, true)
     elseif ev.scope == "window" and ev.dock == "fleet_inspector" then
+        reqMod.touch(requests, tick)
         local cur = inspectorScroll[ev.window] or 0
         if ev.direction == "down" then
             inspectorScroll[ev.window] = cur + ev.steps
@@ -2380,6 +2398,19 @@ local function needsClick(ev: any, item: string): { any }?
             return gone()
         end
         local meta = panesMeta[req.pane_id]
+        local answers = action == "allow" or action == "deny" or action == "submit" or action == "opt" or action == "other"
+        if answers and ev.button ~= "left" then
+            -- Only the left button answers: another button on a row does nothing.
+            return out
+        end
+        if (action == "allow" or action == "deny" or action == "submit") and reqMod.rowsMoved(requests, tick) then
+            -- A request ended a moment ago with no answer of the user, and the rows moved under the pointer.
+            local anchor = ev.pane and afterglow.panes(terminal, "pane", ev.pane)[1]
+            if anchor then
+                add(out, afterglow.notify("Agent Fleet", "The list moved. Nothing was answered. Press again", anchor))
+            end
+            return redraw(out, terminal, true)
+        end
         if action == "focus" then
             focusPane(req.pane_id)
         elseif (action == "allow" or action == "deny") and req.kind == "permission" then
@@ -2414,7 +2445,7 @@ local function needsClick(ev: any, item: string): { any }?
                 end
             end
         elseif action == "pane" then
-            -- The run ends with no answer, and the agent asks in its terminal.
+            -- The run ends with no answer, and the agent asks in its terminal. The user ended it: no row moved unseen.
             reqMod.resolve(req, "none", "answer in the pane")
             focusPane(req.pane_id)
         end
@@ -2487,6 +2518,8 @@ function script.on_dock_click(ev)
     if not item then
         return nil
     end
+    -- The rows that this press moves in the tab are the user's own move.
+    reqMod.touch(requests, tick)
     if ev.dock == "fleet_sidebar" or ev.dock == "fleet_topbar" then
         local handled = sourceClick(ev, item)
         if handled then
@@ -2517,6 +2550,7 @@ function script.on_dock_click(ev)
 
     if item == "open_menu" and ev.pane then
         leaveModes()
+        modeByUser = true
         appendAll(out, fleetMenu.open(menuState, ev.pane))
         return redraw(out, ev.terminal, true)
     elseif item == "open_diff" and ev.pane then
@@ -2585,7 +2619,9 @@ function script.on_dock_click(ev)
     elseif item == "open_triage" then
         local wasMenu = menuState.active
         fleetMenu.close(menuState)
+        modeByUser = true
         local effects, jumped = jumpAttentionOrAttach(ev.terminal, true)
+        triage.by_user = triage.active
         if wasMenu and not (jumped and triage.active) then
             add(out, afterglow.end_key_mode())
         end
@@ -2605,6 +2641,7 @@ function script.on_dock_click(ev)
             local _, _, fresh = awaitFresh(afterglow.end_key_mode(), terminal)
             terminal = fresh
         end
+        modeByUser = true
         local effects, freshTerm = overviewMod.open(overviewState, ev.pane, terminal, keybinds, config)
         appendAll(out, effects)
         return redraw(out, freshTerm, true)
@@ -2889,6 +2926,8 @@ local function menuKey(ev: any): { any }
 
     if action == "triage" then
         local effects, jumped = jumpAttentionOrAttach(ev.terminal, true)
+        -- The triage of a menu that a program opened answers nothing.
+        triage.by_user = triage.active and modeByUser
         if not (jumped and triage.active) then
             add(out, afterglow.end_key_mode())
         end
@@ -2977,6 +3016,7 @@ local function overviewKey(ev: any): { any }?
             appendAll(out, fleetMenu.open(menuState, pane))
         elseif followUp == "triage" then
             appendAll(out, (jumpAttentionOrAttach(fresh, true)))
+            triage.by_user = triage.active and modeByUser
         elseif followUp == "spawn" and pane then
             runSpawn(out, pane)
             return out
@@ -3007,6 +3047,10 @@ local function overviewKey(ev: any): { any }?
 end
 
 function script.on_key(ev)
+    if modeByUser or triage.by_user then
+        -- A key of a mode that the user started: the rows that it moves in the tab are the user's own move.
+        reqMod.touch(requests, tick)
+    end
     if menuState.active then
         return menuKey(ev)
     end
@@ -3014,7 +3058,7 @@ function script.on_key(ev)
         return overviewKey(ev)
     end
     if triage.active then
-        local effects, handled, followUp = triageMod.handleKey(triage, ev, panesMeta, config, requests)
+        local effects, handled, followUp = triageMod.handleKey(triage, ev, panesMeta, config, requests, tick)
         if not handled then
             return nil
         end
@@ -3028,6 +3072,13 @@ function script.on_key(ev)
             end
             return out
         end
+        if followUp == "needs" and triage.window_id then
+            reqMod.touch(requests, tick)
+            -- An allow needs the whole call: the tab shows it, with its buttons.
+            windowInspectorTab[triage.window_id] = "needs"
+            inspectorScroll[triage.window_id] = 0
+            setDock("inspector", ev.terminal, triage.window_id, true)
+        end
         appendAll(out, effects)
         return redraw(out, ev.terminal, true)
     end
@@ -3038,6 +3089,17 @@ end
 -- Commands
 
 local FocusSources: { [string]: boolean } = { palette = true, key = true, menu = true }
+
+-- A key mode that a program started (aglow run, afterglow ctl action) answers
+-- nothing in triage: a program in a pane must not turn the keys that the user
+-- types into an answer. Each command that starts or moves a key mode notes
+-- its source, and a click of the user does too.
+local function noteModeSource(ev: any)
+    modeByUser = FocusSources[ev.source] == true
+    if not modeByUser then
+        triage.by_user = false
+    end
+end
 
 local function commandPane(ev: any): any?
     if ev.pane then
@@ -3136,10 +3198,10 @@ local function subagentCommand(ev: any, target: any): { any }
             return fail(ev, "usage: subagent finish-all [done|error|idle] [TEXT...]", 2)
         end
         local msg = argsFrom(ev.args, 3)
-        reqMod.dropPane(requests, target.id, "the subagents ended", true)
+        reqMod.dropPane(requests, target.id, "the subagents ended", tick, true)
         changed, nextEff = st.finishActiveSubagents(panesMeta, target.id, state, msg ~= "" and msg or nil, tick)
     elseif action == "clear" then
-        reqMod.dropPane(requests, target.id, "the subagents ended", true)
+        reqMod.dropPane(requests, target.id, "the subagents ended", tick, true)
         changed, nextEff = st.clearSubagents(panesMeta, target.id, false)
     elseif action == "clear-finished" then
         changed, nextEff = st.clearSubagents(panesMeta, target.id, true)
@@ -3298,7 +3360,7 @@ local function requestCommand(ev: any, target: any?): { any }
     -- pane from before the request never end it.
     local _, outErr = afterglow.await(afterglow.output(ev, reqMod.waitingLine(wait)))
     if outErr then
-        reqMod.resolve(req, "none", outErr.code == "cancelled" and "the client left" or "the script is busy")
+        reqMod.endUnanswered(requests, req, outErr.code == "cancelled" and "the client left" or "the script is busy", tick)
     end
     dirty = true
     local draw = {}
@@ -3313,11 +3375,11 @@ local function requestCommand(ev: any, target: any?): { any }
     while req.decision == nil and tick < req.deadline do
         local _, sleepErr = afterglow.sleep(250)
         if sleepErr then
-            reqMod.resolve(req, "none", sleepErr.code == "cancelled" and "the client left" or "the script is busy")
+            reqMod.endUnanswered(requests, req, sleepErr.code == "cancelled" and "the client left" or "the script is busy", tick)
         end
     end
     if req.decision == nil then
-        reqMod.resolve(req, "none", "no answer in " .. tostring(wait) .. " seconds")
+        reqMod.endUnanswered(requests, req, "no answer in " .. tostring(wait) .. " seconds", tick)
     end
     reqMod.remove(requests, req)
     local out = { afterglow.output(ev, reqMod.decisionLine(req, req.decision or "none", req.reason)) }
@@ -3371,12 +3433,17 @@ end
 function script.run_command(command, ev)
     local target = commandPane(ev)
     local out = {}
+    if FocusSources[ev.source] then
+        -- A command of the user: the rows that it moves in the tab are the user's own move.
+        reqMod.touch(requests, tick)
+    end
 
     if command == "menu" then
         if not target then
             return fail(ev, NoPane)
         end
         endModes()
+        noteModeSource(ev)
         appendAll(out, fleetMenu.open(menuState, target))
         return redraw(out, ev.terminal, true)
     elseif command == "toggle-sidebar" then
@@ -3398,17 +3465,25 @@ function script.run_command(command, ev)
     elseif command == "toggle-headers" then
         return toggleCommand(ev, target, "pane_headers", "pane headers")
     elseif command == "next-attention" then
+        -- A program that moves triage to another pane takes its answers away. A user who moves
+        -- it gives none back: a menu or an overview that a program opened stays as it is.
+        if not FocusSources[ev.source] then
+            noteModeSource(ev)
+        end
         appendAll(out, (jumpAttentionOrAttach(ev.terminal, false)))
         return redraw(out, ev.terminal, true)
     elseif command == "triage" then
         fleetMenu.close(menuState)
+        noteModeSource(ev)
         appendAll(out, (jumpAttentionOrAttach(ev.terminal, true)))
+        triage.by_user = triage.active and modeByUser
         return redraw(out, ev.terminal, true)
     elseif command == "overview" then
         if not target then
             return fail(ev, NoPane)
         end
         fleetMenu.close(menuState)
+        noteModeSource(ev)
         local effects, freshTerm = overviewMod.open(overviewState, target, ev.terminal, keybinds, config)
         appendAll(out, effects)
         return redraw(out, freshTerm, true)

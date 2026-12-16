@@ -1174,9 +1174,19 @@ function M.displayWidth(text: string?): number
     return w
 end
 
+-- The most columns that a character can take. codepointWidth is approximate:
+-- it gives 1 column to some characters that a dock draws 2 wide, and
+-- Terminal.ambiguousWide makes many characters past ASCII 2 wide. A dock draws
+-- a control as a space. So an ASCII character counts 1, and each other one 2.
+local function safeCodepointWidth(cp: number): number
+    return cp < 0x80 and 1 or 2
+end
+
 -- The whole text on lines of at most maxCols columns, in one pass over the
 -- text. A line ends at a space when it has one in its second half, else in
--- the middle of a word. No part of the text is left out.
+-- the middle of a word. No part of the text is left out. The lines are
+-- measured with the safe width, so that no line is wider than maxCols on the
+-- screen: a wider line would lose its end at the edge of the dock.
 function M.wrap(text: string?, maxCols: number): { string }
     local clean = string.gsub(text or "", "[%c]+", " ")
     local cols = math.max(1, maxCols)
@@ -1189,7 +1199,7 @@ function M.wrap(text: string?, maxCols: number): { string }
     local spaceW = 0
     while i <= len do
         local cp, nxt = nextUtf8(clean, i)
-        local cw = codepointWidth(cp)
+        local cw = safeCodepointWidth(cp)
         if w + cw > cols and i > lineStart then
             local cut = i - 1 -- the last byte of the line
             local restart = i
