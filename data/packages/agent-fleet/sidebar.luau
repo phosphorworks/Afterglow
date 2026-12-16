@@ -58,12 +58,198 @@ local function cleanPath(p: string?): string
     return (string.gsub(p, "/+$", ""))
 end
 
--- The sections of the `sections` option: a header, then the rows of the
--- command. A row has a title line with its state and meter, its lines, and
--- a line of its actions. An item names the rows that it was drawn from.
-local function pushSections(pushBody: ({ any }) -> (), sections: { extMod.Source }, innerW: number, hoveredItem: string?)
+-- What a section needs to know of the panes that its rows link: the pane
+-- and its state, and the text of the first open request of a pane.
+export type SectionContext = {
+    -- The window of the sidebar: its focused pane has the focused row.
+    window: number,
+    linked: (row: extMod.Row) -> (any?, st.PaneMeta?),
+    request: (paneId: number) -> string?,
+}
+
+local function meterColor(percent: number): string
+    return percent >= 90 and st.COLORS.error.text or (percent >= 70 and st.COLORS.blocked.text or T.accent)
+end
+
+-- The runs of a meter line, "LABEL ███░░ N%", in @p width columns: the
+-- meter has 3 to 10 cells.
+local function meterLine(label: string, percent: number, width: number): { any }
+    local cells = math.clamp(width - st.displayWidth(label) - 1 - 1 - #tostring(percent) - 1, 3, 10)
+    return {
+        { text = label .. " ", fg = T.text_muted },
+        { text = st.meter(percent, cells) .. " ", fg = meterColor(percent) },
+        { text = tostring(percent) .. "%", fg = meterColor(percent) },
+    }
+end
+
+-- The lines of one row of a section: its title, meter, lines, the details
+-- of its linked pane, its actions and its footer. Each line has a stripe in
+-- the color of the state at the left, and the row of the focused pane has
+-- the background of a focused row.
+local function sectionRow(
+    pushBody: ({ any }) -> (),
+    section: extMod.Source,
+    ri: number,
+    row: extMod.Row,
+    innerW: number,
+    hoveredItem: string?,
+    ctx: SectionContext?
+)
+    local item = row.pane_var and string.format("sec_focus:%d:%s:%d", section.generation, section.id, ri) or nil
+    local pane, meta = nil, nil
+    if ctx and row.pane_var then
+        pane, meta = ctx.linked(row)
+    end
+    local hover = item ~= nil and hoveredItem == item
+    local focused = pane ~= nil and ctx ~= nil and pane.focused == true and pane.window == ctx.window
+    local bg = hover and T.hover_bg or (focused and T.focused_bg or T.sidebar_bg)
+    local palette = row.state and st.COLORS[row.state] or nil
+    local stripeFg = palette and palette.text or extMod.toneColor(section.tone, T.border)
+    local function line(runs: { any }, lineItem: string?)
+        local out = { { text = " ▎", fg = stripeFg, bg = bg, item = lineItem or item } }
+        for _, run in ipairs(runs) do
+            run.bg = run.bg or bg
+            if run.item == nil then
+                run.item = lineItem or item
+            end
+            table.insert(out, run)
+        end
+        table.insert(out, { spacer = true, bg = bg, item = lineItem or item })
+        pushBody(withBorder(out))
+    end
+    local inlineMeter = row.meter ~= nil and row.meter_label == nil
+    local meterText = inlineMeter and (st.meter(row.meter :: number, 5) .. " " .. tostring(row.meter) .. "% ") or ""
+    local badgeText = (not inlineMeter and row.badge) and (row.badge .. " ") or ""
+    local rightW = st.displayWidth(meterText) + st.displayWidth(badgeText)
+    local icon = row.icon or (row.state and st.ICON[row.state]) or "·"
+    local iconFg = palette and palette.text or extMod.toneColor(section.tone, T.text_subtle)
+    local titleFg = hover and T.text_strong or T.text
+    local title = { { text = icon .. " ", fg = iconFg, bold = true } }
+    for _, run in ipairs(extMod.spanRuns(row.title, row.title_spans, math.max(4, innerW - 5 - rightW), titleFg, bg, item, true)) do
+        table.insert(title, run)
+    end
+    table.insert(title, { spacer = true, bg = bg, item = item })
+    if meterText ~= "" then
+        table.insert(title, { text = meterText, fg = meterColor(row.meter :: number) })
+    elseif badgeText ~= "" then
+        table.insert(title, { text = badgeText, fg = palette and palette.text or T.accent })
+    end
+    -- The spacer is in the title already: the line adds no second one at its end.
+    local out = { { text = " ▎", fg = stripeFg, bg = bg, item = item } }
+    for _, run in ipairs(title) do
+        run.bg = run.bg or bg
+        run.item = run.item or item
+        table.insert(out, run)
+    end
+    pushBody(withBorder(out))
+
+    local indent = "  "
+    if row.meter and row.meter_label then
+        local runs = meterLine(row.meter_label, row.meter :: number, innerW - 5)
+        table.insert(runs, 1, { text = indent, fg = T.text_muted })
+        line(runs)
+    end
+    for li, text in ipairs(row.lines) do
+        local runs = { { text = indent, fg = T.text_muted } }
+        for _, run in ipairs(extMod.spanRuns(text, row.line_spans[li], math.max(4, innerW - 5), T.text_muted, bg, item)) do
+            table.insert(runs, run)
+        end
+        line(runs)
+    end
+    if row.pane_details and pane and meta then
+        if row.meter == nil and meta.context >= 0 then
+            local runs = meterLine("context", meta.context, innerW - 5)
+            table.insert(runs, 1, { text = indent, fg = T.text_muted })
+            line(runs)
+        end
+        local asks = ctx and ctx.request(pane.id) or nil
+        if not asks and st.effectiveState(meta) == "blocked" and meta.text ~= "" then
+            asks = meta.text
+        end
+        if asks then
+            line({
+                { text = indent, fg = T.text_muted },
+                { text = st.truncate("▲ asks: " .. asks, math.max(4, innerW - 5)), fg = st.COLORS.blocked.text },
+            })
+        end
+        local shown = 0
+        for _, id in ipairs(meta.subagent_order) do
+            local sa = meta.subagents[id]
+            if sa and shown < 4 then
+                shown += 1
+                local saPalette = st.COLORS[sa.state] or st.COLORS.idle
+                line({
+                    { text = indent .. "  └ ", fg = T.text_subtle },
+                    { text = (st.ICON[sa.state] or "○") .. " ", fg = saPalette.text },
+                    { text = st.truncate(sa.name, math.max(4, innerW - 11)), fg = T.text_muted },
+                })
+            end
+        end
+    end
+    if #row.actions > 0 then
+        if row.layout == "options" then
+            for ai, action in ipairs(row.actions) do
+                local actItem = string.format("sec_act:%d:%s:%d:%d", section.generation, section.id, ri, ai)
+                local actHover = hoveredItem == actItem
+                local label = " " .. st.truncate(action.title, math.max(4, innerW - 8)) .. " "
+                line({
+                    { text = indent, fg = T.text_muted },
+                    { text = label, fg = actHover and T.text_strong or T.text, bg = actHover and T.hover_bg or T.surface, item = actItem },
+                }, actItem)
+            end
+        else
+            local runs = { { text = indent, fg = T.text_muted } }
+            local used = 4
+            for ai, action in ipairs(row.actions) do
+                local label = " " .. action.title .. " "
+                if ai == 1 then
+                    -- The first action always shows: a narrow sidebar cuts its title.
+                    label = " " .. st.truncate(action.title, math.max(1, innerW - used - 3)) .. " "
+                elseif used + st.displayWidth(label) + 1 > innerW then
+                    break
+                end
+                used += st.displayWidth(label) + 1
+                local actItem = string.format("sec_act:%d:%s:%d:%d", section.generation, section.id, ri, ai)
+                local actHover = hoveredItem == actItem
+                table.insert(runs, { text = label, fg = actHover and T.text_strong or T.accent, bg = actHover and T.hover_bg or T.accent_bg, bold = actHover, item = actItem })
+                table.insert(runs, { text = " ", item = false })
+            end
+            for _, run in ipairs(runs) do
+                if run.item == false then
+                    run.item = nil
+                    run.bg = bg
+                end
+            end
+            -- The gaps between the actions run no action.
+            local out2 = { { text = " ▎", fg = stripeFg, bg = bg } }
+            for _, run in ipairs(runs) do
+                run.bg = run.bg or bg
+                table.insert(out2, run)
+            end
+            table.insert(out2, { spacer = true, bg = bg })
+            pushBody(withBorder(out2))
+        end
+    end
+    if row.footer then
+        line({ { text = indent .. st.truncate(row.footer, math.max(4, innerW - 5)), fg = T.text_subtle, italic = true } })
+    end
+end
+
+-- The sections of the `sections` option: a header with the count and the
+-- subtitle of the command, then the rows of the command. An item names the
+-- rows that it was drawn from.
+local function pushSections(pushBody: ({ any }) -> (), sections: { extMod.Source }, innerW: number, hoveredItem: string?, ctx: SectionContext?)
     for _, section in ipairs(sections) do
-        pushBody(sectionHeader(st.truncate(section.title, math.max(4, innerW - 6)), #section.rows, T.accent))
+        local color = extMod.toneColor(section.tone, T.accent)
+        local header = sectionHeader(st.truncate(section.title, math.max(4, innerW - 6)), #section.rows, color)
+        if section.subtitle then
+            local room = math.max(0, innerW - st.displayWidth(section.title) - #tostring(#section.rows) - 3)
+            if room >= 6 then
+                -- Before the spacer and the border of the header.
+                table.insert(header, 3, { text = st.truncate(" · " .. section.subtitle, room), fg = T.text_muted, bg = T.sidebar_bg })
+            end
+        end
+        pushBody(header)
         if #section.rows == 0 then
             pushBody(withBorder({
                 { text = section.ran and "  (no rows)" or "  …", fg = T.text_subtle, bg = T.sidebar_bg, italic = true },
@@ -71,49 +257,7 @@ local function pushSections(pushBody: ({ any }) -> (), sections: { extMod.Source
             }))
         end
         for ri, row in ipairs(section.rows) do
-            local item = row.pane_var and string.format("sec_focus:%d:%s:%d", section.generation, section.id, ri) or nil
-            local hover = item ~= nil and hoveredItem == item
-            local bg = hover and T.hover_bg or T.sidebar_bg
-            local palette = row.state and st.COLORS[row.state] or nil
-            local meterText = row.meter and (st.meter(row.meter, 5) .. " " .. tostring(row.meter) .. "% ") or ""
-            local meterFg = (row.meter or 0) >= 90 and st.COLORS.error.text or ((row.meter or 0) >= 70 and st.COLORS.blocked.text or T.accent)
-            local meterW = st.displayWidth(meterText)
-            local line = {
-                { text = "  ", bg = bg, item = item },
-                { text = (row.state and st.ICON[row.state] or "·") .. " ", fg = palette and palette.text or T.text_subtle, bg = bg, bold = true, item = item },
-                { text = st.truncate(row.title, math.max(4, innerW - 5 - meterW)), fg = hover and T.text_strong or T.text, bg = bg, bold = row.state == "blocked" or row.state == "error", item = item },
-                { spacer = true, bg = bg, item = item },
-            }
-            if meterText ~= "" then
-                table.insert(line, { text = meterText, fg = meterFg, bg = bg, item = item })
-            end
-            pushBody(withBorder(line))
-            for _, text in ipairs(row.lines) do
-                pushBody(withBorder({
-                    { text = "    " .. st.truncate(text, math.max(4, innerW - 5)), fg = T.text_muted, bg = bg, item = item },
-                    { spacer = true, bg = bg, item = item },
-                }))
-            end
-            if #row.actions > 0 then
-                local runs = { { text = "    ", bg = T.sidebar_bg } }
-                local used = 4
-                for ai, action in ipairs(row.actions) do
-                    local label = " " .. action.title .. " "
-                    if ai == 1 then
-                        -- The first action always shows: a narrow sidebar cuts its title.
-                        label = " " .. st.truncate(action.title, math.max(1, innerW - used - 3)) .. " "
-                    elseif used + st.displayWidth(label) + 1 > innerW then
-                        break
-                    end
-                    used += st.displayWidth(label) + 1
-                    local actItem = string.format("sec_act:%d:%s:%d:%d", section.generation, section.id, ri, ai)
-                    local actHover = hoveredItem == actItem
-                    table.insert(runs, { text = label, fg = actHover and T.text_strong or T.accent, bg = actHover and T.hover_bg or T.accent_bg, bold = actHover, item = actItem })
-                    table.insert(runs, { text = " ", bg = T.sidebar_bg })
-                end
-                table.insert(runs, { spacer = true, bg = T.sidebar_bg })
-                pushBody(withBorder(runs))
-            end
+            sectionRow(pushBody, section, ri, row, innerW, hoveredItem, ctx)
         end
         pushBody(blankLine())
     end
@@ -607,7 +751,8 @@ function M.build(
     tick: number,
     sidebarMode: string?,
     prCache: { [string]: gitMod.PrInfo }?,
-    sections: { extMod.Source }?
+    sections: { extMod.Source }?,
+    ctx: SectionContext?
 ): (any, number, SidebarRefs)
     local w = math.max(18, math.min(80, size))
     local innerW = math.max(17, math.min(w, layoutCols or w)) - 1
@@ -706,7 +851,12 @@ function M.build(
     end
 
     -- 2. The sections of the commands of the user
-    pushSections(pushBody, sections or {}, innerW, hoveredItem)
+    local topSections: { extMod.Source } = {}
+    local bottomSections: { extMod.Source } = {}
+    for _, section in ipairs(sections or {}) do
+        table.insert(section.place == "bottom" and bottomSections or topSections, section)
+    end
+    pushSections(pushBody, topSections, innerW, hoveredItem, ctx)
 
     -- 3. Repo -> Worktree grouping (when enabled and repos are known), else Window view
     local drewWorktrees = false
@@ -778,8 +928,27 @@ function M.build(
         end
     end
 
+    -- 5. The sections at the bottom, below a rule. They do not scroll, and
+    -- they take at most half of the rows.
+    local bottom = {}
+    if #bottomSections > 0 then
+        local made = {}
+        pushSections(function(runs)
+            table.insert(made, runs)
+        end, bottomSections, innerW, hoveredItem, ctx)
+        -- The blank line after the last section goes: the bottom edge ends the list.
+        table.remove(made)
+        local room = math.floor((visibleRows - #lines) / 2) - 1
+        if room >= 1 then
+            table.insert(bottom, ruleLine(innerW))
+            for i = 1, math.min(#made, room) do
+                table.insert(bottom, made[i])
+            end
+        end
+    end
+
     -- Only the rows that show go to the dock, within its limits of runs and bytes.
-    local bodyRows = visibleRows - #lines
+    local bodyRows = visibleRows - #lines - #bottom
     local maxScroll = math.max(0, #body - bodyRows)
     local offset = math.max(0, math.min(maxScroll, math.floor(scrollOffset or 0)))
     local runs, bytes = 0, 0
@@ -790,13 +959,32 @@ function M.build(
     end
     local pad = blankLine()
     local padRuns, padBytes = lineCost(pad)
+    -- The bottom sections keep their room in the limits of the dock.
+    local bottomRuns, bottomBytes = 0, 0
+    for _, line in ipairs(bottom) do
+        local r, b = lineCost(line)
+        bottomRuns += r
+        bottomBytes += b
+    end
     for i = offset + 1, math.min(#body, offset + bodyRows) do
         local r, b = lineCost(body[i])
-        local below = visibleRows - #lines - 1
-        if runs + r + below * padRuns > MaxRuns or bytes + b + below * padBytes > MaxBytes then
+        local below = visibleRows - #lines - 1 - #bottom
+        if runs + r + below * padRuns + bottomRuns > MaxRuns or bytes + b + below * padBytes + bottomBytes > MaxBytes then
             break
         end
         table.insert(lines, body[i])
+        runs += r
+        bytes += b
+    end
+    while #lines < visibleRows - #bottom do
+        table.insert(lines, blankLine())
+    end
+    for _, line in ipairs(bottom) do
+        local r, b = lineCost(line)
+        if runs + r > MaxRuns or bytes + b > MaxBytes then
+            break
+        end
+        table.insert(lines, line)
         runs += r
         bytes += b
     end

@@ -63,6 +63,8 @@ local Defaults: { [string]: any } = {
     needs_refresh_seconds = 30,
     sections = {},
     topbar_items = {},
+    footer_hints = {},
+    footer_note = "",
     signal_channel = 6,
     agent_sessions = false,
     default_agent = "",
@@ -91,6 +93,7 @@ local MaxTextOption: { [string]: number } = {
     default_agent = 64,
     worktree_dir = 128,
     worktree_setup_cmd = 256,
+    footer_note = 96,
 }
 local EnumOptions: { [string]: { [string]: boolean } } = {
     sidebar_mode = { worktree = true, window = true },
@@ -103,7 +106,28 @@ local NoControlText: { [string]: boolean } = {
     default_agent = true,
     worktree_dir = true,
     worktree_setup_cmd = true,
+    footer_note = true,
 }
+
+-- The entries of the option footer_hints: at most 8, each with the text of
+-- its keys and a label. An entry of another shape is left out.
+local MaxFooterHints = 8
+local function normalizeHints(raw: { any }): { { keys: string, label: string } }
+    local out = {}
+    for _, entry in ipairs(raw) do
+        if #out >= MaxFooterHints then
+            break
+        end
+        if type(entry) == "table" then
+            local keys, label = entry.keys, entry.label
+            if type(keys) == "string" and type(label) == "string" and keys ~= "" and label ~= ""
+                and #keys <= 16 and #label <= 24 and not string.find(keys, "%c") and not string.find(label, "%c") then
+                table.insert(out, { keys = keys, label = label })
+            end
+        end
+    end
+    return out
+end
 
 local function normalizeConfig(raw: any): { [string]: any }
     local source = type(raw) == "table" and raw or {}
@@ -131,6 +155,7 @@ local function normalizeConfig(raw: any): { [string]: any }
             out[key] = if ok then v else default
         end
     end
+    out.footer_hints = normalizeHints(out.footer_hints)
     return out
 end
 
@@ -161,6 +186,9 @@ local requests = reqMod.new()
 -- The rows of the command of needs_command, and when it ran last.
 local needRows: { extMod.Row } = {}
 local needGeneration: number = 0
+-- The subtitle of the last output of the needs command, for the header of the tab.
+local needSubtitle: string? = nil
+local needTone: string? = nil
 local lastNeedsRun: number = -999
 
 -- Replaces the rows of the needs command. The items of the old rows name the
@@ -176,6 +204,20 @@ local function setNeedRows(rows: { extMod.Row })
     needRows = rows
     needGeneration += 1
 end
+-- The pane whose user variable @p link names, or nil.
+local function paneOfLink(link: { name: string, value: string }?, terminal: any): any?
+    if not link then
+        return nil
+    end
+    for _, pane in ipairs(terminal.panes or {}) do
+        local meta = panesMeta[pane.id]
+        if meta and meta.vars[link.name] == link.value then
+            return pane
+        end
+    end
+    return nil
+end
+
 -- The sections of the sidebar and the items of the top bar, from the
 -- options `sections` and `topbar_items`.
 local sections: { extMod.Source } = {}
@@ -500,11 +542,13 @@ local function flush(out: { any }, terminal: any, limit: number?): number
     overviewMod.sync(overviewState, terminal)
     local left = flushSignals(out, terminal, cap)
 
-    local needs: inspector.Needs = { requests = reqMod.open(requests), rows = needRows, generation = needGeneration }
+    local needs: inspector.Needs = { requests = reqMod.open(requests), rows = needRows, generation = needGeneration, subtitle = needSubtitle, tone = needTone }
+    needs.merge = inspector.merge(panesMeta, needs.requests, needRows)
     -- The first request of each pane, for its header, and what the top bar
     -- counts past the blocked panes: the other requests and the rows.
     local firstRequest: { [number]: reqMod.Request } = {}
-    local extraNeeds = #needRows
+    -- A row inside the card of a request counts once, with its request.
+    local extraNeeds = #needRows - (needs.merge :: inspector.Merge).count
     for _, req in ipairs(needs.requests) do
         if firstRequest[req.pane_id] then
             extraNeeds += 1
@@ -569,7 +613,18 @@ local function flush(out: { any }, terminal: any, limit: number?): number
                     tick,
                     sidebarMode,
                     prCache,
-                    sections
+                    sections,
+                    {
+                        window = window.id,
+                        linked = function(row: extMod.Row)
+                            local pane = paneOfLink(row.pane_var, terminal)
+                            return pane, pane and panesMeta[pane.id] or nil
+                        end,
+                        request = function(paneId: number): string?
+                            local req = firstRequest[paneId]
+                            return req and reqMod.summary(req) or nil
+                        end,
+                    }
                 )
                 sidebarScroll[window.id] = offset
                 sidebarRefsByWin[window.id] = refs
@@ -950,6 +1005,8 @@ local BadNeedsCommand = "needs_command is not a list of 1 to 64 strings"
 -- at once with force. It runs with no shell.
 local function maybeRunNeeds(out: { any }, force: boolean?)
     if type(config.needs_command) ~= "table" or #config.needs_command == 0 then
+        needSubtitle = nil
+        needTone = nil
         setNeedRows({})
         return
     end
@@ -1066,17 +1123,7 @@ end
 
 -- The pane that a row of the needs command names with its user variable.
 local function paneOfRow(row: extMod.Row?, terminal: any): any?
-    local link = row and row.pane_var
-    if not link then
-        return nil
-    end
-    for _, pane in ipairs(terminal.panes or {}) do
-        local meta = panesMeta[pane.id]
-        if meta and meta.vars[link.name] == link.value then
-            return pane
-        end
-    end
-    return nil
+    return paneOfLink(row and row.pane_var, terminal)
 end
 
 ------------------------------------------------------------------------------
@@ -2076,9 +2123,13 @@ function script.on_result(ev)
     elseif id == "needs-cmd" then
         jobs.needs = nil
         if ev.ok and ev.data and type(ev.data.stdout) == "string" then
-            local rows, err = extMod.parseRows(ev.data.stdout)
+            local rows, err, meta = extMod.parseRows(ev.data.stdout)
+            needSubtitle = if rows then meta.subtitle else nil
+            needTone = if rows then meta.tone else nil
             setNeedRows(rows or { extMod.errorRow(err or "the output is refused") })
         else
+            needSubtitle = nil
+            needTone = nil
             setNeedRows({ extMod.errorRow(extMod.failure(ev)) })
         end
     elseif id == "needs-act" then
@@ -2096,8 +2147,8 @@ function script.on_result(ev)
             return nil
         end
         if ev.ok and ev.data and type(ev.data.stdout) == "string" then
-            local rows, err = extMod.parseRows(ev.data.stdout)
-            extMod.setRows(source, rows or { extMod.errorRow(err or "the output is refused") })
+            local rows, err, meta = extMod.parseRows(ev.data.stdout)
+            extMod.setRows(source, rows or { extMod.errorRow(err or "the output is refused") }, if rows then meta else nil)
         elseif ev.error and (ev.error.code == "rate_limited" or ev.error.code == "cancelled") then
             -- The host had no room for the run: the rows stay, and the next tick runs the command.
             source.last_run = -999
@@ -2373,6 +2424,29 @@ local function inspectorFileContextMenu(
     end
 end
 
+-- The argument list of an action of a row. An action with a prompt asks for
+-- a text first, and the text goes after the list as one more argument.
+-- Returns nil when the user gives no text, and when @p current no longer
+-- gives the same action after the prompt: the rows changed while it was open.
+local function actionArgv(ev: any, action: extMod.Action, current: () -> extMod.Action?): { string }?
+    if not action.prompt then
+        return action.argv
+    end
+    local pane = ev.pane or ev.terminal.active_pane
+    local answer = afterglow.await(afterglow.prompt(pane, action.prompt, ""))
+    local text = answer and type(answer.text) == "string" and answer.text or ""
+    if string.match(text, "^%s*$") or #text > extMod.MaxArgBytes or string.find(text, "\0", 1, true) then
+        return nil
+    end
+    local now = current()
+    if not now or now.title ~= action.title or table.concat(now.argv, "\0") ~= table.concat(action.argv, "\0") then
+        return nil
+    end
+    local argv = table.clone(action.argv)
+    table.insert(argv, text)
+    return argv
+end
+
 -- A click in the "Needs you" tab. Returns nil for an item of another kind.
 -- An answer goes to the run of its request and to nothing else: no key is
 -- typed. A request that is gone takes no answer, and a notice says so.
@@ -2488,8 +2562,14 @@ local function needsClick(ev: any, item: string): { any }?
         local row = needRows[tonumber(actRow) or 0]
         local act = row and row.actions[tonumber(actIndex) or 0]
         if act then
-            -- Only the argument list that the command printed for this row, with no shell.
-            add(out, afterglow.exec("needs-act", act.argv, { timeout_ms = extMod.TimeoutMs, max_bytes = extMod.MaxBytes }))
+            local argv = actionArgv(ev, act, function()
+                local now = tonumber(actGen) == needGeneration and needRows[tonumber(actRow) or 0] or nil
+                return now and now.actions[tonumber(actIndex) or 0] or nil
+            end)
+            if argv then
+                -- Only the argument list that the command printed for this row, with no shell.
+                add(out, afterglow.exec("needs-act", argv, { timeout_ms = extMod.TimeoutMs, max_bytes = extMod.MaxBytes }))
+            end
         end
         return out
     end
@@ -2511,8 +2591,14 @@ local function sourceClick(ev: any, item: string): { any }?
     end
     if prefix == "sec_act" then
         if action and source then
-            -- Only the argument list that the command printed for this row, with no shell.
-            add(out, afterglow.exec("ext-act:" .. source.serial, action.argv, { timeout_ms = extMod.TimeoutMs, max_bytes = extMod.MaxBytes }))
+            local argv = actionArgv(ev, action, function()
+                local _, _, now = extMod.rowOfItem(sections, item, prefix)
+                return now
+            end)
+            if argv then
+                -- Only the argument list that the command printed for this row, with no shell.
+                add(out, afterglow.exec("ext-act:" .. source.serial, argv, { timeout_ms = extMod.TimeoutMs, max_bytes = extMod.MaxBytes }))
+            end
         end
         return out
     end
@@ -3442,6 +3528,53 @@ local function hideTab(ev: any, target: any?): any
     return afterglow.output(ev, tostring(moved.session) .. "\n")
 end
 
+-- The commands "allow" and "deny": they answer the oldest open permission
+-- request, as its buttons in the "Needs you" tab do.
+local function answerOldest(ev: any, command: string): { any }
+    local req: reqMod.Request? = nil
+    for _, open in ipairs(reqMod.open(requests)) do
+        if open.kind == "permission" then
+            req = open
+            break
+        end
+    end
+    if not req then
+        return { afterglow.output(ev, "no permission request is open\n") }
+    end
+    local allow = command == "allow"
+    reqMod.resolve(req, allow and "allow" or "deny", "answered with the " .. command .. " command")
+    local meta = panesMeta[req.pane_id]
+    if meta then
+        triageMod.markAnswered(meta, allow and "working" or "idle", allow and "Approved" or "Denied", req.sub_id)
+    end
+    local out = { afterglow.output(ev, (allow and "allowed: " or "denied: ") .. st.truncate(reqMod.summary(req), 80) .. "\n") }
+    return redraw(out, ev.terminal, true)
+end
+
+-- The command "focus-need": it focuses the pane of the first entry of the
+-- "Needs you" tab, in the order of the tab.
+local function focusNeed(ev: any): { any }
+    local terminal = ev.terminal
+    local open = reqMod.open(requests)
+    local pane: any? = nil
+    if open[1] then
+        pane = afterglow.panes(terminal, "pane", open[1].pane_id)[1]
+    end
+    pane = pane or inspector.blockedWithoutRequest(terminal, panesMeta, open)[1]
+    if not pane then
+        for _, row in ipairs(needRows) do
+            pane = paneOfRow(row, terminal)
+            if pane then
+                break
+            end
+        end
+    end
+    if not pane then
+        return { afterglow.output(ev, "nothing needs you\n") }
+    end
+    return { afterglow.focus(pane) }
+end
+
 function script.run_command(command, ev)
     local target = commandPane(ev)
     local out = {}
@@ -3644,6 +3777,10 @@ function script.run_command(command, ev)
         return nil
     elseif command == "hide-tab" then
         return hideTab(ev, target)
+    elseif command == "allow" or command == "deny" then
+        return answerOldest(ev, command)
+    elseif command == "focus-need" then
+        return focusNeed(ev)
     elseif command == "use-shaders" then
         if not target then
             return fail(ev, NoPane)

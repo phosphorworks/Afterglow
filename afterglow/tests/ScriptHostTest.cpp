@@ -13160,6 +13160,40 @@ protected:
         return words.remove(QChar(0x2502)).remove(QChar(0x251C)).simplified();
     }
 
+    /// The first run of the newest dock @p id whose text contains @p text, or an empty map.
+    QVariantMap runOf(const QString& id, const QString& text) const
+    {
+        for (qsizetype i = rec.applied.size() - 1; i >= 0; --i) {
+            const QVariantMap& eff = rec.applied[i];
+            if (eff.value(QStringLiteral("kind")) != QLatin1String("dock") || eff.value(QStringLiteral("id")) != id)
+                continue;
+            for (const QVariant& line : eff.value(QStringLiteral("lines")).toList()) {
+                for (const QVariant& run : line.toList()) {
+                    if (run.toMap().value(QStringLiteral("text")).toString().contains(text))
+                        return run.toMap();
+                }
+            }
+            return {};
+        }
+        return {};
+    }
+
+    /// The lines of the newest dock @p id, as dockText gives them.
+    QStringList dockLines(const QString& id) const
+    {
+        return dockText(id).split(QLatin1Char('\n'));
+    }
+
+    /// The index of the first line of @p lines that contains @p text, or -1.
+    static qsizetype lineOf(const QStringList& lines, const QString& text)
+    {
+        for (qsizetype i = 0; i < lines.size(); ++i) {
+            if (lines[i].contains(text))
+                return i;
+        }
+        return -1;
+    }
+
     void expectNoScriptErrors()
     {
         const auto d = firstDiagnostic();
@@ -13183,9 +13217,10 @@ TEST_F(AgentFleetRequestTest, AllowOnceAnswersTheRunOfItsRequestAndTypesNothing)
     ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:1")));
     const QString tab = dockText(QStringLiteral("fleet_inspector"));
     EXPECT_TRUE(tab.contains(QStringLiteral("Allow Bash?"))) << tab.toStdString();
-    // The tab wraps the call and shows all of it.
-    EXPECT_TRUE(
-        inspectorWords().contains(QStringLiteral("git push --force-with-lease origin release-branch-of-th e-week")))
+    // The tab wraps the call, as code on the color of a surface, and shows all of it.
+    EXPECT_TRUE(inspectorWords().remove(QLatin1Char(' ')).contains(QString(call).remove(QLatin1Char(' '))))
+        << inspectorWords().toStdString();
+    EXPECT_TRUE(inspectorWords().contains(QStringLiteral("Also in the terminal. The first answer counts.")))
         << inspectorWords().toStdString();
     EXPECT_TRUE(tab.contains(QStringLiteral("req_deny:1")));
     // The header of the pane has the call, and the top bar counts the request.
@@ -14490,6 +14525,371 @@ JSON)SH")
     EXPECT_EQ(ran.readAll(), QByteArray("a; touch ") + marker.toUtf8() + ".shell");
     EXPECT_FALSE(QFile::exists(marker + QStringLiteral(".shell")));
     pump(20);
+    expectNoScriptErrors();
+}
+
+// A row of a section can give its title and its lines in parts with tones, a
+// badge, an icon, a meter with a label, a footer, and its actions as options.
+// The output gives the section a subtitle and a tone. Each row has a stripe
+// in the color of its state, or of the tone. A section at the bottom shows
+// below the others, at the bottom of the sidebar.
+TEST_F(AgentFleetSectionsTest, ARowShowsItsTonesBadgeMeterLabelFooterAndOptions)
+{
+    const QString command = script(QStringLiteral("rows.sh"), QByteArray(R"SH(cat <<'JSON'
+{"subtitle":"2 run","tone":"violet","rows":[
+ {"title":[{"text":"worker one "},{"text":"T-12","tone":"done"}],"state":"working","icon":"◆",
+  "lines":[[{"text":"step "},{"text":"build","tone":"blocked"},{"text":" x","tone":"nothing"}],"a plain line"],
+  "footer":"Answers go to the worker","layout":"options",
+  "actions":[{"title":"Yes","argv":["/bin/true"]},{"title":"No","argv":["/bin/true"]}]},
+ {"title":"worker two","meter":40,"meter_label":"ctx","badge":"3m","icon":"too long"}
+]}
+JSON)SH"));
+    const QString bottom = script(QStringLiteral("bottom.sh"), QByteArray(R"SH(echo '[{"title":"pinned row"}]')SH"));
+    ASSERT_NO_FATAL_FAILURE(
+        load(QStringLiteral(R"({"sections":[{"id":"pinned","title":"Pinned","command":["%2"],"place":"bottom"},)"
+                            R"({"id":"workers","title":"Workers","command":["%1"],"refresh_seconds":300}]})")
+                 .arg(command, bottom)
+                 .toUtf8()));
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("pinned row")))
+        << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("worker two")))
+        << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+    const QString sidebar = dockText(QStringLiteral("fleet_sidebar"));
+    const QString sidebarDock = QStringLiteral("fleet_sidebar");
+    // The header: the title in the tone, the count and the subtitle.
+    EXPECT_TRUE(sidebar.contains(QStringLiteral(" Workers ||2|| · 2 run|"))) << sidebar.toStdString();
+    EXPECT_EQ(runOf(sidebarDock, QStringLiteral(" Workers ")).value(QStringLiteral("fg")).toString().toUpper(),
+              QStringLiteral("#A78BFA"));
+    // The parts of the title and of a line in their tones. A tone that is not a tone gives no color of its own.
+    EXPECT_EQ(runOf(sidebarDock, QStringLiteral("T-12")).value(QStringLiteral("fg")).toString().toUpper(),
+              QStringLiteral("#34D399"));
+    EXPECT_EQ(runOf(sidebarDock, QStringLiteral("build")).value(QStringLiteral("fg")).toString().toUpper(),
+              QStringLiteral("#FBBF24"));
+    EXPECT_EQ(runOf(sidebarDock, QStringLiteral(" x")).value(QStringLiteral("fg")).toString().toUpper(),
+              QStringLiteral("#8B96AE"));
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("a plain line"))) << sidebar.toStdString();
+    // The icon of the row in place of the icon of its state. An icon of more than one character is not one.
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("◆ |"))) << sidebar.toStdString();
+    EXPECT_FALSE(sidebar.contains(QStringLiteral("too long"))) << sidebar.toStdString();
+    // The badge, and the meter with its label on a line of its own.
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("3m |"))) << sidebar.toStdString();
+    const QStringList lines = dockLines(sidebarDock);
+    const qsizetype meter = lineOf(lines, QStringLiteral("ctx |"));
+    ASSERT_GE(meter, 0) << sidebar.toStdString();
+    EXPECT_TRUE(lines[meter].contains(QStringLiteral("40%"))) << lines[meter].toStdString();
+    EXPECT_FALSE(lines[meter].contains(QStringLiteral("worker two"))) << lines[meter].toStdString();
+    // The footer, and each option on a line of its own.
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("Answers go to the worker"))) << sidebar.toStdString();
+    const QRegularExpressionMatch shown =
+        QRegularExpression(QStringLiteral("sec_act:(\\d+):workers:1:1")).match(sidebar);
+    ASSERT_TRUE(shown.hasMatch()) << sidebar.toStdString();
+    const qsizetype yes = lineOf(lines, QStringLiteral(" Yes |sec_act"));
+    const qsizetype no = lineOf(lines, QStringLiteral(" No |sec_act"));
+    ASSERT_GE(yes, 0);
+    EXPECT_EQ(no, yes + 1) << sidebar.toStdString();
+    EXPECT_TRUE(lines[no].contains(QStringLiteral("sec_act:%1:workers:1:2").arg(shown.captured(1))));
+    // The stripe: the color of the state, or the tone of the section for a row with no state.
+    EXPECT_TRUE(lines[lineOf(lines, QStringLiteral("worker one"))].startsWith(QStringLiteral(" ▎|")));
+    EXPECT_EQ(runOf(sidebarDock, QStringLiteral(" ▎")).value(QStringLiteral("fg")).toString().toUpper(),
+              QStringLiteral("#38BDF8"));
+    // The section at the bottom: below the other sections and a rule, at the end of the sidebar.
+    const qsizetype pinned = lineOf(lines, QStringLiteral("pinned row"));
+    EXPECT_GT(pinned, lineOf(lines, QStringLiteral("worker two")));
+    EXPECT_TRUE(lines[lineOf(lines, QStringLiteral(" Pinned ")) - 1].contains(QStringLiteral("─")))
+        << sidebar.toStdString();
+    EXPECT_GE(pinned, lines.size() - 4) << sidebar.toStdString();
+    pump(20);
+    expectNoScriptErrors();
+}
+
+// A text with more than 16 parts, or with a part that has no text, is not a
+// text: the output is refused, and the section shows why.
+TEST_F(AgentFleetSectionsTest, ATitleOfTooManyPartsRefusesTheOutput)
+{
+    QByteArray spans = "[";
+    for (int i = 0; i < 17; ++i)
+        spans += QByteArray(i ? "," : "") + R"({"text":"p"})";
+    spans += "]";
+    const QString command = script(QStringLiteral("rows.sh"), "cat <<'JSON'\n[{\"title\":" + spans + "}]\nJSON");
+    const QString other = script(QStringLiteral("other.sh"), QByteArray(R"(echo '[{"title":[{"tone":"done"}]}]')"));
+    ASSERT_NO_FATAL_FAILURE(load(QStringLiteral(R"({"sections":[{"id":"a","title":"A","command":["%1"]},)"
+                                                R"({"id":"b","title":"B","command":["%2"]}]})")
+                                     .arg(command, other)
+                                     .toUtf8()));
+    ASSERT_TRUE(await([&] {
+        return dockText(QStringLiteral("fleet_sidebar")).count(QStringLiteral("row 1 has no title")) == 2;
+    })) << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+}
+
+// With pane_details, a row draws the context of its linked pane, the call of
+// its open request and its subagents. The row of the focused pane has the
+// background of a focused row.
+TEST_F(AgentFleetSectionsTest, ARowWithPaneDetailsShowsTheStateOfItsPane)
+{
+    const QString command = script(QStringLiteral("rows.sh"), QByteArray(R"SH(cat <<'JSON'
+[{"title":"worker one","state":"blocked","pane_details":true,"pane_var":{"name":"agent_name","value":"worker-1"}}]
+JSON)SH"));
+    ASSERT_NO_FATAL_FAILURE(load(
+        QStringLiteral(R"({"sections":[{"id":"workers","title":"Workers","command":["%1"]}]})").arg(command).toUtf8()));
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("worker one")));
+    for (const auto& [name, value] : {std::pair{QStringLiteral("agent_name"), QStringLiteral("worker-1")},
+                                      std::pair{QStringLiteral("agent_context"), QStringLiteral("55")}}) {
+        host->dispatch(QStringLiteral("on_user_var"), 8,
+                       {{QStringLiteral("name"), name}, {QStringLiteral("value"), value}});
+        pump();
+    }
+    fleetRun(QStringLiteral("subagent"), {QStringLiteral("start"), QStringLiteral("a1"), QStringLiteral("Reviewer")},
+             8);
+    Client& c = request(permission(QStringLiteral("make test")), 8);
+    ASSERT_FALSE(c.status.has_value()) << c.out.toStdString();
+    paneState[8][QStringLiteral("focused")] = true;
+    setOptions({{QStringLiteral("sections"),
+                 QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("workers")},
+                                          {QStringLiteral("title"), QStringLiteral("Workers")},
+                                          {QStringLiteral("command"), QVariantList{command}}}}}});
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("▲ asks: make test")))
+        << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+    const QString sidebar = dockText(QStringLiteral("fleet_sidebar"));
+    const QStringList lines = dockLines(QStringLiteral("fleet_sidebar"));
+    const qsizetype context = lineOf(lines, QStringLiteral("context |"));
+    ASSERT_GE(context, 0) << sidebar.toStdString();
+    EXPECT_TRUE(lines[context].contains(QStringLiteral("55%"))) << lines[context].toStdString();
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("  └ |"))) << sidebar.toStdString();
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("Reviewer"))) << sidebar.toStdString();
+    EXPECT_EQ(runOf(QStringLiteral("fleet_sidebar"), QStringLiteral("worker one"))
+                  .value(QStringLiteral("bg"))
+                  .toString()
+                  .toUpper(),
+              QStringLiteral("#1B2438"));
+}
+
+// A row of the needs command whose pane_var names the pane of an open
+// permission request shows inside the card of that request: its title and
+// icon, the call as code, its lines, the buttons of the request with the
+// actions of the row, and its footer. It is not an entry of its own and
+// counts once. The header of the tab has the count and the subtitle.
+TEST_F(AgentFleetSectionsTest, ANeedsRowOfAPaneWithARequestShowsInTheCardOfTheRequest)
+{
+    const QString command = script(QStringLiteral("needs.sh"), QByteArray(R"SH(cat <<'JSON'
+{"subtitle":"from the queue","tone":"violet","rows":[
+ {"title":[{"text":"Deploy "},{"text":"T-12","tone":"done"}],"icon":"◆","pane_var":{"name":"agent_name","value":"builder"},
+  "lines":["the build is green"],"actions":[{"title":"Later","argv":["/bin/true"]}],"footer":"The queue waits for the answer"},
+ {"title":"another row"}
+]}
+JSON)SH"));
+    ASSERT_NO_FATAL_FAILURE(
+        load(QStringLiteral(R"({"needs_command":["%1"],"needs_refresh_seconds":300})").arg(command).toUtf8()));
+    host->dispatch(
+        QStringLiteral("on_user_var"), 8,
+        {{QStringLiteral("name"), QStringLiteral("agent_name")}, {QStringLiteral("value"), QStringLiteral("builder")}});
+    pump();
+    Client& c = request(permission(QStringLiteral("make deploy")), 8);
+    ASSERT_FALSE(c.status.has_value()) << c.out.toStdString();
+    ASSERT_TRUE(inspectorShows(QStringLiteral("the build is green")));
+    const QString tab = dockText(QStringLiteral("fleet_inspector"));
+    const QString dock = QStringLiteral("fleet_inspector");
+    EXPECT_TRUE(tab.contains(QStringLiteral(" Needs you ||2|| · from the queue|"))) << tab.toStdString();
+    // The card has the title of the row in place of the name of the pane, and its icon.
+    EXPECT_EQ(tab.count(QStringLiteral("Deploy ")), 1) << tab.toStdString();
+    EXPECT_TRUE(tab.contains(QStringLiteral(" ◆ |req_focus:1|"))) << tab.toStdString();
+    EXPECT_EQ(runOf(dock, QStringLiteral("T-12")).value(QStringLiteral("fg")).toString().toUpper(),
+              QStringLiteral("#34D399"));
+    EXPECT_FALSE(tab.contains(QStringLiteral("Allow Bash?"))) << tab.toStdString();
+    // The call as code, on the color of a surface.
+    EXPECT_EQ(runOf(dock, QStringLiteral(" make deploy ")).value(QStringLiteral("bg")).toString().toUpper(),
+              QStringLiteral("#1B2131"));
+    // The action of the row comes after the buttons of the request, on their line.
+    const QStringList lines = dockLines(dock);
+    const qsizetype buttons = lineOf(lines, QStringLiteral("req_allow:1"));
+    ASSERT_GE(buttons, 0) << tab.toStdString();
+    EXPECT_TRUE(lines[buttons].contains(QStringLiteral("req_deny:1"))) << lines[buttons].toStdString();
+    EXPECT_TRUE(QRegularExpression(QStringLiteral(" Later \\|ext_act:\\d+:1:1\\|")).match(lines[buttons]).hasMatch())
+        << lines[buttons].toStdString();
+    EXPECT_GT(lineOf(lines, QStringLiteral("The queue waits")), buttons);
+    EXPECT_FALSE(tab.contains(QStringLiteral("Also in the terminal"))) << tab.toStdString();
+    // The other row is an entry of its own, and the top bar counts the request and that row.
+    EXPECT_TRUE(tab.contains(QStringLiteral("another row"))) << tab.toStdString();
+    // A row with no state has an icon in the tone of the output.
+    EXPECT_EQ(runOf(dock, QStringLiteral(" ○ ")).value(QStringLiteral("fg")).toString().toUpper(),
+              QStringLiteral("#A78BFA"));
+    EXPECT_FALSE(QRegularExpression(QStringLiteral("ext_focus:\\d+:1\\|")).match(tab).hasMatch()) << tab.toStdString();
+    EXPECT_TRUE(dockText(QStringLiteral("fleet_topbar")).contains(QStringLiteral("2 NEED YOU")))
+        << dockText(QStringLiteral("fleet_topbar")).toStdString();
+
+    // Allow once answers the request, and the row is an entry of its own again.
+    click(QStringLiteral("req_allow:1"), QStringLiteral("left"), 8);
+    ASSERT_TRUE(ended(c));
+    EXPECT_TRUE(decision(c).contains(QLatin1String("\"decision\":\"allow\""))) << c.out.toStdString();
+    ASSERT_TRUE(await([&] {
+        return QRegularExpression(QStringLiteral("ext_focus:\\d+:1\\|")).match(dockText(dock)).hasMatch();
+    })) << dockText(dock).toStdString();
+    pump(20);
+    expectNoScriptErrors();
+}
+
+// The commands allow and deny answer the oldest open permission request,
+// and focus-need focuses the pane of the first entry of the "Needs you" tab.
+// With nothing to act on, each says so and does nothing.
+TEST_F(AgentFleetSectionsTest, TheAllowDenyAndFocusNeedCommandsActOnTheOldestEntry)
+{
+    const QString command = script(QStringLiteral("needs.sh"), QByteArray(R"SH(cat <<'JSON'
+[{"title":"a row","pane_var":{"name":"agent_name","value":"builder"}}]
+JSON)SH"));
+    ASSERT_NO_FATAL_FAILURE(load());
+    EXPECT_EQ(fleetRun(QStringLiteral("allow"), {}).out, QStringLiteral("no permission request is open\n"));
+    EXPECT_EQ(fleetRun(QStringLiteral("deny"), {}).out, QStringLiteral("no permission request is open\n"));
+    rec.applied.clear();
+    EXPECT_EQ(fleetRun(QStringLiteral("focus-need"), {}).out, QStringLiteral("nothing needs you\n"));
+    EXPECT_TRUE(appliedOf(QStringLiteral("focus")).isEmpty());
+
+    Client& first = request(permission(QStringLiteral("make one")), 8);
+    Client& second = request(permission(QStringLiteral("make two")), 7);
+    rec.applied.clear();
+    fleetRun(QStringLiteral("focus-need"), {});
+    ASSERT_EQ(appliedOf(QStringLiteral("focus")).size(), 1);
+    EXPECT_EQ(appliedOf(QStringLiteral("focus"))[0].value(QStringLiteral("pane")).toUInt(), 8u);
+    EXPECT_EQ(fleetRun(QStringLiteral("allow"), {}).out, QStringLiteral("allowed: make one\n"));
+    ASSERT_TRUE(ended(first));
+    EXPECT_TRUE(decision(first).contains(QLatin1String("\"decision\":\"allow\""))) << first.out.toStdString();
+    EXPECT_FALSE(second.status.has_value());
+    EXPECT_EQ(fleetRun(QStringLiteral("deny"), {}).out, QStringLiteral("denied: make two\n"));
+    ASSERT_TRUE(ended(second));
+    EXPECT_TRUE(decision(second).contains(QLatin1String("\"decision\":\"deny\""))) << second.out.toStdString();
+
+    // With no request, focus-need goes to the pane of the first row of the needs command.
+    setOptions({{QStringLiteral("needs_command"), QVariantList{command}},
+                {QStringLiteral("needs_refresh_seconds"), 300},
+                {QStringLiteral("inspector_tab"), QStringLiteral("needs")}});
+    ASSERT_TRUE(inspectorShows(QStringLiteral("a row")));
+    host->dispatch(
+        QStringLiteral("on_user_var"), 8,
+        {{QStringLiteral("name"), QStringLiteral("agent_name")}, {QStringLiteral("value"), QStringLiteral("builder")}});
+    pump();
+    rec.applied.clear();
+    fleetRun(QStringLiteral("focus-need"), {});
+    ASSERT_EQ(appliedOf(QStringLiteral("focus")).size(), 1);
+    EXPECT_EQ(appliedOf(QStringLiteral("focus"))[0].value(QStringLiteral("pane")).toUInt(), 8u);
+    expectNoScriptErrors();
+}
+
+// An action with a prompt asks for a text, and runs its argument list with
+// the text as one more argument. A dialog with no text, or rows that changed
+// while it was open, run nothing.
+TEST_F(AgentFleetSectionsTest, AnActionWithAPromptAddsTheTextAsOneArgument)
+{
+    const QString marker = files.filePath(QStringLiteral("ran"));
+    const QString command = script(QStringLiteral("needs.sh"),
+                                   QStringLiteral(R"SH(cat <<'JSON'
+[{"title":"a row","actions":[{"title":"Reply","prompt":"The reply","argv":["/bin/sh","-c","printf '%s' \"$1\" > %1","sh"]}]}]
+JSON)SH")
+                                       .arg(marker)
+                                       .toUtf8());
+    ASSERT_NO_FATAL_FAILURE(
+        load(QStringLiteral(R"({"needs_command":["%1"],"needs_refresh_seconds":300})").arg(command).toUtf8()));
+    ASSERT_TRUE(inspectorShows(QStringLiteral(" Reply ")));
+    const QRegularExpressionMatch shown =
+        QRegularExpression(QStringLiteral("(ext_act:\\d+:1:1)")).match(dockText(QStringLiteral("fleet_inspector")));
+    ASSERT_TRUE(shown.hasMatch());
+    const auto answer = [&](const QString& text) {
+        ASSERT_TRUE(await([&] {
+            return bool(pendingReply);
+        }));
+        std::exchange(pendingReply, {})({{}, {{QStringLiteral("text"), text}}, {}});
+        pump();
+    };
+    // A text of spaces only runs nothing.
+    click(shown.captured(1));
+    ASSERT_NO_FATAL_FAILURE(answer(QStringLiteral("   ")));
+    EXPECT_FALSE(await(
+        [&] {
+            return QFile::exists(marker);
+        },
+        500));
+    click(shown.captured(1));
+    ASSERT_NO_FATAL_FAILURE(answer(QStringLiteral("yes; rm -rf x")));
+    ASSERT_TRUE(await(
+        [&] {
+            QFile file(marker);
+            return file.open(QIODevice::ReadOnly) && file.size() > 0;
+        },
+        5000));
+    QFile ran(marker);
+    ASSERT_TRUE(ran.open(QIODevice::ReadOnly));
+    EXPECT_EQ(ran.readAll(), QByteArray("yes; rm -rf x"));
+    pump(20);
+    expectNoScriptErrors();
+}
+
+// The footer has the keys of allow, deny, focus-need and hide-tab when a key
+// runs them, the hints of the footer_hints option, and the footer_note.
+TEST_F(AgentFleetSectionsTest, TheFooterShowsTheBoundCommandsTheHintsAndTheNote)
+{
+    ScriptHost::KeybindSnapshot kb;
+    kb.scripts.insert(QStringLiteral("agent-fleet.allow"), {QStringLiteral("Ctrl+Y")});
+    kb.scripts.insert(QStringLiteral("agent-fleet.hide-tab"), {QStringLiteral("Ctrl+H")});
+    host->setKeybinds(kb);
+    ASSERT_NO_FATAL_FAILURE(
+        load(R"({"footer_note":"Two workers wait","footer_hints":[{"keys":"F5","label":"Build"},{"keys":"F6"},)"
+             R"({"keys":"F7","label":"a label that is longer than 24"},{"keys":"F8","label":"Tests"}]})"));
+    QVariantMap wide = windows[0].toMap();
+    wide.insert(QStringLiteral("cols"), 300);
+    windows[0] = wide;
+    host->dispatch(QStringLiteral("on_timer"), 0, {{QStringLiteral("name"), QStringLiteral("tick")}});
+    pump();
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_footer"), QStringLiteral("Two workers wait")))
+        << dockText(QStringLiteral("fleet_footer")).toStdString();
+    const QString footer = dockText(QStringLiteral("fleet_footer"));
+    EXPECT_TRUE(footer.contains(QStringLiteral(" Ctrl+Y || Allow once  |"))) << footer.toStdString();
+    EXPECT_TRUE(footer.contains(QStringLiteral(" Ctrl+H || Hide tab  |"))) << footer.toStdString();
+    EXPECT_FALSE(footer.contains(QStringLiteral(" Deny "))) << footer.toStdString();
+    EXPECT_FALSE(footer.contains(QStringLiteral(" Focus "))) << footer.toStdString();
+    EXPECT_TRUE(footer.contains(QStringLiteral(" F5 || Build  |"))) << footer.toStdString();
+    EXPECT_TRUE(footer.contains(QStringLiteral(" F8 || Tests  |"))) << footer.toStdString();
+    // An entry with no label, or with a label over 24 bytes, is left out.
+    EXPECT_FALSE(footer.contains(QStringLiteral(" F6 "))) << footer.toStdString();
+    EXPECT_FALSE(footer.contains(QStringLiteral(" F7 "))) << footer.toStdString();
+    expectNoScriptErrors();
+}
+
+// A tab of a pane with an agent name has that name as its label. The top bar
+// names the agent sessions that no window shows.
+TEST_F(AgentFleetSectionsTest, TheTopBarNamesAgentTabsAndHiddenSessions)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    host->dispatch(QStringLiteral("on_user_var"), 7,
+                   {{QStringLiteral("name"), QStringLiteral("agent_name")},
+                    {QStringLiteral("value"), QStringLiteral("worker-1")}});
+    pump();
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_topbar"), QStringLiteral("worker-1 ")))
+        << dockText(QStringLiteral("fleet_topbar")).toStdString();
+    EXPECT_FALSE(dockText(QStringLiteral("fleet_topbar")).contains(QStringLiteral("main ")));
+    auto session = [](const QString& name, bool agent, bool attached) {
+        return QVariantMap{{QStringLiteral("name"), name},
+                           {QStringLiteral("agent"), agent},
+                           {QStringLiteral("attached"), attached}};
+    };
+    // The top bar draws after the next timer of the package: wait for the text that it should show.
+    auto shows = [&](const QVariantList& list, const QString& text) {
+        host->dispatch(QStringLiteral("on_mux_changed"), 0, {{QStringLiteral("sessions"), list}});
+        pump();
+        return dockShows(QStringLiteral("fleet_topbar"), text);
+    };
+    EXPECT_TRUE(shows({session(QStringLiteral("w-a"), true, false)}, QStringLiteral(" w-a is hidden ")))
+        << dockText(QStringLiteral("fleet_topbar")).toStdString();
+    EXPECT_TRUE(shows({session(QStringLiteral("w-a"), true, false), session(QStringLiteral("w-b"), true, false)},
+                      QStringLiteral(" w-a and w-b are hidden ")));
+    EXPECT_TRUE(shows({session(QStringLiteral("w-a"), true, false), session(QStringLiteral("w-b"), true, false),
+                       session(QStringLiteral("w-c"), true, false)},
+                      QStringLiteral(" 3 are hidden ")));
+    // A session that a window shows, and a session with no agent, are not hidden agents.
+    host->dispatch(
+        QStringLiteral("on_mux_changed"), 0,
+        {{QStringLiteral("sessions"),
+          QVariantList{session(QStringLiteral("shown"), true, true), session(QStringLiteral("shell"), false, false)}}});
+    pump();
+    EXPECT_TRUE(await([&] {
+        return !dockText(QStringLiteral("fleet_topbar")).contains(QStringLiteral("hidden"));
+    })) << dockText(QStringLiteral("fleet_topbar")).toStdString();
     expectNoScriptErrors();
 }
 

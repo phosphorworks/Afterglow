@@ -29,7 +29,41 @@ export type Needs = {
     -- Counts each list of rows that the command gave. An item of a row names it,
     -- so a click on a list that is gone runs nothing of the new list.
     generation: number,
+    -- The subtitle of the last output of the command, for the header of the tab.
+    subtitle: string?,
+    -- The tone of the last output: the color of the icon of a row with no state.
+    tone: string?,
+    -- The rows that show inside the card of a request (M.merge), when the caller found them.
+    merge: Merge?,
 }
+
+-- The rows of the command that show inside the card of a permission request:
+-- the row of each request by its handle, and the requests of the rows.
+export type Merge = { by_request: { [number]: number }, by_row: { [number]: number }, count: number }
+
+-- Finds the row of the command for each permission request: the first row
+-- whose pane_var names the pane of the request. Only the first permission
+-- request of a pane takes a row, and a row goes to one request only.
+function M.merge(panesMeta: { [number]: st.PaneMeta }, requests: { reqMod.Request }, rows: { extMod.Row }): Merge
+    local out: Merge = { by_request = {}, by_row = {}, count = 0 }
+    local paneTaken: { [number]: boolean } = {}
+    for _, req in ipairs(requests) do
+        local meta = panesMeta[req.pane_id]
+        if req.kind == "permission" and not paneTaken[req.pane_id] and meta then
+            paneTaken[req.pane_id] = true
+            for ri, row in ipairs(rows) do
+                local link = row.pane_var
+                if link and not out.by_row[ri] and not row.failed and meta.vars[link.name] == link.value then
+                    out.by_request[req.handle] = ri
+                    out.by_row[ri] = req.handle
+                    out.count += 1
+                    break
+                end
+            end
+        end
+    end
+    return out
+end
 
 
 local function lineCost(runs: { any }): (number, number)
@@ -533,7 +567,8 @@ end
 
 -- How many entries the "Needs you" tab has.
 function M.needsCount(terminal: any, panesMeta: { [number]: st.PaneMeta }, needs: Needs): number
-    return #needs.requests + #M.blockedWithoutRequest(terminal, panesMeta, needs.requests) + #needs.rows
+    local merge = needs.merge or M.merge(panesMeta, needs.requests, needs.rows)
+    return #needs.requests + #M.blockedWithoutRequest(terminal, panesMeta, needs.requests) + #needs.rows - merge.count
 end
 
 -- A text on as many lines as it needs, or on at most maxLines lines with a cut at the end of the last.
@@ -547,19 +582,95 @@ local function textLines(pushBody: (any) -> (), text: string, innerW: number, ma
     end
 end
 
-local function needsHeader(pushBody: (any) -> (), icon: string, iconFg: string, label: string, tag: string, innerW: number, hoveredItem: string?, item: string?)
+local function needsHeader(pushBody: (any) -> (), icon: string, iconFg: string, label: string, tag: string, innerW: number, hoveredItem: string?, item: string?, spans: { extMod.Span }?)
     local isHover = item ~= nil and hoveredItem == item
     local bg = isHover and T.hover_bg or T.sidebar_bg
     local tagW = tag ~= "" and (st.displayWidth(tag) + 1) or 0
-    local runs = {
-        { text = " " .. icon .. " ", fg = iconFg, bg = bg, bold = true, item = item },
-        { text = st.truncate(label, math.max(4, innerW - 4 - tagW)), fg = T.text_strong, bg = bg, bold = true, item = item },
-        { spacer = true, bg = bg, item = item },
-    }
+    local runs = { { text = " " .. icon .. " ", fg = iconFg, bg = bg, bold = true, item = item } }
+    for _, run in ipairs(extMod.spanRuns(label, spans, math.max(4, innerW - 4 - tagW), T.text_strong, bg, item, true)) do
+        table.insert(runs, run)
+    end
+    table.insert(runs, { spacer = true, bg = bg, item = item })
     if tag ~= "" then
         table.insert(runs, { text = tag .. " ", fg = T.text_muted, bg = bg, item = item })
     end
     pushBody(withLeftBorder(runs))
+end
+
+-- The call of a request as code: on the color of a surface, on as many lines as it needs.
+local function codeLines(pushBody: (any) -> (), text: string, innerW: number)
+    for _, line in ipairs(wrapCached(text, math.max(8, innerW - 6))) do
+        pushBody(withLeftBorder({
+            { text = "   ", bg = T.sidebar_bg },
+            { text = " " .. line .. " ", fg = T.text_strong, bg = T.surface },
+            { spacer = true, bg = T.sidebar_bg },
+        }))
+    end
+end
+
+-- The lines of a row of the command: a plain line wraps on 2 lines at most,
+-- a line with spans keeps its colors on one line.
+local function rowLines(pushBody: (any) -> (), row: extMod.Row, innerW: number)
+    for li, line in ipairs(row.lines) do
+        local spans = row.line_spans[li]
+        if spans then
+            local runs = { { text = "   ", bg = T.sidebar_bg } }
+            for _, run in ipairs(extMod.spanRuns(line, spans, math.max(4, innerW - 4), T.text_muted, T.sidebar_bg)) do
+                table.insert(runs, run)
+            end
+            table.insert(runs, { spacer = true, bg = T.sidebar_bg })
+            pushBody(withLeftBorder(runs))
+        else
+            textLines(pushBody, line, innerW, 2, T.text_muted, nil)
+        end
+    end
+end
+
+-- The actions of a row of the command, as items "ext_act:GEN:ROW:N". With
+-- @p runs, the pills go on that line (after the buttons of a request), and
+-- an action that has no room goes to a line of its own. The layout
+-- "options" puts each action on a line of its own, as wide as the tab.
+local function rowActions(pushBody: (any) -> (), row: extMod.Row, ri: number, generation: number, innerW: number, hoveredItem: string?, runs: { any }?, used: number?)
+    if row.layout == "options" then
+        if runs then
+            table.insert(runs, { spacer = true, bg = T.sidebar_bg })
+            pushBody(withLeftBorder(runs))
+        end
+        for ai, action in ipairs(row.actions) do
+            local item = string.format("ext_act:%d:%d:%d", generation, ri, ai)
+            local isHover = hoveredItem == item
+            local bg = isHover and T.hover_bg or T.surface
+            pushBody(withLeftBorder({
+                { text = "   ", bg = T.sidebar_bg },
+                { text = " " .. st.truncate(action.title, math.max(4, innerW - 7)), fg = isHover and T.text_strong or T.text, bg = bg, item = item },
+                { spacer = true, bg = bg, item = item },
+                { text = " ", bg = T.sidebar_bg },
+            }))
+        end
+        return
+    end
+    local line = runs or { { text = "   ", bg = T.sidebar_bg } }
+    local width = used or 3
+    for ai, action in ipairs(row.actions) do
+        local label = " " .. st.truncate(action.title, math.max(4, innerW - 6)) .. " "
+        local w = st.displayWidth(label) + 1
+        if width + w > innerW and #line > 1 then
+            table.insert(line, { spacer = true, bg = T.sidebar_bg })
+            pushBody(withLeftBorder(line))
+            line = { { text = "   ", bg = T.sidebar_bg } }
+            width = 3
+        end
+        width += w
+        actionPill(line, label, string.format("ext_act:%d:%d:%d", generation, ri, ai), hoveredItem, T.accent, T.accent_bg)
+    end
+    if #line > 1 then
+        table.insert(line, { spacer = true, bg = T.sidebar_bg })
+        pushBody(withLeftBorder(line))
+    end
+end
+
+local function footerLine(pushBody: (any) -> (), text: string, innerW: number)
+    textLines(pushBody, text, innerW, 2, T.text_subtle, nil)
 end
 
 local function buildNeedsTab(
@@ -580,6 +691,7 @@ local function buildNeedsTab(
         rows += 1
         pushRow(runs)
     end
+    local merge = needs.merge or M.merge(panesMeta, needs.requests, needs.rows)
     for _, req in ipairs(needs.requests) do
         any = true
         local h = tostring(req.handle)
@@ -591,21 +703,38 @@ local function buildNeedsTab(
         local tag = req.host ~= "" and ("@" .. st.truncate(req.host, 12)) or ""
         local focusItem = "req_focus:" .. h
         if req.kind == "permission" then
-            needsHeader(pushBody, "▲", blockedPal.text, label, tag, innerW, hoveredItem, focusItem)
-            if req.tool ~= "" then
-                -- The whole name of the tool, as the call below it.
-                textLines(pushBody, "Allow " .. req.tool .. "?", innerW, nil, T.text_muted, nil)
+            -- The row of the command that tells more of this call: its title, lines, actions and footer.
+            local ri = merge.by_request[req.handle]
+            local row = ri and needs.rows[ri] or nil
+            if row then
+                needsHeader(pushBody, row.icon or "▲", blockedPal.text, row.title, tag, innerW, hoveredItem, focusItem, row.title_spans)
+            else
+                needsHeader(pushBody, "▲", blockedPal.text, label, tag, innerW, hoveredItem, focusItem)
+                if req.tool ~= "" then
+                    -- The whole name of the tool, as the call below it.
+                    textLines(pushBody, "Allow " .. req.tool .. "?", innerW, nil, T.text_muted, nil)
+                end
             end
             if req.text ~= "" then
                 -- The whole call: the user allows what the tab shows, and scrolls to read a long one.
-                textLines(pushBody, req.text, innerW, nil, T.text, nil)
+                codeLines(pushBody, req.text, innerW)
+            elseif row and req.tool ~= "" then
+                codeLines(pushBody, req.tool, innerW)
+            end
+            if row then
+                rowLines(pushBody, row, innerW)
             end
             local actRuns = { { text = "   ", bg = T.sidebar_bg } }
             actionPill(actRuns, " Allow once ", "req_allow:" .. h, hoveredItem, st.COLORS.done.solid_fg, st.COLORS.done.solid_bg)
             actionPill(actRuns, " Deny ", "req_deny:" .. h, hoveredItem, st.COLORS.error.text, T.surface)
-            table.insert(actRuns, { spacer = true, bg = T.sidebar_bg })
-            pushBody(withLeftBorder(actRuns))
-            answerRows[req.handle] = rows
+            -- The buttons of the request are on this row of the body: the actions of the row come after them.
+            answerRows[req.handle] = rows + 1
+            if row and #row.actions > 0 then
+                rowActions(pushBody, row, ri :: number, needs.generation, innerW, hoveredItem, actRuns, 3 + 13 + 7)
+            else
+                table.insert(actRuns, { spacer = true, bg = T.sidebar_bg })
+                pushBody(withLeftBorder(actRuns))
+            end
             if req.holds then
                 -- The agent cannot ask in its terminal while this request waits: this button ends the wait.
                 local askRuns = { { text = "   ", bg = T.sidebar_bg } }
@@ -614,6 +743,11 @@ local function buildNeedsTab(
                 actionPill(askRuns, ask, "req_pane:" .. h, hoveredItem, T.text_muted, T.surface)
                 table.insert(askRuns, { spacer = true, bg = T.sidebar_bg })
                 pushBody(withLeftBorder(askRuns))
+            end
+            if row and row.footer then
+                footerLine(pushBody, row.footer, innerW)
+            elseif not req.holds then
+                footerLine(pushBody, "Also in the terminal. The first answer counts.", innerW)
             end
         else
             needsHeader(pushBody, "?", T.accent, label, tag, innerW, hoveredItem, focusItem)
@@ -692,29 +826,23 @@ local function buildNeedsTab(
     end
 
     for ri, row in ipairs(needs.rows) do
-        any = true
-        answerRows["row:" .. tostring(ri)] = rows + 1
-        local stateName = row.state or "idle"
-        local focusItem = row.pane_var and string.format("ext_focus:%d:%d", needs.generation, ri) or nil
-        needsHeader(pushBody, st.ICON[stateName] or "○", st.COLORS[stateName].text, row.title, "", innerW, hoveredItem, focusItem)
-        for _, line in ipairs(row.lines) do
-            textLines(pushBody, line, innerW, 2, T.text_muted, nil)
-        end
-        if #row.actions > 0 then
-            local actRuns = { { text = "   ", bg = T.sidebar_bg } }
-            local used = 3
-            for ai, action in ipairs(row.actions) do
-                local label = " " .. action.title .. " "
-                if used + st.displayWidth(label) + 1 > innerW then
-                    break
-                end
-                used += st.displayWidth(label) + 1
-                actionPill(actRuns, label, string.format("ext_act:%d:%d:%d", needs.generation, ri, ai), hoveredItem, T.accent, T.accent_bg)
+        -- A row inside the card of a request has no entry of its own.
+        if not merge.by_row[ri] then
+            any = true
+            answerRows["row:" .. tostring(ri)] = rows + 1
+            local stateName = row.state or "idle"
+            local focusItem = row.pane_var and string.format("ext_focus:%d:%d", needs.generation, ri) or nil
+            local iconFg = row.state and st.COLORS[stateName].text or extMod.toneColor(needs.tone, st.COLORS.idle.text)
+            needsHeader(pushBody, row.icon or st.ICON[stateName] or "○", iconFg, row.title, row.badge or "", innerW, hoveredItem, focusItem, row.title_spans)
+            rowLines(pushBody, row, innerW)
+            if #row.actions > 0 then
+                rowActions(pushBody, row, ri, needs.generation, innerW, hoveredItem)
             end
-            table.insert(actRuns, { spacer = true, bg = T.sidebar_bg })
-            pushBody(withLeftBorder(actRuns))
+            if row.footer then
+                footerLine(pushBody, row.footer, innerW)
+            end
+            pushBody(ruleLine(innerW))
         end
-        pushBody(ruleLine(innerW))
     end
 
     if not any then
@@ -821,9 +949,16 @@ function M.build(
     }
     if tab == "needs" then
         ctxRuns = {
-            { text = " Needs you", fg = st.COLORS.blocked.text, bg = T.header_bg, bold = true },
-            { spacer = true, bg = T.header_bg },
+            { text = " Needs you ", fg = st.COLORS.blocked.text, bg = T.header_bg, bold = true },
+            { text = tostring(needsN), fg = T.text_muted, bg = T.header_bg },
         }
+        if needs.subtitle then
+            local room = innerW - 13 - #tostring(needsN)
+            if room >= 6 then
+                table.insert(ctxRuns, { text = st.truncate(" · " .. needs.subtitle, room), fg = T.text_muted, bg = T.header_bg })
+            end
+        end
+        table.insert(ctxRuns, { spacer = true, bg = T.header_bg })
     elseif rightW > 0 then
         table.insert(ctxRuns, { text = ctxRight .. " ", fg = T.text_muted, bg = T.header_bg })
     end

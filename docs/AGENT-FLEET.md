@@ -88,12 +88,15 @@ Agent Fleet arranges each window around Git worktrees and active agent sessions.
   all panes (see [Requests that wait for you](#requests-that-wait-for-you)).
 - **Top bar (`fleet_topbar`):** Replaces the tab bar with agent status icons, the items of your own commands, a pill
   that counts what needs you, an overview button (`⊞`) and an inspector toggle (`◫`). A click on the pill shows the
-  "Needs you" tab.
+  "Needs you" tab. A tab with an agent pane has the `agent_name` of that pane as its label: the active pane first,
+  then the first pane of the tab with a name. Agent sessions that no window shows are named at the right, as
+  "NAME is hidden", "NAME and NAME are hidden", or "N are hidden" for more than 2.
 - **Pane headers (`fleet_pane`):** Show each pane's agent state, the call that waits for you, branch, diff stats, PR
   badge, progress, the extra fields of the pane, active subagents, a meter of the agent's context window, and a
   `diff` button.
 - **Footer (`fleet_footer`):** Shows bound fleet shortcuts, active key modes, and hover details for items in both the
-  left sidebar and the right inspector.
+  left sidebar and the right inspector. The keys of `allow`, `deny`, `focus-need` and `hide-tab` show only when you
+  bind them. The options `footer_hints` and `footer_note` add hints and a note of your own.
 
 ## Interactive diff and review
 
@@ -255,7 +258,10 @@ The package binds no keys itself. Bind them in `Keybinds.bindings`:
       "script:agent-fleet.spawn": "Leader, G",
       "script:agent-fleet.diff": "Leader, V",
       "script:agent-fleet.toggle-sidebar": "Leader, B",
-      "script:agent-fleet.toggle-inspector": "Leader, I"
+      "script:agent-fleet.toggle-inspector": "Leader, I",
+      "script:agent-fleet.allow": "Leader, Y",
+      "script:agent-fleet.deny": "Leader, N",
+      "script:agent-fleet.focus-need": "Leader, Space"
     }
   }
 }
@@ -376,6 +382,8 @@ A value of the wrong type takes the default, and a number goes into its range.
 | `needs_refresh_seconds` | `30` | 5 to 300 | The seconds between two runs of `needs_command` |
 | `sections` | `[]` | up to 4 sections | The sections of the sidebar that show the rows of a command (see [Sections and top bar items](#sections-and-top-bar-items)) |
 | `topbar_items` | `[]` | up to 4 items | The items of the top bar that show the rows of a command |
+| `footer_hints` | `[]` | up to 8 hints | Hints of your own in the footer, after the keys of the package. Each hint has `keys` (1 to 16 bytes) and `label` (1 to 24 bytes), with no control characters. A hint of another shape does not show |
+| `footer_note` | `""` | 96 bytes | A muted text at the right of the footer, before the count of panes |
 | `signal_channel` | `6` | 0 to 7 | The signal channel of the agent states. Set the `channel` parameter of `agent-fleet.rim` to the same value |
 | `agent_sessions` | `false` | | Starts detached sessions as agent sessions (see [Agent sessions](#agent-sessions)) |
 | `default_agent` | `""` | 64 bytes | Agent preset ID pinned at the top of the spawn list |
@@ -450,7 +458,25 @@ The **▲** tab of the inspector is "Needs you". It lists what waits for you in 
 | A question | Each question with its options. A question with one answer has `( )` rows, and one with more answers has `[ ]` rows | Choose the options, or **Other…** for a text of your own, then **Submit**. **In the pane** ends the wait, so that you answer in the terminal |
 | A permission request of Antigravity | As a permission request. Antigravity asks nothing in its terminal while the request waits | **Allow once**, **Deny**, or **Ask in the terminal**, which ends the wait so that Antigravity makes its own check |
 | A blocked pane with no request | The pane and its status text, and "Answer in the pane" | **Focus**. Agent Fleet cannot answer for this agent |
-| A row of `needs_command` | The title and the lines of the row | The actions of the row. A click on a row that names a pane focuses the pane |
+| A row of `needs_command` | The title, the badge, the lines and the footer of the row | The actions of the row. A click on a row that names a pane focuses the pane |
+| A row of `needs_command` for the pane of a permission request | One card: the title and icon of the row, the call as code, the lines of the row, **Allow once**, **Deny**, the actions of the row and the footer of the row | As for a permission request, and the actions of the row. The row counts once |
+
+The header of the tab shows the count of its entries, and the `subtitle` of the output of `needs_command`. A card of
+a permission request with no row of the command ends with "Also in the terminal. The first answer counts." when the
+dialog of the agent's terminal shows at the same time.
+
+### Answer with a key
+
+The commands `allow` and `deny` answer the oldest open permission request, as its buttons do. The command
+`focus-need` focuses the pane of the first entry of the tab: a request, then a blocked pane, then a row of
+`needs_command` that names a pane. With nothing to act on, each command prints why and does nothing. The palette
+lists them, and the footer shows their keys when you bind them (see [Keys](#keys)).
+
+```sh
+aglow run agent-fleet allow       # prints "allowed: CALL"
+aglow run agent-fleet deny        # prints "denied: CALL"
+aglow run agent-fleet focus-need
+```
 
 A request comes from the hook of an agent (see [Agent hooks](#agent-hooks)). The hook sends the request and waits
 for your answer. Your answer goes back through the hook, as the decision of that hook. Agent Fleet types no key for
@@ -532,33 +558,64 @@ JSON, `{"rows": [...]}` or the list of rows itself:
 
 ```json
 {
+  "subtitle": "2 open",
+  "tone": "violet",
   "rows": [
     {
-      "title": "checks passed: 7/7",
+      "title": [{ "text": "checks passed " }, { "text": "T-12", "tone": "accent" }],
       "state": "done",
-      "lines": ["pull request 70"],
+      "badge": "3m",
+      "lines": ["pull request 70", [{ "text": "next: " }, { "text": "merge", "tone": "done" }]],
       "pane_var": { "name": "agent_name", "value": "worker-1" },
-      "actions": [{ "title": "Show", "argv": ["xdg-open", "https://example.org/pull/70"] }]
+      "actions": [
+        { "title": "Show", "argv": ["xdg-open", "https://example.org/pull/70"] },
+        { "title": "Reply", "argv": ["my-status", "reply", "70"], "prompt": "Your reply" }
+      ],
+      "footer": "The worker waits for the merge"
     }
   ]
 }
 ```
 
+| Field of the output | Value |
+| --- | --- |
+| `subtitle` | At most 64 bytes. It shows after the title of the section, or of the "Needs you" tab, with ` · ` before it |
+| `tone` | A tone (see below). The title of a section has this color, and so has the stripe of a row with no state. In the "Needs you" tab, the icon of a row with no state has this color |
+
 | Field of a row | Value |
 | --- | --- |
-| `title` | Required. At most 128 bytes |
-| `state` | `working`, `blocked`, `done`, `error` or `idle`: the icon of the row |
+| `title` | Required. A text of at most 128 bytes |
+| `state` | `working`, `blocked`, `done`, `error` or `idle`: the icon of the row and the color of its stripe |
+| `icon` | One character of at most 4 bytes, not a space and not a control character. It shows in place of the icon of the state, in the same color |
+| `badge` | At most 16 bytes, at the right of the title in the color of the state |
 | `meter` | A number from 0 to 100. A section shows it as a meter with the percentage. The "Needs you" tab does not show it |
-| `lines` | At most 4 lines of text, each at most 256 bytes |
+| `meter_label` | At most 12 bytes. With a label, the meter has a line of its own under the title: the label, the meter and the percentage. The badge then shows at the right of the title |
+| `lines` | At most 8 texts, each at most 256 bytes |
 | `pane_var` | The `name` (at most 64 bytes) and the `value` (at most 64 bytes) of an `agent_` user variable. A click on the row focuses the first pane whose variable `name` has exactly this value |
-| `actions` | At most 4 actions, each with a `title` (at most 24 bytes) and an `argv` list of 1 to 64 arguments, each at most 4,096 bytes |
+| `pane_details` | `true`: a section shows the state of the linked pane under the lines of the row. That is the context meter of the agent when the row has no `meter`, the open request as `▲ asks: CALL`, and up to 4 subagents as `└ ICON NAME` |
+| `layout` | `"options"`: each action is a line of its own, as wide as the dock. Without it, the actions are buttons on one line |
+| `actions` | At most 4 actions, each with a `title` (at most 24 bytes) and an `argv` list of 1 to 64 arguments, each at most 4,096 bytes. An action with `prompt` (at most 128 bytes) asks for a text first (see below) |
+| `footer` | At most 256 bytes, a muted line after the actions |
 
-A field of another type, a state that is not in the list or a meter out of the range is as if it was absent. A row
-with no title, an action with no title or no `argv` list, or text that is not JSON refuses the whole output. Control
-characters in a text show as spaces. Empty output gives no rows.
+A text is a string, or a list of 1 to 16 parts. Each part has `text`, a string, and can have `tone`. The parts show
+one after the other, each in the color of its tone. The text of all parts together has the limit of the field.
+
+| Tone | Color |
+| --- | --- |
+| `muted`, `strong` | The muted text and the strong text of the theme |
+| `accent` | The accent color |
+| `working`, `blocked`, `done`, `error`, `idle` | The color of that state |
+| `violet` | Violet |
+
+A field of another type, a state or a tone that is not in the list, or a meter out of the range is as if it was
+absent. A row with no title, a text with more than 16 parts or with a part that has no `text`, an action with no
+title or no `argv` list, an action with a `prompt` and 64 arguments, or text that is not JSON refuses the whole
+output. Control characters in a text show as spaces. Empty output gives no rows.
 
 An action runs only the `argv` list that the command printed for its row. Agent Fleet uses no shell, so a `;` or a
-`$` in an argument is text.
+`$` in an argument is text. An action with a `prompt` opens a dialog with that title. The text that you type goes
+after the `argv` list as one more argument, also with no shell. A text of spaces only, a text over 4,096 bytes,
+**Cancel**, or rows that changed while the dialog was open run nothing.
 A click on a row that the command has replaced since the tab drew it runs nothing. The tab then shows the new rows.
 One action runs at a time. A click while an action still runs gives a notice, and runs nothing.
 
@@ -598,19 +655,25 @@ runs each command with no shell and reads its rows. The format and the limits of
 | `title` | For a section: its header, at most 32 bytes. The default is the ID |
 | `command` | Required. A list of 1 to 64 arguments, never one shell string |
 | `refresh_seconds` | The seconds between two runs of the command, from 5 to 300. A number out of the range goes into it. The default is 30 |
+| `place` | For a section: `"top"` (the default) or `"bottom"`. A section at the bottom shows below a rule at the bottom of the sidebar, in at most half of its lines. It does not scroll with the other parts |
 
 A section shows these parts of each row:
 
 | Part | Where it shows |
 | --- | --- |
-| `title` and `state` | The first line of the row, with the icon of the state |
-| `meter` | At the right of the first line, as 5 cells and the percentage |
+| `title` and `state` | The first line of the row, with the icon of the state. Each line of the row starts with a stripe `▎` in the color of the state, or in the tone of the output for a row with no state |
+| `meter` | At the right of the first line, as 5 cells and the percentage. With `meter_label`, on a line of its own |
+| `badge` | At the right of the first line, when no meter shows there |
 | `lines` | One line each under the title, cut to the width of the sidebar |
-| `actions` | Buttons under the lines |
-| `pane_var` | A click on the row focuses the pane |
+| `pane_details` | The context, the request and the subagents of the linked pane, under the lines |
+| `actions` | Buttons under the lines, or one line each with `"layout": "options"` |
+| `footer` | A muted line after the actions |
+| `pane_var` | A click on the row focuses the pane. The row of the focused pane has the background of a focused row |
+
+The header of a section shows its title, the count of rows and the `subtitle` of the output.
 
 A top bar item shows the titles of the first 2 rows of its command. Each title is cut to 32 columns and has the
-color of its state. A click on a text whose row has a `pane_var` focuses the pane. An item shows no meter, no lines
+color of its state, or the colors of its parts. A click on a text whose row has a `pane_var` focuses the pane. An item shows no meter, no lines
 and no actions. The items take at most half of the columns of the bar, and a text with no room does not show. The
 items do not show while triage or the fleet menu has the keys.
 

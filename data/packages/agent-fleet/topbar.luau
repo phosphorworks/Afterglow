@@ -37,16 +37,60 @@ local function itemRuns(items: { extMod.Source }, hoveredItem: string?, room: nu
             local item = row.pane_var and string.format("top_focus:%d:%s:%d", source.generation, source.id, ri) or nil
             local hover = item ~= nil and hoveredItem == item
             local palette = row.state and st.COLORS[row.state] or nil
-            table.insert(runs, {
-                text = text,
-                fg = hover and T.text_strong or (palette and palette.text or T.text_muted),
-                bg = hover and T.hover_bg or T.surface,
-                item = item,
-            })
+            local fg = hover and T.text_strong or (palette and palette.text or T.text_muted)
+            local bg = hover and T.hover_bg or T.surface
+            if row.title_spans and not row.failed then
+                -- The parts of the title in their tones, with the same room as a title of one color.
+                table.insert(runs, { text = " ", bg = bg, item = item })
+                for _, run in ipairs(extMod.spanRuns(row.title, row.title_spans, M.ItemCols, fg, bg, item)) do
+                    if hover then
+                        run.fg = T.text_strong
+                    end
+                    table.insert(runs, run)
+                end
+                table.insert(runs, { text = " ", bg = bg, item = item })
+            else
+                table.insert(runs, { text = text, fg = fg, bg = bg, item = item })
+            end
             table.insert(runs, { text = " ", bg = T.bar_bg })
         end
     end
     return runs
+end
+
+-- The label of a tab: the agent name of its active pane, else of its first
+-- pane with an agent name, else its title.
+function M.tabTitle(terminal: any, panesMeta: { [number]: st.PaneMeta }, tab: any, index: number): string
+    local first: string? = nil
+    for _, pane in ipairs(terminal.panes or {}) do
+        local meta = panesMeta[pane.id]
+        if pane.tab_id == tab.id and meta and meta.agent ~= "" then
+            if pane.id == tab.active_pane then
+                return meta.agent
+            end
+            first = first or meta.agent
+        end
+    end
+    return first or st.tabLabel(tab, index)
+end
+
+-- "NAME is hidden", "A and B are hidden" or "N are hidden" for the agent
+-- sessions that no window shows, or nil for none.
+function M.hiddenText(muxSessions: { st.MuxSession }?): string?
+    local names: { string } = {}
+    for _, sess in ipairs(muxSessions or {}) do
+        if sess.agent and not sess.attached then
+            table.insert(names, sess.name)
+        end
+    end
+    if #names == 0 then
+        return nil
+    elseif #names == 1 then
+        return st.truncate(names[1], 20) .. " is hidden"
+    elseif #names == 2 then
+        return st.truncate(names[1], 12) .. " and " .. st.truncate(names[2], 12) .. " are hidden"
+    end
+    return tostring(#names) .. " are hidden"
 end
 
 local function windowTabs(terminal: any, windowId: number)
@@ -223,14 +267,22 @@ function M.build(
             table.insert(right, i, run)
         end
     end
+    -- The agent sessions that no window shows, as a hidden tab leaves them.
+    local hidden = M.hiddenText(muxSessions)
+    local hiddenRun = hidden and { text = " " .. hidden .. " ", fg = T.text_subtle, bg = T.bar_bg } or nil
     local addButton = 4 -- " " and " + "
     local tabAvail = math.max(0, cols - st.displayWidth(brand) - 1 - addButton - runsWidth(right) - 1)
+    if hiddenRun and tabAvail - st.displayWidth(hiddenRun.text) >= 12 then
+        tabAvail -= st.displayWidth(hiddenRun.text)
+    else
+        hiddenRun = nil
+    end
 
     local tabs = windowTabs(terminal, window.id)
     local titles: { string } = {}
     local budget = #tabs > 0 and math.max(4, math.min(18, math.floor(tabAvail / #tabs) - 7)) or 18
     for i, tab in ipairs(tabs) do
-        titles[i] = st.truncate(st.tabLabel(tab, i), budget)
+        titles[i] = st.truncate(M.tabTitle(terminal, panesMeta, tab, i), budget)
     end
     -- Too many tabs for the room: show those nearest to the active tab, and
     -- the count of the others at each end.
@@ -299,6 +351,9 @@ function M.build(
     })
 
     table.insert(runs, { spacer = true, bg = T.bar_bg })
+    if hiddenRun then
+        table.insert(runs, hiddenRun)
+    end
     for _, run in ipairs(right) do
         table.insert(runs, run)
     end

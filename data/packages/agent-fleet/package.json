@@ -69,6 +69,8 @@
     "needs_refresh_seconds": 30,
     "sections": [],
     "topbar_items": [],
+    "footer_hints": [],
+    "footer_note": "",
     "signal_channel": 6,
     "agent_sessions": false,
     "default_agent": "",
@@ -174,6 +176,18 @@
     "attach": {
       "summary": "Show a detached mux session in a window",
       "usage": "SESSION"
+    },
+    "allow": {
+      "summary": "Allow the oldest open permission request of an agent, once",
+      "palette": "Allow the oldest agent request"
+    },
+    "deny": {
+      "summary": "Deny the oldest open permission request of an agent",
+      "palette": "Deny the oldest agent request"
+    },
+    "focus-need": {
+      "summary": "Focus the pane of the first entry of the Needs you tab",
+      "palette": "Go to what needs you"
     },
     "hide-tab": {
       "summary": "Move the tab of the pane to a mux session that no window shows, and print the name of that session",

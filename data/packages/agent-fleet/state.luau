@@ -125,6 +125,7 @@ M.THEME = {
     accent_dim = "#25455C",
     accent_bg = "#152838",
     mux_fg = "#C084FC",
+    violet = "#A78BFA",
     mux_bg = "#251936",
     danger_bg = "#E11D48",
     danger_fg = "#FFFFFF",
