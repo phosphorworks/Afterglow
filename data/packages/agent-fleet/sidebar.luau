@@ -938,13 +938,29 @@ function M.build(
         end, bottomSections, innerW, hoveredItem, ctx)
         -- The blank line after the last section goes: the bottom edge ends the list.
         table.remove(made)
-        local room = math.floor((visibleRows - #lines) / 2) - 1
-        if room >= 1 then
-            table.insert(bottom, ruleLine(innerW))
-            for i = 1, math.min(#made, room) do
+        -- The rule, the header and one line always show: the sections never go with no sign.
+        local room = math.max(2, math.floor((visibleRows - #lines) / 2) - 1)
+        table.insert(bottom, ruleLine(innerW))
+        if #made <= room then
+            for _, line in ipairs(made) do
+                table.insert(bottom, line)
+            end
+        else
+            for i = 1, room - 1 do
                 table.insert(bottom, made[i])
             end
+            -- The lines with no room: a mark says how many.
+            local cut = #made - (room - 1)
+            table.insert(bottom, withBorder({
+                { text = "  … " .. tostring(cut) .. (cut == 1 and " more line" or " more lines"), fg = T.text_subtle, bg = T.sidebar_bg, italic = true },
+                { spacer = true, bg = T.sidebar_bg },
+            }))
         end
+    end
+
+    -- A dock of very few lines has no room for the whole of them.
+    while #bottom > 0 and #bottom > visibleRows - #lines do
+        table.remove(bottom)
     end
 
     -- Only the rows that show go to the dock, within its limits of runs and bytes.

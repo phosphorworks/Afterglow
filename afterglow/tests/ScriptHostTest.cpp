@@ -14544,7 +14544,8 @@ TEST_F(AgentFleetSectionsTest, ARowShowsItsTonesBadgeMeterLabelFooterAndOptions)
  {"title":"worker two","meter":40,"meter_label":"ctx","badge":"3m","icon":"too long"}
 ]}
 JSON)SH"));
-    const QString bottom = script(QStringLiteral("bottom.sh"), QByteArray(R"SH(echo '[{"title":"pinned row"}]')SH"));
+    const QString bottom =
+        script(QStringLiteral("bottom.sh"), QByteArray(R"SH(echo '[{"title":"pinned row","icon":"界"}]')SH"));
     ASSERT_NO_FATAL_FAILURE(
         load(QStringLiteral(R"({"sections":[{"id":"pinned","title":"Pinned","command":["%2"],"place":"bottom"},)"
                             R"({"id":"workers","title":"Workers","command":["%1"],"refresh_seconds":300}]})")
@@ -14571,6 +14572,8 @@ JSON)SH"));
     // The icon of the row in place of the icon of its state. An icon of more than one character is not one.
     EXPECT_TRUE(sidebar.contains(QStringLiteral("◆ |"))) << sidebar.toStdString();
     EXPECT_FALSE(sidebar.contains(QStringLiteral("too long"))) << sidebar.toStdString();
+    // A character two columns wide is not an icon either.
+    EXPECT_FALSE(sidebar.contains(QStringLiteral("界"))) << sidebar.toStdString();
     // The badge, and the meter with its label on a line of its own.
     EXPECT_TRUE(sidebar.contains(QStringLiteral("3m |"))) << sidebar.toStdString();
     const QStringList lines = dockLines(sidebarDock);
@@ -14589,14 +14592,17 @@ JSON)SH"));
     EXPECT_EQ(no, yes + 1) << sidebar.toStdString();
     EXPECT_TRUE(lines[no].contains(QStringLiteral("sec_act:%1:workers:1:2").arg(shown.captured(1))));
     // The stripe: the color of the state, or the tone of the section for a row with no state.
-    EXPECT_TRUE(lines[lineOf(lines, QStringLiteral("worker one"))].startsWith(QStringLiteral(" ▎|")));
+    const qsizetype first = lineOf(lines, QStringLiteral("worker one"));
+    ASSERT_GE(first, 0);
+    EXPECT_TRUE(lines[first].startsWith(QStringLiteral(" ▎|")));
     EXPECT_EQ(runOf(sidebarDock, QStringLiteral(" ▎")).value(QStringLiteral("fg")).toString().toUpper(),
               QStringLiteral("#38BDF8"));
     // The section at the bottom: below the other sections and a rule, at the end of the sidebar.
     const qsizetype pinned = lineOf(lines, QStringLiteral("pinned row"));
     EXPECT_GT(pinned, lineOf(lines, QStringLiteral("worker two")));
-    EXPECT_TRUE(lines[lineOf(lines, QStringLiteral(" Pinned ")) - 1].contains(QStringLiteral("─")))
-        << sidebar.toStdString();
+    const qsizetype header = lineOf(lines, QStringLiteral(" Pinned "));
+    ASSERT_GE(header, 1) << sidebar.toStdString();
+    EXPECT_TRUE(lines[header - 1].contains(QStringLiteral("─"))) << sidebar.toStdString();
     EXPECT_GE(pinned, lines.size() - 4) << sidebar.toStdString();
     pump(20);
     expectNoScriptErrors();
@@ -14619,6 +14625,33 @@ TEST_F(AgentFleetSectionsTest, ATitleOfTooManyPartsRefusesTheOutput)
     ASSERT_TRUE(await([&] {
         return dockText(QStringLiteral("fleet_sidebar")).count(QStringLiteral("row 1 has no title")) == 2;
     })) << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+}
+
+// A section at the bottom with more lines than its room shows its header and
+// the lines that fit, and a last line that counts the lines with no room.
+TEST_F(AgentFleetSectionsTest, ABottomSectionWithNoRoomForAllItsLinesSaysHowManyAreCut)
+{
+    QByteArray rows = "[";
+    for (int i = 1; i <= 30; ++i)
+        rows += QByteArray(i > 1 ? "," : "") + R"({"title":"pinned )" + QByteArray::number(i) + R"("})";
+    rows += "]";
+    const QString bottom = script(QStringLiteral("bottom.sh"), "echo '" + rows + "'");
+    ASSERT_NO_FATAL_FAILURE(
+        load(QStringLiteral(R"({"sections":[{"id":"pinned","title":"Pinned","command":["%1"],"place":"bottom"}]})")
+                 .arg(bottom)
+                 .toUtf8()));
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("pinned 1|")))
+        << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+    const QString sidebar = dockText(QStringLiteral("fleet_sidebar"));
+    EXPECT_TRUE(sidebar.contains(QStringLiteral(" Pinned "))) << sidebar.toStdString();
+    EXPECT_FALSE(sidebar.contains(QStringLiteral("pinned 30|"))) << sidebar.toStdString();
+    const QRegularExpressionMatch cut = QRegularExpression(QStringLiteral("… (\\d+) more lines")).match(sidebar);
+    ASSERT_TRUE(cut.hasMatch()) << sidebar.toStdString();
+    // The shown rows and the cut rows are all the rows.
+    EXPECT_EQ(sidebar.count(QRegularExpression(QStringLiteral("pinned \\d+\\|"))) + cut.captured(1).toInt(), 30)
+        << sidebar.toStdString();
+    // The dock keeps its height.
+    EXPECT_EQ(dockLines(QStringLiteral("fleet_sidebar")).size() - 1, 40);
 }
 
 // With pane_details, a row draws the context of its linked pane, the call of
@@ -14689,12 +14722,14 @@ JSON)SH"));
     const QString tab = dockText(QStringLiteral("fleet_inspector"));
     const QString dock = QStringLiteral("fleet_inspector");
     EXPECT_TRUE(tab.contains(QStringLiteral(" Needs you ||2|| · from the queue|"))) << tab.toStdString();
-    // The card has the title of the row in place of the name of the pane, and its icon.
+    // The card keeps the name of the pane and the tool, with the icon of the row. The title of the row is a line of it.
+    EXPECT_TRUE(tab.contains(QStringLiteral(" ◆ |req_focus:1|builder|req_focus:1|"))) << tab.toStdString();
+    EXPECT_TRUE(tab.contains(QStringLiteral("Allow Bash?"))) << tab.toStdString();
     EXPECT_EQ(tab.count(QStringLiteral("Deploy ")), 1) << tab.toStdString();
-    EXPECT_TRUE(tab.contains(QStringLiteral(" ◆ |req_focus:1|"))) << tab.toStdString();
     EXPECT_EQ(runOf(dock, QStringLiteral("T-12")).value(QStringLiteral("fg")).toString().toUpper(),
               QStringLiteral("#34D399"));
-    EXPECT_FALSE(tab.contains(QStringLiteral("Allow Bash?"))) << tab.toStdString();
+    EXPECT_LT(lineOf(dockLines(dock), QStringLiteral("Allow Bash?")),
+              lineOf(dockLines(dock), QStringLiteral("Deploy ")));
     // The call as code, on the color of a surface.
     EXPECT_EQ(runOf(dock, QStringLiteral(" make deploy ")).value(QStringLiteral("bg")).toString().toUpper(),
               QStringLiteral("#1B2131"));
@@ -14728,16 +14763,16 @@ JSON)SH"));
 }
 
 // The commands allow and deny answer the oldest open permission request,
-// and focus-need focuses the pane of the first entry of the "Needs you" tab.
-// With nothing to act on, each says so and does nothing.
+// only from a key, the palette or a menu. Allow needs the whole card on the
+// screen. focus-need focuses the pane of the first entry of the "Needs you"
+// tab. With nothing to act on, each says so and does nothing.
 TEST_F(AgentFleetSectionsTest, TheAllowDenyAndFocusNeedCommandsActOnTheOldestEntry)
 {
     const QString command = script(QStringLiteral("needs.sh"), QByteArray(R"SH(cat <<'JSON'
 [{"title":"a row","pane_var":{"name":"agent_name","value":"builder"}}]
 JSON)SH"));
     ASSERT_NO_FATAL_FAILURE(load());
-    EXPECT_EQ(fleetRun(QStringLiteral("allow"), {}).out, QStringLiteral("no permission request is open\n"));
-    EXPECT_EQ(fleetRun(QStringLiteral("deny"), {}).out, QStringLiteral("no permission request is open\n"));
+    setOptions({{QStringLiteral("inspector_tab"), QStringLiteral("changes")}});
     rec.applied.clear();
     EXPECT_EQ(fleetRun(QStringLiteral("focus-need"), {}).out, QStringLiteral("nothing needs you\n"));
     EXPECT_TRUE(appliedOf(QStringLiteral("focus")).isEmpty());
@@ -14748,11 +14783,30 @@ JSON)SH"));
     fleetRun(QStringLiteral("focus-need"), {});
     ASSERT_EQ(appliedOf(QStringLiteral("focus")).size(), 1);
     EXPECT_EQ(appliedOf(QStringLiteral("focus"))[0].value(QStringLiteral("pane")).toUInt(), 8u);
-    EXPECT_EQ(fleetRun(QStringLiteral("allow"), {}).out, QStringLiteral("allowed: make one\n"));
+
+    // A program in a pane answers nothing, and gets no text of the request.
+    for (const QString& command : {QStringLiteral("allow"), QStringLiteral("deny")}) {
+        Client& c = fleetRun(command, {});
+        EXPECT_EQ(c.status.value_or(-1), 2) << command.toStdString();
+        EXPECT_TRUE(c.out.isEmpty()) << c.out.toStdString();
+        EXPECT_TRUE(c.err.contains(QStringLiteral("only from a key"))) << c.err.toStdString();
+        EXPECT_FALSE(c.err.contains(QStringLiteral("make"))) << c.err.toStdString();
+    }
+    EXPECT_FALSE(first.status.has_value());
+    EXPECT_FALSE(second.status.has_value());
+
+    // A key allows only a call that the tab shows whole: else it shows the tab and allows nothing.
+    ASSERT_TRUE(run(QStringLiteral("agent-fleet.allow"), 7));
+    pump();
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:1")));
+    EXPECT_FALSE(first.status.has_value());
+    settle();
+    ASSERT_TRUE(run(QStringLiteral("agent-fleet.allow"), 7));
     ASSERT_TRUE(ended(first));
     EXPECT_TRUE(decision(first).contains(QLatin1String("\"decision\":\"allow\""))) << first.out.toStdString();
     EXPECT_FALSE(second.status.has_value());
-    EXPECT_EQ(fleetRun(QStringLiteral("deny"), {}).out, QStringLiteral("denied: make two\n"));
+    // A deny needs no card that shows.
+    ASSERT_TRUE(run(QStringLiteral("agent-fleet.deny"), 7));
     ASSERT_TRUE(ended(second));
     EXPECT_TRUE(decision(second).contains(QLatin1String("\"decision\":\"deny\""))) << second.out.toStdString();
 
@@ -14773,14 +14827,17 @@ JSON)SH"));
 }
 
 // An action with a prompt asks for a text, and runs its argument list with
-// the text as one more argument. A dialog with no text, or rows that changed
-// while it was open, run nothing.
+// the text as one more argument. A dialog with no text, a text over 4,096
+// bytes, or rows that changed while it was open, run nothing.
 TEST_F(AgentFleetSectionsTest, AnActionWithAPromptAddsTheTextAsOneArgument)
 {
     const QString marker = files.filePath(QStringLiteral("ran"));
     const QString command = script(QStringLiteral("needs.sh"),
-                                   QStringLiteral(R"SH(cat <<'JSON'
-[{"title":"a row","actions":[{"title":"Reply","prompt":"The reply","argv":["/bin/sh","-c","printf '%s' \"$1\" > %1","sh"]}]}]
+                                   QStringLiteral(R"SH(title="a row"
+# With the file %1.second, the row is another one: a new list of rows.
+[ -e %1.second ] && title="b row"
+cat <<JSON
+[{"title":"$title","actions":[{"title":"Reply","prompt":"The reply","argv":["/bin/sh","-c","printf '%s' \"\$1\" > %1","sh"]}]}]
 JSON)SH")
                                        .arg(marker)
                                        .toUtf8());
@@ -14790,6 +14847,13 @@ JSON)SH")
     const QRegularExpressionMatch shown =
         QRegularExpression(QStringLiteral("(ext_act:\\d+:1:1)")).match(dockText(QStringLiteral("fleet_inspector")));
     ASSERT_TRUE(shown.hasMatch());
+    const auto ranNothing = [&] {
+        return !await(
+            [&] {
+                return QFile::exists(marker);
+            },
+            500);
+    };
     const auto answer = [&](const QString& text) {
         ASSERT_TRUE(await([&] {
             return bool(pendingReply);
@@ -14800,12 +14864,27 @@ JSON)SH")
     // A text of spaces only runs nothing.
     click(shown.captured(1));
     ASSERT_NO_FATAL_FAILURE(answer(QStringLiteral("   ")));
-    EXPECT_FALSE(await(
-        [&] {
-            return QFile::exists(marker);
-        },
-        500));
+    EXPECT_TRUE(ranNothing());
+    // A text over 4,096 bytes runs nothing.
     click(shown.captured(1));
+    ASSERT_NO_FATAL_FAILURE(answer(QString(4097, QLatin1Char('x'))));
+    EXPECT_TRUE(ranNothing());
+    // The rows changed while the dialog was open: the answer runs nothing of the new rows.
+    click(shown.captured(1));
+    ASSERT_TRUE(await([&] {
+        return bool(pendingReply);
+    }));
+    write(files, QStringLiteral("ran.second"), "");
+    fleetRun(QStringLiteral("refresh"), {});
+    ASSERT_TRUE(inspectorShows(QStringLiteral("b row")));
+    ASSERT_NO_FATAL_FAILURE(answer(QStringLiteral("late")));
+    EXPECT_TRUE(ranNothing());
+    // The action of the new rows runs.
+    const QRegularExpressionMatch now =
+        QRegularExpression(QStringLiteral("(ext_act:\\d+:1:1)")).match(dockText(QStringLiteral("fleet_inspector")));
+    ASSERT_TRUE(now.hasMatch());
+    EXPECT_NE(now.captured(1), shown.captured(1));
+    click(now.captured(1));
     ASSERT_NO_FATAL_FAILURE(answer(QStringLiteral("yes; rm -rf x")));
     ASSERT_TRUE(await(
         [&] {
