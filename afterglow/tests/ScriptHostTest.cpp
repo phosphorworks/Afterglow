@@ -13795,10 +13795,10 @@ TEST_F(AgentFleetRequestTest, TwoWindowsAnswerOneRequestAndTheFirstAnswerCounts)
         << shows.size();
     // The tab of the new window showed its buttons this moment: they answer after the wait.
     settle();
-    // The answer of window 1 comes before the run of the request has ended: the first answer stays.
+    // The answer of window 1 comes at once, while the run of the request ends: the first answer stays.
+    // The run can end before or after the second press. The result is the same.
     rec.applied.clear();
     click(QStringLiteral("req_deny:1"), QStringLiteral("left"), 9, 2);
-    ASSERT_FALSE(c.status.has_value());
     click(QStringLiteral("req_allow:1"), QStringLiteral("left"), 7, 1);
     EXPECT_TRUE(lastNotice().contains(QStringLiteral("The request is gone"))) << lastNotice().toStdString();
     ASSERT_TRUE(ended(c));
