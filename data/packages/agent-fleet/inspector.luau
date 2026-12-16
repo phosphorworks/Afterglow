@@ -1031,10 +1031,13 @@ function M.build(
     local padRuns, padBytes = lineCost(pad)
     -- The last row of the body that the dock shows.
     local lastShown = offset
+    -- Whether the budget of the dock, not its rows, ended the body.
+    local budgetCut = false
     for i = offset + 1, math.min(#body, offset + bodyRows) do
         local r, b = lineCost(body[i])
         local below = visibleRows - #lines - 1
         if runs + r + below * padRuns > MaxRuns or bytes + b + below * padBytes > MaxBytes then
+            budgetCut = true
             break
         end
         table.insert(lines, body[i])
@@ -1048,12 +1051,16 @@ function M.build(
     -- Where the card of each permission request is: a key allows only a call that the user can read whole.
     local cardView: { [number]: CardView }? = nil
     if cards then
-        cardView = {}
+        local views: { [number]: CardView } = {}
+        cardView = views
         for handle, span in pairs(cards) do
-            (cardView :: { [number]: CardView })[handle] = {
+            local whole = span[1] > offset and span[2] <= lastShown
+            -- A card at the top of the tab that the budget cuts never shows whole, as a card with too many rows.
+            local cutAtTop = budgetCut and span[1] == offset + 1 and not whole
+            views[handle] = {
                 top = span[1],
-                whole = span[1] > offset and span[2] <= lastShown,
-                fits = span[2] - span[1] + 1 <= bodyRows,
+                whole = whole,
+                fits = span[2] - span[1] + 1 <= bodyRows and not cutAtTop,
             }
         end
     end
