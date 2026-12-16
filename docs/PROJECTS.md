@@ -16,6 +16,7 @@ A project is a saved window layout. Script authors find the project effects and 
 | `move_pane_to_tab` | Moves the pane to a new tab |
 | `move_pane_to_window` | Moves the pane to a new window |
 | `detach_tab` | Moves the complete tab to a new window |
+| `detach_tab_background` | Moves the complete tab of a mux session to a new session that no window shows. See [MUX.md](MUX.md#move-a-tab-to-the-background). |
 
 Rotation keeps the layout shape and split ratios. Focus stays with the same pane.
 
@@ -76,6 +77,7 @@ With a target pane, `new-tab` puts the pane in a new tab after the tab of that t
 Afterglow refuses a move to a new tab of its own window for a pane that is alone in its tab.
 The `move_pane_to_tab` action then shows a notice, and `afterglow ctl action` reports an error.
 A held key tries the move one time.
+`afterglow ctl detach-tab` takes a placement: `new-window`, the default, or `background` for a tab of a mux session.
 Luau supplies matching `move_pane` and `detach_tab` effects.
 Their results contain the pane snapshot and destination IDs.
 `on_pane_moved` reports the new location. A move does not cause creation or closure events.

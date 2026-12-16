@@ -38,7 +38,7 @@ from pathlib import Path
 # One KWin configuration for every runner: the user's KWin plugins must not
 # load into the test compositor.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from nested_desktop import KWINRC, exit_on_sigterm, stop_group  # noqa: E402
+from nested_desktop import KWINRC, exit_on_sigterm, kill_all, processes_of, stop_group  # noqa: E402
 
 VERSION = '2026-07-28'
 META = {'io.modelcontextprotocol/protocolVersion': VERSION, 'io.modelcontextprotocol/clientCapabilities': {}}
@@ -62,29 +62,6 @@ class Skip(Exception):
 def check(condition, message):
     if not condition:
         raise Failure(message)
-
-
-def processes_of(runtime, skip=()):
-    """The processes whose environment names the runtime directory @runtime: a daemon, its panes, a KWin."""
-    marker = f'XDG_RUNTIME_DIR={runtime}'.encode()
-    found = []
-    for entry in Path('/proc').iterdir():
-        if not entry.name.isdigit() or int(entry.name) in skip:
-            continue
-        try:
-            if marker in (entry / 'environ').read_bytes().split(b'\0'):
-                found.append(int(entry.name))
-        except OSError:
-            continue
-    return found
-
-
-def kill_all(pids):
-    for pid in pids:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
 
 
 def sweep_stale_runs():

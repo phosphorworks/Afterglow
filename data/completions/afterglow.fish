@@ -11,7 +11,7 @@
 # The keybind actions that ctl action runs (afterglow/src/config/Keybinds.cpp).
 set -g __afterglow_actions swap_left swap_right swap_up swap_down rotate_panes_clockwise \
     rotate_panes_counterclockwise pane_overview use_package_shaders move_pane_to_tab move_pane_to_window \
-    detach_tab save_project switch_project rename_session detach_session switch_session end_script_key_mode cancel_overlay split_right split_down split_left \
+    detach_tab detach_tab_background save_project switch_project rename_session detach_session switch_session end_script_key_mode cancel_overlay split_right split_down split_left \
     split_up rename_pane close_pane close_other_panes new_window new_tab close_tab close_other_tabs close_tabs_left close_tabs_right open_file_manager rename_tab choose_tab_color rename_window move_tab_left move_tab_right \
     goto_tab_1 goto_tab_2 goto_tab_3 goto_tab_4 goto_tab_5 goto_tab_6 goto_tab_7 goto_tab_8 goto_tab_9 \
     close_window toggle_fullscreen next_tab previous_tab last_tab show_hints show_last_output show_first_output_on_screen \
@@ -196,7 +196,7 @@ function __afterglow_ctl
             __afterglow_print ls\t'List panes' run\t'Run a command at the shell prompt of the pane' \
                 wait\t'Wait for the command, text, quiet or the end of the pane' send-text\t'Type text into the pane' paste\t'Paste text into the pane' get-text\t'Print pane text' \
                 split\t'Split the pane' move-pane\t'Move the pane beside another' \
-                detach-tab\t"Move the pane's tab to a new window" move-tab\t"Move the pane's tab to an index" new-tab\t'Open a tab' new-window\t'Open a window' \
+                detach-tab\t"Move the pane's tab to a new window or to the background" move-tab\t"Move the pane's tab to an index" new-tab\t'Open a tab' new-window\t'Open a window' \
                 focus\t'Focus the pane' close\t'Close the pane' set-title\t"Set the pane's title" \
                 set-tab-title\t"Set the title of the pane's tab" set-window-title\t"Set the title of the pane's window" resize\t'Move an edge of the pane' \
                 send-key\t'Type keys by name' scroll\t'Scroll the pane' \
@@ -273,6 +273,9 @@ function __afterglow_ctl
                 return
             case move-pane:1
                 __afterglow_print left right up down new-tab new-window
+                return
+            case detach-tab:0
+                __afterglow_print new-window background
                 return
             case signal:0
                 __afterglow_print 0 1 2 3 4 5 6 7

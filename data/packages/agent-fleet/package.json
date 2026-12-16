@@ -9,7 +9,7 @@
     "terminal.input": "Types the answers of triage into a pane with no request, inline diff review comments, PR feedback, and Ctrl+C to stop an agent",
     "process": "Runs git, gh and ss to show worktrees, diffs, PR checks and ports, and starts agents in splits, tabs and overlays. Runs the command of the needs_command option and the actions that it prints",
     "open_url": "Opens pull requests and CI check pages in your browser, and copies changed file paths",
-    "mux": "Shows, attaches and ends the mux sessions of agents",
+    "mux": "Shows, attaches, detaches and ends the mux sessions of agents, and moves a tab to a session that no window shows",
     "mux.agent": "Starts agent sessions when you turn on the agent_sessions option",
     "remote": "Lets the agent hooks on remote hosts report the state of their agents and send their requests"
   },
@@ -170,6 +170,10 @@
     "attach": {
       "summary": "Show a detached mux session in a window",
       "usage": "SESSION"
+    },
+    "hide-tab": {
+      "summary": "Move the tab of the pane to a mux session that no window shows, and print the name of that session",
+      "palette": "Hide the tab in the background"
     },
     "spawn-worker": {
       "summary": "Start a named worker in a split of the pane, or in a detached mux session",

@@ -105,6 +105,7 @@ enum class Action {
     MovePaneToTab,
     MovePaneToWindow,
     DetachTab,
+    DetachTabToBackground, ///< the tab of a mux session goes to a new session that no window shows
     SaveProject,
     SwitchProject,
     RenameSession,

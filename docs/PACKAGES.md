@@ -173,7 +173,7 @@ The effect does not count toward the [effect budgets](SCRIPTING.md#execution-lim
 | `process` | `exec` and `overlay`. `split`, `new_tab` and `new_window` with a command or with `env` in their options. `mux_new` with a command. |
 | `files.read` | `read_file`, `read_bytes` and `watch_file`, and so `on_file_changed`. A package reads the files of its own directory and of its libraries with `read_file` and `read_bytes` without it. |
 | `open_url` | `open_url` and `copy`, and the actions `copy` and `copy_html` |
-| `mux` | `mux_sessions`, `mux_new`, `mux_attach`, `mux_detach`, `mux_rename` and `mux_kill`. The actions `rename_session`, `detach_session` and `switch_session`. The event `on_mux_changed`. |
+| `mux` | `mux_sessions`, `mux_new`, `mux_attach`, `mux_detach`, `mux_rename` and `mux_kill`. `detach_tab` with the placement `background`. The actions `rename_session`, `detach_session`, `switch_session` and `detach_tab_background`. The event `on_mux_changed`. |
 | `mux.agent` | `mux_new` with `agent`. `Scripts.allowAgentSessions` must also be on. |
 | `remote` | A command with `"remote": true`, in the manifest or in `set_commands` |
 

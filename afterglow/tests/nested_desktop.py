@@ -164,13 +164,14 @@ def desktop_environment(root, socket):
                QT_QPA_PLATFORMTHEME="generic",
                QT_MESSAGE_PATTERN="%{if-category}%{category}: %{endif}%{message}")
     # A harness started in an Afterglow pane inherits that pane's control
-    # socket and pane ID. `afterglow ctl` and `aglow run` would then call the
+    # socket and pane ID, and in a pane of a mux session the name of that
+    # session. `afterglow ctl` and `aglow run` would then call the
     # user's instance instead of the nested one, and default to a pane that
     # the nested one does not have. Without them they find the socket of the
     # nested display. An Afterglow from before restoreEnvironment() also
     # handed its panes its shell integration, which the tests' own startup
     # sets when it was not given.
-    for name in ("AFTERGLOW_SOCKET", "AFTERGLOW_PANE_ID", "QT_WAYLAND_SHELL_INTEGRATION"):
+    for name in ("AFTERGLOW_SOCKET", "AFTERGLOW_PANE_ID", "AFTERGLOW_SESSION", "QT_WAYLAND_SHELL_INTEGRATION"):
         env.pop(name, None)
     (root / "kwinrc").write_text(KWINRC)
     # A Save dialog of a download opens in the download directory: a
@@ -402,6 +403,48 @@ class PrivateAudio:
         if self.log:
             self.log.close()
             self.log = None
+
+
+def processes_of(runtime, skip=()):
+    """The processes whose environment names the runtime directory RUNTIME: a mux daemon, which leaves the process
+    group of the harness, the programs of its panes, a KWin."""
+    marker = f"XDG_RUNTIME_DIR={runtime}".encode()
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit() or int(entry.name) in skip:
+            continue
+        try:
+            if marker in (entry / "environ").read_bytes().split(b"\0"):
+                found.append(int(entry.name))
+        except OSError:
+            continue
+    return found
+
+
+def kill_all(pids):
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def require_private_mux(env, root):
+    """Raises RuntimeError unless ENV keeps a run that uses a mux daemon away from the user's: the daemon listens in
+    XDG_RUNTIME_DIR and XDG_STATE_HOME, which a nested KWin does not change. Both, with the configuration, the data
+    and the home directory, must be in ROOT, the display must be a nested one, and no variable of an Afterglow pane
+    may name the user's Afterglow or session. Call it before the first command of a harness that starts a session."""
+    root = Path(root).resolve()
+    for name in ("XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "HOME"):
+        value = env.get(name, "")
+        if not value or not Path(value).resolve().is_relative_to(root):
+            raise RuntimeError(f"{name} is {value!r}, not a directory in {root}: the run would reach the user's "
+                               "mux daemon or files")
+    if not env.get("WAYLAND_DISPLAY", "").startswith("afterglow-headless-"):
+        raise RuntimeError(f"WAYLAND_DISPLAY is {env.get('WAYLAND_DISPLAY')!r}, not the display of a nested KWin")
+    for name in ("AFTERGLOW_SOCKET", "AFTERGLOW_PANE_ID", "AFTERGLOW_SESSION", "DISPLAY"):
+        if name in env:
+            raise RuntimeError(f"{name} is set: the run would reach the user's Afterglow or desktop")
 
 
 class HeadlessDesktop:

@@ -107,7 +107,10 @@ any target of the socket. They take no --session or --pane:
   move-pane TARGET PLACEMENT            move beside pane TARGET (left, right, up or down),
                                         to a new-tab in the window of TARGET (0: its own),
                                         or to a new-window with TARGET 0
-  detach-tab                            move the pane's whole tab to a new window
+  detach-tab [PLACEMENT]                move the pane's whole tab to a new-window (the
+                                        default), or the tab of a mux session to the
+                                        background: a new session that no window shows,
+                                        whose name it prints
   move-tab INDEX                        move the pane's tab to INDEX in its window (0 is the
                                         first tab)
   new-tab [--cwd DIR] [LAUNCH...] [-- CMD...]
@@ -2058,13 +2061,27 @@ int runCtl(int argc, char** argv)
         act = [&, index = qint64(*index)](qint64 pane) {
             return run(QStringLiteral("moveTab"), {pane, index});
         };
-    } else if (command == QLatin1String("detach-tab") || command == QLatin1String("focus")
-               || command == QLatin1String("close")) {
+    } else if (command == QLatin1String("detach-tab")) {
+        if (const auto error = extra(1))
+            return usage(*error);
+        const QString placement = args.value(0, Control::DetachToNewWindow);
+        const bool background = placement == Control::DetachToBackground;
+        if (!background && placement != Control::DetachToNewWindow)
+            return usage(QStringLiteral("detach-tab takes the placement new-window or background"));
+        act = [&, placement, background](qint64 pane) {
+            const auto result = client.call(QStringLiteral("detachTab"), {pane, placement});
+            if (!result)
+                return 1;
+            // No window shows the new session: its name is how a caller finds it.
+            if (background)
+                std::printf("%s\n", qUtf8Printable(result->toObject().value(QLatin1String("session")).toString()));
+            return 0;
+        };
+    } else if (command == QLatin1String("focus") || command == QLatin1String("close")) {
         if (const auto error = extra(0))
             return usage(*error);
         // focus and close have the names of their calls.
-        const QString fn = command == QLatin1String("detach-tab") ? QStringLiteral("detachTab") : command;
-        act = [&, fn](qint64 pane) {
+        act = [&, fn = command](qint64 pane) {
             return run(fn, {pane});
         };
     } else if (command == QLatin1String("set-title")) {

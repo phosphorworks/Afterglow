@@ -21,7 +21,7 @@ _afterglow_keys="enter escape tab backspace space up down left right home end pa
 f4 f5 f6 f7 f8 f9 f10 f11 f12 ctrl+c ctrl+d ctrl+l ctrl+z"
 # The keybind actions that ctl action runs (afterglow/src/config/Keybinds.cpp).
 _afterglow_actions="swap_left swap_right swap_up swap_down rotate_panes_clockwise rotate_panes_counterclockwise
-pane_overview use_package_shaders move_pane_to_tab move_pane_to_window detach_tab save_project switch_project
+pane_overview use_package_shaders move_pane_to_tab move_pane_to_window detach_tab detach_tab_background save_project switch_project
 rename_session detach_session switch_session end_script_key_mode cancel_overlay split_right split_down split_left split_up rename_pane close_pane close_other_panes new_window
 new_tab close_tab close_other_tabs close_tabs_left close_tabs_right open_file_manager rename_tab choose_tab_color rename_window move_tab_left move_tab_right goto_tab_1 goto_tab_2 goto_tab_3 goto_tab_4 goto_tab_5
 goto_tab_6 goto_tab_7 goto_tab_8 goto_tab_9 close_window toggle_fullscreen next_tab previous_tab last_tab show_hints
@@ -269,6 +269,10 @@ _afterglow_ctl()
             ;;
         move-pane:1)
             _afterglow_matching left right up down new-tab new-window
+            return
+            ;;
+        detach-tab:0)
+            _afterglow_matching new-window background
             return
             ;;
         signal:0)

@@ -365,7 +365,9 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
             close();
         }
     });
-    connect(m_controller, &ChromeController::detachTabRequested, this, &TerminalWindow::detachTab);
+    connect(m_controller, &ChromeController::detachTabRequested, this, [this](int index) {
+        detachTab(index);
+    });
     connect(m_controller, &ChromeController::tabDragRequested, this, &TerminalWindow::startTabDrag);
     connect(m_controller, &ChromeController::moveTabRequested, this, &TerminalWindow::moveTab);
     connect(m_controller, &ChromeController::renameTabRequested, this, &TerminalWindow::renameTab);
@@ -2744,14 +2746,18 @@ bool TerminalWindow::actOnPane(Pane* pane, Action action)
             moveTab(tab, tab + 1);
             return true;
         case Action::DetachTab:
-            if (const QString refused = breakOutError(pane, true); !refused.isEmpty()) {
+        case Action::DetachTabToBackground: {
+            const bool background = action == Action::DetachTabToBackground;
+            if (const QString refused = background ? backgroundError(pane) : breakOutError(pane, true);
+                !refused.isEmpty()) {
                 NotificationCenter::instance().showNotice(pane, tr("Could not detach the tab"), refused);
                 return false;
             }
             // The pane named is the one that the new window focuses.
             m_tabs[std::size_t(tab)]->focused = pane;
-            detachTab(tab);
+            detachTab(tab, background);
             return true;
+        }
         case Action::NewTab:
             openShellTab(pane);
             return true;
@@ -3069,7 +3075,15 @@ bool TerminalWindow::tabDrop(QDropEvent* drop, QEvent::Type type)
     return true;
 }
 
-void TerminalWindow::detachTab(int index)
+QString TerminalWindow::backgroundError(const Pane* pane) const
+{
+    // Only a mux daemon keeps programs that no window shows.
+    if (!m_session)
+        return QStringLiteral("Only a tab of a mux session can go to the background");
+    return breakOutError(pane, true);
+}
+
+void TerminalWindow::detachTab(int index, bool background)
 {
     if (index < 0 || index >= int(m_tabs.size()))
         return;
@@ -3082,14 +3096,14 @@ void TerminalWindow::detachTab(int index)
         });
     // A drag of the tab out of the window comes here with no other check:
     // what the daemon would refuse fails now, with the notice of the key.
-    if (const QString refused = breakOutError(pane, true); !refused.isEmpty()) {
+    if (const QString refused = background ? backgroundError(pane) : breakOutError(pane, true); !refused.isEmpty()) {
         NotificationCenter::instance().showNotice(pane, tr("Could not detach the tab"), refused);
         return;
     }
     // A transfer can close this window. Let the QML pointer/menu handler return first.
-    QTimer::singleShot(0, this, [this, pane] {
+    QTimer::singleShot(0, this, [this, pane, background] {
         if (pane && tabOf(pane) >= 0)
-            Q_EMIT transferRequested(pane, true);
+            Q_EMIT transferRequested(pane, true, background);
     });
 }
 
@@ -4558,6 +4572,7 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
                                               Action::MovePaneToTab,
                                               Action::MovePaneToWindow,
                                               Action::DetachTab,
+                                              Action::DetachTabToBackground,
                                               Action::DetachSession,
                                               Action::ShowLastOutput,
                                               Action::ShowFirstOutputOnScreen,
@@ -4636,7 +4651,8 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
                                       Action::TogglePaneZoom,
                                       Action::MovePaneToTab,
                                       Action::MovePaneToWindow,
-                                      Action::DetachTab};
+                                      Action::DetachTab,
+                                      Action::DetachTabToBackground};
         return performAction(action) || std::find(keepsKey.begin(), keepsKey.end(), action) != keepsKey.end();
     }
     if (const QByteArray text = kb.matchText(e, bindingBaseKey(e)); !text.isEmpty()) {
@@ -4716,23 +4732,26 @@ bool TerminalWindow::performAction(Action action)
         return error.isEmpty();
     }
     case Action::MovePaneToWindow:
-    case Action::DetachTab: {
+    case Action::DetachTab:
+    case Action::DetachTabToBackground: {
         if (!m_focused)
             return false;
-        const bool wholeTab = action == Action::DetachTab;
+        const bool background = action == Action::DetachTabToBackground;
+        const bool wholeTab = action != Action::MovePaneToWindow;
         // What the daemon would refuse fails now, as a refused move to a
         // tab does: afterglow ctl and scripts get the error, and the key
         // stays with the window (keepsKey).
-        if (const QString refused = breakOutError(m_focused, wholeTab); !refused.isEmpty()) {
+        if (const QString refused = background ? backgroundError(m_focused) : breakOutError(m_focused, wholeTab);
+            !refused.isEmpty()) {
             NotificationCenter::instance().showNotice(
                 m_focused, wholeTab ? tr("Could not detach the tab") : tr("Could not move the pane"), refused);
             return false;
         }
         // A transfer can close this window: the palette's or the menu's
         // handler that runs this returns first, as for detachTab.
-        QTimer::singleShot(0, this, [this, pane = QPointer<Pane>(m_focused.data()), wholeTab] {
+        QTimer::singleShot(0, this, [this, pane = QPointer<Pane>(m_focused.data()), wholeTab, background] {
             if (pane && tabOf(pane) >= 0)
-                Q_EMIT transferRequested(pane, wholeTab);
+                Q_EMIT transferRequested(pane, wholeTab, background);
         });
         return true;
     }
@@ -5337,6 +5356,8 @@ void TerminalWindow::updatePaletteActions()
         // The panes of a session's window that cannot leave it.
         if ((a == Action::MovePaneToWindow || a == Action::DetachTab)
             && !breakOutError(m_focused, a == Action::DetachTab).isEmpty())
+            continue;
+        if (a == Action::DetachTabToBackground && !backgroundError(m_focused).isEmpty())
             continue;
         const QString title = Keybinds::title(a);
         const QStringList shortcuts = actionShortcuts(a);

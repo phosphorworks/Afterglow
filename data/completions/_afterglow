@@ -81,6 +81,7 @@ _afterglow_actions() {
         'move_pane_to_tab:move pane to new tab'
         'move_pane_to_window:move pane to new window'
         'detach_tab:detach tab to new window'
+        'detach_tab_background:detach tab to background'
         'save_project:save project'
         'switch_project:switch project'
         'rename_session:rename session'
@@ -211,7 +212,7 @@ _afterglow_ctl() {
         'get-text:print pane text'
         'split:split the pane'
         'move-pane:move the pane beside another'
-        'detach-tab:move the pane'"'"'s tab to a new window'
+        'detach-tab:move the pane'"'"'s tab to a new window or to the background'
         'move-tab:move the pane'"'"'s tab to an index'
         'new-tab:open a tab'
         'new-window:open a window'
@@ -351,6 +352,7 @@ _afterglow_ctl() {
     move-pane)
         _arguments $pane '1:target pane ID (0 for new-window, and for new-tab in its own window):' \
             '2:placement:(left right up down new-tab new-window)' ;;
+    detach-tab) _arguments $pane '1:placement:(new-window background)' ;;
     new-tab) _arguments $pane '--cwd[working directory]:directory:_directories' "${paneLaunch[@]}" ;;
     new-window) _arguments '--cwd[working directory]:directory:_directories' '--profile[the profile of the window]:profile:{_afterglow_profiles}' \
         "${launch[@]:0:3}" ;;

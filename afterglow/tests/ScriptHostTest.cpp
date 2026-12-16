@@ -1886,6 +1886,22 @@ TEST(ScriptPermissionsTest, MapCoversEveryEffectActionAndHandler)
               packagePermissionNames());
 }
 
+// A tab that goes to the background leaves a session that no window shows,
+// as mux_detach does: the placement needs mux, and so does the action.
+TEST(ScriptPermissionsTest, ATabInTheBackgroundNeedsMux)
+{
+    const QString kind = QStringLiteral("detach_tab");
+    EXPECT_TRUE(ScriptPermissions::ofEffect({{QStringLiteral("kind"), kind}}).isEmpty());
+    EXPECT_TRUE(ScriptPermissions::ofEffect(
+                    {{QStringLiteral("kind"), kind}, {QStringLiteral("placement"), QStringLiteral("new-window")}})
+                    .isEmpty());
+    EXPECT_EQ(ScriptPermissions::ofEffect(
+                  {{QStringLiteral("kind"), kind}, {QStringLiteral("placement"), QStringLiteral("background")}}),
+              QStringList{QStringLiteral("mux")});
+    EXPECT_EQ(ScriptPermissions::ofAction(QStringLiteral("detach_tab_background")), QStringList{QStringLiteral("mux")});
+    EXPECT_TRUE(ScriptPermissions::ofAction(QStringLiteral("detach_tab")).isEmpty());
+}
+
 TEST(ScriptPermissionsTest, FieldsOfAnEffectCanNeedMore)
 {
     const auto of = [](const QVariantMap& effect) {
@@ -4627,6 +4643,31 @@ end }
     EXPECT_EQ(rec.applied[2].value(QStringLiteral("kind")).toString(), QStringLiteral("list_projects"));
     EXPECT_EQ(rec.applied[3].value(QStringLiteral("target")).toUInt(), 8u);
 }
+
+// detach_tab has a placement: new-window, the default of the helper and of
+// an effect that gives none, or background. Another value is refused before
+// it reaches the window.
+TEST_F(ScriptHostTest, DetachTabTakesAPlacement)
+{
+    WRITE(user, QStringLiteral("tabs.luau"), R"(
+return { on_bell = function(ev)
+    return {afterglow.detach_tab(ev.pane), afterglow.detach_tab(ev.pane, "background"),
+            {kind="detach_tab", pane=ev.pane.id}, afterglow.detach_tab(ev.pane, "elsewhere"),
+            {kind="detach_tab", pane=ev.pane.id, placement=1}}
+end }
+)");
+    host->setEnabled(true);
+    host->dispatch(QStringLiteral("on_bell"), 7);
+    const auto applied = appliedOf(QStringLiteral("detach_tab"));
+    ASSERT_EQ(applied.size(), 3);
+    EXPECT_EQ(applied[0].value(QStringLiteral("placement")).toString(), QStringLiteral("new-window"));
+    EXPECT_EQ(applied[1].value(QStringLiteral("placement")).toString(), QStringLiteral("background"));
+    EXPECT_EQ(applied[2].value(QStringLiteral("placement")).toString(), QStringLiteral("new-window"));
+    ASSERT_EQ(rec.results.size(), 5);
+    for (int refused : {3, 4})
+        EXPECT_EQ(rec.results[refused].second, QStringLiteral("placement must be new-window or background"));
+}
+
 TEST_F(ScriptHostTest, ProjectLaunchesShareStructuralBudgetAndRejectNonBooleanFlags)
 {
     WRITE(user, QStringLiteral("projects.luau"), R"(
@@ -13950,6 +13991,147 @@ TEST_F(ScriptHostTest, AgentFleetAsksBeforeAMiddleClickClosesAPane)
     middleClick();
     ASSERT_EQ(appliedOf(QStringLiteral("close")).size(), 1);
     EXPECT_EQ(appliedOf(QStringLiteral("close"))[0].value(QStringLiteral("pane")).toUInt(), 8u);
+}
+
+// hide-tab moves the tab of the pane to a mux session that no window shows
+// (detach_tab with the placement background) and prints the name of that
+// session, which `attach` takes. The programs of the tab run on.
+TEST_F(ScriptHostTest, AgentFleetHideTabMovesTheTabToTheBackground)
+{
+    installPackage(QStringLiteral("agent-fleet"), QStringLiteral(AFTERGLOW_DATA_PACKAGES));
+    if (HasFatalFailure())
+        return;
+    WRITE(user, QStringLiteral("agent-fleet/config.json"), R"({"git":false,"ports":false})");
+    fleetWindow();
+    windows[0] = [&] {
+        QVariantMap w = windows[0].toMap();
+        w.insert(QStringLiteral("session"), QStringLiteral("work"));
+        return w;
+    }();
+    // Window 1 shows session work in two tabs: pane 7 in one, pane 8 in the other.
+    for (quint32 pane : {7u, 8u})
+        paneState[pane].insert(QStringLiteral("session"), QStringLiteral("work"));
+    paneState[8].insert(QStringLiteral("tab_id"), 11);
+    host->setEnabled(true);
+    pump();
+
+    applyHook = [](const QVariantMap& e) {
+        if (e.value(QStringLiteral("kind")) != QLatin1String("detach_tab"))
+            return ScriptHost::EffectResult{};
+        return ScriptHost::EffectResult{
+            {},
+            {{QStringLiteral("session"), QStringLiteral("3")}, {QStringLiteral("session_pane"), 5}},
+            {}};
+    };
+    rec.applied.clear();
+    const Client& hidden = fleetRun(QStringLiteral("hide-tab"), {}, 8);
+    EXPECT_EQ(hidden.status.value_or(-1), 0) << hidden.err.toStdString();
+    EXPECT_EQ(hidden.out, QStringLiteral("3\n"));
+    const auto detached = appliedOf(QStringLiteral("detach_tab"));
+    ASSERT_EQ(detached.size(), 1);
+    EXPECT_EQ(detached[0].value(QStringLiteral("pane")).toUInt(), 8u);
+    EXPECT_EQ(detached[0].value(QStringLiteral("placement")).toString(), QStringLiteral("background"));
+    // The tab is hidden, not closed, and the session keeps its window.
+    EXPECT_TRUE(appliedOf(QStringLiteral("action")).isEmpty());
+    EXPECT_TRUE(appliedOf(QStringLiteral("close")).isEmpty());
+    EXPECT_TRUE(appliedOf(QStringLiteral("mux_detach")).isEmpty());
+
+    // A move that the window refuses fails the command with its message.
+    applyHook = [](const QVariantMap& e) {
+        if (e.value(QStringLiteral("kind")) != QLatin1String("detach_tab"))
+            return ScriptHost::EffectResult{};
+        return ScriptHost::EffectResult{QStringLiteral("A pane of this tab is leaving session work already"),
+                                        {},
+                                        QStringLiteral("operation_failed")};
+    };
+    const Client& refused = fleetRun(QStringLiteral("hide-tab"), {}, 8);
+    EXPECT_EQ(refused.status.value_or(-1), 1);
+    EXPECT_EQ(refused.out, QString());
+    EXPECT_EQ(refused.err, QStringLiteral("A pane of this tab is leaving session work already\n"));
+}
+
+// The last tab of a session holds all its panes, and detach_tab refuses it:
+// hide-tab detaches the session there (detach_session), which closes the
+// window and keeps the session, and prints the name of the session. A tab of
+// a window that shows no session cannot hide: no daemon keeps its programs.
+TEST_F(ScriptHostTest, AgentFleetHideTabDetachesTheSessionOfItsLastTab)
+{
+    installPackage(QStringLiteral("agent-fleet"), QStringLiteral(AFTERGLOW_DATA_PACKAGES));
+    if (HasFatalFailure())
+        return;
+    WRITE(user, QStringLiteral("agent-fleet/config.json"), R"({"git":false,"ports":false})");
+    fleetWindow();
+    host->setEnabled(true);
+    pump();
+
+    // No session: nothing moves and nothing closes.
+    rec.applied.clear();
+    const Client& plain = fleetRun(QStringLiteral("hide-tab"), {}, 7);
+    EXPECT_EQ(plain.status.value_or(-1), 1);
+    EXPECT_EQ(plain.out, QString());
+    EXPECT_EQ(plain.err,
+              QStringLiteral("hide-tab needs a tab of a mux session: no window keeps a hidden tab running\n"));
+    EXPECT_TRUE(appliedOf(QStringLiteral("detach_tab")).isEmpty());
+    EXPECT_TRUE(appliedOf(QStringLiteral("action")).isEmpty());
+    // No pane: the command names none.
+    const Client& outside = fleetRun(QStringLiteral("hide-tab"), {}, 0);
+    EXPECT_EQ(outside.status.value_or(-1), 1);
+    EXPECT_TRUE(appliedOf(QStringLiteral("detach_tab")).isEmpty());
+
+    // Window 1 shows session work in one tab, with the panes 7 and 8. Pane 9
+    // is in another window.
+    for (quint32 pane : {7u, 8u})
+        paneState[pane].insert(QStringLiteral("session"), QStringLiteral("work"));
+    windows[0] = [&] {
+        QVariantMap w = windows[0].toMap();
+        w.insert(QStringLiteral("session"), QStringLiteral("work"));
+        return w;
+    }();
+    rec.applied.clear();
+    const Client& last = fleetRun(QStringLiteral("hide-tab"), {}, 8);
+    EXPECT_EQ(last.status.value_or(-1), 0) << last.err.toStdString();
+    EXPECT_EQ(last.out, QStringLiteral("work\n"));
+    EXPECT_TRUE(appliedOf(QStringLiteral("detach_tab")).isEmpty());
+    const auto actions = appliedOf(QStringLiteral("action"));
+    ASSERT_EQ(actions.size(), 1);
+    EXPECT_EQ(actions[0].value(QStringLiteral("name")).toString(), QStringLiteral("detach_session"));
+    EXPECT_EQ(actions[0].value(QStringLiteral("pane")).toUInt(), 8u);
+    EXPECT_TRUE(appliedOf(QStringLiteral("close")).isEmpty());
+    EXPECT_TRUE(appliedOf(QStringLiteral("mux_kill")).isEmpty());
+
+    // The run ended before the action, so that the close of the window
+    // cannot take its exit status. An action that the window refuses (a
+    // prompt holds its keyboard) leaves the session in its window: the
+    // package looks again and tells the user.
+    applyHook = [](const QVariantMap& e) {
+        if (e.value(QStringLiteral("kind")) != QLatin1String("action"))
+            return ScriptHost::EffectResult{};
+        return ScriptHost::EffectResult{QStringLiteral("action detach_session is unavailable here"),
+                                        {},
+                                        QStringLiteral("operation_failed")};
+    };
+    rec.applied.clear();
+    const Client& refused = fleetRun(QStringLiteral("hide-tab"), {}, 8);
+    EXPECT_EQ(refused.status.value_or(-1), 0);
+    EXPECT_EQ(refused.out, QStringLiteral("work\n"));
+    ASSERT_TRUE(await(
+        [&] {
+            return !appliedOf(QStringLiteral("notify")).isEmpty();
+        },
+        3000));
+    EXPECT_EQ(appliedOf(QStringLiteral("notify"))[0].value(QStringLiteral("body")).toString(),
+              QStringLiteral("Could not hide the last tab of session work. Its window still shows the session."));
+    // This second hide came while the check of the first one waited: it
+    // armed the check again, and no timer was refused as busy.
+    int timers = 0;
+    for (const auto& result : rec.results) {
+        if (result.first.value(QStringLiteral("kind")) != QLatin1String("timer")
+            || result.first.value(QStringLiteral("name")) != QLatin1String("hide-check"))
+            continue;
+        ++timers;
+        EXPECT_EQ(result.second, QString());
+    }
+    EXPECT_GE(timers, 2);
 }
 
 // Close Pane and End the Session in the sidebar's menus act only after the

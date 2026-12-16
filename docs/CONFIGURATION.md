@@ -352,6 +352,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `copy_mode` | `"Ctrl+Shift+Space"` |
 | `detach_session` | `[]` |
 | `detach_tab` | `[]` |
+| `detach_tab_background` | `[]` |
 | `edit_profile` | `[]` |
 | `end_script_key_mode` | `"Ctrl+Shift+Escape"` |
 | `equalize_splits` | `"Ctrl+Shift+Alt+="` |
