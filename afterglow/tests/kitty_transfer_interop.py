@@ -8,15 +8,15 @@
   --relay R --aglow A        aglow transfer against Afterglow's service
   --kitty --aglow A          aglow transfer against Kitty, in a headless nested KWin with a private bus.
                              Exits with 77 (skipped) when kitty, kwin_wayland or dbus-run-session is not
-                             installed, or XDG_RUNTIME_DIR is not set.
+                             installed.
 
 The relay modes check in what the client writes that the recursive transfers use zlib and the delta transfers
 rsync. In --kitty mode the bytes go between Kitty and aglow only, so that check is left out.
 
 In the relay modes the client and the service get an environment of their own: a home, the XDG directories and
 XDG_RUNTIME_DIR under it, and only PATH and the locale from this script. In --kitty mode, Kitty, KWin and the
-private bus get a home and the XDG configuration, cache, data and state directories of their own. XDG_RUNTIME_DIR
-stays the user's, because KWin makes its socket there, under a name of its own.
+private bus get the private environment of run_on_private_bus in nested_desktop.py: a home, a runtime directory and
+the XDG configuration, cache, data and state directories of their own.
 """
 import argparse
 import base64
@@ -37,7 +37,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from nested_desktop import KWINRC, exit_on_sigterm, run_on_private_bus  # noqa: E402
+from nested_desktop import KWINRC, exit_on_sigterm, private_root, run_on_private_bus  # noqa: E402
 
 PACKET = re.compile(rb"\x1b\]5113;(.*?)(?:\x1b\\|\x07)", re.S)
 
@@ -334,24 +334,15 @@ def main():
         if missing:
             print("Skipped: " + ", ".join(missing) + " not installed.", flush=True)
             sys.exit(77)
-        if not os.environ.get("XDG_RUNTIME_DIR"):
-            print("Skipped: XDG_RUNTIME_DIR is not set, and KWin makes its socket there.", flush=True)
-            sys.exit(77)
         aglow = str(Path(args.aglow).resolve())
         if not args.private_bus:
             # KWin, kitty and the private bus must not join the user's session bus, reach the user's compositor
-            # or use the user's home: a service that the bus starts inherits this environment.
-            with tempfile.TemporaryDirectory(prefix="afterglow-kitty-home-") as home:
-                for name, sub in (("HOME", ""), ("XDG_CONFIG_HOME", ".config"), ("XDG_CACHE_HOME", ".cache"),
-                                  ("XDG_DATA_HOME", ".local/share"), ("XDG_STATE_HOME", ".local/state")):
-                    (Path(home) / sub).mkdir(parents=True, exist_ok=True)
-                    os.environ[name] = str(Path(home) / sub)
-                for name in ("WAYLAND_DISPLAY", "DISPLAY"):
-                    os.environ.pop(name, None)
-                # Four transfers of at most 60 s each, and the start of KWin. -I as CTest runs this
-                # script: the run on the private bus reads no PYTHON* variable and no user site either.
-                sys.exit(run_on_private_bus([sys.executable, "-I", __file__, *sys.argv[1:], "--private-bus"], 600))
+            # or use the user's home. Four transfers of at most 60 s each, and the start of KWin. -I as CTest runs
+            # this script: the run on the private bus reads no PYTHON* variable and no user site either.
+            sys.exit(run_on_private_bus([sys.executable, "-I", __file__, *sys.argv[1:], "--private-bus"], 600))
         exit_on_sigterm()
+        # KWin makes its socket in the private runtime directory.
+        private_root()
         with tempfile.TemporaryDirectory(prefix="afterglow-kitty-terminal-") as temporary:
             kitty = Kitty(Path(temporary))
             try:

@@ -14,7 +14,7 @@ import time
 
 # Under python3 -I, the directory of the script is not on the path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from nested_desktop import HeadlessDesktop, wait_for  # noqa: E402
+from nested_desktop import HeadlessDesktop, private_bus, run_on_private_bus, wait_for  # noqa: E402
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--binary", required=True)
@@ -25,11 +25,12 @@ parser.add_argument("--private-bus", action="store_true", help=argparse.SUPPRESS
 args = parser.parse_args()
 binary = os.path.abspath(args.binary)
 if not args.private_bus:
-    # The headless KWin and its emulated input must not join the user's session bus.
+    # The headless KWin and its emulated input must not join the user's session bus. The run below has its own
+    # time limit: this one only ends a run that does not stop at it.
     command = [sys.executable, "-I", __file__, "--binary", binary, "--timeout", str(args.timeout), "--private-bus"]
     if args.filter:
         command += ["--filter", args.filter]
-    sys.exit(subprocess.call(["dbus-run-session", "--", *command]))
+    sys.exit(run_on_private_bus(command, args.timeout + 60))
 deadline = time.monotonic() + args.timeout
 # Run the clean-up below on SIGTERM too: the binary is in its own session.
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
@@ -42,9 +43,7 @@ with tempfile.TemporaryDirectory(prefix="afterglow-native-") as temporary:
         key_marker = root / "keys"
         env = dict(desktop.env, AFTERGLOW_NATIVE_DND_READY=str(marker), AFTERGLOW_NATIVE_KEYS=str(key_marker),
                    AFTERGLOW_NATIVE_ISOLATED="1")
-        command = ["dbus-run-session", "--", binary]
-        if args.filter:
-            command.append("--gtest_filter=" + args.filter)
+        command = private_bus([binary] + (["--gtest_filter=" + args.filter] if args.filter else []))
         # Run in the temporary root: kitten leaves its .dnd-kitten-drop-* directories
         # in the working directory. A new session lets the runner stop the binary and
         # its private dbus-daemon together; dbus-run-session does not pass SIGTERM on.

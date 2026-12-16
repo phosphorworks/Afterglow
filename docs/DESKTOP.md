@@ -172,10 +172,10 @@ The program waits until you answer.
 | Choice | Result |
 | --- | --- |
 | **Save to *folder*** | Afterglow saves the file in `Terminal.downloadDirectory`, the download folder of the desktop by default. A name that is taken gets a number, for example `name (1).txt`. When the names up to `name (999).txt` are all taken, Afterglow refuses the download and shows a notice. |
-| **Save As…** | You choose a file in a Save dialog. |
-| **Refuse** | The program goes on, and its data goes nowhere. |
+| **Save as** | You choose a file in a Save dialog. |
+| **Deny** | The program goes on, and its data goes nowhere. |
 
-The question starts on **Refuse**, so a Return that you type for the shell refuses.
+The question starts on **Deny**, so a Return that you type for the shell denies the file.
 `Terminal.downloads` sets the policy:
 
 | Value | Policy |
@@ -222,11 +222,11 @@ Afterglow asks you first, then the program gets the files that you choose.
 
 | Choice | Result |
 | --- | --- |
-| **Choose Files…** | You choose one or more files. |
-| **Choose a Folder…** | You choose a folder with all that it holds. |
-| **Refuse** | The program gets Ctrl+C, as from iTerm2. |
+| **Choose files** | You choose one or more files. |
+| **Choose a folder** | You choose a folder with all that it holds. |
+| **Deny** | The program gets Ctrl+C, as from iTerm2. |
 
-The question starts on **Refuse**, so a Return that you type for the shell refuses.
+The question starts on **Deny**, so a Return that you type for the shell denies the request.
 When you close the file dialog without a choice, the program also gets Ctrl+C.
 `Terminal.uploads` sets the policy. `ask` is the default. `deny` refuses each request with no question.
 

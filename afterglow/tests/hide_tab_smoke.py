@@ -16,47 +16,31 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
-from nested_desktop import (HeadlessDesktop, Session, check, exit_on_sigterm, kill_all, processes_of,
-                            require_private_mux, run_on_private_bus, wait_for)
+from nested_desktop import (HeadlessDesktop, Session, check, exit_on_sigterm, private_root, require_private_mux,
+                            run_on_private_bus, wait_for)
 
 PERMISSIONS = ["terminal.read", "terminal.input", "process", "open_url", "mux", "mux.agent", "remote"]
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("binary", type=Path)
 parser.add_argument("--timeout", type=float, default=300, help="Seconds for the whole run (default: 300)")
-parser.add_argument("--private-bus", type=Path, metavar="ROOT", help=argparse.SUPPRESS)
+parser.add_argument("--private-bus", action="store_true", help=argparse.SUPPRESS)
 options = parser.parse_args()
 binary = str(options.binary.resolve())
 if not options.private_bus:
-    # Under /tmp, so that the paths of the sockets stay short.
-    # A process that ends at the sweep below can still write there while the directory goes.
-    with tempfile.TemporaryDirectory(prefix="afterglow-hide-", dir="/tmp", ignore_cleanup_errors=True) as tmp:
-        runtime = Path(tmp) / "run"
-        runtime.mkdir(mode=0o700)
-        # The nested KWin, Afterglow and the mux daemon make their sockets here, not beside the user's. Set before
-        # the private bus starts, so that a service that the bus starts cannot find the user's desktop either.
-        os.environ.update(XDG_RUNTIME_DIR=str(runtime), HOME=tmp)
-        for name in ("WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY"):
-            os.environ.pop(name, None)
-        try:
-            # At the time limit, the whole run stops: KWin and Afterglow too (run_on_private_bus).
-            status = run_on_private_bus([sys.executable, __file__, binary, "--private-bus", tmp], options.timeout)
-        finally:
-            # The mux daemon leaves the process group of the run. One that did not end with its sessions, its
-            # programs, and the services of the private bus end here.
-            kill_all(processes_of(runtime, skip={os.getpid()}))
-    sys.exit(status)
+    # At the time limit, the whole run stops: KWin, Afterglow and the mux daemon too (run_on_private_bus).
+    sys.exit(run_on_private_bus([sys.executable, __file__, binary, "--private-bus"], options.timeout))
 exit_on_sigterm()
 package = Path(__file__).resolve().parents[2] / "data/packages/agent-fleet"
-root = options.private_bus
-tmp = str(root)
-runtime = root / "run"
-(root / ".bashrc").write_text("PS1='HIDE> '\n")
+# The private directory of run_on_private_bus: the nested KWin, Afterglow and the mux daemon make their sockets in
+# its runtime directory, not beside the user's.
+root = private_root()
+home = os.environ["HOME"]
+(Path(home) / ".bashrc").write_text("PS1='HIDE> '\n")
 conf = root / "phosphor-works/afterglow"
 conf.mkdir(parents=True)
 (conf / "config.json").write_text(json.dumps({
-    "Terminal": {"shell": "/bin/bash", "env": {"HOME": tmp}, "confirmClose": False},
+    "Terminal": {"shell": "/bin/bash", "env": {"HOME": home}, "confirmClose": False},
     "Control": {"allowReadText": True}, "QuickTerminal": {"shortcut": ""}, "Audio": {"enabled": False},
     "Animation": {"cursor": False, "scroll": False, "splits": False},
     "Scripts": {"allowAgentSessions": True,
