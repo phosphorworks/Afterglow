@@ -13803,6 +13803,91 @@ TEST_F(AgentFleetRequestTest, AnAnswerDoesNothingWhenTheScrollOfTheTabWasSetBack
     expectNoScriptErrors();
 }
 
+// The allow command from a key answers only a card that the tab shows whole.
+// When the card does not show whole, it scrolls the tab to the top of the
+// card. When the card shows whole but the rows moved, it keeps the scroll. A
+// card taller than the tab never shows whole: only its button allows it.
+TEST_F(AgentFleetRequestTest, AnAllowFromAKeyShowsTheCardOrKeepsTheScroll)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    const auto key = [&](const QString& command) -> Client& {
+        Client& c = newClient();
+        startRequest({QStringLiteral("agent-fleet"),
+                      command,
+                      {},
+                      QStringLiteral("/work"),
+                      7,
+                      std::nullopt,
+                      QStringLiteral("key"),
+                      {}},
+                     c);
+        EXPECT_TRUE(ended(c)) << command.toStdString();
+        return c;
+    };
+    const auto wheel = [&] {
+        host->dispatch(QStringLiteral("on_dock_wheel"), 7,
+                       {{QStringLiteral("dock"), QStringLiteral("fleet_inspector")},
+                        {QStringLiteral("scope"), QStringLiteral("window")},
+                        {QStringLiteral("window"), 1},
+                        {QStringLiteral("direction"), QStringLiteral("down")},
+                        {QStringLiteral("steps"), 30}});
+        pump();
+    };
+    QString call;
+    for (int i = 0; call.size() < 900; ++i)
+        call += QStringLiteral("step%1 && ").arg(i);
+    Client& first = request(permission(QStringLiteral("make check")), 7);
+    Client& second = request(permission(call + QStringLiteral("END")), 8);
+    Client& third = request(permission(QStringLiteral("make install")), 8);
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:1")));
+    settle();
+
+    // The user scrolls below the first card: allow shows the card again from its top, and allows nothing.
+    wheel();
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:3")));
+    ASSERT_FALSE(dockText(QStringLiteral("fleet_inspector")).contains(QStringLiteral("req_focus:1")));
+    rec.applied.clear();
+    EXPECT_EQ(key(QStringLiteral("allow")).out,
+              QStringLiteral("nothing was allowed: read the call in the Needs you tab\n"));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_focus:1")));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:1")));
+    EXPECT_FALSE(first.status.has_value());
+    settle();
+    EXPECT_EQ(key(QStringLiteral("allow")).out, QStringLiteral("allowed\n"));
+    ASSERT_TRUE(ended(first));
+    EXPECT_TRUE(decision(first).contains(QLatin1String("\"decision\":\"allow\""))) << first.out.toStdString();
+
+    // The long call is now the oldest, and its card is taller than the tab: allow never allows it.
+    settle();
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(key(QStringLiteral("allow")).out,
+                  QStringLiteral("nothing was allowed: the call is taller than the Needs you tab. Allow it with its "
+                                 "Allow once button\n"));
+        ASSERT_TRUE(inspectorShows(QStringLiteral("req_focus:2")));
+        settle();
+    }
+    EXPECT_FALSE(second.status.has_value());
+    wheel();
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:2")));
+    click(QStringLiteral("req_allow:2"));
+    ASSERT_TRUE(ended(second));
+    EXPECT_TRUE(decision(second).contains(QLatin1String("\"decision\":\"allow\""))) << second.out.toStdString();
+
+    // The last card shows whole, but the tab showed again a moment ago: allow keeps the scroll and allows nothing.
+    settle();
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:3")));
+    EXPECT_EQ(fleetRun(QStringLiteral("toggle-inspector"), {}).status.value_or(-1), 0);
+    EXPECT_EQ(fleetRun(QStringLiteral("toggle-inspector"), {}).status.value_or(-1), 0);
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:3")));
+    EXPECT_EQ(key(QStringLiteral("allow")).out,
+              QStringLiteral("nothing was allowed: the list moved. Run allow again\n"));
+    EXPECT_FALSE(third.status.has_value());
+    settle();
+    EXPECT_EQ(key(QStringLiteral("allow")).out, QStringLiteral("allowed\n"));
+    ASSERT_TRUE(ended(third));
+    expectNoScriptErrors();
+}
+
 // A request that comes in moves the entries below it. A press that was for one of
 // them can land on the buttons of the new request, so they answer nothing for a moment.
 TEST_F(AgentFleetRequestTest, ARequestThatMovesOtherEntriesTakesNoAnswerAtOnce)
@@ -14652,6 +14737,29 @@ TEST_F(AgentFleetSectionsTest, ABottomSectionWithNoRoomForAllItsLinesSaysHowMany
         << sidebar.toStdString();
     // The dock keeps its height.
     EXPECT_EQ(dockLines(QStringLiteral("fleet_sidebar")).size() - 1, 40);
+
+    // In a short dock, the lines of the section that show and the count of the cut lines are still all the rows.
+    bool markShown = false;
+    for (int height = 12; height >= 3; --height) {
+        QVariantMap shortWindow = windows[0].toMap();
+        shortWindow.insert(QStringLiteral("rows"), height);
+        windows[0] = shortWindow;
+        host->dispatch(QStringLiteral("on_timer"), 0, {{QStringLiteral("name"), QStringLiteral("tick")}});
+        pump();
+        ASSERT_TRUE(await([&] {
+            return dockLines(QStringLiteral("fleet_sidebar")).size() - 1 == height;
+        })) << height;
+        const QString text = dockText(QStringLiteral("fleet_sidebar"));
+        const qsizetype shown = text.count(QRegularExpression(QStringLiteral("pinned \\d+\\|")));
+        const QRegularExpressionMatch mark = QRegularExpression(QStringLiteral("… (\\d+) more lines")).match(text);
+        if (shown > 0 || text.contains(QStringLiteral(" Pinned "))) {
+            ASSERT_TRUE(mark.hasMatch()) << height << text.toStdString();
+            EXPECT_EQ(shown + mark.captured(1).toInt(), 30) << height << text.toStdString();
+        }
+        markShown = markShown || mark.hasMatch();
+    }
+    EXPECT_TRUE(markShown);
+    expectNoScriptErrors();
 }
 
 // With pane_details, a row draws the context of its linked pane, the call of
