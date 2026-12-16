@@ -3972,6 +3972,43 @@ end }
     EXPECT_TRUE(rec.results[6].second.isEmpty());
 }
 
+// A select item can have a tone, and a select or a prompt can have a note.
+// A wrong tone or a wrong option refuses the effect.
+TEST_F(ScriptHostTest, ADialogTakesItemTonesAndANoteOnlyOfTheRightTypes)
+{
+    WRITE(user, QStringLiteral("dialogs.luau"), R"(
+return { on_bell = function(ev)
+    return {
+        afterglow.select(ev.pane, "Good", {{id="a", tone="accent"}, {id="b"}}, {note="What an answer does"}),
+        afterglow.select(ev.pane, "Bad tone", {{id="a", tone="purple"}}),
+        afterglow.select(ev.pane, "Tone type", {{id="a", tone=1}}),
+        afterglow.select(ev.pane, "Note type", {{id="a"}}, {note=5}),
+        afterglow.select(ev.pane, "Long note", {{id="a"}}, {note=string.rep("x", 513)}),
+        afterglow.select(ev.pane, "Other option", {{id="a"}}, {other="x"}),
+        afterglow.select(ev.pane, "Options type", {{id="a"}}, "note"),
+        afterglow.prompt(ev.pane, "Note type", "", {note=true}),
+        afterglow.prompt(ev.pane, "Good", "", {note=string.rep("x", 512)}),
+    }
+end }
+)");
+    host->setEnabled(true);
+    host->dispatch(QStringLiteral("on_bell"), 7);
+    ASSERT_EQ(rec.results.size(), 9);
+    EXPECT_TRUE(rec.results[0].second.isEmpty()) << rec.results[0].second.toStdString();
+    for (int i = 1; i < 8; ++i)
+        EXPECT_FALSE(rec.results[i].second.isEmpty()) << i;
+    EXPECT_TRUE(rec.results[8].second.isEmpty()) << rec.results[8].second.toStdString();
+    ASSERT_EQ(appliedOf(QStringLiteral("select")).size(), 1);
+    const QVariantMap select = appliedOf(QStringLiteral("select"))[0];
+    EXPECT_EQ(select.value(QStringLiteral("note")), QStringLiteral("What an answer does"));
+    const QVariantList items = select.value(QStringLiteral("items")).toList();
+    ASSERT_EQ(items.size(), 2);
+    EXPECT_EQ(items[0].toMap().value(QStringLiteral("tone")), QStringLiteral("accent"));
+    EXPECT_FALSE(items[1].toMap().contains(QStringLiteral("tone")));
+    // The prompt waits for its answer: it never reaches apply.
+    ASSERT_TRUE(bool(pendingReply));
+}
+
 // A menu reaches the window only with rows that ContextMenu.qml can show:
 // each field of its type, each text within its limit and on one line, each
 // id once, and the rows and the depth bounded. The helper passes the items

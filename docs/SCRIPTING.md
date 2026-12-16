@@ -596,11 +596,16 @@ end
 
 ## Native UI
 
-Wait for the result of `select(pane, title, items)` or `prompt(pane, title, initial_text?)` with `afterglow.await`.
+Wait for the result of `select(pane, title, items, options?)` or `prompt(pane, title, initial_text?, options?)` with
+`afterglow.await`.
 You can also wrap the effect with `afterglow.request`.
-Selectors accept 1 to 500 unique `{id, title}` items and provide fuzzy filtering.
+Selectors accept 1 to 500 unique `{id, title, tone?}` items and provide fuzzy filtering.
 An item without a `title` shows its `id`.
-Selection results contain `id` and `title`. Prompt results contain `text`.
+The `tone` of an item colors its title: `muted`, `accent`, `blocked`, `error` or `done`.
+`options` is a table with one field, `note`: a string of at most 512 characters that shows below the list or the field.
+Selection results contain `id`, `title` and the `tone` of the item. Prompt results contain `text`.
+A tone that is not in the list, a note that is not a string or is too long, another field of `options`, or `options`
+that is not a table refuses the effect with `invalid_effect`.
 Escape, pane closure or window closure cancels a dialog.
 A second dialog in the same window returns `busy`.
 A dialog also returns `busy` while an [overlay](#overlays) has the focus, or when its pane has an overlay.
@@ -1792,8 +1797,8 @@ The [typed declarations](../afterglow/src/scripting/afterglow.d.luau) give the s
 | `afterglow.output` | `(run: string \| CommandEvent, text: string) -> Effect` |
 | `afterglow.output_error` | `(run: string \| CommandEvent, text: string) -> Effect` |
 | `afterglow.exit` | `(run: string \| CommandEvent, code: number) -> Effect` |
-| `afterglow.select` | `(pane: PaneRef, title: string, items: { { id: string, title: string? } }) -> Effect` |
-| `afterglow.prompt` | `(pane: PaneRef, title: string, text: string?) -> Effect` |
+| `afterglow.select` | `(pane: PaneRef, title: string, items: { { id: string, title: string?, tone: string? } }, options: DialogOptions?) -> Effect` |
+| `afterglow.prompt` | `(pane: PaneRef, title: string, text: string?, options: DialogOptions?) -> Effect` |
 | `afterglow.menu` | `(pane: PaneRef, items: { MenuItem }, options: { at: ("pointer" \| "cursor")? }?) -> Effect` |
 | `afterglow.overlay` | `(pane: PaneRef, command: string \| { string }, options: OverlayOptions?) -> Effect` |
 | `afterglow.status` | `(pane: PaneRef, text: string?, tab_title: string?) -> Effect` |
