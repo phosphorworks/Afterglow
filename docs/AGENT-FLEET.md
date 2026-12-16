@@ -516,8 +516,12 @@ The commands `allow` and `deny` answer the oldest open permission request, as it
 from a key, the palette or a menu. A run from a program, such as `aglow run`, answers nothing and ends with
 status 2.
 
-- `allow` answers only when the "Needs you" tab of the focused window shows the whole card of the request, as at
-  the key `y` of triage. Else it shows the tab and answers nothing, so that you read the call first.
+- `allow` answers only when the "Needs you" tab of the focused window shows the whole card of the request. Else it
+  shows the tab, scrolled to the top of the card, and answers nothing, so that you read the call first. Run it again
+  to allow.
+- A card taller than the tab never shows whole. `allow` never allows its call: use the **Allow once** button of the
+  card.
+- When the entries of the tab moved a moment ago, `allow` answers nothing and keeps the scroll. Run it again.
 - `deny` needs no visible card.
 - Neither command prints the call. They print `allowed`, `denied`, or why they did nothing.
 
@@ -669,7 +673,7 @@ runs each command with no shell and reads its rows. The format and the limits of
 | `title` | For a section: its header, at most 32 bytes. The default is the ID |
 | `command` | Required. A list of 1 to 64 arguments, never one shell string |
 | `refresh_seconds` | The seconds between two runs of the command, from 5 to 300. A number out of the range goes into it. The default is 30 |
-| `place` | For a section: `"top"` (the default) or `"bottom"`. A section at the bottom shows below a rule at the bottom of the sidebar, in at most half of its lines and in 2 lines at least. It does not scroll with the other parts. A line at the end tells how many lines have no room |
+| `place` | For a section: `"top"` (the default) or `"bottom"`. A section at the bottom shows below a rule at the bottom of the sidebar, in at most half of its lines, and in 2 lines at least when the sidebar has room. It does not scroll with the other parts. A line at the end tells how many lines have no room |
 
 A section shows these parts of each row:
 

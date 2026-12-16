@@ -243,9 +243,9 @@ local topbarWidths: { [number]: number } = {}
 local footerWidths: { [number]: number } = {}
 local sidebarScroll: { [number]: number } = {}
 local inspectorScroll: { [number]: number } = {}
--- The permission requests whose whole card the "Needs you" tab of each window
--- showed at its last draw, by handle. A window that hides the tab has none.
-local wholeCards: { [number]: { [number]: boolean } } = {}
+-- The cards of the permission requests in the "Needs you" tab of each window
+-- at its last draw, by handle. A window that hides the tab has none.
+local shownCards: { [number]: { [number]: inspector.CardView } } = {}
 local sidebarRefsByWin: { [number]: sidebar.SidebarRefs } = {}
 local inspectorRefsByWin: { [number]: inspector.InspectorRefs } = {}
 local hovered: { [string]: string? } = {}
@@ -569,7 +569,7 @@ local function flush(out: { any }, terminal: any, limit: number?): number
     local livePane: { [number]: boolean } = {}
     -- The inspector of each window as this call builds it: the key of its dock, and where the
     -- "Needs you" tab has its entries.
-    local tabLayouts: { [number]: { key: string, rows: { [any]: number }?, whole: { [number]: boolean }? } } = {}
+    local tabLayouts: { [number]: { key: string, rows: { [any]: number }?, cards: { [number]: inspector.CardView }? } } = {}
     local pending: { { slot: string, key: string, effect: any } } = {}
     local function want(slot: string, spec: any?, anchor: any, id: string, scope: string?)
         if spec then
@@ -637,8 +637,8 @@ local function flush(out: { any }, terminal: any, limit: number?): number
 
             local inspSpec = nil
             if inspectorOn(window.id) then
-                local offset, irefs, answerRows, whole
-                inspSpec, offset, irefs, answerRows, whole = inspector.build(
+                local offset, irefs, answerRows, cardView
+                inspSpec, offset, irefs, answerRows, cardView = inspector.build(
                     terminal,
                     window,
                     panesMeta,
@@ -654,10 +654,10 @@ local function flush(out: { any }, terminal: any, limit: number?): number
                 )
                 inspectorScroll[window.id] = offset
                 inspectorRefsByWin[window.id] = irefs
-                tabLayouts[window.id] = { key = dockKey(inspSpec), rows = answerRows, whole = whole }
+                tabLayouts[window.id] = { key = dockKey(inspSpec), rows = answerRows, cards = cardView }
             else
                 inspectorRefsByWin[window.id] = nil
-                tabLayouts[window.id] = { key = "", rows = nil, whole = nil }
+                tabLayouts[window.id] = { key = "", rows = nil, cards = nil }
             end
 
             local tbSpec = topbarOn(window.id)
@@ -734,12 +734,12 @@ local function flush(out: { any }, terminal: any, limit: number?): number
     for wid, built in pairs(tabLayouts) do
         if (lastDockKey["w:" .. tostring(wid) .. ":fleet_inspector"] or "") == built.key then
             reqMod.drawn(requests, wid, built.rows, tick)
-            wholeCards[wid] = built.whole
+            shownCards[wid] = built.cards
         end
     end
-    for wid in pairs(wholeCards) do
+    for wid in pairs(shownCards) do
         if not liveWin[wid] then
-            wholeCards[wid] = nil
+            shownCards[wid] = nil
         end
     end
     reqMod.forgetWindows(requests, liveWin)
@@ -3539,9 +3539,10 @@ end
 
 -- The commands "allow" and "deny": they answer the oldest open permission
 -- request, as its buttons in the "Needs you" tab do. Only a key, the
--- palette or a menu answers: a program in a pane cannot. As the key y of
--- triage, "allow" answers only a request whose whole card the tab of the
--- focused window shows. Else it shows the tab there and answers nothing.
+-- palette or a menu answers: a program in a pane cannot. "allow" answers
+-- only a request whose whole card the tab of the focused window shows. Else
+-- it shows the card there and answers nothing. A card taller than the tab
+-- never shows whole: only its Allow once button allows that call.
 -- The output never has the call: a client gets no text of a request.
 local function answerOldest(ev: any, command: string): { any }
     if not FocusSources[ev.source] then
@@ -3559,13 +3560,21 @@ local function answerOldest(ev: any, command: string): { any }
     end
     local allow = command == "allow"
     local winId = ev.terminal.active_window
-    local shown = wholeCards[winId]
-    if allow and (not shown or not shown[req.handle] or reqMod.rowsMoved(requests, tick)) then
-        -- The user allows only a call that shows whole: the tab shows it, with its buttons.
-        local out = { afterglow.output(ev, "nothing was allowed: read the call in the Needs you tab\n") }
+    local cards = shownCards[winId]
+    local card = cards and cards[req.handle] or nil
+    if allow and card and card.whole and reqMod.rowsMoved(requests, tick) then
+        -- The card shows, but it moved a moment ago: the scroll of the user stays.
+        return { afterglow.output(ev, "nothing was allowed: the list moved. Run allow again\n") }
+    end
+    if allow and not (card and card.whole) then
+        -- The user allows only a call that shows whole: the tab shows its card from its top row.
+        local why = (card and not card.fits)
+                and "nothing was allowed: the call is taller than the Needs you tab. Allow it with its Allow once button\n"
+            or "nothing was allowed: read the call in the Needs you tab\n"
+        local out = { afterglow.output(ev, why) }
         if winId and winId ~= 0 then
             windowInspectorTab[winId] = "needs"
-            inspectorScroll[winId] = 0
+            inspectorScroll[winId] = card and (card.top - 1) or 0
             setDock("inspector", ev.terminal, winId, true)
         end
         return redraw(out, ev.terminal, true)

@@ -37,6 +37,11 @@ export type Needs = {
     merge: Merge?,
 }
 
+-- The card of a permission request in the "Needs you" tab at a draw: its first
+-- row in the body (the scroll that shows it at the top is top - 1), whether
+-- the dock showed all of it, and whether all of it can show at once.
+export type CardView = { top: number, whole: boolean, fits: boolean }
+
 -- The rows of the command that show inside the card of a permission request:
 -- the row of each request by its handle, and the requests of the rows.
 export type Merge = { by_request: { [number]: number }, by_row: { [number]: number }, count: number }
@@ -1040,14 +1045,16 @@ function M.build(
     while #lines < visibleRows do
         table.insert(lines, blankLine())
     end
-    -- The requests whose whole card shows: a key allows only a call that the user can read whole.
-    local whole: { [number]: boolean }? = nil
+    -- Where the card of each permission request is: a key allows only a call that the user can read whole.
+    local cardView: { [number]: CardView }? = nil
     if cards then
-        whole = {}
+        cardView = {}
         for handle, span in pairs(cards) do
-            if span[1] > offset and span[2] <= lastShown then
-                (whole :: { [number]: boolean })[handle] = true
-            end
+            (cardView :: { [number]: CardView })[handle] = {
+                top = span[1],
+                whole = span[1] > offset and span[2] <= lastShown,
+                fits = span[2] - span[1] + 1 <= bodyRows,
+            }
         end
     end
 
@@ -1063,7 +1070,7 @@ function M.build(
         offset,
         refs,
         answerRows,
-        whole
+        cardView
 end
 
 return M
