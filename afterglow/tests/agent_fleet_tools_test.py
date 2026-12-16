@@ -510,6 +510,79 @@ class DiffReviewTests(unittest.TestCase):
             self.assertIn("Fix line two", payload)
 
 
+# The programs that the hook and the tests need. A test has a PATH with a directory
+# of links to them and of fakes, and no other directory: a test never runs the
+# `aglow` or the `afterglow` of this machine.
+TEST_PROGRAMS = ("sh", "cat", "sleep", "echo", "readlink", "dirname", "base64", "tr")
+
+FAKE_AFTERGLOW = """#!/bin/sh
+printf '%s\\n' "$*" >> "$CTL_LOG"
+"""
+
+
+def isolated_env(root, **extra):
+    """The environment of a hook under test, and nothing of the environment of
+    this process. The runtime directory, the socket and the display are in the
+    directory of the test or do not exist, and `aglow` and `afterglow` are fakes
+    that write what they got to AGLOW_LOG and CTL_LOG. No test reaches an
+    Afterglow that runs on this machine."""
+    root = Path(root)
+    bin_dir = root / "bin"
+    runtime = root / "run"
+    bin_dir.mkdir(exist_ok=True)
+    runtime.mkdir(mode=0o700, exist_ok=True)
+    for name, text in (("aglow", FAKE_AGLOW), ("afterglow", FAKE_AFTERGLOW)):
+        fake = bin_dir / name
+        fake.write_text(text, encoding="utf-8")
+        fake.chmod(0o755)
+    for name in TEST_PROGRAMS:
+        found = shutil.which(name)
+        if found is None:
+            raise AssertionError(f"the tests need {name}")
+        if not (bin_dir / name).exists():
+            (bin_dir / name).symlink_to(found)
+    python = bin_dir / "python3"
+    if not python.exists():
+        python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+        python.chmod(0o755)
+    env = {
+        "PATH": str(bin_dir),
+        "HOME": str(root),
+        "XDG_RUNTIME_DIR": str(runtime),
+        "AFTERGLOW_SOCKET": str(root / "no-afterglow.sock"),
+        "WAYLAND_DISPLAY": "wayland-no-such-display-of-a-test",
+        "AFTERGLOW_PANE_ID": "7",
+        "AGLOW_LOG": str(root / "aglow.log"),
+        "AGLOW_STDIN": str(root / "request.json"),
+        "AGLOW_PID": str(root / "aglow.pid"),
+        "CTL_LOG": str(root / "ctl.log"),
+    }
+    env.update(extra)
+    check_isolated(env, root)
+    return env
+
+
+def check_isolated(env, root, outside=False):
+    """Fails when an environment can reach an Afterglow outside the directory of the test.
+    With outside, the case is a hook outside Afterglow: AFTERGLOW_SOCKET is there and empty."""
+    root = str(root)
+    for name in ("XDG_RUNTIME_DIR", "AFTERGLOW_SOCKET", "WAYLAND_DISPLAY", "PATH"):
+        if name not in env or (not env[name] and not (outside and name == "AFTERGLOW_SOCKET")):
+            raise AssertionError(f"{name} is not set: the test could reach a running Afterglow")
+    for name in ("XDG_RUNTIME_DIR", "AFTERGLOW_SOCKET", "PATH"):
+        if not env[name]:
+            continue
+        for part in env[name].split(os.pathsep):
+            if not part.startswith(root + os.sep):
+                raise AssertionError(f"{name} has {part}, outside the directory of the test")
+    if env["AFTERGLOW_SOCKET"] and os.path.exists(env["AFTERGLOW_SOCKET"]):
+        raise AssertionError("AFTERGLOW_SOCKET names a socket that exists")
+    for program in ("aglow", "afterglow"):
+        found = shutil.which(program, path=env["PATH"])
+        if found is None or not found.startswith(root + os.sep):
+            raise AssertionError(f"{program} is not the fake of the test")
+
+
 # A fake aglow for the hook: it records its arguments and its stdin, then does what AGLOW_MODE names.
 FAKE_AGLOW = r"""#!/bin/sh
 printf '%s\n' "$*" >> "$AGLOW_LOG"
@@ -521,6 +594,10 @@ case "$*" in
         echo "aglow run: no window shows session 'work', and only a window runs the commands of scripts" >&2
         exit 1 ;;
     silent) exec sleep 30 ;;
+    waiting-silent)
+        printf '{"wait_seconds":0.2,"waiting":true}\n'; exec sleep 30 ;;
+    hang)
+        echo $$ > "$AGLOW_PID"; printf '{"wait_seconds":60,"waiting":true}\n'; exec sleep 60 ;;
     busy) printf '{"decision":"none","reason":"too many requests wait"}\n' ;;
     fail-late)
         printf '{"wait_seconds":5,"waiting":true}\n'; printf '{"decision":"allow"}\n'; exit 1 ;;
@@ -538,29 +615,17 @@ class HookRequestTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        root = Path(self.tmp.name)
-        self.bin = root / "bin"
-        self.bin.mkdir()
-        aglow = self.bin / "aglow"
-        aglow.write_text(FAKE_AGLOW, encoding="utf-8")
-        aglow.chmod(0o755)
-        self.log = root / "aglow.log"
-        self.stdin = root / "request.json"
-        runtime = root / "run"
-        runtime.mkdir(mode=0o700)
-        self.env = {
-            "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "AFTERGLOW_PANE_ID": "7",
-            "AFTERGLOW_SOCKET": str(root / "afterglow.sock"),
-            "XDG_RUNTIME_DIR": str(runtime),
-            "AGLOW_LOG": str(self.log),
-            "AGLOW_STDIN": str(self.stdin),
-            "HOME": str(root),
-        }
+        root = Path(self.tmp.name).resolve()
+        self.root = root
+        self.env = isolated_env(root)
+        self.log = Path(self.env["AGLOW_LOG"])
+        self.stdin = Path(self.env["AGLOW_STDIN"])
+        self.ctl_log = Path(self.env["CTL_LOG"])
 
     def run_hook(self, payload, *args, mode="allow", answer='{"decision":"allow"}', extra=None):
         env = dict(self.env, AGLOW_MODE=mode, AGLOW_ANSWER=answer)
         env.update(extra or {})
+        check_isolated(env, self.root)
         # A session of its own: the hook has no terminal, so its reports go through aglow.
         done = subprocess.run(
             [sys.executable, "-I", str(HOOKS_DIR / "agent_hook.py"), *args],
@@ -649,6 +714,174 @@ class HookRequestTests(unittest.TestCase):
             self.assertIsNone(agent_hook_run_request(self.env, "silent"))
         self.assertLess(time.monotonic() - start, 5)
 
+    def test_a_run_that_waits_and_never_answers_ends_after_its_wait(self):
+        # The run says that it waits 0.2 seconds, then prints nothing: the hook gives up, with no decision.
+        start = time.monotonic()
+        with mock_attr(agent_hook, "REQUEST_GRACE", 0.3):
+            self.assertIsNone(agent_hook_run_request(self.env, "waiting-silent"))
+        self.assertLess(time.monotonic() - start, 8)
+
+    def test_the_time_of_the_hook_stays_under_the_installed_timeout(self):
+        # The installed hook has 30 seconds past request_wait_seconds. The hook uses them for the start of
+        # the run, the blocked report, the wait past the answer time, the end of the run and its stop.
+        total = (agent_hook.REQUEST_START + agent_hook.REPORT_TIME + agent_hook.REQUEST_GRACE + agent_hook.RUN_EXIT
+                 + agent_hook.RUN_STOP)
+        self.assertLess(total, 30)
+        # The upper limit of request_wait_seconds, from the options of the package.
+        init = (ROOT / "data" / "packages" / "agent-fleet" / "init.luau").read_text(encoding="utf-8")
+        self.assertIn("request_wait_seconds = {{ 5, {} }}".format(agent_hook.MAX_REQUEST_WAIT), init)
+
+    def test_the_check_of_the_environment_fails_for_a_test_that_could_reach_afterglow(self):
+        for name in ("XDG_RUNTIME_DIR", "AFTERGLOW_SOCKET", "WAYLAND_DISPLAY", "PATH"):
+            env = dict(self.env)
+            del env[name]
+            with self.assertRaises(AssertionError, msg=name):
+                check_isolated(env, self.root)
+        with self.assertRaises(AssertionError):
+            check_isolated(dict(self.env, PATH=self.env["PATH"] + os.pathsep + "/usr/bin"), self.root)
+        with self.assertRaises(AssertionError):
+            check_isolated(dict(self.env, XDG_RUNTIME_DIR=os.environ.get("XDG_RUNTIME_DIR") or "/run/user/0"), self.root)
+
+    def test_the_request_run_ends_with_the_hook(self):
+        # Claude Code stops the hook at its time limit. The run must not stay: a request
+        # with no hook behind it would show buttons that answer nobody.
+        pid_file = Path(self.env["AGLOW_PID"])
+        env = dict(self.env, AGLOW_MODE="hang")
+        check_isolated(env, self.root)
+        hook = subprocess.Popen(
+            [sys.executable, "-I", str(HOOKS_DIR / "agent_hook.py"), "hook", "--wait"],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
+            start_new_session=True)
+        self.addCleanup(hook.kill)
+        hook.stdin.write(json.dumps(self.PERMISSION).encode())
+        hook.stdin.close()
+        deadline = time.monotonic() + 10
+        while not (pid_file.exists() and pid_file.read_text().strip()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(pid_file.exists() and pid_file.read_text().strip(), "the run did not start")
+        child = int(pid_file.read_text())
+        hook.kill()
+        hook.wait(timeout=5)
+        gone = False
+        while time.monotonic() < deadline and not gone:
+            try:
+                with open(f"/proc/{child}/stat", encoding="utf-8") as f:
+                    gone = f.read().rsplit(")", 1)[-1].split()[0] == "Z"
+            except OSError:
+                gone = True
+            time.sleep(0.05)
+        self.assertTrue(gone, "the request run outlived the hook")
+
+    def test_a_shell_call_with_a_field_that_changes_the_run_shows_that_field(self):
+        payload = dict(self.PERMISSION, tool_input={"command": "rm -rf build", "dangerouslyDisableSandbox": True,
+                                                    "description": "Clean"})
+        self.run_hook(payload, "hook", "--wait")
+        text = json.loads(self.stdin.read_text(encoding="utf-8"))["text"]
+        self.assertIn('"dangerouslyDisableSandbox": true', text)
+        self.assertIn('"command": "rm -rf build"', text)
+        # A field with its default value, and the fields that change nothing of the run, keep the plain form.
+        plain = {"command": "ls", "dangerouslyDisableSandbox": False, "timeout": 5000, "run_in_background": True,
+                 "description": "List"}
+        self.assertEqual(agent_hook.call_text("Bash", plain), "ls")
+
+    def test_a_tool_with_a_long_name_stays_in_the_terminal(self):
+        # The command refuses a tool over 64 bytes, and a request shows no cut name.
+        name = "mcp__plugin_with_a_long_name__" + "t" * 40
+        payload = dict(self.PERMISSION, tool_name=name, tool_input={"a": 1})
+        self.assertEqual(self.run_hook(payload, "hook", "--wait"), "")
+        self.assertFalse(self.stdin.exists())
+        self.assertTrue(self.runs()[-1].endswith("too long to show, answer in the terminal"), self.runs())
+        # A name with a character that does not show stays in the terminal too.
+        self.stdin.unlink(missing_ok=True)
+        hidden = dict(self.PERMISSION, tool_name="Ba\u200dsh", tool_input={"a": 1})
+        self.assertEqual(self.run_hook(hidden, "hook", "--wait"), "")
+        self.assertFalse(self.stdin.exists())
+        # A name of 64 bytes goes whole.
+        name = "mcp__" + "t" * 59
+        self.run_hook(dict(self.PERMISSION, tool_name=name, tool_input={"a": 1}), "hook", "--wait")
+        self.assertEqual(json.loads(self.stdin.read_text(encoding="utf-8"))["tool"], name)
+
+    def test_an_input_that_is_no_object_shows_whole(self):
+        self.assertEqual(agent_hook.call_text("Bash", "rm -rf ~"), 'Bash "rm -rf ~"')
+        self.assertEqual(agent_hook.call_text("Bash", ["rm", "-rf"]), 'Bash ["rm", "-rf"]')
+        self.assertEqual(agent_hook.call_text("Tool", None), "Tool")
+
+    def test_hidden_and_blank_characters_show_as_one_space(self):
+        # A run of blank characters cannot move the second command out of sight.
+        self.assertEqual(agent_hook.call_text("Bash", {"command": "echo ok" + "\u3000" * 300 + "; rm -rf ~"}),
+                         "echo ok ; rm -rf ~")
+        for hidden in ("\u200b", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u202e", "\U000e0041", "\u00a0"):
+            self.assertEqual(agent_hook.call_text("Bash", {"command": "rm" + hidden + "x"}), "rm x", repr(hidden))
+        # A code point that is no character (a lone surrogate) does not end the hook.
+        lone = json.loads('{"command": "echo \\ud800 x"}')
+        self.assertEqual(agent_hook.call_text("Bash", lone), "echo x")
+        self.assertEqual(self.run_hook(dict(self.PERMISSION, tool_input=lone), "hook", "--wait",
+                                       answer='{"decision":"deny"}').count('"deny"'), 1)
+        # A question keeps its ordinary characters (a no-break space, an emoji with a variation selector).
+        question = json.loads(json.dumps(self.QUESTION))
+        question["tool_input"]["questions"][0]["question"] = "Quelle option\u00a0? \u26a0\ufe0f"
+        self.assertEqual(agent_hook.question_request(question["tool_input"])[0]["question"],
+                         "Quelle option\u00a0? \u26a0\ufe0f")
+        # A question with a bidirectional control stays in the terminal.
+        question["tool_input"]["questions"][0]["options"][0]["label"] = "Yes\u202e"
+        self.assertIsNone(agent_hook.question_request(question["tool_input"]))
+        question["tool_input"]["questions"][0]["options"][0]["label"] = "Yes"
+        question["tool_input"]["questions"][0]["question"] = json.loads('"Which \\ud800 one?"')
+        self.assertIsNone(agent_hook.question_request(question["tool_input"]))
+
+    def test_a_text_of_an_event_that_holds_a_secret_does_not_leave_the_hook(self):
+        token = "ghp_0123456789abcdefghijABCDEFGHIJ012345"
+        events = (
+            {"hook_event_name": "Notification", "notification_type": "elicitation_dialog", "message": "Use " + token},
+            {"hook_event_name": "SubagentStop", "agent_id": "a1", "last_assistant_message": "password=hunter2hunter2"},
+            {"hook_event_name": "SubagentStart", "agent_id": "a2", "description": "Push with " + token},
+            {"hook_event_name": "TaskCreated", "session_id": "s9", "task_id": "1", "task_subject": "Try " + token},
+            # The cut of a text would keep the start of these tokens.
+            {"hook_event_name": "SubagentStop", "agent_id": "a3",
+             "last_assistant_message": "I pushed the branch with the token " + token},
+            {"hook_event_name": "TaskCreated", "session_id": "s9", "task_id": "2",
+             "task_subject": "x" * 40 + " with the token " + token},
+        )
+        for event in events:
+            self.assertEqual(self.run_hook(event, "hook"), "")
+        logs = self.log.read_text(encoding="utf-8") + self.ctl_log.read_text(encoding="utf-8")
+        self.assertNotIn("ghp_", logs)
+        self.assertNotIn("hunter2", logs)
+        self.assertEqual(logs.count("withheld"), 6, logs)
+        states = Path(self.env["XDG_RUNTIME_DIR"]) / "afterglow-agent-fleet"
+        for path in states.iterdir():
+            self.assertNotIn("ghp_", path.read_text(encoding="utf-8"))
+        # A long message is not withheld for a word far past its cut.
+        self.assertEqual(agent_hook.public("Done. " + "x" * 400 + " It reads API_KEY=abc from the file.", 48),
+                         "Done. " + "x" * 41 + "\u2026")
+        # Blank runs before a secret do not move it past the check.
+        self.assertEqual(agent_hook.public("\n" * 400 + "password=hunter2", 48), "withheld")
+        self.assertEqual(agent_hook.public("Done." + " " * 320 + token, 64), "withheld")
+        # An agy error with a credential in a URL.
+        agy = {"hookEventName": "Stop", "conversationId": "c1", "terminationReason": "ERROR",
+               "error": "fatal: unable to access 'https://user:tok3n@example.org/r.git'"}
+        self.run_hook(agy, "agy")
+        self.assertNotIn("tok3n", self.log.read_text(encoding="utf-8"))
+        self.assertIn("report error withheld", self.log.read_text(encoding="utf-8"))
+
+    def test_the_hook_exits_0_when_the_agent_closed_its_output(self):
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        env = dict(self.env, AGLOW_MODE="allow", AGLOW_ANSWER='{"decision":"allow"}')
+        try:
+            done = subprocess.run(
+                [sys.executable, "-I", str(HOOKS_DIR / "agent_hook.py"), "hook", "--wait"],
+                input=json.dumps(self.PERMISSION).encode(), env=env, stdout=write_end, stderr=subprocess.PIPE,
+                timeout=60, start_new_session=True, check=False)
+        finally:
+            os.close(write_end)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        # With no standard output at all (closed before Python starts), the hook still exits 0.
+        none = subprocess.run([sys.executable, "-I", str(HOOKS_DIR / "agent_hook.py"), "hook", "--wait"],
+                              input=json.dumps(self.PERMISSION).encode(), env=env, stderr=subprocess.PIPE,
+                              preexec_fn=lambda: os.close(1), timeout=60, start_new_session=True, check=False)
+        self.assertEqual((none.returncode, none.stderr), (0, b""))
+
     def test_without_wait_the_hook_only_reports(self):
         out = self.run_hook(self.PERMISSION, "hook")
         self.assertEqual(out, "")
@@ -697,7 +930,9 @@ class HookRequestTests(unittest.TestCase):
         payload = dict(self.PERMISSION, tool_name="Write",
                        tool_input={"file_path": "/src/auth.py", "content": "token = load()\npassword: str = ''"})
         self.run_hook(payload, "hook", "--wait")
-        self.assertEqual(json.loads(self.stdin.read_text(encoding="utf-8"))["text"], "Write /src/auth.py")
+        # The request says that it does not show the content.
+        self.assertEqual(json.loads(self.stdin.read_text(encoding="utf-8"))["text"],
+                         "Write /src/auth.py (the terminal shows the content)")
         self.stdin.unlink()
         env_file = dict(payload, tool_input={"file_path": "/src/.env", "content": "A=1"})
         self.assertEqual(self.run_hook(env_file, "hook", "--wait"), "")
@@ -777,8 +1012,10 @@ def mock_attr(module, name, value):
 
 
 def agent_hook_run_request(env, mode):
-    """run_request of the hook module with the environment of a test."""
+    """run_request of the hook module with the environment of a test, and with no
+    variable of this process: the run finds only the fakes of the test."""
     old = dict(os.environ)
+    os.environ.clear()
     os.environ.update(dict(env, AGLOW_MODE=mode))
     try:
         return agent_hook.run_request({"v": 1, "kind": "permission", "tool": "Bash", "text": "ls"}, lambda: None)
@@ -865,6 +1102,105 @@ class HookSecretPatternTests(unittest.TestCase):
         "cmake -DCMAKE_BUILD_TYPE=Debug -B build",
     ]
 
+    # Forms that the first patterns did not find.
+    SECRET += [
+        "gpg --passphrase hunter2 -d file.gpg",
+        "cli --auth_token abc123",
+        "cli --secret-key abc123",
+        "curl --oauth2-bearer abc123 https://example.org",
+        "curl --proxy-user me:hunter2 https://example.org",
+        "http -a me:hunter2 https://example.org",
+        "mysql -uroot -phunter2 db",
+        "mysqldump -phunter2 db",
+        "redis-cli -a hunter2 ping",
+        "openssl rsa -passin pass:hunter2 -in k",
+        "aws configure set aws_secret_access_key abcd",
+        "git clone https://abcdef0123456789abcd@github.com/o/r",
+        "cat ~/.git-credentials",
+        "cat ~/.npmrc",
+        "cat ~/.pypirc",
+        "cat ~/.docker/config.json",
+        "cat ~/.config/gh/hosts.yml",
+        "cat secrets.yaml",
+        "cat server.key",
+        "cat terraform.tfstate",
+        "cat .env>x",
+        "cat <.env",
+        "cat .env*",
+        "cp .env{,.bak}",
+        "gh auth status -t",
+        "export DB_PASS=hunter2",
+        "SIGNING_KEY=abc ./sign",
+        "curl -H 'Cookie: session=abc' https://example.org",
+        # In two parts: the push protection of the forge takes the whole form for a real token.
+        "echo hf_" + "abcdefghijklmnopqrstuvwxyzABCDEFGH",
+        # A name in the value of an option.
+        "kubectl create secret generic db --from-literal=password=hunter2",
+        "docker build --build-arg=NPM_TOKEN=abc123 .",
+        "helm install x --set=apiKey=abc123",
+        "docker run -e=DB_PASSWORD=hunter2 image",
+        "terraform apply -var=db_password=hunter2",
+        "curl 'https://example.org/?X-Api-Key=abc123'",
+        "cat config/master.key",
+        "gcloud auth print-access-token",
+        "db-pass=hunter2 ./run",
+        "helm install x --set db-pwd=hunter2",
+        'mysql -uroot -e "CREATE DATABASE x; GRANT ALL" -phunter2',
+        "docker exec db redis-cli -a hunter2 ping",
+    ]
+    PLAIN += [
+        "mkdir -p build",
+        "ssh -p 22 host",
+        "git commit -m 'fix: token refresh'",
+        "grep -rn password src/",
+        "pytest -k test_token",
+        "git clone git@github.com:o/r.git",
+        "ls -la id_rsa.pub",
+        "cat docs/credentials.md",
+        "node -e 'process.env.HOME'",
+        "mysql -u root -P 3306 db -e 'select 1'",
+        "tool --bypass x",
+        "GIT_AUTHOR_NAME=me git commit",
+        "curl https://example.org/a:b",
+        "tar -xzf a.tar.gz -C /tmp",
+        'grep -rn "import.meta.env" src/',
+        "jq '.key' data.json",
+        'grep -rn "event.key" src/',
+        "rg 'primary_key: true' db/",
+        "echo JWT_ALGORITHM=HS256",
+        "KUBECONFIG=dev.yaml kubectl get pods",
+        "curl -sf https://example.org/health && rsync -a host:/srv/data ./data",
+    ]
+
+    def test_a_long_text_does_not_hold_the_hook(self):
+        # The time of a check grows with the length of a text, not with its square: a blob of
+        # 64,000 characters took minutes with patterns that read a word again from each of its characters.
+        texts = {
+            "hex": "echo " + "a1" * 32000,
+            "dashes": "a-" * 32000,
+            "jwt starts": "eyJ-" * 16000,
+            "names": "SECRET" * 10000,
+            "lines": "\n" * 64000,
+            "clients": "curl " * 12000,
+            "json": '"k":1,' * 10000,
+            "ids": "M-" * 32000,
+            "options": " --" + "a-" * 32000,
+            "values": "a=b " * 16000,
+            "files": "a.en" * 16000,
+            "database clients": "mysql " * 10666,
+            "more clients": "redis-cli " * 6400,
+            "accounts": "service-account" * 4266,
+            "key files": "server" * 10000,
+            "dotted": "a." * 32000,
+        }
+        for name, text in texts.items():
+            start = time.monotonic()
+            agent_hook.is_secret(text[:agent_hook.MAX_SECRET_SCAN])
+            self.assertLess(time.monotonic() - start, 2, name)
+        # A text over the limit is not read: its call stays in the terminal.
+        self.assertTrue(agent_hook.is_secret("x" * (agent_hook.MAX_SECRET_SCAN + 1)))
+        self.assertEqual(agent_hook.summarize_tool("Bash", {"command": "echo " + "a1" * 40000}), "Bash: withheld")
+
     def test_secret_calls_are_withheld(self):
         for call in self.SECRET:
             self.assertTrue(agent_hook.is_secret(call), call)
@@ -901,7 +1237,9 @@ class HookSecretPatternTests(unittest.TestCase):
 
     def test_the_call_text(self):
         self.assertEqual(agent_hook.call_text("Bash", {"command": "a\n\tb\n\nc", "description": "d"}), "a ⏎ b ⏎ c")
-        self.assertEqual(agent_hook.call_text("Write", {"file_path": "/x/y.py", "content": "print(1)"}), "Write /x/y.py")
+        self.assertEqual(agent_hook.call_text("Write", {"file_path": "/x/y.py", "content": "print(1)"}),
+                         "Write /x/y.py (the terminal shows the content)")
+        self.assertEqual(agent_hook.call_text("Read", {"file_path": "/x/y.py"}), "Read /x/y.py")
         self.assertEqual(agent_hook.call_text("mcp__x__y", {"b": 1, "a": "z"}), 'mcp__x__y {"a": "z", "b": 1}')
         self.assertEqual(agent_hook.call_text("Tool", {}), "Tool")
         # A call is whole or not there: the limit is in bytes.
@@ -948,13 +1286,11 @@ class HookStatusLineTests(unittest.TestCase):
 
     def run_statusline(self, text, *command, env=None):
         with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "ctl.log"
-            ctl = Path(tmp) / "afterglow"
-            ctl.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CTL_LOG"\n', encoding="utf-8")
-            ctl.chmod(0o755)
-            full = {"PATH": f"{tmp}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}", "CTL_LOG": str(log),
-                    "AFTERGLOW_PANE_ID": "7", "HOME": tmp}
+            tmp = str(Path(tmp).resolve())
+            full = isolated_env(tmp)
+            log = Path(full["CTL_LOG"])
             full.update(env or {})
+            check_isolated(full, tmp, outside=full["AFTERGLOW_SOCKET"] == "")
             done = subprocess.run(
                 ["/bin/sh", str(HOOKS_DIR / "aglow-agent-hook.sh"), "--statusline", *command],
                 input=text, env=full, capture_output=True, text=True, timeout=30, start_new_session=True, check=False)
@@ -980,8 +1316,7 @@ class HookStatusLineTests(unittest.TestCase):
             hook = subprocess.Popen(
                 ["/bin/sh", str(HOOKS_DIR / "aglow-agent-hook.sh"), "--statusline", "--", "sh", "-c",
                  f'echo $$ > {pid_file}; exec sleep 60'],
-                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-                                                                        "HOME": tmp, "TERM": "xterm"},
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env=isolated_env(Path(tmp).resolve(), TERM="xterm"),
                 start_new_session=True)
             self.addCleanup(hook.kill)
             hook.stdin.write(b"{}")
@@ -1006,7 +1341,7 @@ class HookStatusLineTests(unittest.TestCase):
 
     def test_outside_afterglow_it_sets_nothing_and_still_runs_the_command(self):
         done, ctl = self.run_statusline(json.dumps(self.SAMPLE), "--", "echo", "line",
-                                        env={"AFTERGLOW_PANE_ID": "", "TERM": "xterm"})
+                                        env={"AFTERGLOW_PANE_ID": "", "AFTERGLOW_SOCKET": "", "TERM": "xterm"})
         self.assertEqual((done.stdout, ctl), ("line\n", ""))
 
 
@@ -1016,19 +1351,15 @@ class HookTaskTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        root = Path(self.tmp.name)
-        (root / "run").mkdir(mode=0o700)
-        self.log = root / "ctl.log"
-        ctl = root / "afterglow"
-        ctl.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CTL_LOG"\n', encoding="utf-8")
-        ctl.chmod(0o755)
-        self.env = {"PATH": f"{root}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}", "CTL_LOG": str(self.log),
-                    "AFTERGLOW_PANE_ID": "7", "XDG_RUNTIME_DIR": str(root / "run"), "HOME": str(root)}
+        root = Path(self.tmp.name).resolve()
+        self.env = isolated_env(root)
+        self.log = Path(self.env["CTL_LOG"])
 
     def event(self, name, task_id, subject="", session="s1"):
         payload = {"session_id": session, "hook_event_name": name, "task_id": task_id}
         if subject:
             payload["task_subject"] = subject
+        check_isolated(self.env, Path(self.tmp.name).resolve(), outside=self.env["AFTERGLOW_SOCKET"] == "")
         done = subprocess.run([sys.executable, "-I", str(HOOKS_DIR / "agent_hook.py"), "hook"],
                               input=json.dumps(payload), env=self.env, capture_output=True, text=True, timeout=30,
                               start_new_session=True, check=False)
@@ -1061,7 +1392,8 @@ class HookTaskTests(unittest.TestCase):
                          "ctl set-user-var agent_progress=1/1 agent_step=")
 
     def test_outside_afterglow_it_keeps_no_state(self):
-        self.env.update({"AFTERGLOW_PANE_ID": "", "TERM": "xterm"})
+        # Outside Afterglow no variable names a pane or a socket. The fakes and the runtime directory stay.
+        self.env.update({"AFTERGLOW_PANE_ID": "", "AFTERGLOW_SOCKET": "", "TERM": "xterm"})
         self.event("TaskCreated", "1", "A")
         self.assertFalse((Path(self.env["XDG_RUNTIME_DIR"]) / "afterglow-agent-fleet").exists())
         self.assertFalse(self.log.exists())

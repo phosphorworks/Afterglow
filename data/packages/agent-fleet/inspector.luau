@@ -563,15 +563,23 @@ local function needsHeader(pushBody: (any) -> (), icon: string, iconFg: string, 
 end
 
 local function buildNeedsTab(
-    pushBody: (any) -> (),
+    pushRow: (any) -> (),
     terminal: any,
     panesMeta: { [number]: st.PaneMeta },
     needs: Needs,
     innerW: number,
     hoveredItem: string?
-)
+): { [any]: number }
     local blockedPal = st.COLORS.blocked
     local any = false
+    -- The row of the body that has the buttons of each request, by its handle,
+    -- and the rows of the other entries of the tab, by a name.
+    local answerRows: { [any]: number } = {}
+    local rows = 0
+    local function pushBody(runs: any)
+        rows += 1
+        pushRow(runs)
+    end
     for _, req in ipairs(needs.requests) do
         any = true
         local h = tostring(req.handle)
@@ -585,10 +593,8 @@ local function buildNeedsTab(
         if req.kind == "permission" then
             needsHeader(pushBody, "▲", blockedPal.text, label, tag, innerW, hoveredItem, focusItem)
             if req.tool ~= "" then
-                pushBody(withLeftBorder({
-                    { text = "   " .. st.truncate("Allow " .. req.tool .. "?", math.max(6, innerW - 4)), fg = T.text_muted, bg = T.sidebar_bg },
-                    { spacer = true, bg = T.sidebar_bg },
-                }))
+                -- The whole name of the tool, as the call below it.
+                textLines(pushBody, "Allow " .. req.tool .. "?", innerW, nil, T.text_muted, nil)
             end
             if req.text ~= "" then
                 -- The whole call: the user allows what the tab shows, and scrolls to read a long one.
@@ -599,6 +605,7 @@ local function buildNeedsTab(
             actionPill(actRuns, " Deny ", "req_deny:" .. h, hoveredItem, st.COLORS.error.text, T.surface)
             table.insert(actRuns, { spacer = true, bg = T.sidebar_bg })
             pushBody(withLeftBorder(actRuns))
+            answerRows[req.handle] = rows
         else
             needsHeader(pushBody, "?", T.accent, label, tag, innerW, hoveredItem, focusItem)
             for qi, q in ipairs(req.questions) do
@@ -613,7 +620,7 @@ local function buildNeedsTab(
                     local item = string.format("req_opt:%s:%d:%d", h, qi, oi)
                     local isHover = hoveredItem == item
                     local on = q.chosen[oi] == true
-                    local mark = q.multi and (on and "[x] " or "[ ] ") or (on and "(•) " or "( ) ")
+                    local mark = q.multi and (on and "[x] " or "[ ] ") or (on and "(*) " or "( ) ")
                     local bg = isHover and T.hover_bg or T.sidebar_bg
                     -- The whole label, on as many lines as it needs: the user chooses what the agent gets.
                     for li, labelLine in ipairs(wrapCached(opt.label, math.max(4, innerW - 8))) do
@@ -627,7 +634,7 @@ local function buildNeedsTab(
                 local otherItem = string.format("req_other:%s:%d", h, qi)
                 local otherHover = hoveredItem == otherItem
                 local otherOn = q.other ~= ""
-                local otherMark = q.multi and (otherOn and "[x] " or "[ ] ") or (otherOn and "(•) " or "( ) ")
+                local otherMark = q.multi and (otherOn and "[x] " or "[ ] ") or (otherOn and "(*) " or "( ) ")
                 local otherBg = otherHover and T.hover_bg or T.sidebar_bg
                 pushBody(withLeftBorder({
                     { text = "   " .. otherMark, fg = otherOn and T.accent or T.text_subtle, bg = otherBg, bold = otherOn, item = otherItem },
@@ -650,6 +657,7 @@ local function buildNeedsTab(
             actionPill(actRuns, " In the pane ", "req_pane:" .. h, hoveredItem, T.text_muted, T.surface)
             table.insert(actRuns, { spacer = true, bg = T.sidebar_bg })
             pushBody(withLeftBorder(actRuns))
+            answerRows[req.handle] = rows
         end
         pushBody(ruleLine(innerW))
     end
@@ -669,11 +677,14 @@ local function buildNeedsTab(
         actionPill(actRuns, " Focus ", item .. ":go", hoveredItem, T.accent, T.accent_bg)
         table.insert(actRuns, { spacer = true, bg = T.sidebar_bg })
         pushBody(withLeftBorder(actRuns))
+        -- A row below the requests moves down when a request comes in above it.
+        answerRows["pane:" .. tostring(pane.id)] = rows
         pushBody(ruleLine(innerW))
     end
 
     for ri, row in ipairs(needs.rows) do
         any = true
+        answerRows["row:" .. tostring(ri)] = rows + 1
         local stateName = row.state or "idle"
         local focusItem = row.pane_var and string.format("ext_focus:%d:%d", needs.generation, ri) or nil
         needsHeader(pushBody, st.ICON[stateName] or "○", st.COLORS[stateName].text, row.title, "", innerW, hoveredItem, focusItem)
@@ -703,6 +714,7 @@ local function buildNeedsTab(
             { spacer = true, bg = T.sidebar_bg },
         }))
     end
+    return answerRows
 end
 
 function M.build(
@@ -718,7 +730,7 @@ function M.build(
     hoveredItem: string?,
     scrollOffset: number,
     needs: Needs
-): (any, number, InspectorRefs)
+): (any, number, InspectorRefs, { [any]: number }?)
     local w = math.max(20, math.min(80, size))
     local innerW = math.max(19, math.min(w, layoutCols or w)) - 1
     local visibleRows = math.max(2, math.min(256, math.floor(tonumber(window.rows) or 45)))
@@ -814,13 +826,15 @@ function M.build(
     local function pushBody(runs)
         table.insert(body, runs)
     end
+    -- Where the buttons of each request are, for the "Needs you" tab only.
+    local answerRows: { [any]: number }? = nil
 
     if tab == "changes" then
         buildChangesTab(pushBody, activePane, gitInfo, diffScope, innerW, hoveredItem, refs)
     elseif tab == "pr" then
         buildPrTab(pushBody, activePane, gitInfo, prInfo, innerW, hoveredItem, refs)
     elseif tab == "needs" then
-        buildNeedsTab(pushBody, terminal, panesMeta, needs, innerW, hoveredItem)
+        answerRows = buildNeedsTab(pushBody, terminal, panesMeta, needs, innerW, hoveredItem)
     else
         buildWorktreesTab(pushBody, terminal, activePane, panesMeta, gitCache, gitInfo, innerW, hoveredItem, refs)
     end
@@ -828,6 +842,12 @@ function M.build(
     local bodyRows = visibleRows - #lines
     local maxScroll = math.max(0, #body - bodyRows)
     local offset = math.max(0, math.min(maxScroll, math.floor(scrollOffset or 0)))
+    -- The row of the dock, not of the body: the scroll and the size of the dock move the buttons too.
+    if answerRows then
+        for handle, row in pairs(answerRows) do
+            answerRows[handle] = row - offset + #lines
+        end
+    end
     local runs, bytes = 0, 0
     for _, line in ipairs(lines) do
         local r, b = lineCost(line)
@@ -860,7 +880,8 @@ function M.build(
         lines = lines,
     },
         offset,
-        refs
+        refs,
+        answerRows
 end
 
 return M

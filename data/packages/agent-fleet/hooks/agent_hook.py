@@ -53,16 +53,42 @@ STATE_MAX_AGE = 24 * 3600
 # The longest call that a request shows, in UTF-8 bytes. The hook sends a call
 # whole or not at all: the user never allows a part that the tab does not show.
 MAX_CALL = 1000
+# The longest name of a tool that a request shows, in UTF-8 bytes.
+MAX_TOOL = 64
 # The seconds that the `request` run has to say that it waits.
 REQUEST_START = 10
+# The seconds past the wait of Agent Fleet that the hook waits for the decision line.
+# The installed hook has 30 seconds past request_wait_seconds. The start, this time,
+# the blocked report (REPORT_TIME) and the end of the run (RUN_EXIT and RUN_STOP)
+# stay under them.
+REQUEST_GRACE = 10
+REPORT_TIME = 2
+# The seconds that the run has to end after its decision line, and to stop after a signal.
+RUN_EXIT = 5
+RUN_STOP = 2
 # The longest wait for an answer that the hook accepts from Agent Fleet, in seconds.
-MAX_REQUEST_WAIT = 3600
+# It is the upper limit of request_wait_seconds.
+MAX_REQUEST_WAIT = 540
 # The tasks of a session that the hook keeps for agent_progress.
 MAX_TASKS = 256
 
+# The controls, the format characters (the bidirectional controls among them), the
+# characters with no width or with no ink, and the surrogates. A text shows one
+# space in their place. So a call never shows in another order than it runs, no
+# character of it is hidden, and no run of blank characters moves a part of it
+# out of sight.
 _CONTROLS = re.compile(
-    "[\x00-\x1f\x7f-\x9f؜‎‏‪-‮⁦-⁩  ]+"
+    "[\x00-\x1f\x7f-\xa0\xad\u034f\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u115f\u1160\u1680"
+    "\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ud800-\udfff\ufe00-\ufe0f"
+    "\ufeff\uffa0\ufff0-\ufffb\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3"
+    "\U0001d173-\U0001d17a\U000e0000-\U000e0fff]+"
 )
+
+
+# What a question and its options must not have: the controls, the bidirectional
+# controls and the surrogates. A question is not a call, so its other characters
+# stay. The answer names its question by the exact text.
+_QUESTION_CONTROLS = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]")
 
 
 def clean(text, limit=MAX_MESSAGE):
@@ -102,7 +128,8 @@ def write_tty(data):
         os.close(fd)
 
 
-def run_quiet(argv, timeout=2):
+def run_quiet(argv, timeout=None):
+    timeout = REPORT_TIME if timeout is None else timeout
     try:
         subprocess.run(
             argv,
@@ -124,12 +151,32 @@ def b64(text):
     return base64.b64encode(text.encode("utf-8")).decode("ascii")
 
 
+# The characters past the cut of a text that the secret check still reads.
+SECRET_MARGIN = 256
+
+
+def public(text, limit=MAX_MESSAGE):
+    """A text that leaves the hook, cut to limit: the status of a pane, a user
+    variable, an argument of a program. Other programs of the user can read
+    these. A text that matches a secret pattern goes as "withheld". The check
+    reads the part that shows and SECRET_MARGIN characters past it, because a
+    cut can keep the start of a token. It does not read the rest. Else a long
+    message would be withheld for a word that never shows. The check reads the
+    text as it is and as it shows, because blank runs before a token go away."""
+    if not text:
+        return clean(text, limit)
+    window = limit + SECRET_MARGIN
+    if is_secret(str(text)[:window]) or is_secret(clean(text, window)):
+        return "withheld"
+    return clean(text, limit)
+
+
 def emit_status(state, message="", kind=""):
     """Reports the state of the agent: one OSC 7501 report, else one aglow run.
     kind tells why a blocked agent waits: permission or question."""
     if state not in STATES or not in_afterglow():
         return
-    msg = clean(message)
+    msg = public(message)
     body = "state=" + state
     if state == "blocked" and kind in ("permission", "question"):
         body += ":kind=" + kind
@@ -144,7 +191,7 @@ def emit_status(state, message="", kind=""):
 def set_user_vars(pairs, clear=()):
     """Sets user variables of the pane: OSC 1337 SetUserVar, else afterglow ctl.
     A variable with no value is left as it is, unless clear names it: then it gets an empty value."""
-    pairs = {k: clean(v, 64) for k, v in pairs.items() if v or k in clear}
+    pairs = {k: public(v, 64) for k, v in pairs.items() if v or k in clear}
     if not pairs or not in_afterglow():
         return
     data = "".join("\x1b]1337;SetUserVar={}={}\x07".format(k, b64(v)) for k, v in pairs.items())
@@ -156,7 +203,7 @@ def set_user_vars(pairs, clear=()):
 
 def emit_subagent(args):
     if in_afterglow() and can_run_aglow():
-        run_quiet(["aglow", "run", "agent-fleet", "subagent"] + [str(a) for a in args])
+        run_quiet(["aglow", "run", "agent-fleet", "subagent"] + [public(str(a), 4096) for a in args])
 
 
 def agent_name_var():
@@ -172,65 +219,147 @@ def short_path(p):
 
 WITHHELD = "withheld, answer in the terminal"
 TOO_LONG = "too long to show, answer in the terminal"
+# After the path of a tool that writes a file: the request shows the tool and the path only.
+CONTENT_NOTE = "(the terminal shows the content)"
 # A line break of a call, in the one line that a request shows.
 LINE_BREAK = " ⏎ "
 
 # A call that matches one of these patterns can hold a secret. The hook then
 # sends no part of it: the user answers in the terminal, which shows the call.
+# The patterns do not find every secret. Each pattern reads a text in a time that
+# grows with its length, never with its square: a hook must not hold the agent.
 # "TOKEN" in a name, but not a count of tokens: the word "tokens" alone, or after max or num (max_tokens=5).
 _TOKEN_NAME = (
     r"(?!(?<=MAX_|MAX-|NUM_|NUM-)TOKENS(?![A-Z0-9_-]))(?!(?<![A-Z0-9_-])TOKENS(?![A-Z0-9_-]))TOKEN"
 )
+# The start of a token: not in the middle of a word, so a long word is read once.
+_WORD_START = r"(?<![A-Za-z0-9_-])"
+# After the name of a file.
+_FILE_END = r"(?![A-Za-z0-9_.-])"
+# Before the name of a file.
+_FILE_START = r"(?<![A-Za-z0-9_.-])"
 
 _SECRET_PATTERNS = [
     # Private keys.
     re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY"),
-    # Tokens with a known form: GitHub, GitLab, Slack, AWS, OpenAI and Anthropic style keys, JWTs, Discord bots.
+    re.compile(r"AGE-SECRET-KEY-1"),
+    # Tokens with a known form: GitHub, GitLab, Slack, AWS, OpenAI and Anthropic style keys, JWTs, Discord bots,
+    # Hugging Face, PyPI, Shopify, Google OAuth, Docker, Vault and SendGrid.
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"\bglpat-[A-Za-z0-9_-]{16,}"),
-    re.compile(r"\bxox[abeprs]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"\bxox[abceprs]-[A-Za-z0-9-]{10,}"),
     re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),
     re.compile(r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{10,}"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"),
     re.compile(r"\bnpm_[A-Za-z0-9]{30,}"),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}"),
-    re.compile(r"\b[MNO][A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}"),
-    # Secret values: an authorization header, a credential in a URL, an option or
-    # an assignment whose name tells that its value is a secret.
+    re.compile(r"\bhf_[A-Za-z0-9]{30,}"),
+    re.compile(r"\bpypi-[A-Za-z0-9_-]{30,}"),
+    re.compile(r"\bshp(?:at|ca|pa|ss)_[A-Za-z0-9]{20,}"),
+    re.compile(r"\bya29\.[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bdckr_pat_[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bdop_v1_[A-Za-z0-9]{30,}"),
+    re.compile(r"\bhvs\.[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"),
+    re.compile(_WORD_START + r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}"),
+    re.compile(_WORD_START + r"[MNO][A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}"),
+    # Secret values: an authorization header, a credential in a URL (user:password@, or a long token as the
+    # user), an option whose name tells that its value is a secret.
     re.compile(r"(?i)\bauthorization\s*[:=]"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{16,}"),
-    re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@"),
-    re.compile(r"(?i)--?(?:password|passwd|pass|pwd|token|secret|api[-_]?key|access[-_]?key)(?:[= ]|$)"),
+    re.compile(r"://[^/\s:@]+:[^/\s@]+@"),
+    re.compile(r"://[A-Za-z0-9_.~%+-]{16,}@"),
     re.compile(
-        r"(?i)\b[A-Z0-9_]*(?:" + _TOKEN_NAME + r"|SECRET|PASSWORD|PASSWD|PASSPHRASE|[A-Z0-9]+_PWD|API_?KEY"
-        r"|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIALS?)[A-Z0-9_]*[\"']?\s*[=:]\s*\S"
+        r"(?i)(?<![A-Za-z0-9_-])--?(?:[a-z0-9]+[-_])*(?:password|passwd|passphrase|pass|pwd|token|secret|bearer"
+        r"|(?:api|access|secret|private|signing|encryption)[-_]?key)(?:[= ]|$)"
     ),
-    # A header whose name tells that its value is a secret (X-Api-Key: value).
+    re.compile(r"(?i)(?:^|\s)-pass(?:in|out)?\s+\S"),
+    re.compile(r"(?i)\baws_(?:secret_access_key|session_token)\b"),
+    # Programs that take a password in an option, or that take or print secrets.
+    re.compile(r"(?:^|[\s;&|(])(?:security\s+find-(?:generic|internet)-password)(?:$|[\s;&|)])"),
+    re.compile(r"(?:^|\s)(?:print|get)-(?:access|session|identity)-token(?:$|[\s;&|)])"),
     re.compile(
-        r"(?i)\b[A-Z0-9-]*(?:API-?KEY|ACCESS-?KEY|PRIVATE-?KEY|" + _TOKEN_NAME + r"|SECRET|PASSWORD|PASSWD"
-        r"|PASSPHRASE|CREDENTIALS?)[A-Z0-9-]*:\s*\S"
+        r"(?:^|[\s;&|(])(?:sshpass|printenv|gh\s+auth\s+token|gh\s+auth\s+status\s+(?:-t|--show-token)|docker\s+login"
+        r"|pass\s+show)(?:$|[\s;&|)])"
     ),
-    # A user and a password in one option of an HTTP client (curl -u user:pass), also on a
-    # continuation line, and programs that take or print secrets.
-    re.compile(
-        r"(?:^|[\s;&|(/\"'`])(?:curl|wget|http|https|xh)(?=\s|\\\r?\n)(?:\\\r?\n|[^\n])*?\s(?:-u|--user)[= ]?[^\s:]+:\S"
-    ),
-    re.compile(r"(?:^|[\s;&|(])(?:sshpass|printenv|gh\s+auth\s+token|docker\s+login|pass\s+show)(?:$|[\s;&|)])"),
-    re.compile(r"(?:^|[;&|(\n]\s*)env\s*(?:$|[|>;&)\n])"),
+    re.compile(r"(?:^|[;&|(\n])[ \t]*env[ \t]*(?:$|[|>;&)\n])"),
     # Env lines and files: an env file, a key file or a credentials file by name.
-    re.compile(r"(?:^|[\s/\"'=])\.env(?:rc|\.[A-Za-z0-9_.-]+)?(?:$|[\s\"';|&)])"),
-    re.compile(r"(?:^|[\s/\"'=])(?!process\.env|import\.meta\.env)[A-Za-z0-9_.-]+\.env(?:$|[\s\"';|&)])"),
-    re.compile(r"(?:^|[\s/\"'=])\.kube/config(?:$|[\s\"';|&)])"),
-    re.compile(r"(?i)(?:^|[\s/\"'=])(?:id_(?:rsa|dsa|ecdsa|ed25519)|[^\s/]*\.pem|\.netrc|\.pgpass|credentials(?:\.json)?)(?:$|[\s\"';|&)])"),
+    re.compile(_FILE_START + r"\.env(?:rc|\.[A-Za-z0-9_.-]+)?" + _FILE_END),
+    re.compile(_FILE_START + r"(?!process\.env|import\.meta\.env)[A-Za-z0-9_.-]{1,64}\.env" + _FILE_END),
+    re.compile(
+        r"(?i)" + _FILE_START + r"(?:id_(?:rsa|dsa|ecdsa|ed25519)|\.netrc|\.pgpass|\.npmrc|\.pypirc|\.htpasswd"
+        r"|\.git-credentials|credentials(?:\.json|\.toml)?|secrets?\.(?:ya?ml|json|toml)"
+        r"|terraform\.tfvars)" + _FILE_END
+    ),
+    re.compile(r"(?i)\.(?:pem|p12|pfx|jks|keystore|tfstate)" + _FILE_END),
+    # A key file by its usual names. ".key" alone is also a field of code (event.key).
+    re.compile(
+        r"(?i)(?<![A-Za-z0-9])(?:private|priv|server|client|ssl|tls|master|signing|secret)[A-Za-z0-9_-]{0,32}\.key"
+        + _FILE_END
+    ),
+    re.compile(r"(?i)(?:\.kube/config|\.docker/config\.json|gh/hosts\.yml|/etc/shadow|service[-_]account[A-Za-z0-9_.-]{0,64}\.json)" + _FILE_END),
 ]
+
+# A name with "=" or ":" after it: an assignment, a key of JSON or YAML, a header.
+_NAMED_VALUE = re.compile(_WORD_START + r"([A-Za-z0-9_-]{1,128})[\"']?\s*([=:])(?=\s*\S)")
+# The names that tell that their value is a secret (API_KEY=, X-Api-Key:, password:).
+_SECRET_NAME = re.compile(
+    r"(?i)(?:" + _TOKEN_NAME + r"|SECRET|PASSWORD|PASSWD|PASSPHRASE|[A-Z0-9][_-]PWD|[A-Z0-9][_-]PASS(?![A-Z])"
+    r"|(?:API|ACCESS|PRIVATE|SIGNING|ENCRYPTION|MASTER|AUTH|SSH)[_-]?KEY|CREDENTIALS?|COOKIE"
+    r"|(?<![A-Z0-9])JWT(?![A-Z0-9_-]))"
+)
+# An HTTP client, and its option with a user and a password (curl -u user:pass).
+_HTTP_CLIENTS = (
+    (re.compile(r"(?:^|[\s;&|(/\"'`])(?:curl|wget)(?=\s|$)"), re.compile(r"\s(?:-u|--user|--proxy-user)[= ]?[^\s:]+:\S")),
+    (re.compile(r"(?:^|[\s;&|(/\"'`])(?:http|https|xh)(?=\s|$)"), re.compile(r"\s(?:-a|--auth)[= ]?[^\s:]+:\S")),
+)
+# A text over this size, in characters, is not read. It counts as a secret, and its call stays in the terminal.
+MAX_SECRET_SCAN = 65536
+
+
+def _named_secret(text):
+    """Whether a name of the text tells that its value is a secret."""
+    for match in _NAMED_VALUE.finditer(text):
+        name = match.group(1)
+        if match.group(2) == "=":
+            # An option is not an assignment: of --max-token-count=5, the name is "count".
+            # The last parts "key", "pass" and "pwd" take the part before them. Of X-Api-Key=, the name is "Api-Key".
+            parts = name.rsplit("-", 2)
+            name = "-".join(parts[-2:]) if parts[-1].lower() in ("key", "pass", "pwd") else parts[-1]
+        if _SECRET_NAME.search(name):
+            return True
+    return False
+
+
+# A database client, and its option with a password in it (mysql -pPASSWORD, redis-cli -a PASSWORD).
+_DB_CLIENTS = (
+    (re.compile(r"(?:^|[\s;&|(/\"'`])(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)(?=\s)"), re.compile(r"\s-p[^\s-]")),
+    (re.compile(r"(?:^|[\s;&|(/\"'`])redis-cli(?=\s)"), re.compile(r"\s-a\s+\S")),
+)
+
+
+def _option_after_client(text, clients):
+    """Whether a line has one of the clients and, after it, the option of that client."""
+    for line in re.sub(r"\\\r?\n", " ", text).splitlines():
+        for client, option in clients:
+            found = client.search(line)
+            if found and option.search(line, found.end() - 1):
+                return True
+    return False
 
 
 def is_secret(text):
     """Whether a text matches a secret pattern."""
     text = str(text or "")
-    return any(p.search(text) for p in _SECRET_PATTERNS)
+    if len(text) > MAX_SECRET_SCAN:
+        return True
+    return (
+        any(p.search(text) for p in _SECRET_PATTERNS)
+        or _named_secret(text)
+        or _option_after_client(text, _HTTP_CLIENTS)
+        or _option_after_client(text, _DB_CLIENTS)
+    )
 
 
 # The tools that act on one file, of Claude Code and of Antigravity, and the names of their path.
@@ -281,19 +410,35 @@ def one_line(text):
     return LINE_BREAK.join(line for line in lines if line)
 
 
+# The fields of a shell call that do not change what the command does. A call with
+# another field (dangerouslyDisableSandbox) shows whole, as JSON: the user never
+# allows a field that the request does not show.
+_SHELL_PLAIN_KEYS = ("command", "CommandLine", "description", "toolSummary", "timeout", "run_in_background")
+
+
 def call_text(name, tool_input):
     """The full call of a tool as a request shows it: the command of a shell
-    tool, the file of a file tool, else the tool and its input as JSON. None
+    tool, the file of a file tool, else the tool and its input as JSON. A shell
+    call with a field that changes how the command runs also shows as JSON. None
     for a call over MAX_CALL bytes: a request shows a call whole or not at all."""
     text = ""
     low = name.lower()
     if not isinstance(tool_input, dict):
-        text = clean(name, MAX_CALL + 8)
-    elif low in ("bash", "run_command"):
+        # An input of another form shows whole, as JSON, as the input of a tool with no shell.
+        try:
+            body = json.dumps(tool_input, ensure_ascii=False)
+        except (TypeError, ValueError):
+            return None
+        text = one_line("{} {}".format(name, body) if tool_input not in (None, "") else name)
+    elif low in ("bash", "run_command") and not any(
+        value not in (None, False, "") for key, value in tool_input.items() if key not in _SHELL_PLAIN_KEYS
+    ):
         text = one_line(tool_input.get("command") or tool_input.get("CommandLine") or "")
     elif low in _FILE_TOOLS:
         path = file_path_of(tool_input)
-        text = one_line("{} {}".format(name, path)) if path else ""
+        # A request has no room for the content that a tool writes, and it says so.
+        note = "" if low in ("read", "read_file") else " " + CONTENT_NOTE
+        text = one_line("{} {}{}".format(name, path, note)) if path else ""
     if not text and isinstance(tool_input, dict):
         try:
             body = json.dumps(tool_input, ensure_ascii=False, sort_keys=True)
@@ -323,7 +468,10 @@ class _Lines:
     def read(self, seconds):
         """The next line, or None: no line in time, the end of the pipe, or no JSON object."""
         end = time.monotonic() + seconds
-        while b"\n" not in self.data and len(self.data) < 256 * 1024:
+        while b"\n" not in self.data:
+            if len(self.data) >= 256 * 1024:
+                # No line of the run is this long: a part of a line is never read as a line.
+                return None
             left = end - time.monotonic()
             if left <= 0:
                 return None
@@ -378,12 +526,12 @@ def run_request(request, on_waiting):
             on_waiting()
             wait = first.get("wait_seconds")
             wait = wait if isinstance(wait, (int, float)) and 0 < wait <= MAX_REQUEST_WAIT else 30
-            decision = lines.read(wait + 15)
+            decision = lines.read(wait + REQUEST_GRACE)
         elif first and "decision" in first:
             decision = first
         if decision is not None:
             try:
-                if proc.wait(timeout=5) != 0:
+                if proc.wait(timeout=RUN_EXIT) != 0:
                     decision = None
             except subprocess.TimeoutExpired:
                 decision = None
@@ -391,7 +539,7 @@ def run_request(request, on_waiting):
         if proc.poll() is None:
             proc.terminate()
             try:
-                proc.wait(timeout=2)
+                proc.wait(timeout=RUN_STOP)
             except subprocess.TimeoutExpired:
                 proc.kill()
         proc.stdout.close()
@@ -619,8 +767,8 @@ def handle_agy(payload):
         tname = str(tc.get("name") or "")
         targs = tc.get("args") if isinstance(tc.get("args"), dict) else {}
         if tname == "invoke_subagent":
-            role = clean(targs.get("Role") or targs.get("TypeName") or "Subagent", 36)
-            sub_type = clean(targs.get("TypeName") or "subagent", 24)
+            role = public(targs.get("Role") or targs.get("TypeName") or "Subagent", 36)
+            sub_type = public(targs.get("TypeName") or "subagent", 24)
             sid = str(tc.get("id") or "sub:" + role)
             with PaneState() as state:
                 pending = state.data.get("pending_roles") if isinstance(state.data.get("pending_roles"), list) else []
@@ -640,17 +788,17 @@ def handle_agy(payload):
             # One entry for the whole swarm: a run of aglow for each worker
             # would hold the agent for seconds.
             act = str(targs.get("action") or "")
-            sname = clean(targs.get("name") or "", 32)
+            sname = public(targs.get("name") or "", 32)
             if act == "add" and sname:
                 tasks = targs.get("tasks")
                 n = targs.get("n")
                 count = len(tasks) if isinstance(tasks, list) else (n if isinstance(n, int) and n > 0 else 1)
-                brief = clean(targs.get("brief") or "Swarm worker", 40)
+                brief = public(targs.get("brief") or "Swarm worker", 40)
                 emit_subagent(["start", "swarm:" + sname, sname, "{} workers: {}".format(count, brief)])
             elif act == "kill" and sname:
                 emit_subagent(["stop", "swarm:" + sname, "idle"])
         elif tname == "run_workflow":
-            wdesc = clean(targs.get("Description") or "Workflow", 36)
+            wdesc = public(targs.get("Description") or "Workflow", 36)
             emit_subagent(["start", str(tc.get("id") or "workflow"), wdesc, "Running the workflow"])
             emit_status("working", "Workflow: " + wdesc)
         elif tname:
@@ -701,7 +849,7 @@ def handle_agy_subagent(payload, ev, conv_id, state):
     state.close()
     if stopped:
         emit_subagent(["stop", stopped, "idle"])
-    sub_name = clean(sub_name or payload.get("role") or payload.get("agentName") or "sub-" + sub_id[:6], 36)
+    sub_name = public(sub_name or payload.get("role") or payload.get("agentName") or "sub-" + sub_id[:6], 36)
     if ev == "PreInvocation":
         emit_subagent(["update", sub_id, "working", "--name", sub_name, "Thinking…"])
         return {"injectSteps": [], "terminationBehavior": ""}
@@ -715,7 +863,7 @@ def handle_agy_subagent(payload, ev, conv_id, state):
         reason = str(payload.get("terminationReason") or "")
         err = str(payload.get("error") or "")
         if reason == "ERROR" or err:
-            emit_subagent(["stop", sub_id, "error", clean(err or "Subagent error", 80)])
+            emit_subagent(["stop", sub_id, "error", public(err or "Subagent error", 80)])
         elif reason == "USER_CANCELED":
             emit_subagent(["stop", sub_id, "idle"])
         else:
@@ -728,7 +876,7 @@ def handle_agy_subagent(payload, ev, conv_id, state):
 
 
 def claude_subagent_name(payload, aid, atype):
-    direct = clean(payload.get("description") or "", 48)
+    direct = public(payload.get("description") or "", 48)
     if direct:
         return direct
     candidates = []
@@ -747,7 +895,7 @@ def claude_subagent_name(payload, aid, atype):
         except (OSError, ValueError):
             continue
         if isinstance(meta, dict):
-            desc = clean(meta.get("description") or "", 48)
+            desc = public(meta.get("description") or "", 48)
             if desc:
                 return desc
     return atype or aid or "subagent"
@@ -781,12 +929,13 @@ def claude_tasks(payload, completed):
     task_id = str(payload.get("task_id") or "").strip()
     if not session or not task_id or not in_afterglow():
         return
-    subject = clean(payload.get("task_subject") or "", 64)
+    subject = public(payload.get("task_subject") or "", 64)
     with PaneState("tasks-", "claude-session\0" + session) as state:
         if not state.path:
             return
         new_session = not os.path.exists(state.path)
-        tasks = [t for t in (state.data.get("tasks") or []) if isinstance(t, dict) and t.get("id")]
+        saved = state.data.get("tasks")
+        tasks = [t for t in (saved if isinstance(saved, list) else []) if isinstance(t, dict) and t.get("id")]
         known = next((t for t in tasks if t["id"] == task_id), None)
         if not completed and known is None and tasks and all(t.get("done") for t in tasks):
             # Every task of the last list is done: this task starts a new list.
@@ -824,12 +973,12 @@ def question_request(tool_input):
         options = item.get("options")
         if not isinstance(question, str) or not question or not isinstance(options, list) or len(options) > 8:
             return None
-        if len(question.encode("utf-8")) > 512 or _CONTROLS.search(question):
+        if _QUESTION_CONTROLS.search(question) or len(question.encode("utf-8")) > 512:
             return None
         labels = []
         for opt in options:
             label = opt.get("label") if isinstance(opt, dict) else None
-            if not isinstance(label, str) or not label or len(label.encode("utf-8")) > 128 or _CONTROLS.search(label):
+            if not isinstance(label, str) or not label or _QUESTION_CONTROLS.search(label) or len(label.encode("utf-8")) > 128:
                 return None
             labels.append({"label": label, "description": clean(opt.get("description") or "", 200)})
         questions.append({
@@ -880,7 +1029,7 @@ def handle_claude(payload, wait=False):
     if event == "SubagentStart":
         emit_subagent(["start", agent_id or "subagent", label or "subagent", "Starting…"])
     elif event == "SubagentStop":
-        summary = clean(payload.get("last_assistant_message") or "", 48) or "Done"
+        summary = public(payload.get("last_assistant_message") or "", 48) or "Done"
         emit_subagent(["stop", agent_id or "subagent", "done", summary])
     elif event == "UserPromptSubmit":
         emit_subagent(["clear-finished"])
@@ -896,6 +1045,9 @@ def handle_claude(payload, wait=False):
         # Only a permission request shows the call. A question has its own form, and a plan stays in the terminal.
         shows_call = bool(tool_name) and not is_question and tool_name != "ExitPlanMode"
         call = call_text(tool_name, tool_input) if shows_call else ""
+        if shows_call and (len(tool_name.encode("utf-8", "replace")) > MAX_TOOL or _CONTROLS.search(tool_name)):
+            # A request shows the name of its tool whole or not at all, as its call.
+            call = None
         secret = input_is_secret(tool_name, tool_input) or is_secret(call or "")
         if secret:
             detail = "Allow {}: {}".format(clean(tool_name, 32), WITHHELD)
@@ -923,7 +1075,7 @@ def handle_claude(payload, wait=False):
             if is_question:
                 answers = claude_question(tool_input, agent_id, label, report_blocked)
             elif shows_call:
-                request = {"v": 1, "kind": "permission", "tool": clean(tool_name, 64), "text": call}
+                request = {"v": 1, "kind": "permission", "tool": tool_name, "text": call}
                 if agent_id:
                     request.update({"agent": agent_id, "agent_name": label})
                 decision = run_request(request, report_blocked)
@@ -1145,10 +1297,26 @@ def main(argv):
     return 0
 
 
+def _flush_stdout():
+    """Writes what the hook printed. When the agent has closed the pipe, nothing is
+    left to write: the interpreter must not end with status 120 for it."""
+    if sys.stdout is None:
+        return
+    try:
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except (OSError, ValueError):
+            pass
+
+
 if __name__ == "__main__":
     try:
-        sys.exit(main(sys.argv))
+        status = main(sys.argv)
     except Exception:  # noqa: BLE001 - a hook must never fail the agent's action
         if len(sys.argv) > 1 and sys.argv[1] == "agy":
             print("{}")
-        sys.exit(0)
+        status = 0
+    _flush_stdout()
+    sys.exit(status)

@@ -288,15 +288,21 @@ Triage (`triage`) focuses each pane that needs attention in turn:
 | Key | Action |
 | --- | --- |
 | Enter or Space | Stay in the pane and end triage |
-| `y` | Allow the request of the pane, then go to the next pane |
+| `y` | Type the approval into a pane with no request, then go to the next pane. For a pane with a permission request, show the "Needs you" tab |
 | `n` | Deny the request of the pane, and end triage |
 | `v` or `d` | Open the interactive Git diff and review overlay |
 | Tab, `j` or Down | Go to the next pane |
 | Escape or `q` | End triage and go back to the pane where it started |
 
 `y` and `n` answer only the pane that triage shows, and only while its agent is blocked.
-When the pane has a [request](#requests-that-wait-for-you), the answer goes to that request, and triage types nothing.
-The answer goes to the first request of the pane, which its header shows.
+When the pane has a [request](#requests-that-wait-for-you), triage types nothing:
+
+- `n` denies the first request of the pane, which its header shows. The answer goes to that request.
+- `y` allows nothing. The header of a pane can cut a call, and you allow only a call that you see whole. `y` shows the
+  "Needs you" tab, which has the whole call and **Allow once**.
+
+The keys answer only in a triage that you started with a key, the palette, a menu or a click. Triage that a program
+started or moved with `aglow run` answers nothing and types nothing. A key that you hold down answers once.
 A question takes no `y` or `n`: answer it in the "Needs you" tab or in the pane.
 When the pane has no request, `y` types `approve_text` and `n` types `deny_text` into the pane.
 
@@ -439,7 +445,7 @@ The **▲** tab of the inspector is "Needs you". It lists what waits for you in 
 
 | Entry | What it shows | What you can do |
 | --- | --- | --- |
-| A permission request | The pane, the tool and the whole call, on as many lines as it needs. ` ⏎ ` marks each line break of the call | **Allow once** or **Deny**. A click on the row focuses the pane |
+| A permission request | The pane, the tool and the whole call, on as many lines as it needs. ` ⏎ ` marks each line break of the call. For a tool that writes a file, the request shows the tool and the path, and not the content | **Allow once** or **Deny**. A click on the row focuses the pane |
 | A question | Each question with its options. A question with one answer has `( )` rows, and one with more answers has `[ ]` rows | Choose the options, or **Other…** for a text of your own, then **Submit**. **In the pane** ends the wait, so that you answer in the terminal |
 | A blocked pane with no request | The pane and its status text, and "Answer in the pane" | **Focus**. Agent Fleet cannot answer for this agent |
 | A row of `needs_command` | The title and the lines of the row | The actions of the row. A click on a row that names a pane focuses the pane |
@@ -457,16 +463,32 @@ first answer counts.
 - Claude Code tells no hook when you answer in its terminal. The request then stays in the tab until the agent
   reports again. After an allow, that is at the end of the call. After a deny, it is at the next step of the agent.
   An answer in the tab in that time changes nothing, because Claude Code has its answer already.
-- The hook withholds a call that matches a secret pattern: a token, a private key, a password option or an env
-  file. Such a call does not go to Afterglow. Its pane shows "withheld, answer in the terminal" and has **Focus** only.
+- The hook withholds a call that matches a secret pattern. The patterns find a token, a private key and a password
+  option. They also find a name that tells of a secret before `=` or `:`, an env file and a key file.
+  A text over 65,536 characters also counts as a secret. Such a call does not go to Afterglow.
+  Its pane shows "withheld, answer in the terminal" and has **Focus** only.
   The patterns do not find every secret. Do not rely on them for a call that you must keep private.
+- A status text, a user variable and the text of a subagent show "withheld" when they match a secret pattern.
+  A text that only names a secret, such as "Fix token: refresh", also shows "withheld".
 - The tab shows a call whole or not at all, so that you never allow a part that you did not see. The hook sends no
   call over 1,000 bytes. Its pane shows "too long to show, answer in the terminal" and has **Focus** only.
   The hook sends each run of spaces and tabs of a call as one space, with no empty lines and no indentation.
+  A character that does not show (a control, a character with no width, a blank character of another script) also
+  goes as one space.
+- A shell call shows its command. A shell call with a field that changes how the command runs, such as
+  `dangerouslyDisableSandbox`, shows its whole input as JSON.
+- A request of a tool that writes a file (`Write`, `Edit` and others) shows the tool and the path, with
+  "(the terminal shows the content)". **Allow once** then allows a content that the tab does not show. Answer in the
+  terminal when the content matters.
+- Only the left mouse button answers.
+- The buttons of the tab can move or come with no action of yours. A request ends with no answer, a new request
+  moves the entries below it, the scroll goes back at a change of the focus, or a program shows the tab.
+  For 1 to 2 seconds after that, **Allow once**, **Deny** and **Submit** answer nothing.
+  A notice tells you to press again.
 - A request of a subagent shows the name of the subagent after the pane.
 - A request from a [mux session of another host](MUX.md#script-commands-in-a-session-pane) shows the host. It needs
   `Terminal.sshRemoteCommands`, as every remote command.
-- At most 8 requests wait at once. The agent of a ninth request asks in its terminal.
+- At most 8 requests wait at once, and at most 4 of one pane. The agent of the next request asks in its terminal.
 - Antigravity has no event for a call that needs approval, so its panes are blocked panes with no request.
 
 ### The request command
@@ -478,16 +500,19 @@ first answer counts.
 | --- | --- |
 | `{"decision":"allow"}` | You allowed the call. For a question, the line also has `"answers"`, with the text of each question and its answer. Several answers of one question have `, ` between them |
 | `{"decision":"deny"}` | You denied the call |
-| `{"decision":"none","reason":"..."}` | No answer: the time ended, the agent went on, the pane closed, or 8 requests wait already |
+| `{"decision":"none","reason":"..."}` | No answer: the time ended, the agent went on, the pane closed, or too many requests wait already |
 
 | Field of the request | Value |
 | --- | --- |
 | `kind` | Required. `"permission"` or `"question"` |
-| `tool` | The name of the tool, at most 64 bytes |
-| `text` | The call, at most 1,024 bytes. A permission request needs `tool` or `text` |
+| `tool` | The name of the tool, a string of at most 64 bytes |
+| `text` | The call, a string of at most 1,024 bytes. A permission request needs `tool` or `text` |
 | `agent`, `agent_name` | The ID and the name of the subagent that asks |
 | `questions` | For a question: 1 to 4 objects with `question` (1 to 512 bytes on one line), `header`, `multi` and `options`. `options` has at most 8 objects with `label` (1 to 128 bytes on one line) and `description` |
 
+The tool, the text and the names of the subagent must have only characters that show. A control, a bidirectional
+control, a character without a width and a blank character other than the space break this rule. A question, a
+header, a label and a description must have no control and no bidirectional control.
 A request that breaks a rule ends the run with status 2. A run with no pane, or with no window that shows the pane,
 ends with status 1. A program that sends a request must report its pane blocked after the `waiting` line.
 When its agent goes on, the program must report another state. That report ends the request.
@@ -669,8 +694,8 @@ Add the hooks to `~/.claude/settings.json`:
 `--`, such as `aglow-agent-hook --statusline -- ~/.claude/statusline.sh`. That command gets the same JSON on
 standard input, and Claude Code shows what it prints.
 
-Do not add `--wait` to `PreToolUse`: a hook that waits there holds the question dialog of Claude Code back for its
-whole wait. A plan (`ExitPlanMode`) and a call that the hook withholds stay in the terminal.
+`--wait` has an effect only on `PermissionRequest`. A plan (`ExitPlanMode`) and a call that the hook withholds stay
+in the terminal. Without `python3`, `--hook --wait` sends no request, and `--statusline` only runs its command.
 With `--wait`, the hook runs `aglow run agent-fleet request`, which needs `AFTERGLOW_PANE_ID` and a window that
 shows the pane. In a session that no window shows, the hook does not wait, and Claude Code asks in its terminal.
 The hook keeps the tasks of each session in `$XDG_RUNTIME_DIR/afterglow-agent-fleet`, for 24 hours. Without
@@ -733,8 +758,9 @@ packs and scripts of your panes do not use.
 | Limit | Value | At the limit |
 | --- | --- | --- |
 | Subagents of a pane | 32 | A new one takes the place of the oldest that ended. While all 32 run, a new one is not shown. |
-| Requests that wait at once | 8 | The run of the next request ends at once with no decision, and its agent asks in its terminal. |
+| Requests that wait at once | 8, and 4 of one pane | The run of the next request ends at once with no decision, and its agent asks in its terminal. |
 | Call of a request | 1,000 bytes from the hook, 1,024 bytes for the `request` command | The hook sends no request, and the pane shows "too long to show, answer in the terminal". The command refuses the request with status 2. |
+| Text that the hook checks for a secret | 65,536 characters | A longer text counts as a secret. The hook withholds it. |
 | Tasks of a session that the hook counts | 256 | The hook drops the oldest task. |
 | Subagent rows under a pane in the sidebar | 8 | The last row counts the others. |
 | Length of a subagent ID | 128 bytes | The command fails with status 2. |
@@ -753,7 +779,7 @@ packs and scripts of your panes do not use.
 | No dock shows | The package is not in your scripts directory. Run `afterglow ctl scripts` and look for `agent-fleet`. |
 | PR tab says `gh CLI not installed` or unavailable | Install and authenticate `gh`, then click `↻` in the inspector or run `refresh`. |
 | A pane stays idle while its agent works | The agent reports no state. Add the [agent hooks](#agent-hooks), or report with `aglow run agent-fleet report`. |
-| A blocked pane of Claude Code shows "Answer in the pane" and no buttons | The `PermissionRequest` hook has no `--wait`, the hook withheld the call, no window showed the pane when the agent asked, or the request waited longer than `request_wait_seconds`. |
+| A blocked pane of Claude Code shows "Answer in the pane" and no buttons | The `PermissionRequest` hook has no `--wait`, or its `timeout` is below `request_wait_seconds`. The hook withheld the call, or the call is over 1,000 bytes, or the name of its tool is over 64 bytes. A question has a control character. No window showed the pane when the agent asked. `aglow` is not in `PATH`. Too many requests waited already. The request waited longer than `request_wait_seconds`. |
 | A section of the sidebar shows "The command failed", or the top bar shows `✕` and the ID of an item | The command of the entry broke a limit, ended with a status other than 0 or printed no JSON, or the entry breaks a rule. The text tells which. |
 | A spawn fails with "The check of the preset … failed" | The `check` command of the preset ended with a status other than 0. The error shows what it printed. |
 | The "Needs you" tab shows "The command failed" | The command of `needs_command` broke a limit, ended with a status other than 0 or printed no JSON. The row tells which. |
