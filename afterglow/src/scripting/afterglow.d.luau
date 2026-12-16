@@ -41,7 +41,7 @@
 
 -- The options of afterglow.select and afterglow.prompt.
 export type DialogOptions = {
-    note: string?, -- a text below the dialog's field or list, at most 512 characters
+    note: string?, -- a text below the dialog's field or list, at most 512 UTF-16 units
 }
 
 -- A row of afterglow.menu: an item to choose (id, with title, shortcut, enabled and checked), a submenu
@@ -530,7 +530,7 @@ declare afterglow: {
     exit: (run: string | CommandEvent, code: number) -> Effect,
     -- An item without a title shows its id.
     -- tone colors an item: "muted", "accent", "blocked", "error" or "done".
-    -- options.note shows below the list, at most 512 characters.
+    -- options.note shows below the list, at most 512 UTF-16 units.
     select: (pane: PaneRef, title: string, items: { { id: string, title: string?, tone: string? } }, options: DialogOptions?) -> Effect,
     prompt: (pane: PaneRef, title: string, text: string?, options: DialogOptions?) -> Effect,
     -- A menu that looks and works as the context menu: at the last click on an item of a docked area of the

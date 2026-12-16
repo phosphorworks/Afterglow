@@ -602,10 +602,15 @@ You can also wrap the effect with `afterglow.request`.
 Selectors accept 1 to 500 unique `{id, title, tone?}` items and provide fuzzy filtering.
 An item without a `title` shows its `id`.
 The `tone` of an item colors its title: `muted`, `accent`, `blocked`, `error` or `done`.
-`options` is a table with one field, `note`: a string of at most 512 characters that shows below the list or the field.
+`options` is a table with one field, `note`: a string of at most 512 UTF-16 units that shows below the list or the
+field.
 Selection results contain `id`, `title` and the `tone` of the item. Prompt results contain `text`.
-A tone that is not in the list, a note that is not a string or is too long, another field of `options`, or `options`
-that is not a table refuses the effect with `invalid_effect`.
+These values refuse the effect with `invalid_effect`:
+
+- A tone that is not in the list.
+- A note that is not a string, or that is over its limit.
+- Another field of `options`, or `options` that is not a table.
+
 Escape, pane closure or window closure cancels a dialog.
 A second dialog in the same window returns `busy`.
 A dialog also returns `busy` while an [overlay](#overlays) has the focus, or when its pane has an overlay.
@@ -621,6 +626,7 @@ Empty strings clear these contributions.
 | Selector item `title` | 512 UTF-16 units |
 | Dialog title | 512 UTF-16 units |
 | Prompt text | 4,096 UTF-16 units |
+| Dialog note | 512 UTF-16 units |
 | `status` text | 512 UTF-16 units |
 | `status` tab suffix | 128 UTF-16 units |
 | Key mode label | 160 UTF-16 units |

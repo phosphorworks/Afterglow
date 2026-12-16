@@ -2490,11 +2490,6 @@ TEST_F(NativeWindow, AScriptDialogShowsItsNote)
     ASSERT_NE(chrome, nullptr);
     ASSERT_NE(layer, nullptr);
     const QString note = QStringLiteral("The answer goes to the worker of T-12.");
-    const auto settle = [] {
-        QEventLoop loop;
-        QTimer::singleShot(50, &loop, &QEventLoop::quit);
-        loop.exec();
-    };
     const QVariantMap select{{QStringLiteral("kind"), QStringLiteral("select")},
                              {QStringLiteral("title"), QStringLiteral("Choose")},
                              {QStringLiteral("note"), note},
@@ -2516,10 +2511,18 @@ TEST_F(NativeWindow, AScriptDialogShowsItsNote)
                                                *answered = true;
                                            })
                         .isEmpty());
-        settle();
         const bool withNote = dialog.contains(QStringLiteral("note"));
-        EXPECT_EQ(visibleText(layer->rootItem(), note) != nullptr, withNote)
-            << dialog.value(QStringLiteral("kind")).toString().toStdString();
+        if (withNote) {
+            EXPECT_TRUE(waitFor([&] {
+                return visibleText(layer->rootItem(), note) != nullptr;
+            })) << dialog.value(QStringLiteral("kind")).toString().toStdString();
+        } else {
+            // The dialog shows its title, and no note.
+            ASSERT_TRUE(waitFor([&] {
+                return visibleText(layer->rootItem(), QStringLiteral("Why")) != nullptr;
+            }));
+            EXPECT_EQ(visibleText(layer->rootItem(), note), nullptr);
+        }
         if (dialog.value(QStringLiteral("kind")) == QLatin1String("select")) {
             const QVariantList items = chrome->scriptDialog().value(QStringLiteral("items")).toList();
             ASSERT_EQ(items.size(), 1);
