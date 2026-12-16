@@ -249,7 +249,9 @@ namespace {
 
 /// A bin directory with python3 and the programs of the hook, and an aglow
 /// that logs each of its runs to aglow.log: its arguments, then "locked"
-/// when the hook holds the lock of a pane state, else "free".
+/// when the hook holds the lock of a pane state, else "free". Its `request`
+/// run keeps its stdin in request.json, says that the request waits, and
+/// prints the line of AGLOW_ANSWER as its decision.
 struct HookBin
 {
     QTemporaryDir dir;
@@ -269,7 +271,7 @@ struct HookBin
                                       QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner))
             return false;
         path = dir.filePath(QStringLiteral("bin"));
-        for (const char* name : {"python3", "readlink", "dirname", "flock"}) {
+        for (const char* name : {"python3", "readlink", "dirname", "flock", "cat"}) {
             const QString found = QStandardPaths::findExecutable(QString::fromLatin1(name));
             if (found.isEmpty() || !QFile::link(found, path + QLatin1Char('/') + QString::fromLatin1(name)))
                 return false;
@@ -284,15 +286,26 @@ struct HookBin
             "    [ -e \"$lock\" ] || continue\n"
             "    (flock -n 9) 9<\"$lock\" || held=locked\n"
             "done\n"
-            "printf '%s %s\\n' \"$*\" \"$held\" >> \"$AGLOW_LOG\"\n");
+            "printf '%s %s\\n' \"$*\" \"$held\" >> \"$AGLOW_LOG\"\n"
+            "if [ \"$*\" = 'run agent-fleet request' ]; then\n"
+            "    cat > \"$AGLOW_REQUEST\"\n"
+            "    printf '{\"wait_seconds\":5,\"waiting\":true}\\n%s\\n' \"$AGLOW_ANSWER\"\n"
+            "fi\n");
         aglow.close();
         return aglow.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
     }
     std::vector<std::string> env() const
     {
-        return {"PATH=" + path.toStdString(), "AFTERGLOW_PANE_ID=7",
+        return {"PATH=" + path.toStdString(),
+                "AFTERGLOW_PANE_ID=7",
                 "AFTERGLOW_SOCKET=" + dir.filePath(QStringLiteral("afterglow.sock")).toStdString(),
-                "XDG_RUNTIME_DIR=" + runtime().toStdString(), "AGLOW_LOG=" + log().toStdString()};
+                "XDG_RUNTIME_DIR=" + runtime().toStdString(),
+                "AGLOW_LOG=" + log().toStdString(),
+                "AGLOW_REQUEST=" + request().toStdString()};
+    }
+    QString request() const
+    {
+        return dir.filePath(QStringLiteral("request.json"));
     }
     QStringList runs() const
     {
@@ -311,7 +324,7 @@ TEST(AgentFleetHook, AClaudeCodeEventIsAReport)
 {
     HookBin bin;
     if (!bin.make())
-        GTEST_SKIP() << "python3, readlink, dirname or flock is not installed";
+        GTEST_SKIP() << "python3, readlink, dirname, flock or cat is not installed";
     const HookRun blocked =
         runHook({"--hook"}, bin.env(),
                 R"({"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ctest -j4"}})");
@@ -328,6 +341,83 @@ TEST(AgentFleetHook, AClaudeCodeEventIsAReport)
     EXPECT_EQ(broken.terminal.find("\x1b]7501"), std::string::npos) << broken.terminal;
 }
 
+// With --wait, a permission request goes to Agent Fleet with the full call,
+// and the hook returns the answer as its decision. The hook reports blocked
+// on its terminal, with the kind of the wait and a short text: the call
+// itself is only in the request.
+TEST(AgentFleetHook, WithWaitThePermissionRequestReturnsTheAnswerOfAgentFleet)
+{
+    HookBin bin;
+    if (!bin.make())
+        GTEST_SKIP() << "python3, readlink, dirname, flock or cat is not installed";
+    std::vector<std::string> env = bin.env();
+    env.push_back(R"(AGLOW_ANSWER={"decision":"deny"})");
+    const std::string event =
+        R"({"hook_event_name":"PermissionRequest","tool_name":"Bash",)"
+        R"("tool_input":{"command":"git push --force origin main && echo a-long-tail-that-the-status-cuts-away"}})";
+    const HookRun denied = runHook({"--hook", "--wait"}, env, event);
+    EXPECT_EQ(denied.status, 0);
+    EXPECT_NE(denied.out.find(R"("behavior": "deny")"), std::string::npos) << denied.out;
+    QFile request(bin.request());
+    ASSERT_TRUE(request.open(QIODevice::ReadOnly));
+    EXPECT_TRUE(request.readAll().contains("a-long-tail-that-the-status-cuts-away"));
+    Term t;
+    t.t.feed(denied.terminal);
+    const auto& records = t.t.programStatus().records();
+    ASSERT_EQ(records.size(), 1u) << denied.terminal;
+    EXPECT_EQ(records[0].state, StatusState::Blocked);
+    EXPECT_EQ(records[0].kind, BlockKind::Permission);
+    EXPECT_EQ(records[0].msg.find("a-long-tail"), std::string::npos) << records[0].msg;
+
+    // A call that matches a secret pattern stays out of Afterglow: no request, and no part of it in the status.
+    QFile::remove(bin.request());
+    const HookRun withheld = runHook(
+        {"--hook", "--wait"}, env,
+        R"({"hook_event_name":"PermissionRequest","tool_name":"Bash",)"
+        R"("tool_input":{"command":"curl -H 'Authorization: Bearer abcdefghijklmnopqrstuv' https://example.org"}})");
+    EXPECT_EQ(withheld.status, 0);
+    EXPECT_TRUE(withheld.out.empty()) << withheld.out;
+    EXPECT_FALSE(QFile::exists(bin.request()));
+    Term w;
+    w.t.feed(withheld.terminal);
+    ASSERT_EQ(w.t.programStatus().records().size(), 1u) << withheld.terminal;
+    EXPECT_EQ(w.t.programStatus().records()[0].msg, "Allow Bash: withheld, answer in the terminal");
+}
+
+// The status line of Claude Code: the hook sets agent_context and
+// agent_limits on its terminal, and the next command gets the same JSON.
+TEST(AgentFleetHook, TheStatusLineSetsTheContextAndTheLimitsOfThePane)
+{
+    HookBin bin;
+    if (!bin.make())
+        GTEST_SKIP() << "python3, readlink, dirname, flock or cat is not installed";
+    struct VarHost : RecordingHost
+    {
+        std::vector<std::pair<std::string, std::string>> vars;
+        void userVarChanged(std::string_view name, std::string_view value) override
+        {
+            vars.emplace_back(name, value);
+        }
+    };
+    const std::string json = R"({"context_window":{"used_percentage":41.6},)"
+                             R"("rate_limits":{"seven_day":{"used_percentage":62,"resets_at":1738857600}}})";
+    const HookRun run = runHook({"--statusline", "--", "cat"}, bin.env(), json);
+    EXPECT_EQ(run.status, 0);
+    EXPECT_EQ(run.out, json);
+    VarHost host;
+    Terminal terminal{80, 24, host};
+    terminal.feed(run.terminal);
+    const std::vector<std::pair<std::string, std::string>> expected{{"agent_context", "42"},
+                                                                    {"agent_limits", "7d:62:1738857600"}};
+    EXPECT_EQ(host.vars, expected) << run.terminal;
+
+    // A JSON with no context and no limits sets no variable, and the command still runs.
+    const HookRun early =
+        runHook({"--statusline", "--", "cat"}, bin.env(), R"({"context_window":{"used_percentage":null}})");
+    EXPECT_EQ(early.out, R"({"context_window":{"used_percentage":null}})");
+    EXPECT_EQ(early.terminal.find("SetUserVar"), std::string::npos) << early.terminal;
+}
+
 // An Antigravity event answers on stdout with JSON. A subagent's event takes
 // the role that the root gave it with invoke_subagent, from the state of the
 // pane, and the hook runs aglow only after it let the lock of that state go.
@@ -335,7 +425,7 @@ TEST(AgentFleetHook, AnAntigravitySubagentTakesItsRoleFromThePaneState)
 {
     HookBin bin;
     if (!bin.make())
-        GTEST_SKIP() << "python3, readlink, dirname or flock is not installed";
+        GTEST_SKIP() << "python3, readlink, dirname, flock or cat is not installed";
     const HookRun root = runHook({"--agy"}, bin.env(), R"({"hookEventName":"PreInvocation","conversationId":"r1"})");
     EXPECT_EQ(root.status, 0);
     EXPECT_EQ(root.out, "{\"injectSteps\": [], \"terminationBehavior\": \"\"}\n");

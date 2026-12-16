@@ -11673,7 +11673,7 @@ TEST_F(ScriptHostTest, AgentFleetTracksSubagentsRollsUpAttentionAndClearsFinishe
     EXPECT_TRUE(sawBlockedSignal);
     EXPECT_TRUE(dockContains(QStringLiteral("fleet_sidebar"), QStringLiteral("NEEDS ATTENTION")));
     EXPECT_TRUE(dockContains(QStringLiteral("fleet_sidebar"), QStringLiteral("[Reviewer] Allow Bash")));
-    EXPECT_TRUE(dockContains(QStringLiteral("fleet_topbar"), QStringLiteral("NEED INPUT")));
+    EXPECT_TRUE(dockContains(QStringLiteral("fleet_topbar"), QStringLiteral("NEED YOU")));
 
     // 3. Stop sub-2 -> effective state stays working because sub-1 is still active.
     EXPECT_EQ(
@@ -12887,6 +12887,800 @@ TEST_F(ScriptHostTest, AgentFleetStateCommandsNeedTheirPaneAndAKnownState)
     const auto d = firstDiagnostic();
     EXPECT_EQ(d[QStringLiteral("effect_errors")].toULongLong(), 0u)
         << d[QStringLiteral("last_error")].toString().toStdString();
+}
+
+// The requests of Agent Fleet: a hook sends a permission request or a
+// question with `aglow run agent-fleet request`, and its run waits for the
+// answer of the user in the "Needs you" tab.
+class AgentFleetRequestTest : public ScriptHostTest
+{
+protected:
+    void load(const QByteArray& options = "{}")
+    {
+        installPackage(QStringLiteral("agent-fleet"), QStringLiteral(AFTERGLOW_DATA_PACKAGES));
+        if (HasFatalFailure())
+            return;
+        QByteArray config = R"({"git":false,"ports":false,"subagent_scan":false,"inspector_tab":"needs")";
+        if (options != "{}")
+            config += "," + options.mid(1, options.size() - 2);
+        config += "}";
+        WRITE(user, QStringLiteral("agent-fleet/config.json"), config);
+        fleetWindow();
+        host->setEnabled(true);
+        pump();
+    }
+
+    /// Starts a `request` run from a shell in @p pane, with @p json on its stdin, and
+    /// waits until the run says that the request waits.
+    Client& request(const QString& json, quint32 pane = 7)
+    {
+        Client& c = newClient();
+        start(QStringLiteral("agent-fleet"), QStringLiteral("request"), c, {}, pane, json);
+        EXPECT_TRUE(await(
+            [&] {
+                return c.out.contains(QLatin1String("\"waiting\":true")) || c.status.has_value();
+            },
+            3000))
+            << c.err.toStdString();
+        return c;
+    }
+
+    static QString permission(const QString& text, const QString& extra = {})
+    {
+        return QStringLiteral(R"({"v":1,"kind":"permission","tool":"Bash","text":"%1"%2})").arg(text, extra);
+    }
+
+    /// A left click on @p item of the inspector, with the focus in pane 7.
+    void click(const QString& item)
+    {
+        host->dispatch(QStringLiteral("on_dock_click"), 7,
+                       {{QStringLiteral("dock"), QStringLiteral("fleet_inspector")},
+                        {QStringLiteral("scope"), QStringLiteral("window")},
+                        {QStringLiteral("window"), 1},
+                        {QStringLiteral("button"), QStringLiteral("left")},
+                        {QStringLiteral("item"), item}});
+        pump();
+    }
+
+    /// The decision line of a run that ended: its last line.
+    static QString decision(const Client& c)
+    {
+        const QStringList lines = c.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        return lines.isEmpty() ? QString() : lines.last();
+    }
+
+    bool ended(const Client& c, int timeout = 3000)
+    {
+        return await(
+            [&] {
+                return c.status.has_value();
+            },
+            timeout);
+    }
+
+    bool inspectorShows(const QString& text, int timeout = 3000)
+    {
+        return await(
+            [&] {
+                return dockText(QStringLiteral("fleet_inspector")).contains(text) || inspectorWords().contains(text);
+            },
+            timeout);
+    }
+
+    /// The text of the inspector with one space between its words: a call or
+    /// a reason that the tab wraps reads as one line.
+    QString inspectorWords() const
+    {
+        QString words;
+        for (qsizetype i = rec.applied.size() - 1; i >= 0; --i) {
+            const QVariantMap& eff = rec.applied[i];
+            if (eff.value(QStringLiteral("kind")) != QLatin1String("dock")
+                || eff.value(QStringLiteral("id")) != QLatin1String("fleet_inspector"))
+                continue;
+            for (const QVariant& line : eff.value(QStringLiteral("lines")).toList()) {
+                for (const QVariant& run : line.toList())
+                    words += run.toMap().value(QStringLiteral("text")).toString() + QLatin1Char(' ');
+            }
+            break;
+        }
+        return words.remove(QChar(0x2502)).remove(QChar(0x251C)).simplified();
+    }
+
+    void expectNoScriptErrors()
+    {
+        const auto d = firstDiagnostic();
+        EXPECT_EQ(d[QStringLiteral("status")].toString(), QStringLiteral("active"));
+        EXPECT_EQ(d[QStringLiteral("handler_errors")].toULongLong(), 0u)
+            << d[QStringLiteral("last_error")].toString().toStdString();
+        EXPECT_EQ(d[QStringLiteral("effect_errors")].toULongLong(), 0u)
+            << d[QStringLiteral("last_error")].toString().toStdString();
+    }
+};
+
+// Allow once ends the run of that request with allow, and types nothing.
+// The tab and the header of the pane show the full call.
+TEST_F(AgentFleetRequestTest, AllowOnceAnswersTheRunOfItsRequestAndTypesNothing)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    const QString call = QStringLiteral("git push --force-with-lease origin release-branch-of-the-week");
+    Client& c = request(permission(call));
+    ASSERT_FALSE(c.status.has_value()) << c.out.toStdString() << c.err.toStdString();
+    EXPECT_TRUE(c.out.contains(QLatin1String("\"wait_seconds\":300"))) << c.out.toStdString();
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:1")));
+    const QString tab = dockText(QStringLiteral("fleet_inspector"));
+    EXPECT_TRUE(tab.contains(QStringLiteral("Allow Bash?"))) << tab.toStdString();
+    // The tab wraps the call and shows all of it.
+    EXPECT_TRUE(
+        inspectorWords().contains(QStringLiteral("git push --force-with-lease origin release-branch-of-th e-week")))
+        << inspectorWords().toStdString();
+    EXPECT_TRUE(tab.contains(QStringLiteral("req_deny:1")));
+    // The header of the pane has the call, and the top bar counts the request.
+    EXPECT_TRUE(dockText(QStringLiteral("fleet_pane")).contains(QStringLiteral("▲ git push --force-with-lease")))
+        << dockText(QStringLiteral("fleet_pane")).toStdString();
+    EXPECT_TRUE(dockText(QStringLiteral("fleet_topbar")).contains(QStringLiteral("1 NEED YOU")))
+        << dockText(QStringLiteral("fleet_topbar")).toStdString();
+
+    rec.applied.clear();
+    click(QStringLiteral("req_allow:1"));
+    ASSERT_TRUE(ended(c));
+    EXPECT_EQ(c.status.value_or(-1), 0);
+    EXPECT_TRUE(decision(c).contains(QLatin1String("\"decision\":\"allow\""))) << c.out.toStdString();
+    EXPECT_TRUE(appliedOf(QStringLiteral("send_text")).isEmpty());
+    EXPECT_TRUE(await([&] {
+        return !dockText(QStringLiteral("fleet_inspector")).contains(QStringLiteral("req_allow:"));
+    }));
+    expectNoScriptErrors();
+}
+
+// Deny ends the run with deny. A second answer finds no request: it does
+// nothing and a notice says so, as when two windows answer the same request.
+TEST_F(AgentFleetRequestTest, DenyAnswersAndASecondAnswerDoesNothingAndSaysSo)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& c = request(permission(QStringLiteral("rm -rf build")));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_deny:1")));
+    click(QStringLiteral("req_deny:1"));
+    ASSERT_TRUE(ended(c));
+    EXPECT_TRUE(decision(c).contains(QLatin1String("\"decision\":\"deny\""))) << c.out.toStdString();
+
+    rec.applied.clear();
+    notices.clear();
+    const QString before = c.out;
+    click(QStringLiteral("req_allow:1"));
+    EXPECT_EQ(c.out, before);
+    ASSERT_EQ(appliedOf(QStringLiteral("notify")).size(), 1);
+    EXPECT_TRUE(appliedOf(QStringLiteral("notify"))[0]
+                    .value(QStringLiteral("body"))
+                    .toString()
+                    .contains(QStringLiteral("The request is gone")));
+    EXPECT_TRUE(appliedOf(QStringLiteral("send_text")).isEmpty());
+    expectNoScriptErrors();
+}
+
+// With two panes that wait, an answer goes to the run of its own request.
+TEST_F(AgentFleetRequestTest, AnAnswerGoesOnlyToTheRunOfItsRequest)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& first = request(permission(QStringLiteral("make install")), 7);
+    Client& second = request(permission(QStringLiteral("gh pr merge 70")), 8);
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:2")));
+    EXPECT_TRUE(dockText(QStringLiteral("fleet_topbar")).contains(QStringLiteral("2 NEED YOU")))
+        << dockText(QStringLiteral("fleet_topbar")).toStdString();
+    click(QStringLiteral("req_allow:2"));
+    ASSERT_TRUE(ended(second));
+    EXPECT_TRUE(decision(second).contains(QLatin1String("\"decision\":\"allow\"")));
+    EXPECT_FALSE(first.status.has_value()) << first.out.toStdString();
+    click(QStringLiteral("req_deny:1"));
+    ASSERT_TRUE(ended(first));
+    EXPECT_TRUE(decision(first).contains(QLatin1String("\"decision\":\"deny\"")));
+    expectNoScriptErrors();
+}
+
+// A question shows one group of rows for each question. Submit works only
+// when each question has an answer, "Other" takes its text from a prompt,
+// and the run prints the answers by the text of their questions.
+TEST_F(AgentFleetRequestTest, AQuestionReturnsItsAnswersOnSubmit)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& c = request(
+        QStringLiteral(R"({"v":1,"kind":"question","tool":"AskUserQuestion","questions":[)"
+                       R"({"question":"Which framework?","header":"Framework","multi":false,)"
+                       R"("options":[{"label":"React","description":"Components"},{"label":"Vue","description":""}]},)"
+                       R"({"question":"Which checks?","header":"Checks","multi":true,)"
+                       R"("options":[{"label":"Lint"},{"label":"Tests"}]}]})"));
+    ASSERT_FALSE(c.status.has_value()) << c.err.toStdString();
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_opt:1:2:2")));
+    const QString tab = dockText(QStringLiteral("fleet_inspector"));
+    EXPECT_TRUE(tab.contains(QStringLiteral("Which framework?"))) << tab.toStdString();
+    EXPECT_TRUE(tab.contains(QStringLiteral("( ) |req_opt:1:1:1"))) << tab.toStdString();
+    EXPECT_TRUE(tab.contains(QStringLiteral("[ ] |req_opt:1:2:1"))) << tab.toStdString();
+    // Submit has no item while a question has no answer.
+    EXPECT_FALSE(tab.contains(QStringLiteral("req_submit:1")));
+    click(QStringLiteral("req_submit:1"));
+    EXPECT_FALSE(c.status.has_value());
+
+    click(QStringLiteral("req_opt:1:1:1"));
+    click(QStringLiteral("req_opt:1:1:2"));
+    click(QStringLiteral("req_opt:1:2:1"));
+    click(QStringLiteral("req_opt:1:2:2"));
+    click(QStringLiteral("req_opt:1:2:1"));
+    // "Other" of the second question opens a prompt for its text.
+    click(QStringLiteral("req_other:1:2"));
+    ASSERT_TRUE(await([&] {
+        return bool(pendingReply);
+    }));
+    std::exchange(pendingReply, {})({{}, {{QStringLiteral("text"), QStringLiteral("a \"dry\" run")}}, {}});
+    ASSERT_TRUE(inspectorShows(QStringLiteral("Other: a \"dry\" run")));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_submit:1")));
+    EXPECT_TRUE(dockText(QStringLiteral("fleet_inspector")).contains(QStringLiteral("(•) |req_opt:1:1:2")))
+        << dockText(QStringLiteral("fleet_inspector")).toStdString();
+    click(QStringLiteral("req_submit:1"));
+    ASSERT_TRUE(ended(c));
+    EXPECT_EQ(decision(c),
+              QStringLiteral(R"({"answers":{"Which checks?":"Tests, a \"dry\" run","Which framework?":"Vue"},)"
+                             R"("decision":"allow","reason":"answered in the Needs you tab"})"))
+        << c.out.toStdString();
+    expectNoScriptErrors();
+}
+
+// With no answer in request_wait_seconds, the run ends with no decision, so
+// that the agent asks in its terminal.
+TEST_F(AgentFleetRequestTest, ARequestWithNoAnswerInTimeEndsWithNoDecision)
+{
+    ASSERT_NO_FATAL_FAILURE(load(R"({"request_wait_seconds":5})"));
+    Client& c = request(permission(QStringLiteral("ctest -j12")));
+    ASSERT_FALSE(c.status.has_value());
+    EXPECT_TRUE(c.out.contains(QLatin1String("\"wait_seconds\":5"))) << c.out.toStdString();
+    ASSERT_TRUE(ended(c, 9000));
+    EXPECT_EQ(c.status.value_or(-1), 0);
+    EXPECT_TRUE(decision(c).contains(QLatin1String("\"decision\":\"none\""))) << c.out.toStdString();
+    EXPECT_TRUE(decision(c).contains(QLatin1String("no answer in 5 seconds"))) << c.out.toStdString();
+    EXPECT_TRUE(await([&] {
+        return !dockText(QStringLiteral("fleet_inspector")).contains(QStringLiteral("req_allow:"));
+    }));
+    expectNoScriptErrors();
+}
+
+// An answer in the terminal: the agent goes on and reports working. A
+// report from before the request does not end it: only a report after the
+// blocked report of its hook does.
+TEST_F(AgentFleetRequestTest, AReportAfterTheBlockedReportDropsTheRequest)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& c = request(permission(QStringLiteral("npm publish")));
+    // The report of the PreToolUse hook, which the terminal delivers late.
+    host->dispatch(QStringLiteral("on_status"), 7,
+                   {{QStringLiteral("state"), QStringLiteral("working")},
+                    {QStringLiteral("text"), QStringLiteral("Bash: npm publish")},
+                    {QStringLiteral("kind"), QString()}});
+    pump();
+    EXPECT_FALSE(c.status.has_value()) << c.out.toStdString();
+    // The hook reports blocked after the run said that the request waits.
+    host->dispatch(QStringLiteral("on_status"), 7,
+                   {{QStringLiteral("state"), QStringLiteral("blocked")},
+                    {QStringLiteral("text"), QStringLiteral("Allow Bash: npm publish")},
+                    {QStringLiteral("kind"), QStringLiteral("permission")}});
+    pump();
+    EXPECT_FALSE(c.status.has_value());
+    // The user answered in the terminal: the tool ran, and its hook reports.
+    EXPECT_EQ(
+        fleetRun(QStringLiteral("report"), {QStringLiteral("working"), QStringLiteral("Bash")}).status.value_or(-1), 0);
+    ASSERT_TRUE(ended(c));
+    EXPECT_TRUE(decision(c).contains(QLatin1String("\"decision\":\"none\""))) << c.out.toStdString();
+    EXPECT_TRUE(decision(c).contains(QLatin1String("the agent went on"))) << c.out.toStdString();
+    // The late Allow finds no request.
+    rec.applied.clear();
+    click(QStringLiteral("req_allow:1"));
+    EXPECT_EQ(appliedOf(QStringLiteral("notify")).size(), 1);
+    expectNoScriptErrors();
+}
+
+// A request of a subagent shows under its pane with the name of the
+// subagent. A report of the pane's own agent does not end it, and the stop
+// of the subagent does.
+TEST_F(AgentFleetRequestTest, ARequestOfASubagentFollowsItsSubagent)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    fleetRun(QStringLiteral("subagent"), {QStringLiteral("start"), QStringLiteral("a1"), QStringLiteral("Reviewer")});
+    Client& c = request(
+        permission(QStringLiteral("gh pr view 70"), QStringLiteral(R"(,"agent":"a1","agent_name":"Reviewer")")));
+    fleetRun(QStringLiteral("subagent"),
+             {QStringLiteral("update"), QStringLiteral("a1"), QStringLiteral("blocked"), QStringLiteral("Allow Bash")});
+    ASSERT_TRUE(inspectorShows(QStringLiteral("↳ Reviewer")));
+    fleetRun(QStringLiteral("report"), {QStringLiteral("blocked"), QStringLiteral("other")});
+    fleetRun(QStringLiteral("report"), {QStringLiteral("working"), QStringLiteral("other")});
+    EXPECT_FALSE(c.status.has_value()) << c.out.toStdString();
+    fleetRun(QStringLiteral("subagent"), {QStringLiteral("stop"), QStringLiteral("a1"), QStringLiteral("done")});
+    ASSERT_TRUE(ended(c));
+    EXPECT_TRUE(decision(c).contains(QLatin1String("\"decision\":\"none\""))) << c.out.toStdString();
+    expectNoScriptErrors();
+}
+
+// When the window no longer shows the pane (a detach), and when the client
+// of the run leaves, the request goes. After the next attach nothing waits.
+TEST_F(AgentFleetRequestTest, ARequestGoesWithItsPaneAndWithItsClient)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& detached = request(permission(QStringLiteral("make deploy")), 8);
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:1")));
+    // The window of the session closes: the script gets on_pane_closed for its panes.
+    const QVariantMap pane8 = paneState.take(8);
+    host->dispatch(QStringLiteral("on_pane_closed"), 8);
+    ASSERT_TRUE(ended(detached));
+    EXPECT_TRUE(decision(detached).contains(QLatin1String("the pane closed"))) << detached.out.toStdString();
+    // The next window shows the session: the pane is new, and no request waits for it.
+    paneState.insert(8, pane8);
+    host->dispatch(QStringLiteral("on_pane_created"), 8);
+    pump();
+    EXPECT_TRUE(await([&] {
+        return !dockText(QStringLiteral("fleet_inspector")).contains(QStringLiteral("req_allow:"));
+    }));
+
+    // The hook ends (the user answered in the terminal, and Claude Code stopped the hook): its run is canceled.
+    Client& left = newClient();
+    const quint64 run =
+        start(QStringLiteral("agent-fleet"), QStringLiteral("request"), left, {}, 7, permission(QStringLiteral("ls")));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:2")));
+    left.gone = true;
+    host->cancelCommand(run, 143, QStringLiteral("the client left"));
+    EXPECT_TRUE(await([&] {
+        return !dockText(QStringLiteral("fleet_inspector")).contains(QStringLiteral("req_allow:"));
+    }));
+    rec.applied.clear();
+    click(QStringLiteral("req_allow:2"));
+    EXPECT_EQ(appliedOf(QStringLiteral("notify")).size(), 1);
+    expectNoScriptErrors();
+}
+
+// A request from a session of another host is a remote run. Its row names
+// the host, and its input is checked as the input of a stranger.
+TEST_F(AgentFleetRequestTest, ARequestFromAnotherHostShowsItsHostAndIsChecked)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& c = newClient();
+    startRequest({QStringLiteral("agent-fleet"),
+                  QStringLiteral("request"),
+                  {},
+                  QStringLiteral("/remote/work"),
+                  7,
+                  permission(QStringLiteral("cargo publish")),
+                  QStringLiteral("remote"),
+                  QStringLiteral("desk")},
+                 c);
+    ASSERT_TRUE(inspectorShows(QStringLiteral("@desk")));
+    click(QStringLiteral("req_allow:1"));
+    ASSERT_TRUE(ended(c));
+    EXPECT_TRUE(decision(c).contains(QLatin1String("\"decision\":\"allow\""))) << c.out.toStdString();
+
+    // Input that is not a request is refused with status 2, and does not count as a failure of the script.
+    for (const QString& bad :
+         {QStringLiteral("{not json"), QStringLiteral(R"({"kind":"launch"})"), QStringLiteral(R"({"kind":"question"})"),
+          QStringLiteral(R"({"kind":"question","questions":[{"question":"a\nb","options":[]}]})"),
+          QStringLiteral(R"({"kind":"question","questions":[{"question":"Which?","options":[{"label":"  "}]}]})"),
+          QStringLiteral(R"({"kind":"question","questions":[{"question":"  ","options":[{"label":"A"}]}]})"),
+          QStringLiteral(R"({"kind":"permission"})"), QString(70000, QLatin1Char('['))}) {
+        Client& refused = newClient();
+        startRequest({QStringLiteral("agent-fleet"),
+                      QStringLiteral("request"),
+                      {},
+                      QString(),
+                      7,
+                      bad,
+                      QStringLiteral("remote"),
+                      QStringLiteral("desk")},
+                     refused);
+        ASSERT_TRUE(ended(refused)) << bad.left(40).toStdString();
+        EXPECT_EQ(refused.status.value_or(-1), 2) << bad.left(40).toStdString();
+        EXPECT_TRUE(refused.err.startsWith(QStringLiteral("request: "))) << refused.err.toStdString();
+    }
+    // A run with no pane and a run from the palette are refused too.
+    EXPECT_EQ(fleetRun(QStringLiteral("request"), {}, 0).status.value_or(-1), 1);
+    EXPECT_FALSE(run(QStringLiteral("script:agent-fleet.request"), 7));
+    expectNoScriptErrors();
+}
+
+// The requests are in the memory of the script only: not in its saved state.
+TEST_F(AgentFleetRequestTest, ARequestIsNotInTheSavedState)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& c = request(permission(QStringLiteral("deploy --target SECRETPLACE")));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:1")));
+    // A toggle saves the state while the request waits.
+    EXPECT_EQ(fleetRun(QStringLiteral("toggle-footer"), {}).status.value_or(-1), 0);
+    pump();
+    QDirIterator saved(stateDir.path(), QDir::Files, QDirIterator::Subdirectories);
+    int files = 0;
+    while (saved.hasNext()) {
+        QFile file(saved.next());
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+        EXPECT_FALSE(file.readAll().contains("SECRETPLACE")) << file.fileName().toStdString();
+        ++files;
+    }
+    EXPECT_GT(files, 0);
+    click(QStringLiteral("req_deny:1"));
+    ASSERT_TRUE(ended(c));
+}
+
+// At most 8 requests wait at once. The next run ends at once with no
+// decision, so that its agent asks in the terminal.
+TEST_F(AgentFleetRequestTest, TheNinthRequestGetsNoDecisionAtOnce)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    QList<Client*> waiting;
+    for (int i = 0; i < 8; ++i)
+        waiting.append(&request(permission(QStringLiteral("call %1").arg(i)), i % 2 ? 7 : 8));
+    Client& ninth = request(permission(QStringLiteral("call 9")));
+    ASSERT_TRUE(ended(ninth));
+    EXPECT_TRUE(decision(ninth).contains(QLatin1String("too many requests wait"))) << ninth.out.toStdString();
+    for (Client* c : std::as_const(waiting))
+        EXPECT_FALSE(c->status.has_value());
+    // The pane closes: its 4 requests end, and the others still wait.
+    paneState.remove(8);
+    host->dispatch(QStringLiteral("on_pane_closed"), 8);
+    for (int i = 0; i < 8; ++i) {
+        if (i % 2 == 0)
+            EXPECT_TRUE(ended(*waiting[i]));
+        else
+            EXPECT_FALSE(waiting[i]->status.has_value());
+    }
+    expectNoScriptErrors();
+}
+
+// Triage answers a request through its run. It types its keys only into a
+// blocked pane with no request, and the default of deny_text is Escape.
+TEST_F(AgentFleetRequestTest, TriageAnswersARequestThroughItsRunAndTypesOnlyWithNoRequest)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& c = request(permission(QStringLiteral("git tag v1.0.0")), 8);
+    fleetRun(QStringLiteral("report"), {QStringLiteral("blocked"), QStringLiteral("Allow Bash")}, 8);
+    rec.applied.clear();
+    EXPECT_EQ(fleetRun(QStringLiteral("triage"), {}).status.value_or(-1), 0);
+    ASSERT_FALSE(keyModeOwner.isEmpty());
+    host->dispatchTo(keyModeOwner, QStringLiteral("on_key"), 8,
+                     {{QStringLiteral("key"), QStringLiteral("n")},
+                      {QStringLiteral("text"), QStringLiteral("n")},
+                      {QStringLiteral("ctrl"), false},
+                      {QStringLiteral("shift"), false},
+                      {QStringLiteral("alt"), false},
+                      {QStringLiteral("meta"), false},
+                      {QStringLiteral("repeat"), false}});
+    pump();
+    ASSERT_TRUE(ended(c));
+    EXPECT_TRUE(decision(c).contains(QLatin1String("\"decision\":\"deny\""))) << c.out.toStdString();
+    EXPECT_TRUE(appliedOf(QStringLiteral("send_text")).isEmpty());
+
+    // A blocked pane with no request (an agent with no request hook): n types deny_text, which is Escape.
+    fleetRun(QStringLiteral("report"), {QStringLiteral("blocked"), QStringLiteral("Allow Edit")}, 8);
+    rec.applied.clear();
+    EXPECT_EQ(fleetRun(QStringLiteral("triage"), {}).status.value_or(-1), 0);
+    ASSERT_FALSE(keyModeOwner.isEmpty());
+    host->dispatchTo(keyModeOwner, QStringLiteral("on_key"), 8,
+                     {{QStringLiteral("key"), QStringLiteral("n")},
+                      {QStringLiteral("text"), QStringLiteral("n")},
+                      {QStringLiteral("ctrl"), false},
+                      {QStringLiteral("shift"), false},
+                      {QStringLiteral("alt"), false},
+                      {QStringLiteral("meta"), false},
+                      {QStringLiteral("repeat"), false}});
+    pump();
+    ASSERT_EQ(appliedOf(QStringLiteral("send_text")).size(), 1);
+    EXPECT_EQ(appliedOf(QStringLiteral("send_text"))[0].value(QStringLiteral("text")).toString(),
+              QStringLiteral("\x1b"));
+    expectNoScriptErrors();
+}
+
+// Triage answers what the header of the pane shows: its first request. A
+// permission of a subagent that came after a question takes no y.
+TEST_F(AgentFleetRequestTest, TriageAnswersOnlyTheFirstRequestOfThePane)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& question =
+        request(QStringLiteral(
+                    R"({"v":1,"kind":"question","questions":[{"question":"Which one?","options":[{"label":"A"}]}]})"),
+                8);
+    Client& later =
+        request(permission(QStringLiteral("rm -rf dist"), QStringLiteral(R"(,"agent":"a1","agent_name":"Worker")")), 8);
+    fleetRun(QStringLiteral("report"), {QStringLiteral("blocked"), QStringLiteral("Which one?")}, 8);
+    rec.applied.clear();
+    EXPECT_EQ(fleetRun(QStringLiteral("triage"), {}).status.value_or(-1), 0);
+    ASSERT_FALSE(keyModeOwner.isEmpty());
+    host->dispatchTo(keyModeOwner, QStringLiteral("on_key"), 8,
+                     {{QStringLiteral("key"), QStringLiteral("y")},
+                      {QStringLiteral("text"), QStringLiteral("y")},
+                      {QStringLiteral("ctrl"), false},
+                      {QStringLiteral("shift"), false},
+                      {QStringLiteral("alt"), false},
+                      {QStringLiteral("meta"), false},
+                      {QStringLiteral("repeat"), false}});
+    pump();
+    EXPECT_FALSE(await(
+        [&] {
+            return later.status.has_value() || question.status.has_value();
+        },
+        600));
+    EXPECT_TRUE(appliedOf(QStringLiteral("send_text")).isEmpty());
+    ASSERT_FALSE(appliedOf(QStringLiteral("notify")).isEmpty());
+    EXPECT_TRUE(appliedOf(QStringLiteral("notify"))
+                    .last()
+                    .value(QStringLiteral("body"))
+                    .toString()
+                    .contains(QStringLiteral("Answer the question")));
+    expectNoScriptErrors();
+}
+
+// The tab shows a call whole, on as many lines as it needs. A call over the
+// limit is refused: the user never allows a part that the tab did not show.
+TEST_F(AgentFleetRequestTest, ACallShowsWholeOrIsRefused)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    QString call;
+    for (int i = 0; call.size() < 1000; ++i)
+        call += QStringLiteral("step%1 && ").arg(i);
+    call = call.left(1010) + QStringLiteral(" END-OF-CALL");
+    ASSERT_LE(call.toUtf8().size(), 1024);
+    Client& c = request(permission(call));
+    ASSERT_FALSE(c.status.has_value()) << c.err.toStdString();
+    // The call needs more rows than the inspector has: the wheel shows its end.
+    ASSERT_TRUE(inspectorShows(QStringLiteral("step0 && step1")));
+    bool sawEnd = false;
+    auto buttons = [&] {
+        sawEnd = sawEnd || inspectorWords().contains(QStringLiteral("END-OF-CALL"));
+        return dockText(QStringLiteral("fleet_inspector")).contains(QStringLiteral("req_allow:1"));
+    };
+    for (int i = 0; i < 20 && !buttons(); ++i) {
+        host->dispatch(QStringLiteral("on_dock_wheel"), 7,
+                       {{QStringLiteral("dock"), QStringLiteral("fleet_inspector")},
+                        {QStringLiteral("scope"), QStringLiteral("window")},
+                        {QStringLiteral("window"), 1},
+                        {QStringLiteral("direction"), QStringLiteral("down")},
+                        {QStringLiteral("steps"), 3}});
+        pump();
+        await(buttons, 300);
+    }
+    // The buttons come after the whole call.
+    EXPECT_TRUE(buttons()) << dockText(QStringLiteral("fleet_inspector")).toStdString();
+    EXPECT_TRUE(sawEnd) << inspectorWords().toStdString();
+    click(QStringLiteral("req_deny:1"));
+    ASSERT_TRUE(ended(c));
+
+    Client& tooLong = request(permission(QString(1025, QLatin1Char('x'))));
+    ASSERT_TRUE(ended(tooLong));
+    EXPECT_EQ(tooLong.status.value_or(-1), 2);
+    EXPECT_TRUE(tooLong.err.contains(QStringLiteral("at most 1024 bytes"))) << tooLong.err.toStdString();
+    expectNoScriptErrors();
+}
+
+// A blocked pane with no request (Antigravity, or a call that the hook
+// withheld) shows "Answer in the pane" with Focus, and no Allow or Deny.
+TEST_F(AgentFleetRequestTest, ABlockedPaneWithNoRequestShowsFocusOnly)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    // The kind of the report gives the text when the program gave none.
+    host->dispatch(QStringLiteral("on_status"), 8,
+                   {{QStringLiteral("state"), QStringLiteral("blocked")},
+                    {QStringLiteral("text"), QString()},
+                    {QStringLiteral("kind"), QStringLiteral("question")}});
+    ASSERT_TRUE(inspectorShows(QStringLiteral("need_focus:8")));
+    const QString tab = dockText(QStringLiteral("fleet_inspector"));
+    EXPECT_TRUE(tab.contains(QStringLiteral("Answer in the pane"))) << tab.toStdString();
+    EXPECT_TRUE(tab.contains(QStringLiteral("Has a question"))) << tab.toStdString();
+    EXPECT_FALSE(tab.contains(QStringLiteral("req_allow:")));
+    rec.applied.clear();
+    click(QStringLiteral("need_focus:8:go"));
+    ASSERT_EQ(appliedOf(QStringLiteral("focus")).size(), 1);
+    EXPECT_EQ(appliedOf(QStringLiteral("focus"))[0].value(QStringLiteral("pane")).toUInt(), 8u);
+    EXPECT_TRUE(appliedOf(QStringLiteral("send_text")).isEmpty());
+    expectNoScriptErrors();
+}
+
+// The command of needs_command gives rows to the tab and to the count of the
+// top bar. An action runs only the argument list of its row, with no shell.
+TEST_F(AgentFleetRequestTest, TheNeedsCommandGivesRowsAndItsActionsRunTheirArgvOnly)
+{
+    const QString marker = files.filePath(QStringLiteral("ran"));
+    const QString script = files.filePath(QStringLiteral("needs.sh"));
+    WRITE(files, QStringLiteral("needs.sh"),
+          QStringLiteral(R"(#!/bin/sh
+# With the file %1.second, the first row is another one: a new list of rows.
+[ -e %1.second ] && echo '[{"title":"A new row","actions":[{"title":"New","argv":["/bin/sh","-c","echo new > %1"]}]}]' && exit 0
+cat <<'JSON'
+{"rows":[
+ {"title":"pr-wait: 7/7 green","state":"done","lines":["workspace#70"],
+  "pane_var":{"name":"agent_name","value":"builder"},
+  "actions":[{"title":"Show","argv":["/bin/sh","-c","printf '%s' \"$0\" > %1","a; touch %1.shell"]}]},
+ {"title":"Verifier: 3/3 goals met","lines":["a","b","c","d","e"]}
+]}
+JSON
+)")
+              .arg(marker)
+              .toUtf8());
+    ASSERT_TRUE(
+        QFile::setPermissions(script, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    ASSERT_NO_FATAL_FAILURE(
+        load(QStringLiteral(R"({"needs_command":["%1"],"needs_refresh_seconds":300})").arg(script).toUtf8()));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("pr-wait: 7/7 green")));
+    const QString tab = dockText(QStringLiteral("fleet_inspector"));
+    EXPECT_TRUE(tab.contains(QStringLiteral("Verifier: 3/3 goals met"))) << tab.toStdString();
+    // An item of a row names the list of rows that it belongs to.
+    const QRegularExpressionMatch shown =
+        QRegularExpression(QStringLiteral(" Show \\|ext_act:(\\d+):1:1\\|")).match(tab);
+    ASSERT_TRUE(shown.hasMatch()) << tab.toStdString();
+    const int generation = shown.captured(1).toInt();
+    auto rowItem = [&](const QString& kind, int list, const QString& rest) {
+        return QStringLiteral("%1:%2:%3").arg(kind).arg(list).arg(rest);
+    };
+    EXPECT_TRUE(dockText(QStringLiteral("fleet_topbar")).contains(QStringLiteral("2 NEED YOU")))
+        << dockText(QStringLiteral("fleet_topbar")).toStdString();
+
+    // The row names its pane with a user variable: a click on it focuses that pane.
+    host->dispatch(
+        QStringLiteral("on_user_var"), 8,
+        {{QStringLiteral("name"), QStringLiteral("agent_name")}, {QStringLiteral("value"), QStringLiteral("builder")}});
+    pump();
+    rec.applied.clear();
+    click(rowItem(QStringLiteral("ext_focus"), generation, QStringLiteral("1")));
+    ASSERT_EQ(appliedOf(QStringLiteral("focus")).size(), 1);
+    EXPECT_EQ(appliedOf(QStringLiteral("focus"))[0].value(QStringLiteral("pane")).toUInt(), 8u);
+
+    // The action: its argument with "; touch" stays one argument.
+    // Runs an action and waits for its marker. A click while the action before it still ends runs
+    // nothing: only then, with no marker after 1.5 s, the click repeats.
+    auto runAction = [&](const QString& item, const QByteArray& content = {}) {
+        auto ran = [&] {
+            QFile file(marker);
+            return file.open(QIODevice::ReadOnly) && (content.isEmpty() ? file.size() > 0 : file.readAll() == content);
+        };
+        for (int i = 0; i < 4 && !ran(); ++i) {
+            click(item);
+            await(ran, 1500);
+        }
+        return ran();
+    };
+    // A click on a list of rows that is gone runs nothing: its row can be another one now.
+    click(rowItem(QStringLiteral("ext_act"), generation - 1, QStringLiteral("1:1")));
+    click(rowItem(QStringLiteral("ext_act"), generation + 1, QStringLiteral("1:1")));
+    EXPECT_FALSE(await(
+        [&] {
+            return QFile::exists(marker);
+        },
+        500));
+    ASSERT_TRUE(runAction(rowItem(QStringLiteral("ext_act"), generation, QStringLiteral("1:1"))));
+    QFile ran(marker);
+    ASSERT_TRUE(ran.open(QIODevice::ReadOnly));
+    EXPECT_EQ(ran.readAll(), QByteArray("a; touch ") + marker.toUtf8() + ".shell");
+    EXPECT_FALSE(QFile::exists(marker + QStringLiteral(".shell")));
+    // A row or an action that the command did not print does nothing.
+    // The action ran the command again. It printed the same rows, so their items stay: the action runs again.
+    QFile::remove(marker);
+    pump(20);
+    ASSERT_TRUE(runAction(rowItem(QStringLiteral("ext_act"), generation, QStringLiteral("1:1"))));
+    pump(20);
+    QFile::remove(marker);
+    // A row or an action that the command did not print does nothing.
+    click(rowItem(QStringLiteral("ext_act"), generation, QStringLiteral("1:2")));
+    click(rowItem(QStringLiteral("ext_act"), generation, QStringLiteral("9:1")));
+    click(rowItem(QStringLiteral("ext_act"), generation, QStringLiteral("2:1")));
+    pump();
+    EXPECT_FALSE(await(
+        [&] {
+            return QFile::exists(marker);
+        },
+        500));
+
+    // The command prints another list at its next run, which the action starts. The items of the old
+    // list then run nothing: row 1 is another row now.
+    WRITE(files, QStringLiteral("ran.second"), "");
+    ASSERT_TRUE(runAction(rowItem(QStringLiteral("ext_act"), generation, QStringLiteral("1:1"))));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("A new row"), 6000));
+    const QString newItem = rowItem(QStringLiteral("ext_act"), generation + 1, QStringLiteral("1:1"));
+    EXPECT_TRUE(dockText(QStringLiteral("fleet_inspector")).contains(newItem))
+        << dockText(QStringLiteral("fleet_inspector")).toStdString();
+    QFile::remove(marker);
+    click(rowItem(QStringLiteral("ext_act"), generation, QStringLiteral("1:1")));
+    EXPECT_FALSE(await(
+        [&] {
+            return QFile::exists(marker);
+        },
+        500));
+    // The new item is live, and runs the argument list of the new row.
+    EXPECT_TRUE(runAction(newItem, "new\n"));
+    expectNoScriptErrors();
+}
+
+// A needs command over a limit shows one error row: it hangs, it prints
+// 10 MB, it prints more than 32 rows, or it prints no JSON.
+TEST_F(AgentFleetRequestTest, ANeedsCommandOverALimitShowsOneErrorRow)
+{
+    struct Case
+    {
+        const char* body;
+        const char* shows;
+    };
+    const Case cases[] = {
+        {"sleep 30", "it ran longer than 5 seconds"},
+        {"head -c 10485760 /dev/zero | tr '\\0' a", "it printed more than 64 KiB"},
+        {"printf '['; i=0; while [ $i -lt 33 ]; do printf '{\"title\":\"r\"},'; i=$((i+1)); done; printf "
+         "'{\"title\":\"r\"}]'",
+         "more than 32 rows"},
+        {"echo not json", "the output is not JSON"},
+        {"echo '[{\"title\":\"x\",\"actions\":[{\"title\":\"go\",\"argv\":\"rm -rf /\"}]}]'", "no argv list"},
+        {"exit 3", "it ended with status 3"},
+    };
+    int n = 0;
+    for (const Case& test : cases) {
+        const QString name = QStringLiteral("needs%1.sh").arg(n++);
+        WRITE(files, name, QByteArray("#!/bin/sh\n") + test.body + "\n");
+        const QString script = files.filePath(name);
+        ASSERT_TRUE(
+            QFile::setPermissions(script, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        if (n == 1) {
+            ASSERT_NO_FATAL_FAILURE(load(QStringLiteral(R"({"needs_command":["%1"]})").arg(script).toUtf8()));
+        } else {
+            host->setScriptConfigs({{QStringLiteral("agent-fleet"),
+                                     QVariantMap{{QStringLiteral("needs_command"), QVariantList{script}},
+                                                 {QStringLiteral("inspector_tab"), QStringLiteral("needs")}}}});
+            host->dispatch(QStringLiteral("on_config_changed"), 0);
+        }
+        EXPECT_TRUE(inspectorShows(QString::fromUtf8(test.shows), 9000))
+            << test.body << "\n"
+            << dockText(QStringLiteral("fleet_inspector")).toStdString();
+        const QString tab = dockText(QStringLiteral("fleet_inspector"));
+        EXPECT_EQ(tab.count(QStringLiteral("The command failed")), 1) << tab.toStdString();
+        EXPECT_FALSE(tab.contains(QStringLiteral("ext_act:"))) << tab.toStdString();
+    }
+    // The runs that failed count as effect errors. No handler failed.
+    const auto d = firstDiagnostic();
+    EXPECT_EQ(d[QStringLiteral("status")].toString(), QStringLiteral("active"));
+    EXPECT_EQ(d[QStringLiteral("handler_errors")].toULongLong(), 0u)
+        << d[QStringLiteral("last_error")].toString().toStdString();
+}
+
+// The context meter of a pane follows agent_context, and the progress
+// shows the step of agent_step. A value that is no percentage shows no meter.
+TEST_F(AgentFleetRequestTest, ThePaneHeaderShowsTheContextMeterAndTheStep)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    auto setVar = [&](const QString& name, const QString& value) {
+        host->dispatch(QStringLiteral("on_user_var"), 7,
+                       {{QStringLiteral("name"), name}, {QStringLiteral("value"), value}});
+        pump();
+    };
+    auto header = [&] {
+        for (qsizetype i = rec.applied.size() - 1; i >= 0; --i) {
+            const QVariantMap& eff = rec.applied[i];
+            if (eff.value(QStringLiteral("kind")) == QLatin1String("dock")
+                && eff.value(QStringLiteral("id")) == QLatin1String("fleet_pane")
+                && eff.value(QStringLiteral("pane")).toUInt() == 7) {
+                QString text;
+                for (const QVariant& run : eff.value(QStringLiteral("lines")).toList().value(0).toList())
+                    text += run.toMap().value(QStringLiteral("text")).toString();
+                return text;
+            }
+        }
+        return QString();
+    };
+    setVar(QStringLiteral("agent_context"), QStringLiteral("42"));
+    ASSERT_TRUE(await([&] {
+        return header().contains(QStringLiteral("██░░░ 42%"));
+    })) << header().toStdString();
+    setVar(QStringLiteral("agent_context"), QStringLiteral("100"));
+    ASSERT_TRUE(await([&] {
+        return header().contains(QStringLiteral("█████ 100%"));
+    })) << header().toStdString();
+    setVar(QStringLiteral("agent_context"), QStringLiteral("lots"));
+    ASSERT_TRUE(await([&] {
+        return !header().contains(QStringLiteral("%"));
+    })) << header().toStdString();
+    setVar(QStringLiteral("agent_progress"), QStringLiteral("2/4"));
+    setVar(QStringLiteral("agent_step"), QStringLiteral("Write the tests"));
+    ASSERT_TRUE(await([&] {
+        return header().contains(QStringLiteral("[2/4 · Write the tests]"));
+    })) << header().toStdString();
+    setVar(QStringLiteral("agent_step"), QString());
+    ASSERT_TRUE(await([&] {
+        return header().contains(QStringLiteral("[2/4]"));
+    })) << header().toStdString();
+    expectNoScriptErrors();
 }
 
 // After a new load, only the subagents of mux session panes come back: the

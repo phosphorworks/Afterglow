@@ -6,13 +6,20 @@
 # (agy) and other agents, with their subagents.
 #
 #   aglow-agent-hook.sh STATE [MESSAGE...]   STATE: working, blocked, done, error or idle
-#   aglow-agent-hook.sh --hook               a Claude Code hook event on stdin
+#   aglow-agent-hook.sh --hook [--wait]      a Claude Code hook event on stdin
 #   aglow-agent-hook.sh --agy                an Antigravity hook event on stdin
+#   aglow-agent-hook.sh --statusline [-- COMMAND...]
+#                                            the status line JSON of Claude Code on stdin
+#
+# With --wait, a permission request or a question of Claude Code also goes to
+# the "Needs you" tab of Agent Fleet, and the hook waits for the answer there.
+# --statusline sets the user variables agent_context and agent_limits, then
+# gives the JSON to COMMAND and prints what COMMAND prints.
 #
 # The state goes to the terminal of the agent as an OSC 7501 report, else through
 # `aglow run agent-fleet report`. agent_hook.py beside this file does the work.
 # Without python3, only STATE works, its MESSAGE keeps only printable ASCII,
-# and a hook event does nothing.
+# a hook event does nothing, and --statusline only runs COMMAND.
 # AFTERGLOW_AGENT_NAME names the agent in the sidebar and the pane header.
 # An unknown STATE exits with status 1. Everything else exits with status 0.
 
@@ -28,6 +35,9 @@ case "${1:-}" in
     --agy)
         MODE=agy
         ;;
+    --statusline)
+        MODE=statusline
+        ;;
     *)
         MODE=report
         ;;
@@ -41,6 +51,11 @@ if command -v python3 >/dev/null 2>&1 && [ -f "$HOOK_DIR/agent_hook.py" ]; then
 fi
 
 # Without python3
+if [ "$MODE" = statusline ]; then
+    [ "${1:-}" != -- ] || shift
+    [ $# -gt 0 ] || exit 0
+    exec "$@"
+fi
 if [ "$MODE" = agy ]; then
     printf '{}\n'
     exit 0

@@ -2,9 +2,12 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 
 -- The right inspector dock: Orca-style Changes (Source Control), GitHub PR &
--- CI Checks, and Worktrees for the focused pane.
+-- CI Checks, and Worktrees for the focused pane, and the "Needs you" tab with
+-- what waits for the user in all panes.
 local st = require("state")
 local gitMod = require("git")
+local reqMod = require("requests")
+local extMod = require("external")
 local T = st.THEME
 
 local M = {}
@@ -17,6 +20,17 @@ export type InspectorRefs = {
     checks: { [number]: gitMod.CheckEntry },
     worktrees: { [number]: { entry: gitMod.WorktreeEntry, pane_id: number? } },
 }
+
+-- What the "Needs you" tab lists: the requests that wait, and the rows of
+-- the command of the needs_command option with the reason when it failed.
+export type Needs = {
+    requests: { reqMod.Request },
+    rows: { extMod.Row },
+    -- Counts each list of rows that the command gave. An item of a row names it,
+    -- so a click on a list that is gone runs nothing of the new list.
+    generation: number,
+}
+
 
 local function lineCost(runs: { any }): (number, number)
     local bytes = 0
@@ -100,6 +114,31 @@ local function wrapLines(text: string, width: number, maxLines: number): { strin
         remaining = string.match(string.sub(remaining, #raw + 1), "^%s*(.*)$") or ""
     end
     return out
+end
+
+-- The lines of a text at a width, kept from one draw to the next: the tab
+-- draws again at each change of any pane, and a request does not change.
+-- Only a long text is kept. The texts of one draw fit, for two widths: 8
+-- requests have at most 8 calls, or 32 questions with 256 option labels.
+local wrapCache: { [string]: { string } } = {}
+local wrapCacheSize = 0
+
+local function wrapCached(text: string, width: number): { string }
+    if #text <= 64 then
+        return st.wrap(text, width)
+    end
+    local key = tostring(width) .. ":" .. text
+    local lines = wrapCache[key]
+    if not lines then
+        if wrapCacheSize >= 640 then
+            wrapCache = {}
+            wrapCacheSize = 0
+        end
+        lines = st.wrap(text, width)
+        wrapCache[key] = lines
+        wrapCacheSize += 1
+    end
+    return lines
 end
 
 local function buildChangesTab(
@@ -475,6 +514,197 @@ local function buildWorktreesTab(
     end
 end
 
+-- The panes that are blocked with no request that the tab can answer: an
+-- agent with no request hook, or a call that the hook withheld.
+function M.blockedWithoutRequest(terminal: any, panesMeta: { [number]: st.PaneMeta }, requests: { reqMod.Request }): { any }
+    local hasRequest: { [number]: boolean } = {}
+    for _, req in ipairs(requests) do
+        hasRequest[req.pane_id] = true
+    end
+    local out = {}
+    for _, pane in ipairs(terminal.panes or {}) do
+        local meta = panesMeta[pane.id]
+        if meta and not hasRequest[pane.id] and st.effectiveState(meta) == "blocked" then
+            table.insert(out, pane)
+        end
+    end
+    return out
+end
+
+-- How many entries the "Needs you" tab has.
+function M.needsCount(terminal: any, panesMeta: { [number]: st.PaneMeta }, needs: Needs): number
+    return #needs.requests + #M.blockedWithoutRequest(terminal, panesMeta, needs.requests) + #needs.rows
+end
+
+-- A text on as many lines as it needs, or on at most maxLines lines with a cut at the end of the last.
+local function textLines(pushBody: (any) -> (), text: string, innerW: number, maxLines: number?, fg: string, item: string?)
+    local lines = if maxLines then wrapLines(text, math.max(8, innerW - 4), maxLines) else wrapCached(text, math.max(8, innerW - 4))
+    for _, line in ipairs(lines) do
+        pushBody(withLeftBorder({
+            { text = "   " .. line, fg = fg, bg = T.sidebar_bg, item = item },
+            { spacer = true, bg = T.sidebar_bg, item = item },
+        }))
+    end
+end
+
+local function needsHeader(pushBody: (any) -> (), icon: string, iconFg: string, label: string, tag: string, innerW: number, hoveredItem: string?, item: string?)
+    local isHover = item ~= nil and hoveredItem == item
+    local bg = isHover and T.hover_bg or T.sidebar_bg
+    local tagW = tag ~= "" and (st.displayWidth(tag) + 1) or 0
+    local runs = {
+        { text = " " .. icon .. " ", fg = iconFg, bg = bg, bold = true, item = item },
+        { text = st.truncate(label, math.max(4, innerW - 4 - tagW)), fg = T.text_strong, bg = bg, bold = true, item = item },
+        { spacer = true, bg = bg, item = item },
+    }
+    if tag ~= "" then
+        table.insert(runs, { text = tag .. " ", fg = T.text_muted, bg = bg, item = item })
+    end
+    pushBody(withLeftBorder(runs))
+end
+
+local function buildNeedsTab(
+    pushBody: (any) -> (),
+    terminal: any,
+    panesMeta: { [number]: st.PaneMeta },
+    needs: Needs,
+    innerW: number,
+    hoveredItem: string?
+)
+    local blockedPal = st.COLORS.blocked
+    local any = false
+    for _, req in ipairs(needs.requests) do
+        any = true
+        local h = tostring(req.handle)
+        local pane = afterglow.panes(terminal, "pane", req.pane_id)[1]
+        local label = pane and st.paneLabel(pane, panesMeta[req.pane_id], terminal) or ("pane " .. tostring(req.pane_id))
+        if req.sub_id then
+            label = label .. " ↳ " .. (req.sub_name ~= "" and req.sub_name or req.sub_id)
+        end
+        local tag = req.host ~= "" and ("@" .. st.truncate(req.host, 12)) or ""
+        local focusItem = "req_focus:" .. h
+        if req.kind == "permission" then
+            needsHeader(pushBody, "▲", blockedPal.text, label, tag, innerW, hoveredItem, focusItem)
+            if req.tool ~= "" then
+                pushBody(withLeftBorder({
+                    { text = "   " .. st.truncate("Allow " .. req.tool .. "?", math.max(6, innerW - 4)), fg = T.text_muted, bg = T.sidebar_bg },
+                    { spacer = true, bg = T.sidebar_bg },
+                }))
+            end
+            if req.text ~= "" then
+                -- The whole call: the user allows what the tab shows, and scrolls to read a long one.
+                textLines(pushBody, req.text, innerW, nil, T.text, nil)
+            end
+            local actRuns = { { text = "   ", bg = T.sidebar_bg } }
+            actionPill(actRuns, " Allow once ", "req_allow:" .. h, hoveredItem, st.COLORS.done.solid_fg, st.COLORS.done.solid_bg)
+            actionPill(actRuns, " Deny ", "req_deny:" .. h, hoveredItem, st.COLORS.error.text, T.surface)
+            table.insert(actRuns, { spacer = true, bg = T.sidebar_bg })
+            pushBody(withLeftBorder(actRuns))
+        else
+            needsHeader(pushBody, "?", T.accent, label, tag, innerW, hoveredItem, focusItem)
+            for qi, q in ipairs(req.questions) do
+                if q.header ~= "" then
+                    pushBody(withLeftBorder({
+                        { text = "   " .. st.truncate(q.header, math.max(6, innerW - 4)), fg = T.accent, bg = T.sidebar_bg, bold = true },
+                        { spacer = true, bg = T.sidebar_bg },
+                    }))
+                end
+                textLines(pushBody, q.question, innerW, nil, T.text, nil)
+                for oi, opt in ipairs(q.options) do
+                    local item = string.format("req_opt:%s:%d:%d", h, qi, oi)
+                    local isHover = hoveredItem == item
+                    local on = q.chosen[oi] == true
+                    local mark = q.multi and (on and "[x] " or "[ ] ") or (on and "(•) " or "( ) ")
+                    local bg = isHover and T.hover_bg or T.sidebar_bg
+                    -- The whole label, on as many lines as it needs: the user chooses what the agent gets.
+                    for li, labelLine in ipairs(wrapCached(opt.label, math.max(4, innerW - 8))) do
+                        pushBody(withLeftBorder({
+                            { text = "   " .. (li == 1 and mark or "    "), fg = on and T.accent or T.text_subtle, bg = bg, bold = on, item = item },
+                            { text = labelLine, fg = (on or isHover) and T.text_strong or T.text, bg = bg, bold = on, item = item },
+                            { spacer = true, bg = bg, item = item },
+                        }))
+                    end
+                end
+                local otherItem = string.format("req_other:%s:%d", h, qi)
+                local otherHover = hoveredItem == otherItem
+                local otherOn = q.other ~= ""
+                local otherMark = q.multi and (otherOn and "[x] " or "[ ] ") or (otherOn and "(•) " or "( ) ")
+                local otherBg = otherHover and T.hover_bg or T.sidebar_bg
+                pushBody(withLeftBorder({
+                    { text = "   " .. otherMark, fg = otherOn and T.accent or T.text_subtle, bg = otherBg, bold = otherOn, item = otherItem },
+                    {
+                        text = st.truncate(otherOn and ("Other: " .. q.other) or "Other…", math.max(4, innerW - 8)),
+                        fg = (otherOn or otherHover) and T.text_strong or T.text_muted,
+                        bg = otherBg,
+                        item = otherItem,
+                    },
+                    { spacer = true, bg = otherBg, item = otherItem },
+                }))
+            end
+            local actRuns = { { text = "   ", bg = T.sidebar_bg } }
+            if reqMod.complete(req) then
+                actionPill(actRuns, " Submit ", "req_submit:" .. h, hoveredItem, st.COLORS.done.solid_fg, st.COLORS.done.solid_bg)
+            else
+                table.insert(actRuns, { text = " Submit ", fg = T.text_subtle, bg = T.surface })
+                table.insert(actRuns, { text = " ", bg = T.sidebar_bg })
+            end
+            actionPill(actRuns, " In the pane ", "req_pane:" .. h, hoveredItem, T.text_muted, T.surface)
+            table.insert(actRuns, { spacer = true, bg = T.sidebar_bg })
+            pushBody(withLeftBorder(actRuns))
+        end
+        pushBody(ruleLine(innerW))
+    end
+
+    for _, pane in ipairs(M.blockedWithoutRequest(terminal, panesMeta, needs.requests)) do
+        any = true
+        local meta = panesMeta[pane.id]
+        local item = "need_focus:" .. tostring(pane.id)
+        needsHeader(pushBody, "▲", blockedPal.text, st.paneLabel(pane, meta, terminal), "", innerW, hoveredItem, item)
+        local detail = st.effectiveDetail(meta)
+        if detail ~= "" then
+            textLines(pushBody, detail, innerW, 3, T.text, nil)
+        end
+        local actRuns = {
+            { text = "   Answer in the pane ", fg = T.text_subtle, bg = T.sidebar_bg, italic = true },
+        }
+        actionPill(actRuns, " Focus ", item .. ":go", hoveredItem, T.accent, T.accent_bg)
+        table.insert(actRuns, { spacer = true, bg = T.sidebar_bg })
+        pushBody(withLeftBorder(actRuns))
+        pushBody(ruleLine(innerW))
+    end
+
+    for ri, row in ipairs(needs.rows) do
+        any = true
+        local stateName = row.state or "idle"
+        local focusItem = row.pane_var and string.format("ext_focus:%d:%d", needs.generation, ri) or nil
+        needsHeader(pushBody, st.ICON[stateName] or "○", st.COLORS[stateName].text, row.title, "", innerW, hoveredItem, focusItem)
+        for _, line in ipairs(row.lines) do
+            textLines(pushBody, line, innerW, 2, T.text_muted, nil)
+        end
+        if #row.actions > 0 then
+            local actRuns = { { text = "   ", bg = T.sidebar_bg } }
+            local used = 3
+            for ai, action in ipairs(row.actions) do
+                local label = " " .. action.title .. " "
+                if used + st.displayWidth(label) + 1 > innerW then
+                    break
+                end
+                used += st.displayWidth(label) + 1
+                actionPill(actRuns, label, string.format("ext_act:%d:%d:%d", needs.generation, ri, ai), hoveredItem, T.accent, T.accent_bg)
+            end
+            table.insert(actRuns, { spacer = true, bg = T.sidebar_bg })
+            pushBody(withLeftBorder(actRuns))
+        end
+        pushBody(ruleLine(innerW))
+    end
+
+    if not any then
+        pushBody(withLeftBorder({
+            { text = " Nothing waits for you", fg = T.text_subtle, bg = T.sidebar_bg, italic = true },
+            { spacer = true, bg = T.sidebar_bg },
+        }))
+    end
+end
+
 function M.build(
     terminal: any,
     window: any,
@@ -486,7 +716,8 @@ function M.build(
     size: number,
     layoutCols: number?,
     hoveredItem: string?,
-    scrollOffset: number
+    scrollOffset: number,
+    needs: Needs
 ): (any, number, InspectorRefs)
     local w = math.max(20, math.min(80, size))
     local innerW = math.max(19, math.min(w, layoutCols or w)) - 1
@@ -500,7 +731,7 @@ function M.build(
             and prCache[gitInfo.repo_root .. "|" .. gitInfo.label]
         or nil
 
-    local tab = (activeTab == "pr" or activeTab == "worktrees") and activeTab or "changes"
+    local tab = (activeTab == "pr" or activeTab == "worktrees" or activeTab == "needs") and activeTab or "changes"
 
     -- Row 1: Tab bar + refresh + close
     local chgCount = gitInfo and gitInfo.is_repo and (diffScope == "branch" and #gitInfo.branch_files or #gitInfo.files) or 0
@@ -537,6 +768,8 @@ function M.build(
     addTab("changes", innerW >= 30 and "Chg" or "Δ", chgCount > 0 and (" " .. tostring(chgCount)) or "", T.accent)
     addTab("pr", "PR", prDot ~= "" and (" " .. prDot) or "", prDotFg)
     addTab("worktrees", innerW >= 30 and "WT" or "⎇", wtCount > 1 and (" " .. tostring(wtCount)) or "", T.text_muted)
+    local needsN = M.needsCount(terminal, panesMeta, needs)
+    addTab("needs", "▲", needsN > 0 and (" " .. tostring(needsN)) or "", st.COLORS.blocked.text)
     table.insert(tabRuns, { spacer = true, bg = T.sidebar_bg })
     local refHover = hoveredItem == "insp_refresh"
     local hideHover = hoveredItem == "hide_inspector"
@@ -565,7 +798,12 @@ function M.build(
         { text = st.truncate(ctxLeft, math.max(6, innerW - rightW - 2)), fg = T.accent, bg = T.header_bg, bold = true },
         { spacer = true, bg = T.header_bg },
     }
-    if rightW > 0 then
+    if tab == "needs" then
+        ctxRuns = {
+            { text = " Needs you", fg = st.COLORS.blocked.text, bg = T.header_bg, bold = true },
+            { spacer = true, bg = T.header_bg },
+        }
+    elseif rightW > 0 then
         table.insert(ctxRuns, { text = ctxRight .. " ", fg = T.text_muted, bg = T.header_bg })
     end
     table.insert(lines, withLeftBorder(ctxRuns))
@@ -581,6 +819,8 @@ function M.build(
         buildChangesTab(pushBody, activePane, gitInfo, diffScope, innerW, hoveredItem, refs)
     elseif tab == "pr" then
         buildPrTab(pushBody, activePane, gitInfo, prInfo, innerW, hoveredItem, refs)
+    elseif tab == "needs" then
+        buildNeedsTab(pushBody, terminal, panesMeta, needs, innerW, hoveredItem)
     else
         buildWorktreesTab(pushBody, terminal, activePane, panesMeta, gitCache, gitInfo, innerW, hoveredItem, refs)
     end

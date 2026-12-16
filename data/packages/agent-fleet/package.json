@@ -6,12 +6,12 @@
   "api_version": 1,
   "permissions": {
     "terminal.read": "Reads the screen of agent panes to find their state and their subagents",
-    "terminal.input": "Types the answers of triage, inline diff review comments, PR feedback, and Ctrl+C to stop an agent",
-    "process": "Runs git, gh and ss to show worktrees, diffs, PR checks and ports, and starts agents in splits, tabs and overlays",
+    "terminal.input": "Types the answers of triage into a pane with no request, inline diff review comments, PR feedback, and Ctrl+C to stop an agent",
+    "process": "Runs git, gh and ss to show worktrees, diffs, PR checks and ports, and starts agents in splits, tabs and overlays. Runs the command of the needs_command option and the actions that it prints",
     "open_url": "Opens pull requests and CI check pages in your browser, and copies changed file paths",
     "mux": "Shows, attaches and ends the mux sessions of agents",
     "mux.agent": "Starts agent sessions when you turn on the agent_sessions option",
-    "remote": "Lets the agent hooks on remote hosts report the state of their agents"
+    "remote": "Lets the agent hooks on remote hosts report the state of their agents and send their requests"
   },
   "state_version": 1,
   "entry": "main",
@@ -28,7 +28,10 @@
     "triage": "triage.luau",
     "overview_mode": "overview_mode.luau",
     "spawn": "spawn.luau",
-    "fleet_menu": "fleet_menu.luau"
+    "fleet_menu": "fleet_menu.luau",
+    "requests": "requests.luau",
+    "external": "external.luau",
+    "json": "json.luau"
   },
   "assets": {
     "git_probe": "tools/git_probe.py",
@@ -59,7 +62,10 @@
     "leader_label": "",
     "overview_hints": true,
     "approve_text": "1\n",
-    "deny_text": "3\n",
+    "deny_text": "\u001b",
+    "request_wait_seconds": 300,
+    "needs_command": [],
+    "needs_refresh_seconds": 30,
     "signal_channel": 6,
     "agent_sessions": false,
     "default_agent": "",
@@ -148,6 +154,12 @@
     "report": {
       "summary": "Set the agent state of the pane: working, blocked, done, error or idle",
       "usage": "STATE [MESSAGE]",
+      "remote": true
+    },
+    "request": {
+      "summary": "Show a permission request or a question of the agent in the pane, and wait for the answer",
+      "usage": "(the request as JSON on standard input)",
+      "stdin": true,
       "remote": true
     },
     "subagent": {

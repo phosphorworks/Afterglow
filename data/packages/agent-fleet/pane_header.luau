@@ -2,7 +2,8 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 
 -- The header of each pane: a pane dock of one row with the agent's state,
--- Git branch, diff stat and PR/CI badge. It also shows on the pane's overview card.
+-- the call that waits for the user, Git branch, diff stat, PR/CI badge, the
+-- progress and the context meter. It also shows on the pane's overview card.
 local st = require("state")
 local gitMod = require("git")
 local T = st.THEME
@@ -16,7 +17,8 @@ function M.build(
     gitInfo: gitMod.GitInfo?,
     prInfo: gitMod.PrInfo?,
     hoveredItem: string?,
-    tick: number
+    tick: number,
+    requestText: string?
 )
     local stateName = st.paneState(pane, meta)
     local palette = st.COLORS[stateName] or st.COLORS.idle
@@ -45,21 +47,34 @@ function M.build(
         branchPart = branchPart .. "  " .. meta.pr
     end
     if meta and meta.progress ~= "" then
-        branchPart = branchPart .. "  [" .. meta.progress .. "]"
+        local step = meta.step ~= "" and (" · " .. st.truncate(meta.step, 32)) or ""
+        branchPart = branchPart .. "  [" .. meta.progress .. step .. "]"
     end
     local activeSubs = st.activeSubagentCount(meta)
     local subBadge = activeSubs > 0 and (" ↳" .. tostring(activeSubs) .. " ") or ""
     local effDetail = st.effectiveDetail(meta)
     local msgPart = effDetail ~= "" and ("  · " .. effDetail) or ""
     local age = (meta and meta.since and stateName ~= "idle") and (st.formatAgeCoarse(tick - meta.since) .. " ") or ""
+    -- The used part of the context window: a meter of 5 cells and the percentage.
+    local context = meta and meta.context or -1
+    local meterText = context >= 0 and (st.meter(context, 5) .. " " .. tostring(context) .. "% ") or ""
+    local meterFg = context >= 90 and st.COLORS.error.text or (context >= 70 and st.COLORS.blocked.text or T.accent)
 
-    local rightCols = st.displayWidth(age) + 11 -- " diff ", " ", " × " and a pad column
+    local rightCols = st.displayWidth(age) + st.displayWidth(meterText) + 11 -- " diff ", " ", " × " and a pad column
     local subBadgeW = subBadge ~= "" and (st.displayWidth(subBadge) + 1) or 0
     local availMid = math.max(6, (pane.cols or 80) - st.displayWidth(badge) - subBadgeW - rightCols - 2)
 
-    local labelText = st.truncate(label, math.min(availMid, 28))
+    -- A call that waits for the user gets the room of the header: the label keeps 12 columns.
+    local waits = requestText ~= nil and requestText ~= ""
+    local labelText = st.truncate(label, math.min(availMid, waits and 12 or 28))
     local rem = availMid - st.displayWidth(labelText)
-    local detailText = rem > 4 and st.truncate(branchPart .. msgPart, rem) or ""
+    -- The call that waits for the user comes first, so that the width cuts the rest and not the call.
+    local detail = branchPart .. msgPart
+    if waits then
+        -- The header shows one row: a few hundred bytes of the call are more than its width.
+        detail = "  ▲ " .. st.cleanText(requestText, 256) .. branchPart
+    end
+    local detailText = rem > 4 and st.truncate(detail, rem) or ""
 
     local diffHover = hoveredItem == "diff"
     local closeHover = hoveredItem == "close"
@@ -74,9 +89,12 @@ function M.build(
         table.insert(runs, { text = subBadge, fg = T.mux_fg, bg = T.mux_bg, bold = true, item = "focus" })
     end
     if detailText ~= "" then
-        table.insert(runs, { text = detailText, fg = detailFg, bg = T.header_bg, item = "focus" })
+        table.insert(runs, { text = detailText, fg = waits and st.COLORS.blocked.text or detailFg, bg = T.header_bg, item = "focus" })
     end
     table.insert(runs, { spacer = true, bg = T.header_bg, item = "focus" })
+    if meterText ~= "" then
+        table.insert(runs, { text = meterText, fg = meterFg, bg = T.header_bg, item = "focus" })
+    end
 
     if age ~= "" then
         table.insert(runs, { text = age, fg = T.text_muted, bg = T.header_bg, item = "focus" })

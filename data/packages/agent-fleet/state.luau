@@ -39,6 +39,12 @@ export type PaneMeta = {
     port: string,
     detected_port: string,
     progress: string,
+    -- The subject of the step that the agent works on (agent_step), or "".
+    step: string,
+    -- The used part of the agent's context window in percent (agent_context), or -1 for none.
+    context: number,
+    -- The agent_* user variables of the pane, which a row of a command can name its pane by.
+    vars: { [string]: string },
     since: number,
     unread: boolean,
     subagents: { [string]: SubagentMeta },
@@ -251,6 +257,49 @@ function M.cleanText(text: string?, maxBytes: number?): string
     return string.sub(clean, 1, cut)
 end
 
+-- The user variables of a pane that the fleet keeps for the rows of commands.
+M.MaxPaneVars = 16
+
+-- Keeps an agent_* user variable of the pane. An empty value removes it.
+function M.setPaneVar(entry: PaneMeta, name: string, value: string)
+    if not string.match(name, "^agent_[%w_]+$") or #name > 64 then
+        return
+    end
+    if value == "" then
+        entry.vars[name] = nil
+        return
+    end
+    if entry.vars[name] == nil then
+        local n = 0
+        for _ in pairs(entry.vars) do
+            n += 1
+        end
+        if n >= M.MaxPaneVars then
+            return
+        end
+    end
+    entry.vars[name] = M.cleanText(value, 64)
+end
+
+-- The used part of a context window from the text of agent_context: a
+-- number from 0 to 100, or -1 for another text.
+function M.contextPercent(value: string): number
+    local n = tonumber(string.match(value, "^%s*(%d+%.?%d*)%s*%%?%s*$") or "")
+    if not n or n ~= n or n < 0 or n > 100 then
+        return -1
+    end
+    return math.floor(n + 0.5)
+end
+
+-- A meter of cells columns for a percentage: full cells, then empty ones.
+function M.meter(percent: number, cells: number): string
+    local full = math.clamp(math.floor(percent / 100 * cells + 0.5), 0, cells)
+    if percent > 0 and full == 0 then
+        full = 1
+    end
+    return string.rep("█", full) .. string.rep("░", cells - full)
+end
+
 function M.initialPaneState(pane: any): (AgentState, string?)
     local raw = pane.status
     if raw and raw ~= "" and raw ~= "idle" then
@@ -275,6 +324,9 @@ function M.ensure(panesMeta: { [number]: PaneMeta }, paneId: number, tick: numbe
             port = "",
             detected_port = "",
             progress = "",
+            step = "",
+            context = -1,
+            vars = {},
             since = tick,
             unread = false,
             subagents = {},
@@ -1120,6 +1172,57 @@ function M.displayWidth(text: string?): number
         i = nxt
     end
     return w
+end
+
+-- The whole text on lines of at most maxCols columns, in one pass over the
+-- text. A line ends at a space when it has one in its second half, else in
+-- the middle of a word. No part of the text is left out.
+function M.wrap(text: string?, maxCols: number): { string }
+    local clean = string.gsub(text or "", "[%c]+", " ")
+    local cols = math.max(1, maxCols)
+    local lines: { string } = {}
+    local len = #clean
+    local lineStart = 1 -- the first byte of the line
+    local i = 1
+    local w = 0
+    local spaceAt = 0 -- the last space of the line, and the columns before it
+    local spaceW = 0
+    while i <= len do
+        local cp, nxt = nextUtf8(clean, i)
+        local cw = codepointWidth(cp)
+        if w + cw > cols and i > lineStart then
+            local cut = i - 1 -- the last byte of the line
+            local restart = i
+            local carried = cw
+            -- A full line before a space ends at that space, not at an earlier one.
+            if cp ~= 32 and spaceAt > 0 and spaceW * 2 >= w then
+                cut = spaceAt - 1
+                restart = spaceAt + 1
+                carried = w - spaceW - 1 + cw
+            end
+            table.insert(lines, string.sub(clean, lineStart, cut))
+            lineStart = restart
+            w = carried
+            spaceAt = 0
+        else
+            w += cw
+        end
+        if cp == 32 then
+            if i == lineStart then
+                -- A line does not start with a space.
+                lineStart = nxt
+                w = 0
+            else
+                spaceAt = i
+                spaceW = w - 1
+            end
+        end
+        i = nxt
+    end
+    if lineStart <= len then
+        table.insert(lines, string.sub(clean, lineStart))
+    end
+    return lines
 end
 
 function M.truncate(text: string?, maxCols: number): string
