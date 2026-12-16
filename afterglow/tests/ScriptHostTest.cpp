@@ -4020,7 +4020,7 @@ local function many(n)
     return out
 end
 return { on_bell = function(ev)
-    local good = {id="t", title="Task", detail="small", actions={title="Task · actions", note="What each does",
+    local good = {id="t", title="Item", detail="small", actions={title="Item · actions", note="What each does",
         items={{id="open", title="Open", detail="(pane)"}, {id="cancel", title="Cancel", tone="error"}}}}
     return {
         afterglow.select(ev.pane, "Good", {good, {id="u"}}, {hints={{keys="enter", label="actions"}}}),
@@ -4064,10 +4064,10 @@ end }
                                         {QStringLiteral("label"), QStringLiteral("actions")}}}));
     const QVariantList items = select.value(QStringLiteral("items")).toList();
     ASSERT_EQ(items.size(), 2);
-    const QVariantMap task = items[0].toMap();
-    EXPECT_EQ(task.value(QStringLiteral("detail")), QStringLiteral("small"));
-    const QVariantMap actions = task.value(QStringLiteral("actions")).toMap();
-    EXPECT_EQ(actions.value(QStringLiteral("title")), QStringLiteral("Task · actions"));
+    const QVariantMap item = items[0].toMap();
+    EXPECT_EQ(item.value(QStringLiteral("detail")), QStringLiteral("small"));
+    const QVariantMap actions = item.value(QStringLiteral("actions")).toMap();
+    EXPECT_EQ(actions.value(QStringLiteral("title")), QStringLiteral("Item · actions"));
     EXPECT_EQ(actions.value(QStringLiteral("note")), QStringLiteral("What each does"));
     const QVariantList rows = actions.value(QStringLiteral("items")).toList();
     ASSERT_EQ(rows.size(), 2);
@@ -11910,7 +11910,7 @@ TEST_F(ScriptHostTest, AgentFleetScansClaudeSubagentsFromScreenWithoutDuplicates
     if (HasFatalFailure())
         return;
     paneState[7][QStringLiteral("command")] = QStringLiteral("claude --resume");
-    paneState[7][QStringLiteral("title")] = QStringLiteral("nocti");
+    paneState[7][QStringLiteral("title")] = QStringLiteral("agent-a");
     windows = {QVariantMap{{QStringLiteral("id"), 1},
                            {QStringLiteral("project"), QStringLiteral("")},
                            {QStringLiteral("session"), QStringLiteral("")},
@@ -11921,7 +11921,7 @@ TEST_F(ScriptHostTest, AgentFleetScansClaudeSubagentsFromScreenWithoutDuplicates
     tabs = {QVariantMap{{QStringLiteral("id"), 10},
                         {QStringLiteral("window"), 1},
                         {QStringLiteral("index"), 0},
-                        {QStringLiteral("title"), QStringLiteral("nocti")},
+                        {QStringLiteral("title"), QStringLiteral("agent-a")},
                         {QStringLiteral("active"), true},
                         {QStringLiteral("active_pane"), 7}}};
 

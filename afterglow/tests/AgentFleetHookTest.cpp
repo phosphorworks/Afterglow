@@ -152,8 +152,9 @@ TEST(AgentFleetHook, AReportIsAProgramStatusThatTheTerminalReads)
     ASSERT_TRUE(bin.isValid());
     const QString path =
         pathWith(bin, {QStringLiteral("python3"), QStringLiteral("readlink"), QStringLiteral("dirname")});
-    const HookRun run = runHook({"blocked", "Allow Bash: ctest"},
-                                {"PATH=" + path.toStdString(), "AFTERGLOW_FORCE_OSC=1", "AFTERGLOW_AGENT_NAME=nocti"});
+    const HookRun run =
+        runHook({"blocked", "Allow Bash: ctest"},
+                {"PATH=" + path.toStdString(), "AFTERGLOW_FORCE_OSC=1", "AFTERGLOW_AGENT_NAME=agent-a"});
     EXPECT_EQ(run.status, 0);
     Term t;
     t.t.feed(run.terminal);
