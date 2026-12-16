@@ -166,6 +166,7 @@ Item {
                 color: Theme.muted
                 font.family: Metrics.fontUi
                 font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightBody
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -454,7 +455,9 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.round(parent.height * 0.14)
         width: Math.min(460, parent.width - 2 * Metrics.space16)
+        // The title says what the field takes: a muted label above it, as the select has.
         title: dialog.controller.scriptDialog.title || qsTr("Script")
+        titleStyle: "label"
         acceptText: qsTr("Accept")
         rejectText: qsTr("Cancel")
         defaultAnswer: "accept"
