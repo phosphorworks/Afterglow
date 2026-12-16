@@ -77,7 +77,7 @@ Item {
         const level = levels.length - 1;
         const panel = panels.itemAt(level);
         if (!panel) {
-            keys.forceActiveFocus();
+            menuKeys.forceActiveFocus();
             return;
         }
         const row = panel.rowAt(currents[level]);
@@ -326,7 +326,7 @@ Item {
             padding: Metrics.space6
             radius: Metrics.radiusCard
             Accessible.role: Accessible.PopupMenu
-            Keys.forwardTo: [keys]
+            Keys.forwardTo: [menuKeys]
             Accessible.name: level === 0 ? qsTr("Context menu") : (menu.itemAt(level - 1, menu.currents[level - 1]) || {}).title || ""
             width: Math.min(Math.max(spec.root ? 220 : 180, wanted), menu.width - Metrics.space8)
             height: Math.min(column.implicitHeight + 2 * padding, menu.height - Metrics.space8)
@@ -334,7 +334,7 @@ Item {
             // the edge of the window.
             readonly property bool fitsRight: spec.right + width + Metrics.space4 <= menu.width
             readonly property bool fitsLeft: spec.left - width >= Metrics.space4
-            x: (keys.mirrored ? !fitsLeft && fitsRight : fitsRight) ? spec.right : Math.max(Metrics.space4, spec.left - width)
+            x: (menuKeys.mirrored ? !fitsLeft && fitsRight : fitsRight) ? spec.right : Math.max(Metrics.space4, spec.left - width)
             y: spec.root ? (spec.top + height + Metrics.space4 <= menu.height ? spec.top : Math.max(Metrics.space4, spec.top - height)) : Math.max(Metrics.space4, Math.min(spec.top, menu.height - height - Metrics.space4))
 
             // Presses between rows must not close the menu.
@@ -381,6 +381,17 @@ Item {
                                 menuItem.forceActiveFocus();
                             }
 
+                            // What the row needs of the menu. The row reads
+                            // these, not the ids of the menu: inside the
+                            // row, a property of the row with the name of
+                            // an id hides that id, as `keys` and `menu` do.
+                            readonly property Item keyTarget: menuKeys
+                            readonly property bool hasIcons: panel.hasIcons
+
+                            function choose() {
+                                menu.activate(panel.level, entry.index);
+                            }
+
                             QQC.MenuSeparator {
                                 id: divider
                                 visible: entry.separator
@@ -401,15 +412,18 @@ Item {
                                 text: "<span>" + literalTitle.replace(/&/g, "&&amp;").replace(/</g, "&&lt;").replace(/>/g, "&&gt;") + "</span>"
                                 Accessible.name: literalTitle
                                 iconName: entry.modelData.icon || ""
-                                iconSpace: panel.hasIcons
+                                iconSpace: entry.hasIcons
                                 keys: entry.submenu ? [] : (entry.modelData.keys || [])
                                 checkable: entry.modelData.checked !== undefined
                                 checked: entry.modelData.checked === true
                                 Accessible.description: entry.modelData.shortcut || ""
                                 // The menu's keys, not the button's: Space and
-                                // Return act on the highlighted row.
-                                Keys.forwardTo: [keys]
-                                onTriggered: menu.activate(panel.level, entry.index)
+                                // Return act on the highlighted row. Inside
+                                // the item, `keys` is its keycaps and `menu`
+                                // the Menu that holds it, which is none here.
+                                // So the row goes through `entry`.
+                                Keys.forwardTo: [entry.keyTarget]
+                                onTriggered: entry.choose()
 
                                 Icon {
                                     visible: entry.submenu
@@ -445,7 +459,7 @@ Item {
     }
 
     Item {
-        id: keys
+        id: menuKeys
         readonly property int level: menu.levels.length - 1
         // In a right-to-left layout, submenus open to the left: Left opens
         // one and Right closes it.
