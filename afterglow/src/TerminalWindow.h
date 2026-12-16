@@ -125,6 +125,12 @@ public:
     {
         return *m_settings;
     }
+    /// The colors of the window's theme, as scripts get them in Window.theme
+    /// (Themes::scriptColors). themeChanged() says when they change.
+    const QVariantMap& themeState() const
+    {
+        return m_themeState;
+    }
     /// The profile of the window, empty for the base config.
     QString profile() const
     {
@@ -696,6 +702,10 @@ Q_SIGNALS:
     void newWindowRequested(const QString& workingDirectory, const QString& profile);
     /// setProfile() gave the window @p profile, empty for the base config.
     void profileChanged(quint32 windowId, const QString& profile);
+    /// themeState() changed to @p theme: another theme, a profile with
+    /// other colors, an edit of the theme or config file, or the desktop's
+    /// color scheme.
+    void themeChanged(quint32 windowId, const QVariantMap& theme);
     void paneCreated(Pane* pane);
     void paneClosing(quint32 pane, quint32 tab, quint32 window);
     void paneMoved(Pane* pane);
@@ -1628,6 +1638,7 @@ private:
     SettingsStore& m_baseSettings;
     std::shared_ptr<SettingsStore> m_profileSettings;
     SettingsStore* m_settings = nullptr;
+    QVariantMap m_themeState; ///< themeState(), as the constructor or the last applySettings() set it
     ShaderLibrary& m_shaders;
     ShaderControls m_shaderControls;
     QVariantMap m_sceneSample;

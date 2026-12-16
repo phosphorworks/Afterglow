@@ -11,11 +11,29 @@
 
 #include <rim.glsl>
 
+// The colors come from the pane's terminal colors, which are the theme of the
+// window unless a program changes them (OSC 4, 10 and 11): blue for working,
+// yellow for blocked, green for done and red for error. A dark theme gives
+// its bright colors (8-15), a light one its normal colors (0-7), as the docks
+// of the package take them. A line with less than 3:1 contrast on the
+// background gets lighter on a dark theme and darker on a light one.
+float luminance(vec3 c) {
+    return dot(srgbToLinear(c), vec3(0.2126, 0.7152, 0.0722));
+}
+
+float contrast(float a, float b) {
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05);
+}
+
 vec3 stateColor(int state) {
-    if (p_followTheme > 0.5) {
-        return state == 1 ? paletteColor(14) : state == 2 ? paletteColor(11) : state == 3 ? paletteColor(10) : paletteColor(9);
-    }
-    return state == 1 ? p_workingColor.rgb : state == 2 ? p_blockedColor.rgb : state == 3 ? p_doneColor.rgb : p_errorColor.rgb;
+    float ground = luminance(uBackgroundColor.rgb);
+    bool dark = ground < luminance(uForegroundColor.rgb);
+    int normal = state == 1 ? 4 : state == 2 ? 3 : state == 3 ? 2 : 1;
+    vec3 color = paletteColor(normal + (dark ? 8 : 0));
+    vec3 far = dark ? vec3(1.0) : vec3(0.0);
+    for (int i = 0; i < 10 && contrast(luminance(color), ground) < 3.0; ++i)
+        color = mix(color, far, 0.1 / (1.0 - 0.1 * float(i)));
+    return color;
 }
 
 vec4 pTerminal(vec2 uv) {

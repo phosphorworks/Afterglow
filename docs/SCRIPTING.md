@@ -123,7 +123,7 @@ The `exec`, `read_file` and `read_bytes` helpers use the task name as the reques
 So their results also reach `on_result` when you do not wait for them.
 
 A helper that takes a pane uses the event's pane when the pane is `nil`.
-Some events have no pane: `on_load`, `on_unload`, `on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_window_profile_changed`, `on_key_mode_ended`, and a command that runs without a pane.
+Some events have no pane: `on_load`, `on_unload`, `on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_window_profile_changed`, `on_theme_changed`, `on_key_mode_ended`, and a command that runs without a pane.
 `on_timer`, `on_file_changed` and results also have no pane when the handler that started them had none.
 The [typed declarations](../afterglow/src/scripting/afterglow.d.luau) mark the other events whose `pane` can be `nil`.
 In these events, such an effect fails with `invalid_effect`.
@@ -270,7 +270,7 @@ As a result, such a run that waits for each of more than 128 lines in a second d
 Wait for each line only when `ev.source` is `shell` or `remote`.
 Do not wait for each line when `ev.source` is `control`, because `afterglow ctl action` also starts runs with that source.
 `on_load`, `on_key`, `on_dock_click`, `on_dock_hover` and `on_dock_layout` calls do not count toward a handler call limit.
-`on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_window_profile_changed` and `on_key_mode_ended` calls do not count either. No later call tells their news again.
+`on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_window_profile_changed`, `on_theme_changed` and `on_key_mode_ended` calls do not count either. No later call tells their news again.
 `run_command` calls do not count either. The [command limits](#command-limits) bound them.
 The `start`, `end` and `cancel` calls of `on_dock_drag` do not count either.
 An `on_dock_click` from an accessibility client's press counts, because a client can press without a limit.
@@ -313,7 +313,7 @@ These calls wait:
   So the call that waits gets the newest event, and a watcher's `exists` is that of the last change.
   When the script cancels the timer or the watcher while its call waits, the call does not run.
 - `on_key`, and the clicks, hovers, layouts and the `start`, `end` and `cancel` calls of dock events.
-- `on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_window_profile_changed` and `on_key_mode_ended`. A later call does not tell their news again.
+- `on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_window_profile_changed`, `on_theme_changed` and `on_key_mode_ended`. A later call does not tell their news again.
   An `on_config_changed` that waited gets `ev.config` and `ev.keybinds` as they are when its handler starts.
 - The start of a command run, and the cleanup of a run that ended.
 - An event that comes after the script has time again, but before the calls that wait have run. It runs after them, with a new snapshot.
@@ -344,13 +344,25 @@ When a program clears its last status, or the terminal resets, `ev.state` is `id
 
 | Record | Fields |
 | --- | --- |
-| Window | `id`, `focused`, `active_tab`, `active_pane`, `project`, `project_directory`, `overview`, `session`, `session_host`, `agent`, `cols`, `rows`, `profile` |
+| Window | `id`, `focused`, `active_tab`, `active_pane`, `project`, `project_directory`, `overview`, `session`, `session_host`, `agent`, `cols`, `rows`, `profile`, `theme` |
 | Tab | `id`, `window`, `index`, `title`, `active`, `active_pane`, `sync_input`, `color` |
 | Pane | `id`, `window`, `tab_id`, `tab`, `title`, `cwd`, `command`, `cols`, `rows`, `focused`, `context`, `status`, `status_text`, `shell`, `input`, `last_exit`, `profile`, and for a session pane `session`, `session_host`, `session_pane` |
 
 `session` is the mux session that the window shows, else empty. `session_host` is the ssh destination of its daemon, empty for this computer.
 `agent` is `true` when that session is an [agent session](MUX.md#agent-sessions), else `false`.
 `profile` is the [profile](PROFILES.md) of the window, or of the pane's window, else empty.
+`theme` holds the colors of the window's theme, as the panes of the window draw text that has no color of its own:
+
+| Theme field | Value |
+| --- | --- |
+| `name` | The theme as `Colors.theme` names it for the color scheme of the desktop: a theme name, a path, `plasma` or `plasma:NAME`. Empty when no theme gives the colors, and the configuration file gives them. |
+| `foreground` | The default text color, `"#rrggbb"` in lowercase |
+| `background` | The default background color, `"#rrggbb"` in lowercase |
+| `palette` | The 16 theme colors, each `"#rrggbb"` in lowercase. `palette[1]` is color 0 and `palette[16]` is color 15. |
+
+A program in a pane can change the colors of its own pane with escape sequences (OSC 4, 10 and 11). `theme` does not change then.
+Use `theme` to compute colors that suit the window, such as a mix of the foreground and the background.
+A palette index in a dock follows the theme without a script, so use an index where the exact theme color is correct.
 
 The pane fields have the values of the [pane object](CONTROL.md#pane-object) of the control socket:
 
@@ -436,7 +448,7 @@ A program can set a title or a variable faster than Afterglow delivers the event
 Do not use user variables to send a sequence of messages.
 
 `run_command(command, ev)` handles the script's [commands](#commands).
-`on_load`, `on_unload`, `on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_window_profile_changed` and `on_key_mode_ended` handle lifecycle, daemon and window changes.
+`on_load`, `on_unload`, `on_config_changed`, `on_mux_changed`, `on_overview_changed`, `on_window_profile_changed`, `on_theme_changed` and `on_key_mode_ended` handle lifecycle, daemon and window changes.
 They have no pane.
 `on_mux_changed` runs when the list of sessions of the mux daemon of this computer changes (`ev.sessions`). See [mux sessions](#mux-sessions).
 `on_overview_changed` runs when a window's pane overview opens or closes. A move of the highlight does not send it.
@@ -444,6 +456,8 @@ It has `ev.window`, `ev.open`, `ev.highlighted` and `ev.cards`, as the [pane ove
 A window that closes with its overview open sends it with `ev.open` false and no cards.
 `on_window_profile_changed` runs when a window switches to another [profile](PROFILES.md#switch-the-profile-of-a-window). It has `ev.window` and `ev.profile`, which is empty for no profile. It goes to the scripts that serve the window after the switch.
 A package instance that served the window before the switch loses what it showed there. Its key mode and graphs end with the reason `profile_changed`.
+`on_theme_changed` runs when the colors or the name of a window's theme change. A change of `Colors.theme` or of the theme file can cause it. So can the colors of the configuration file, the color scheme of the desktop or the profile.
+It has `ev.window` and `ev.theme`, the new [theme colors](#terminal-state) of the window, as `Window.theme` gives them. `ev.theme` is the theme at the change, and `ev.terminal` has the current one. It goes to the scripts that serve the window.
 `on_key_mode_ended` runs when the script's key mode ends for another cause than its own `end_key_mode` (see [key modes](#key-modes)).
 Handlers and `metadata` must be fields of the table that the script returns.
 Afterglow does not read them through a metatable.

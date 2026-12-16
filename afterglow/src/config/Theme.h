@@ -8,6 +8,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 
 #include <array>
 #include <optional>
@@ -110,6 +111,11 @@ bool isColorName(const QString& name);
 /// @p rgb as "#rrggbb" in lowercase, as settings, themes and the control
 /// calls write a color, and as rgbFromName() reads it back.
 QString hexName(AfterglowVt::Rgb rgb);
+
+/// The colors of a window's theme as scripts get them (Window.theme, on_theme_changed):
+/// "name" (@p name, empty for none), "foreground" and "background" of @p options as
+/// hexName() writes them, and "palette", the 16 colors of its base palette from color 0.
+QVariantMap scriptColors(const AfterglowVt::TerminalOptions& options, const QString& name);
 
 /// Whether @p data is an Afterglow JSON theme rather than a Ghostty, kitty or
 /// Konsole one: parse() decides the format by the content, not the file name.

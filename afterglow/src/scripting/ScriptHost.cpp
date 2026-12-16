@@ -3230,7 +3230,7 @@ bool ScriptHost::waitingEvent(const QString& handler)
 {
     return handler == QLatin1String("on_config_changed") || handler == QLatin1String("on_mux_changed")
         || handler == QLatin1String("on_overview_changed") || handler == QLatin1String("on_graph_state")
-        || handler == QLatin1String("on_window_profile_changed");
+        || handler == QLatin1String("on_window_profile_changed") || handler == QLatin1String("on_theme_changed");
 }
 
 QVariantMap ScriptHost::eventPane(quint32 pane) const

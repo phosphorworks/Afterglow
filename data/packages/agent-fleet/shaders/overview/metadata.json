@@ -2,7 +2,7 @@
     "id": "agent-fleet.overview",
     "name": "Agent Fleet Overview",
     "category": "Overview",
-    "description": "In the pane overview, each tab becomes a small picture of its panes, each pane in its real place. The panes stay live and show the status header of each agent. The highlighted pane lifts a little, and its rim and halo carry the gradient.",
+    "description": "In the pane overview, each tab becomes a small picture of its panes, each pane in its real place. The panes stay live and show the status header of each agent. The highlighted pane lifts a little, and its rim and halo carry a gradient of the theme colors.",
     "author": "afterglow",
     "version": "1.0",
     "fragmentShader": "effect.frag",
@@ -22,13 +22,7 @@
         {"id": "rim", "name": "Rim line", "group": "Rim", "type": "float", "default": 1.0, "min": 0.0, "max": 1.0},
         {"id": "rimWidth", "name": "Rim line width", "group": "Rim", "type": "float", "default": 2.0, "min": 0.5, "max": 8.0, "unit": "px"},
         {"id": "glow", "name": "Rim glow", "group": "Rim", "type": "float", "default": 0.28, "min": 0.0, "max": 2.0},
-        {"id": "reach", "name": "Rim glow reach", "group": "Rim", "type": "float", "default": 22.0, "min": 4.0, "max": 200.0, "unit": "px"},
-
-        {"id": "followTheme", "name": "Follow terminal palette", "group": "Colors", "type": "bool", "default": false},
-        {"id": "stop0", "name": "Gradient start", "group": "Colors", "type": "color", "default": "#38BDF8"},
-        {"id": "stop1", "name": "Gradient second", "group": "Colors", "type": "color", "default": "#6366F1"},
-        {"id": "stop2", "name": "Gradient third", "group": "Colors", "type": "color", "default": "#818CF8"},
-        {"id": "stop3", "name": "Gradient end", "group": "Colors", "type": "color", "default": "#22D3EE"}
+        {"id": "reach", "name": "Rim glow reach", "group": "Rim", "type": "float", "default": 22.0, "min": 4.0, "max": 200.0, "unit": "px"}
     ],
     "presets": {
         "Subtle": {"glow": 0.15, "lift": 0.01, "otherBrightness": 0.85},

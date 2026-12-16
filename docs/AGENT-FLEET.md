@@ -69,9 +69,40 @@ The package has two shader packs. Run **Use Package Shaders…** from the comman
 | Pack | What it shows |
 | --- | --- |
 | `agent-fleet.rim` | A line at the edge of each pane in the color of its agent's state. The line is bright when the state changes, then settles. An idle pane has no line. |
-| `agent-fleet.overview` | The flat pane overview, with the number of each card at its bottom. |
+| `agent-fleet.overview` | The flat pane overview, with the number of each card at its bottom. Its rim and halo have a gradient from the blue of the theme through its magenta to its cyan. |
 
 The packs show only while the package is loaded.
+
+## Colors
+
+Agent Fleet takes every color from the theme of its window. The theme is `Colors.theme`, or the colors of the
+configuration file or of the profile. When the theme of a window changes, its docks change color at
+once. Two windows with different profiles can have different colors. The shader packs take the terminal colors of
+their pane. These are the theme colors, until a program in the pane changes them with OSC 4, 10 or 11.
+
+A dark theme gives the bright colors of its palette (8-15) and a light theme gives the normal colors (0-7). A
+theme is dark when its background has less luminance than its foreground.
+
+| Role | Theme color |
+| --- | --- |
+| Text | The foreground |
+| Strong text | The foreground, 15% farther from the background |
+| Muted text | 65% of the way from the background to the foreground |
+| Hints and secondary text, such as branch names and the `idle` state | 50% of the way from the background to the foreground |
+| Docks and surfaces | 3% (sidebar) to 22% (an item under the pointer) of the way from the background to the foreground |
+| Accent, `working` | Blue (color 4 or 12) |
+| `blocked` | Yellow (color 3 or 11) |
+| `done` | Green (color 2 or 10) |
+| `error` | Red (color 1 or 9) |
+| `violet`, mux sessions | Magenta (color 5 or 13) |
+| Tinted badges | 16% of the way from the background to the color of the state |
+| Text on a solid badge | The background or the foreground, the one with more contrast |
+
+Each text keeps a contrast of at least 4.5 to 1 on the surfaces it sits on, including the rows under the pointer
+and the focused rows. A hint keeps at least 3 to 1, after [WCAG 2](https://www.w3.org/TR/WCAG21/#contrast-minimum).
+The line of `agent-fleet.rim` keeps at least 3 to 1 on the background. A gray text that has less contrast moves
+toward the foreground, then past it. A colored text or line gets lighter on a dark theme and darker on a light one
+until it has the contrast. At white or black, a color stops there.
 
 ## Workspace layout
 
@@ -645,7 +676,7 @@ one after the other, each in the color of its tone. The text of all parts togeth
 | `muted`, `strong` | The muted text and the strong text of the theme |
 | `accent` | The accent color |
 | `working`, `blocked`, `done`, `error`, `idle` | The color of that state |
-| `violet` | Violet |
+| `violet` | The magenta of the theme |
 
 These values are as if the field was absent:
 

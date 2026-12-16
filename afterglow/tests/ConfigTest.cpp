@@ -494,6 +494,54 @@ TEST_F(ConfigTest, ThemeColoursReplaceTheConfigs)
     EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
 }
 
+// Scripts get the theme of a window (Window.theme) by its name and its colors
+// as the panes draw them. Without a theme, or with one that is not found, the
+// name is empty and the colors are the config's.
+TEST_F(ConfigTest, ScriptsGetTheNameAndTheColorsOfTheTheme)
+{
+    const QString light = write(QStringLiteral("light.json"), R"({"Colors": {"theme": "afterglow-light"}})");
+    SettingsStore themed(light);
+    EXPECT_EQ(themed.themeName(), QStringLiteral("afterglow-light"));
+    const QVariantMap given = Themes::scriptColors(themed.settings().terminal, themed.themeName());
+    EXPECT_EQ(given.value(QStringLiteral("name")), QStringLiteral("afterglow-light"));
+    EXPECT_EQ(given.value(QStringLiteral("foreground")), QStringLiteral("#2b2b2f"));
+    EXPECT_EQ(given.value(QStringLiteral("background")), QStringLiteral("#f6f5f2"));
+    const QVariantList palette = given.value(QStringLiteral("palette")).toList();
+    ASSERT_EQ(palette.size(), 16);
+    EXPECT_EQ(palette.first(), QStringLiteral("#2b2b2f"));
+    EXPECT_EQ(palette[4], QStringLiteral("#2f5fae"));
+    EXPECT_EQ(palette.last(), QStringLiteral("#e8e6e1"));
+
+    const QString none = write(QStringLiteral("none.json"), R"({"Colors": {"background": "#123456"}})");
+    SettingsStore plain(none);
+    EXPECT_EQ(plain.themeName(), QString());
+    EXPECT_EQ(Themes::scriptColors(plain.settings().terminal, plain.themeName()).value(QStringLiteral("background")),
+              QStringLiteral("#123456"));
+
+    const QString missing =
+        write(QStringLiteral("missing.json"), R"({"Colors": {"theme": "no-such-theme", "background": "#123456"}})");
+    SettingsStore lost(missing);
+    EXPECT_EQ(lost.themeName(), QString());
+    EXPECT_EQ(Themes::scriptColors(lost.settings().terminal, lost.themeName()).value(QStringLiteral("background")),
+              QStringLiteral("#123456"));
+
+    // A light: and dark: pair names the half that the color scheme picked:
+    // the theme whose colors the settings have.
+    const QString pair =
+        write(QStringLiteral("pair.json"), R"({"Colors": {"theme": "light:afterglow-light,dark:afterglow-dark"}})");
+    SettingsStore paired(pair);
+    EXPECT_EQ(paired.settings().themeName, paired.themeName());
+    const QString background = Themes::scriptColors(paired.settings().terminal, paired.themeName())
+                                   .value(QStringLiteral("background"))
+                                   .toString();
+    if (paired.themeName() == QLatin1String("afterglow-light"))
+        EXPECT_EQ(background, QStringLiteral("#f6f5f2"));
+    else if (paired.themeName() == QLatin1String("afterglow-dark"))
+        EXPECT_EQ(background, QStringLiteral("#1c1c1c"));
+    else
+        ADD_FAILURE() << "the name of the pair: " << paired.themeName().toStdString();
+}
+
 TEST_F(ConfigTest, ColorSettingsTakeOklchAndLab)
 {
     const QString config = write(QStringLiteral("config.json"),

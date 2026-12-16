@@ -732,6 +732,9 @@ Q_SIGNALS:
     /// Window @p windowId took profile @p profile (TerminalWindow::setProfile),
     /// empty for the base config.
     void windowProfileChanged(quint32 windowId, const QString& profile);
+    /// The theme colors of window @p windowId changed to @p theme
+    /// (TerminalWindow::themeChanged).
+    void windowThemeChanged(quint32 windowId, const QVariantMap& theme);
     /// A window's current tab changed; @p pane is the new tab's focused pane.
     void tabSwitched(quint32 pane, quint32 fromTab, quint32 toTab, int direction);
     /// The list of sessions of the mux daemon of this computer changed

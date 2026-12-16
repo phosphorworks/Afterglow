@@ -466,6 +466,13 @@ void connectScriptEvents(ScriptHost& host, Control& control)
         },
         Queued);
     QObject::connect(
+        &control, &Control::windowThemeChanged, &host,
+        [&host](quint32 window, const QVariantMap& theme) {
+            host.dispatch(QStringLiteral("on_theme_changed"), 0,
+                          {{QStringLiteral("window"), window}, {QStringLiteral("theme"), theme}});
+        },
+        Queued);
+    QObject::connect(
         &control, &Control::overviewChanged, &host,
         [&host](quint32 window, const QVariantMap& overview) {
             QVariantMap extra = overview;

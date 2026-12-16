@@ -2487,8 +2487,10 @@ Settings SettingsStore::read()
     std::optional<Theme> desktop;
     m_themeName.clear();
     m_plasmaTheme = false;
+    // The theme as Colors.theme picked it, for Settings::themeName when its colors apply.
+    QString picked;
     if (const QString spec = st.read<QString>(Colors, QStringLiteral("theme")).trimmed(); !spec.isEmpty()) {
-        const QString picked = Themes::pick(spec, darkScheme());
+        picked = Themes::pick(spec, darkScheme());
         m_plasmaTheme = Themes::isPlasma(picked);
         if (m_plasmaTheme) {
             desktop = Themes::plasmaColors(Themes::plasmaSources());
@@ -2564,6 +2566,7 @@ Settings SettingsStore::read()
         over.popupBorder.reset();
         theme = std::make_shared<const Theme>(over);
     }
+    s.themeName = theme ? picked : QString();
     if (theme) {
         t.defaultForeground = theme->foreground.value_or(t.defaultForeground);
         t.defaultBackground = theme->background.value_or(t.defaultBackground);

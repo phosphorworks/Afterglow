@@ -428,6 +428,9 @@ struct Settings
 {
     AfterglowRender::FontSpec font;
     AfterglowVt::TerminalOptions terminal;
+    /// The theme whose colors terminal has, as Colors.theme picked it for the
+    /// desktop's color scheme. Empty when no theme gives the colors.
+    QString themeName;
     WindowSettings window;
     AnimationSettings animation;
     AudioSettings audio;
@@ -812,6 +815,12 @@ public:
     /// The names of the themes that Colors.theme can name, from the themes
     /// directory beside the config file on (Themes::available).
     QStringList themeNames() const;
+    /// The theme whose colors settings() has, as Colors.theme picked it for
+    /// the desktop's color scheme. Empty when no theme gives the colors.
+    QString themeName() const
+    {
+        return m_settings.themeName;
+    }
 
     /// "Group.key=value" as an override; the value is JSON when it parses
     /// (14, true, ["calt"]), else a string. It replaces the file's value as a

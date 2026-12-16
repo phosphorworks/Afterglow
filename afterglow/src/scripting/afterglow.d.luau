@@ -35,7 +35,7 @@
 --
 -- A helper that takes a pane targets the event's pane when the pane is nil.
 -- In an event without a pane (on_load, on_unload, on_config_changed, on_mux_changed,
--- on_overview_changed, on_window_profile_changed, on_key_mode_ended, a command run with no pane, and on_timer,
+-- on_overview_changed, on_window_profile_changed, on_theme_changed, on_key_mode_ended, a command run with no pane, and on_timer,
 -- on_file_changed and results of a handler that had none) such an effect fails: pass
 -- ev.terminal.active_pane instead.
 
@@ -119,6 +119,11 @@ export type MuxSession = {
     profile: string,
 }
 
+-- The colors of a window's theme, as the panes of the window draw them by default, each "#rrggbb" in
+-- lowercase. name: the theme that Colors.theme picked, "" when no theme gives the colors. palette: the
+-- 16 theme colors, palette[1] for color 0 to palette[16] for color 15. on_theme_changed says when they change.
+export type ThemeColors = { name: string, foreground: string, background: string, palette: { string } }
+
 -- The pane overview: cards are the pane IDs of every tab in tab order while it is open, else the current tab's.
 export type Overview = { open: boolean, highlighted: number, cards: { number } }
 -- cols and rows: the cells that fit in the window. A top or bottom window dock is cols wide.
@@ -128,6 +133,7 @@ export type Window = { id: number, project: string, project_directory: string, f
     active_pane: number, overview: Overview, session: string, session_host: string, agent: boolean, cols: number,
     rows: number,
     profile: string, -- the window's profile, "" for the base config
+    theme: ThemeColors, -- the colors of the window's theme
 }
 export type Tab = {
     id: number, window: number, index: number, title: string, active: boolean, active_pane: number,
@@ -390,6 +396,7 @@ export type Effects = Effect | { Effect }
 --   on_mux_changed(ev: { sessions: { MuxSession }, terminal: State }) -- once after on_load, then at each change
 --   on_overview_changed(ev: { window: number, open: boolean, highlighted: number, cards: { number }, terminal: State }) -- opens and closes
 --   on_window_profile_changed(ev: { window: number, profile: string, terminal: State }) -- a window took another profile ("" for none)
+--   on_theme_changed(ev: { window: number, theme: ThemeColors, terminal: State }) -- the colors or the name of a window's theme changed
 --   on_key_mode_ended(ev: KeyModeEndedEvent) -- this script's key mode ended, not by its own end_key_mode
 --   on_timer(ev: HostEvent & { name: string })
 --   on_file_changed(ev: HostEvent & { name: string, path: string, exists: boolean })

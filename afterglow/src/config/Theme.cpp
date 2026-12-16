@@ -192,6 +192,18 @@ QString hexName(AfterglowVt::Rgb rgb)
         .arg(rgb.b, 2, 16, QLatin1Char('0'));
 }
 
+QVariantMap scriptColors(const AfterglowVt::TerminalOptions& options, const QString& name)
+{
+    QVariantList palette;
+    palette.reserve(qsizetype(options.basePalette.size()));
+    for (const AfterglowVt::Rgb& color : options.basePalette)
+        palette.append(hexName(color));
+    return {{QStringLiteral("name"), name},
+            {QStringLiteral("foreground"), hexName(options.defaultForeground)},
+            {QStringLiteral("background"), hexName(options.defaultBackground)},
+            {QStringLiteral("palette"), palette}};
+}
+
 bool isColorName(const QString& name)
 {
     return rgbFromName(name).has_value();
