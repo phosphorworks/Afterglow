@@ -7,7 +7,7 @@
   "permissions": {
     "terminal.read": "Reads the screen of agent panes to find their state and their subagents",
     "terminal.input": "Types the answers of triage into a pane with no request, inline diff review comments, PR feedback, and Ctrl+C to stop an agent",
-    "process": "Runs git, gh and ss to show worktrees, diffs, PR checks and ports, and starts agents in splits, tabs and overlays. Runs the command of the needs_command option and the actions that it prints",
+    "process": "Runs git, gh and ss to show worktrees, diffs, PR checks and ports, and starts agents in splits, tabs and overlays. Runs the commands of the needs_command, sections and topbar_items options and the actions that they print, and the check command of a spawn preset",
     "open_url": "Opens pull requests and CI check pages in your browser, and copies changed file paths",
     "mux": "Shows, attaches, detaches and ends the mux sessions of agents, and moves a tab to a session that no window shows",
     "mux.agent": "Starts agent sessions when you turn on the agent_sessions option",
@@ -66,6 +66,8 @@
     "request_wait_seconds": 300,
     "needs_command": [],
     "needs_refresh_seconds": 30,
+    "sections": [],
+    "topbar_items": [],
     "signal_channel": 6,
     "agent_sessions": false,
     "default_agent": "",
@@ -148,7 +150,8 @@
       "palette": "Send PR or CI feedback to agent…"
     },
     "refresh": {
-      "summary": "Refresh Git, worktree and pull request status now",
+      "summary": "Refresh Git, worktree and pull request status and the rows of each command now, or only the section or top bar item with an ID",
+      "usage": "[ID]",
       "palette": "Refresh fleet Git and PR state"
     },
     "report": {

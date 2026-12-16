@@ -116,8 +116,10 @@ aglow run agent-fleet subagent start research-1 "Codebase researcher" "Reading t
 aglow run agent-fleet subagent update research-1 working "Grep: overviewCardAt"
 aglow run agent-fleet subagent stop research-1 done "Found 3 matches"
 
-# Refresh Git, worktree and PR status in the fleet sidebar and right inspector
+# Refresh Git, worktree and PR status and the rows of each command of the user
 aglow run agent-fleet refresh
+# Run again only the command of the section or top bar item with an ID
+aglow run agent-fleet refresh workers
 ```
 
 `report` takes `working`, `blocked`, `done`, `error` or `idle`. Another state fails with exit status 2.

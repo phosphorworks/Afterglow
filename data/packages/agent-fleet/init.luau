@@ -60,6 +60,8 @@ local Defaults: { [string]: any } = {
     request_wait_seconds = 300,
     needs_command = {},
     needs_refresh_seconds = 30,
+    sections = {},
+    topbar_items = {},
     signal_channel = 6,
     agent_sessions = false,
     default_agent = "",
@@ -172,6 +174,10 @@ local function setNeedRows(rows: { extMod.Row })
     needRows = rows
     needGeneration += 1
 end
+-- The sections of the sidebar and the items of the top bar, from the
+-- options `sections` and `topbar_items`.
+local sections: { extMod.Source } = {}
+local topItems: { extMod.Source } = {}
 local muxSessions: { st.MuxSession } = {}
 local triage = triageMod.new()
 local overviewState = overviewMod.new()
@@ -555,7 +561,8 @@ local function flush(out: { any }, terminal: any, limit: number?): number
                     sidebarScroll[window.id] or 0,
                     tick,
                     sidebarMode,
-                    prCache
+                    prCache,
+                    sections
                 )
                 sidebarScroll[window.id] = offset
                 sidebarRefsByWin[window.id] = refs
@@ -597,7 +604,8 @@ local function flush(out: { any }, terminal: any, limit: number?): number
                     topbarWidths[window.id],
                     inspectorOn(window.id),
                     extraNeeds,
-                    inspector.needsCount(terminal, panesMeta, needs)
+                    inspector.needsCount(terminal, panesMeta, needs),
+                    topItems
                 )
             want("w:" .. w .. ":fleet_topbar", tbSpec or nil, anchor, "fleet_topbar")
 
@@ -952,6 +960,92 @@ local function maybeRunNeeds(out: { any }, force: boolean?)
     end
 end
 
+-- Reads the options `sections` and `topbar_items` again. A source whose
+-- entry did not change keeps its rows. The runs of the sources that are
+-- gone stop, so that their tasks do not count against the 16 of a script.
+local function syncSources(out: { any }?)
+    local before: { extMod.Source } = {}
+    for _, list in ipairs({ sections, topItems }) do
+        for _, source in ipairs(list) do
+            table.insert(before, source)
+        end
+    end
+    sections = extMod.sources(config.sections, "section", sections)
+    topItems = extMod.sources(config.topbar_items, "topbar", topItems)
+    local live: { [string]: boolean } = {}
+    for _, list in ipairs({ sections, topItems }) do
+        for _, source in ipairs(list) do
+            live[source.serial] = true
+        end
+    end
+    for _, source in ipairs(before) do
+        if not live[source.serial] then
+            if out and jobs["ext:" .. source.serial] ~= nil then
+                add(out, afterglow.cancel("ext-cmd:" .. source.serial))
+            end
+            jobs["ext:" .. source.serial] = nil
+        end
+    end
+end
+
+-- Calls @p visit for each section and top bar item.
+local function eachSource(visit: (extMod.Source) -> ())
+    for _, source in ipairs(sections) do
+        visit(source)
+    end
+    for _, source in ipairs(topItems) do
+        visit(source)
+    end
+end
+
+-- Runs the command of each section and top bar item again when its rows
+-- are old enough, or at once with force. With @p onlyId, only the sources
+-- of that id run. Each command runs with no shell. Returns the count of
+-- sources that it looked at.
+local function maybeRunSources(out: { any }, force: boolean?, onlyId: string?): number
+    local matched = 0
+    eachSource(function(source)
+        if onlyId and source.id ~= onlyId then
+            return
+        end
+        matched += 1
+        if not source.argv then
+            return
+        end
+        local job = "ext:" .. source.serial
+        if jobRunning(job) then
+            if force then
+                -- The run in flight can be from before the news: the tick after its result runs the command again.
+                source.last_run = -999
+            end
+            return
+        end
+        if not force and (tick - source.last_run) < source.refresh then
+            return
+        end
+        local effect = afterglow.exec("ext-cmd:" .. source.serial, source.argv, { timeout_ms = extMod.TimeoutMs, max_bytes = extMod.MaxBytes })
+        if addBackground(out, effect) then
+            jobs[job] = tick
+            source.last_run = tick
+        elseif force then
+            -- No room in the effect budget of this second: the next tick runs the command.
+            source.last_run = -999
+        end
+    end)
+    return matched
+end
+
+-- The source that a task of a section or a top bar item names with its serial.
+local function sourceOfTask(serial: string?): extMod.Source?
+    local found: extMod.Source? = nil
+    eachSource(function(source)
+        if source.serial == serial then
+            found = source
+        end
+    end)
+    return found
+end
+
 -- The pane that a row of the needs command names with its user variable.
 local function paneOfRow(row: extMod.Row?, terminal: any): any?
     local link = row and row.pane_var
@@ -1112,6 +1206,9 @@ local function recordSpawned(out: { any }, pane: any, madeList: { spawnMod.Spawn
             add(out, afterglow.set_title(made.pane_id, made.label))
         elseif made.session then
             table.insert(sessionsStarted, made.session)
+        end
+        if made.notice then
+            add(out, afterglow.notify("Agent Fleet", "The check of the preset printed: " .. made.notice, pane))
         end
     end
     if #sessionsStarted == 1 then
@@ -1484,6 +1581,7 @@ function script.on_load(ev)
     persisted = (ev.storage and type(ev.storage.value) == "table") and ev.storage.value or {}
     stateRevision = (ev.storage and ev.storage.revision) or 0
 
+    syncSources()
     sidebarEnabled = restoredToggle("sidebar")
     sidebarMode = restoredSidebarMode()
     inspectorEnabled = restoredToggle("inspector")
@@ -1506,6 +1604,7 @@ function script.on_load(ev)
     maybeStartGit(out, ev.terminal)
     maybeScanSubagents(out, ev.terminal, true)
     maybeRunNeeds(out, true)
+    maybeRunSources(out, true)
     return out
 end
 
@@ -1566,8 +1665,18 @@ function script.on_config_changed(ev)
         end
     end
     local out = {}
+    if type(ev.config) == "table" then
+        syncSources(out)
+    end
     -- The command of needs_command can be another one now: run it again.
     maybeRunNeeds(out, true)
+    -- A new section or item has no rows yet: run its command now.
+    eachSource(function(source)
+        if not source.ran then
+            source.last_run = -999
+        end
+    end)
+    maybeRunSources(out, false)
     flush(out, ev.terminal)
     if overviewState.active then
         local anchor = overviewMod.anchor(overviewState, ev.terminal)
@@ -1869,6 +1978,7 @@ function script.on_timer(ev)
         maybePollPorts(out)
         maybeScanSubagents(out, ev.terminal, false)
         maybeRunNeeds(out, false)
+        maybeRunSources(out, false)
         if dirty then
             armDraw(out)
         end
@@ -1958,6 +2068,32 @@ function script.on_result(ev)
         end
         -- The action changed what the command tells: read it again at once.
         maybeRunNeeds(out, true)
+    elseif string.sub(id, 1, 8) == "ext-cmd:" then
+        local serial = string.sub(id, 9)
+        jobs["ext:" .. serial] = nil
+        local source = sourceOfTask(serial)
+        if not source then
+            -- The options no longer name this command.
+            return nil
+        end
+        if ev.ok and ev.data and type(ev.data.stdout) == "string" then
+            local rows, err = extMod.parseRows(ev.data.stdout)
+            extMod.setRows(source, rows or { extMod.errorRow(err or "the output is refused") })
+        elseif ev.error and (ev.error.code == "rate_limited" or ev.error.code == "cancelled") then
+            -- The host had no room for the run: the rows stay, and the next tick runs the command.
+            source.last_run = -999
+        else
+            extMod.setRows(source, { extMod.errorRow(extMod.failure(ev)) })
+        end
+    elseif string.sub(id, 1, 8) == "ext-act:" then
+        if not ev.ok and ev.terminal.active_pane ~= 0 then
+            add(out, afterglow.notify("Agent Fleet", "The action failed: " .. extMod.failure(ev), ev.terminal.active_pane))
+        end
+        -- The action changed what the command tells: read it again at once.
+        local source = sourceOfTask(string.sub(id, 9))
+        if source then
+            maybeRunSources(out, true, source.id)
+        end
     elseif id == "state-save" then
         saveInFlightTick = nil
         if ev.ok and ev.data and type(ev.data.revision) == "number" then
@@ -2319,10 +2455,43 @@ local function needsClick(ev: any, item: string): { any }?
     return nil
 end
 
+-- A click on a row of a section or of a top bar item: the pane of the
+-- row, or one of its actions. Returns nil for another item.
+local function sourceClick(ev: any, item: string): { any }?
+    local prefix = string.match(item, "^(%a+_%a+):")
+    if prefix ~= "sec_focus" and prefix ~= "sec_act" and prefix ~= "top_focus" then
+        return nil
+    end
+    local out = {}
+    local source, row, action = extMod.rowOfItem(prefix == "top_focus" and topItems or sections, item, prefix)
+    if not row then
+        -- The rows changed after this item was drawn: draw the new rows, and run nothing of them.
+        return redraw(out, ev.terminal, true)
+    end
+    if prefix == "sec_act" then
+        if action and source then
+            -- Only the argument list that the command printed for this row, with no shell.
+            add(out, afterglow.exec("ext-act:" .. source.serial, action.argv, { timeout_ms = extMod.TimeoutMs, max_bytes = extMod.MaxBytes }))
+        end
+        return out
+    end
+    local pane = paneOfRow(row, ev.terminal)
+    if pane then
+        add(out, afterglow.focus(pane))
+    end
+    return out
+end
+
 function script.on_dock_click(ev)
     local item = ev.item
     if not item then
         return nil
+    end
+    if ev.dock == "fleet_sidebar" or ev.dock == "fleet_topbar" then
+        local handled = sourceClick(ev, item)
+        if handled then
+            return handled
+        end
     end
 
     -- Pane header clicks
@@ -3313,6 +3482,15 @@ function script.run_command(command, ev)
         end
         return out
     elseif command == "refresh" then
+        local only = ev.args[1]
+        if only ~= nil then
+            -- One section or top bar item: its command runs again now, and nothing else.
+            if not string.match(only, "^[%w_%-]+$") or #only > 32 or maybeRunSources(out, true, only) == 0 then
+                return fail(ev, "refresh: no section and no top bar item has the id " .. st.truncate(st.cleanText(only, 64), 32), 2)
+            end
+            add(out, afterglow.output(ev, "refreshed\n"))
+            return redraw(out, ev.terminal, true)
+        end
         ghMissing = false
         backoffUntil = {}
         failures = {}
@@ -3324,6 +3502,8 @@ function script.run_command(command, ev)
         end
         maybeStartGit(out, ev.terminal)
         maybeStartGh(out, ev.terminal)
+        maybeRunNeeds(out, true)
+        maybeRunSources(out, true)
         add(out, afterglow.output(ev, "refreshed\n"))
         return redraw(out, ev.terminal, true)
     elseif command == "spawn-worker" then

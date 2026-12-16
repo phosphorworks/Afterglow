@@ -2,10 +2,11 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 
 -- The sidebar: a window dock at the left edge with pinned Needs Attention,
--- panes and worktrees grouped by Repo -> Worktree/Branch (or flat Window view),
--- and detached mux sessions.
+-- the sections of the commands of the user, panes and worktrees grouped by
+-- Repo -> Worktree/Branch (or flat Window view), and detached mux sessions.
 local st = require("state")
 local gitMod = require("git")
+local extMod = require("external")
 local T = st.THEME
 
 local M = {}
@@ -55,6 +56,67 @@ local function cleanPath(p: string?): string
         return ""
     end
     return (string.gsub(p, "/+$", ""))
+end
+
+-- The sections of the `sections` option: a header, then the rows of the
+-- command. A row has a title line with its state and meter, its lines, and
+-- a line of its actions. An item names the rows that it was drawn from.
+local function pushSections(pushBody: ({ any }) -> (), sections: { extMod.Source }, innerW: number, hoveredItem: string?)
+    for _, section in ipairs(sections) do
+        pushBody(sectionHeader(st.truncate(section.title, math.max(4, innerW - 6)), #section.rows, T.accent))
+        if #section.rows == 0 then
+            pushBody(withBorder({
+                { text = section.ran and "  (no rows)" or "  …", fg = T.text_subtle, bg = T.sidebar_bg, italic = true },
+                { spacer = true, bg = T.sidebar_bg },
+            }))
+        end
+        for ri, row in ipairs(section.rows) do
+            local item = row.pane_var and string.format("sec_focus:%d:%s:%d", section.generation, section.id, ri) or nil
+            local hover = item ~= nil and hoveredItem == item
+            local bg = hover and T.hover_bg or T.sidebar_bg
+            local palette = row.state and st.COLORS[row.state] or nil
+            local meterText = row.meter and (st.meter(row.meter, 5) .. " " .. tostring(row.meter) .. "% ") or ""
+            local meterFg = (row.meter or 0) >= 90 and st.COLORS.error.text or ((row.meter or 0) >= 70 and st.COLORS.blocked.text or T.accent)
+            local meterW = st.displayWidth(meterText)
+            local line = {
+                { text = "  ", bg = bg, item = item },
+                { text = (row.state and st.ICON[row.state] or "·") .. " ", fg = palette and palette.text or T.text_subtle, bg = bg, bold = true, item = item },
+                { text = st.truncate(row.title, math.max(4, innerW - 5 - meterW)), fg = hover and T.text_strong or T.text, bg = bg, bold = row.state == "blocked" or row.state == "error", item = item },
+                { spacer = true, bg = bg, item = item },
+            }
+            if meterText ~= "" then
+                table.insert(line, { text = meterText, fg = meterFg, bg = bg, item = item })
+            end
+            pushBody(withBorder(line))
+            for _, text in ipairs(row.lines) do
+                pushBody(withBorder({
+                    { text = "    " .. st.truncate(text, math.max(4, innerW - 5)), fg = T.text_muted, bg = bg, item = item },
+                    { spacer = true, bg = bg, item = item },
+                }))
+            end
+            if #row.actions > 0 then
+                local runs = { { text = "    ", bg = T.sidebar_bg } }
+                local used = 4
+                for ai, action in ipairs(row.actions) do
+                    local label = " " .. action.title .. " "
+                    if ai == 1 then
+                        -- The first action always shows: a narrow sidebar cuts its title.
+                        label = " " .. st.truncate(action.title, math.max(1, innerW - used - 3)) .. " "
+                    elseif used + st.displayWidth(label) + 1 > innerW then
+                        break
+                    end
+                    used += st.displayWidth(label) + 1
+                    local actItem = string.format("sec_act:%d:%s:%d:%d", section.generation, section.id, ri, ai)
+                    local actHover = hoveredItem == actItem
+                    table.insert(runs, { text = label, fg = actHover and T.text_strong or T.accent, bg = actHover and T.hover_bg or T.accent_bg, bold = actHover, item = actItem })
+                    table.insert(runs, { text = " ", bg = T.sidebar_bg })
+                end
+                table.insert(runs, { spacer = true, bg = T.sidebar_bg })
+                pushBody(withBorder(runs))
+            end
+        end
+        pushBody(blankLine())
+    end
 end
 
 local function lookupPr(prCache: { [string]: gitMod.PrInfo }?, gitInfo: gitMod.GitInfo?): gitMod.PrInfo?
@@ -544,7 +606,8 @@ function M.build(
     scrollOffset: number,
     tick: number,
     sidebarMode: string?,
-    prCache: { [string]: gitMod.PrInfo }?
+    prCache: { [string]: gitMod.PrInfo }?,
+    sections: { extMod.Source }?
 ): (any, number, SidebarRefs)
     local w = math.max(18, math.min(80, size))
     local innerW = math.max(17, math.min(w, layoutCols or w)) - 1
@@ -642,7 +705,10 @@ function M.build(
         pushBody(blankLine())
     end
 
-    -- 2. Repo -> Worktree grouping (when enabled and repos are known), else Window view
+    -- 2. The sections of the commands of the user
+    pushSections(pushBody, sections or {}, innerW, hoveredItem)
+
+    -- 3. Repo -> Worktree grouping (when enabled and repos are known), else Window view
     local drewWorktrees = false
     if mode == "worktree" then
         drewWorktrees = buildWorktreeSections(pushBody, terminal, window, panesMeta, gitCache, prCache, attentionIds, innerW, hoveredItem, tick, refs)
@@ -688,7 +754,7 @@ function M.build(
         end
     end
 
-    -- 3. Detached mux sessions
+    -- 4. Detached mux sessions
     if #detachedNormal > 0 then
         pushBody(blankLine())
         pushBody(sectionHeader("BACKGROUND", #detachedNormal, T.mux_fg))

@@ -12936,6 +12936,60 @@ TEST_F(ScriptHostTest, AgentFleetStateCommandsNeedTheirPaneAndAKnownState)
 class AgentFleetRequestTest : public ScriptHostTest
 {
 protected:
+    /// The package runs commands of the user, and a command inherits the
+    /// environment of the test. No command of a test can reach an Afterglow
+    /// that runs on this computer: the variables that find one name places
+    /// of the test, and the programs that talk to one are stubs.
+    void SetUp() override
+    {
+        ScriptHostTest::SetUp();
+        if (HasFatalFailure())
+            return;
+        const QString stubs = files.filePath(QStringLiteral("stubs"));
+        ASSERT_TRUE(QDir().mkpath(stubs));
+        ASSERT_TRUE(QDir().mkpath(files.filePath(QStringLiteral("runtime"))));
+        for (const char* name : {"afterglow", "aglow", "aglow-mux"}) {
+            WRITE(files, QStringLiteral("stubs/") + QLatin1String(name),
+                  "#!/bin/sh\necho 'a test reached for Afterglow' >&2\nexit 97\n");
+            ASSERT_TRUE(
+                QFile::setPermissions(stubs + QLatin1Char('/') + QLatin1String(name),
+                                      QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        }
+        // The pane and session variables are unset: a test that runs in a pane of Afterglow passes them on.
+        const std::pair<const char*, std::optional<QByteArray>> isolated[] = {
+            {"XDG_RUNTIME_DIR", files.filePath(QStringLiteral("runtime")).toLocal8Bit()},
+            {"AFTERGLOW_SOCKET", files.filePath(QStringLiteral("no-afterglow.sock")).toLocal8Bit()},
+            {"WAYLAND_DISPLAY", QByteArray("afterglow-test-no-display")},
+            {"PATH", stubs.toLocal8Bit() + ':' + qgetenv("PATH")},
+            {"AFTERGLOW_PANE_ID", std::nullopt},
+            {"AFTERGLOW_SESSION", std::nullopt},
+            // The git of the package and of a test repository reads no configuration of the user.
+            {"GIT_CONFIG_GLOBAL", QByteArray("/dev/null")},
+            {"GIT_CONFIG_NOSYSTEM", QByteArray("1")}};
+        for (const auto& [name, value] : isolated) {
+            m_savedEnvironment.emplace_back(
+                name, qEnvironmentVariableIsSet(name) ? std::optional(qgetenv(name)) : std::nullopt);
+            if (value)
+                qputenv(name, *value);
+            else
+                qunsetenv(name);
+        }
+        ASSERT_EQ(QStandardPaths::findExecutable(QStringLiteral("aglow")), stubs + QStringLiteral("/aglow"));
+    }
+
+    void TearDown() override
+    {
+        for (const auto& [name, value] : m_savedEnvironment) {
+            if (value)
+                qputenv(name, *value);
+            else
+                qunsetenv(name);
+        }
+        ScriptHostTest::TearDown();
+    }
+
+    std::vector<std::pair<const char*, std::optional<QByteArray>>> m_savedEnvironment;
+
     void load(const QByteArray& options = "{}")
     {
         installPackage(QStringLiteral("agent-fleet"), QStringLiteral(AFTERGLOW_DATA_PACKAGES));
@@ -13644,7 +13698,8 @@ TEST_F(AgentFleetRequestTest, ANeedsCommandOverALimitShowsOneErrorRow)
          "'{\"title\":\"r\"}]'",
          "more than 32 rows"},
         {"echo not json", "the output is not JSON"},
-        {"echo '[{\"title\":\"x\",\"actions\":[{\"title\":\"go\",\"argv\":\"rm -rf /\"}]}]'", "no argv list"},
+        {"echo '[{\"title\":\"x\",\"actions\":[{\"title\":\"go\",\"argv\":\"touch shell-string-ran\"}]}]'",
+         "no argv list"},
         {"exit 3", "it ended with status 3"},
     };
     int n = 0;
@@ -13722,6 +13777,718 @@ TEST_F(AgentFleetRequestTest, ThePaneHeaderShowsTheContextMeterAndTheStep)
         return header().contains(QStringLiteral("[2/4]"));
     })) << header().toStdString();
     expectNoScriptErrors();
+}
+
+// The sections of the sidebar, the items of the top bar, the extra fields of
+// the pane header and the presets of a spawn: workspace#104 A5, A6 and A7.
+class AgentFleetSectionsTest : public AgentFleetRequestTest
+{
+protected:
+    /// Writes the executable shell script @p name with @p body, and returns its path.
+    QString script(const QString& name, const QByteArray& body)
+    {
+        write(files, name, QByteArray("#!/bin/sh\n") + body + "\n");
+        const QString path = files.filePath(name);
+        EXPECT_TRUE(
+            QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        return path;
+    }
+
+    /// A left click on @p item of the window dock @p dock, with the focus in pane 7.
+    void clickDock(const QString& dock, const QString& item)
+    {
+        host->dispatch(QStringLiteral("on_dock_click"), 7,
+                       {{QStringLiteral("dock"), dock},
+                        {QStringLiteral("scope"), QStringLiteral("window")},
+                        {QStringLiteral("window"), 1},
+                        {QStringLiteral("button"), QStringLiteral("left")},
+                        {QStringLiteral("item"), item}});
+        pump();
+    }
+
+    bool dockShows(const QString& dock, const QString& text, int timeout = 3000)
+    {
+        return await(
+            [&] {
+                return dockText(dock).contains(text);
+            },
+            timeout);
+    }
+
+    /// One second of the package: its tick timer, which the test gives itself.
+    void tick(int seconds = 1)
+    {
+        for (int i = 0; i < seconds; ++i) {
+            host->dispatch(QStringLiteral("on_timer"), 0, {{QStringLiteral("name"), QStringLiteral("tick")}});
+            pump();
+        }
+    }
+
+    /// The lines of @p file: a fake command adds one for each of its runs.
+    int runsOf(const QString& file) const
+    {
+        QFile f(file);
+        return f.open(QIODevice::ReadOnly) ? int(f.readAll().count('\n')) : 0;
+    }
+
+    void setOptions(const QVariantMap& options)
+    {
+        QVariantMap all{{QStringLiteral("git"), false},
+                        {QStringLiteral("ports"), false},
+                        {QStringLiteral("sidebar_width"), 80},
+                        {QStringLiteral("subagent_scan"), false}};
+        all.insert(options);
+        host->setScriptConfigs({{QStringLiteral("agent-fleet"), all}});
+        host->dispatch(QStringLiteral("on_config_changed"), 0);
+        pump();
+    }
+
+    /// The text of the header of pane @p pane.
+    QString header(quint32 pane = 7) const
+    {
+        for (qsizetype i = rec.applied.size() - 1; i >= 0; --i) {
+            const QVariantMap& eff = rec.applied[i];
+            if (eff.value(QStringLiteral("kind")) == QLatin1String("dock")
+                && eff.value(QStringLiteral("id")) == QLatin1String("fleet_pane")
+                && eff.value(QStringLiteral("pane")).toUInt() == pane) {
+                QString text;
+                for (const QVariant& run : eff.value(QStringLiteral("lines")).toList().value(0).toList())
+                    text += run.toMap().value(QStringLiteral("text")).toString();
+                return text;
+            }
+        }
+        return QString();
+    }
+};
+
+// A section shows the rows of its command: the title with the state and the
+// meter, the lines, and the actions. A row that names a pane focuses it. An
+// action runs only the argument list of its row, with no shell.
+TEST_F(AgentFleetSectionsTest, ASectionShowsTheRowsOfItsCommandAndRunsOnlyTheirArgv)
+{
+    const QString marker = files.filePath(QStringLiteral("ran"));
+    const QString command = script(QStringLiteral("rows.sh"),
+                                   QStringLiteral(R"SH(seen="$(command -v aglow)"
+printf '%s|%s|%s|%s|%s|%s|%s|%s' "$AFTERGLOW_SOCKET" "$WAYLAND_DISPLAY" "$seen" "$XDG_RUNTIME_DIR" "$AFTERGLOW_PANE_ID" "$AFTERGLOW_SESSION" "$GIT_CONFIG_GLOBAL" "$GIT_CONFIG_NOSYSTEM" > %1.env
+cat <<'JSON'
+{"rows":[
+ {"title":"worker one","state":"working","meter":62,"lines":["task 12 · build","waits for its turn"],
+  "pane_var":{"name":"agent_name","value":"worker-1"},
+  "actions":[{"title":"Open","argv":["/bin/sh","-c","printf '%s' \"$0\" > %1","a; touch %1.shell"]}]},
+ {"title":"worker two","state":"blocked","meter":250},
+ {"title":"worker three"}
+]}
+JSON)SH")
+                                       .arg(marker)
+                                       .toUtf8());
+    ASSERT_NO_FATAL_FAILURE(load(
+        QStringLiteral(R"({"sections":[{"id":"workers","title":"Workers","command":["%1"],"refresh_seconds":300}]})")
+            .arg(command)
+            .toUtf8()));
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("worker three")))
+        << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+    const QString sidebar = dockText(QStringLiteral("fleet_sidebar"));
+    EXPECT_TRUE(sidebar.contains(QStringLiteral(" Workers ||3|"))) << sidebar.toStdString();
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("worker one"))) << sidebar.toStdString();
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("███░░ 62% "))) << sidebar.toStdString();
+    // A meter out of 0 to 100 does not show.
+    EXPECT_EQ(sidebar.count(QStringLiteral("% |")), 1) << sidebar.toStdString();
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("task 12 · build"))) << sidebar.toStdString();
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("waits for its turn"))) << sidebar.toStdString();
+    // The command got the environment of the test: it cannot find an Afterglow that runs on this computer.
+    QFile environment(marker + QStringLiteral(".env"));
+    ASSERT_TRUE(environment.open(QIODevice::ReadOnly));
+    EXPECT_EQ(QString::fromUtf8(environment.readAll()),
+              QStringLiteral("%1|afterglow-test-no-display|%2|%3|||/dev/null|1")
+                  .arg(files.filePath(QStringLiteral("no-afterglow.sock")),
+                       files.filePath(QStringLiteral("stubs/aglow")), files.filePath(QStringLiteral("runtime"))));
+    // The rows of a section wait for nobody: the top bar does not count them.
+    EXPECT_FALSE(dockText(QStringLiteral("fleet_topbar")).contains(QStringLiteral("NEED YOU")));
+
+    const QRegularExpressionMatch shown =
+        QRegularExpression(QStringLiteral(" Open \\|sec_act:(\\d+):workers:1:1\\|")).match(sidebar);
+    ASSERT_TRUE(shown.hasMatch()) << sidebar.toStdString();
+    const int generation = shown.captured(1).toInt();
+    auto item = [&](const QString& kind, int list, const QString& rest) {
+        return QStringLiteral("%1:%2:workers:%3").arg(kind).arg(list).arg(rest);
+    };
+    // Only the row with a pane_var has a focus item.
+    EXPECT_TRUE(sidebar.contains(item(QStringLiteral("sec_focus"), generation, QStringLiteral("1"))));
+    EXPECT_FALSE(sidebar.contains(item(QStringLiteral("sec_focus"), generation, QStringLiteral("2"))));
+
+    // The row names its pane with a user variable: a click on it focuses that pane.
+    rec.applied.clear();
+    clickDock(QStringLiteral("fleet_sidebar"), item(QStringLiteral("sec_focus"), generation, QStringLiteral("1")));
+    EXPECT_TRUE(appliedOf(QStringLiteral("focus")).isEmpty());
+    host->dispatch(QStringLiteral("on_user_var"), 8,
+                   {{QStringLiteral("name"), QStringLiteral("agent_name")},
+                    {QStringLiteral("value"), QStringLiteral("worker-1")}});
+    pump();
+    rec.applied.clear();
+    clickDock(QStringLiteral("fleet_sidebar"), item(QStringLiteral("sec_focus"), generation, QStringLiteral("1")));
+    ASSERT_EQ(appliedOf(QStringLiteral("focus")).size(), 1);
+    EXPECT_EQ(appliedOf(QStringLiteral("focus"))[0].value(QStringLiteral("pane")).toUInt(), 8u);
+
+    // An item of other rows, of a row or an action that the command did not print, runs nothing.
+    for (const QString& stale : {item(QStringLiteral("sec_act"), generation - 1, QStringLiteral("1:1")),
+                                 item(QStringLiteral("sec_act"), generation + 1, QStringLiteral("1:1")),
+                                 item(QStringLiteral("sec_act"), generation, QStringLiteral("1:2")),
+                                 item(QStringLiteral("sec_act"), generation, QStringLiteral("2:1")),
+                                 item(QStringLiteral("sec_act"), generation, QStringLiteral("9:1")),
+                                 QStringLiteral("sec_act:%1:other:1:1").arg(generation)})
+        clickDock(QStringLiteral("fleet_sidebar"), stale);
+    // The same item in another dock is not an item of a section.
+    clickDock(QStringLiteral("fleet_inspector"), item(QStringLiteral("sec_act"), generation, QStringLiteral("1:1")));
+    EXPECT_FALSE(await(
+        [&] {
+            return QFile::exists(marker);
+        },
+        500));
+
+    // The action: its argument with "; touch" stays one argument.
+    clickDock(QStringLiteral("fleet_sidebar"), item(QStringLiteral("sec_act"), generation, QStringLiteral("1:1")));
+    ASSERT_TRUE(await(
+        [&] {
+            QFile file(marker);
+            return file.open(QIODevice::ReadOnly) && file.size() > 0;
+        },
+        5000));
+    QFile ran(marker);
+    ASSERT_TRUE(ran.open(QIODevice::ReadOnly));
+    EXPECT_EQ(ran.readAll(), QByteArray("a; touch ") + marker.toUtf8() + ".shell");
+    EXPECT_FALSE(QFile::exists(marker + QStringLiteral(".shell")));
+    pump(20);
+    expectNoScriptErrors();
+}
+
+// A command over a limit gives its section one error row: it hangs, it
+// prints 10 MB, it prints more than 32 rows, it prints no JSON, it gives an
+// action with a shell string, or it fails. So does an entry that breaks a rule.
+TEST_F(AgentFleetSectionsTest, ASectionOverALimitShowsOneErrorRow)
+{
+    struct Case
+    {
+        const char* body;
+        const char* shows;
+    };
+    const Case cases[] = {
+        {"sleep 30", "it ran longer than 5 seconds"},
+        {"head -c 10485760 /dev/zero | tr '\\0' a", "it printed more than 64 KiB"},
+        {"printf '['; i=0; while [ $i -lt 32 ]; do printf '{\"title\":\"r\"},'; i=$((i+1)); done; printf "
+         "'{\"title\":\"r\"}]'",
+         "more than 32 rows"},
+        {"echo not json", "the output is not JSON"},
+        {"echo '[{\"title\":\"x\",\"actions\":[{\"title\":\"go\",\"argv\":\"touch shell-string-ran\"}]}]'",
+         "no argv list"},
+        {"exit 3", "it ended with status 3"},
+    };
+    int n = 0;
+    for (const Case& test : cases) {
+        const QString command = script(QStringLiteral("limit%1.sh").arg(n++), test.body);
+        const QVariantList sections{QVariantMap{{QStringLiteral("id"), QStringLiteral("s%1").arg(n)},
+                                                {QStringLiteral("command"), QVariantList{command}}}};
+        if (n == 1) {
+            ASSERT_NO_FATAL_FAILURE(
+                load(QStringLiteral(R"({"sidebar_width":80,"sections":[{"id":"s1","command":["%1"]}]})")
+                         .arg(command)
+                         .toUtf8()));
+        } else {
+            setOptions({{QStringLiteral("sections"), sections}});
+        }
+        EXPECT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QString::fromUtf8(test.shows), 9000))
+            << test.body << "\n"
+            << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+        const QString sidebar = dockText(QStringLiteral("fleet_sidebar"));
+        EXPECT_EQ(sidebar.count(QStringLiteral("The command failed")), 1) << sidebar.toStdString();
+        EXPECT_FALSE(sidebar.contains(QStringLiteral("sec_act:"))) << sidebar.toStdString();
+    }
+    // 32 rows are in the limit.
+    const QString full = script(QStringLiteral("full.sh"),
+                                "printf '['; i=0; while [ $i -lt 31 ]; do printf '{\"title\":\"r\"},'; i=$((i+1)); "
+                                "done; printf '{\"title\":\"last row\"}]'");
+    setOptions({{QStringLiteral("sections"),
+                 QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("full")},
+                                          {QStringLiteral("command"), QVariantList{full}}}}}});
+    EXPECT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral(" full ||32|")))
+        << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+
+    // In the narrowest sidebar, the first action of a row still has its button, with a title that is cut.
+    const QString wide = script(QStringLiteral("wide.sh"),
+                                "echo '[{\"title\":\"r\",\"actions\":[{\"title\":\"a title of 24 characters\","
+                                "\"argv\":[\"true\"]},{\"title\":\"second\",\"argv\":[\"true\"]}]}]'");
+    setOptions({{QStringLiteral("sidebar_width"), 18},
+                {QStringLiteral("sections"),
+                 QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("wide")},
+                                          {QStringLiteral("command"), QVariantList{wide}}}}}});
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral(":wide:1:1|")))
+        << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+    EXPECT_TRUE(dockText(QStringLiteral("fleet_sidebar"))
+                    .contains(QRegularExpression(QStringLiteral(" a title[^|]*… \\|sec_act:\\d+:wide:1:1\\|"))))
+        << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+    EXPECT_FALSE(dockText(QStringLiteral("fleet_sidebar")).contains(QStringLiteral(":wide:1:2|")));
+
+    // Entries that break a rule: a shell string as the command, no id, and an id that is used twice.
+    // Only 4 entries count.
+    const QString ok = script(QStringLiteral("ok.sh"), "echo '[{\"title\":\"fine row\"}]'");
+    setOptions({{QStringLiteral("sections"),
+                 QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("shell")},
+                                          {QStringLiteral("command"), QStringLiteral("echo hi; true")}},
+                              QVariantMap{{QStringLiteral("id"), QStringLiteral("bad id")},
+                                          {QStringLiteral("command"), QVariantList{ok}}},
+                              QVariantMap{{QStringLiteral("id"), QStringLiteral("good")},
+                                          {QStringLiteral("command"), QVariantList{ok}}},
+                              QVariantMap{{QStringLiteral("id"), QStringLiteral("good")},
+                                          {QStringLiteral("command"), QVariantList{ok}}},
+                              QVariantMap{{QStringLiteral("id"), QStringLiteral("fifth")},
+                                          {QStringLiteral("command"), QVariantList{ok}}}}}});
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("fine row")))
+        << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+    const QString sidebar = dockText(QStringLiteral("fleet_sidebar"));
+    EXPECT_EQ(sidebar.count(QStringLiteral("The command failed")), 3) << sidebar.toStdString();
+    EXPECT_EQ(sidebar.count(QStringLiteral("fine row")), 1) << sidebar.toStdString();
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("command is not a list"))) << sidebar.toStdString();
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("the entry has no id"))) << sidebar.toStdString();
+    EXPECT_TRUE(sidebar.contains(QStringLiteral("names two entries"))) << sidebar.toStdString();
+    EXPECT_FALSE(sidebar.contains(QStringLiteral("fifth"))) << sidebar.toStdString();
+    // The runs that failed count as effect errors. No handler failed.
+    const auto d = firstDiagnostic();
+    EXPECT_EQ(d[QStringLiteral("status")].toString(), QStringLiteral("active"));
+    EXPECT_EQ(d[QStringLiteral("handler_errors")].toULongLong(), 0u)
+        << d[QStringLiteral("last_error")].toString().toStdString();
+}
+
+// `refresh ID` runs the command of that section or item again at once, and
+// no other. `refresh` runs them all, with the command of needs_command.
+TEST_F(AgentFleetSectionsTest, RefreshReadsASectionAgainAtOnce)
+{
+    const QString a = files.filePath(QStringLiteral("a.runs"));
+    const QString b = files.filePath(QStringLiteral("b.runs"));
+    const QString t = files.filePath(QStringLiteral("t.runs"));
+    const QString needs = files.filePath(QStringLiteral("n.runs"));
+    auto counter = [&](const QString& name, const QString& file) {
+        return script(
+            name,
+            QStringLiteral("echo run >> %1\nprintf '[{\"title\":\"%2 run %s\"}]' \"$(wc -l < %1 | tr -d ' ')\"")
+                .arg(file, name)
+                .toUtf8());
+    };
+    const QString ca = counter(QStringLiteral("a.sh"), a);
+    const QString cb = counter(QStringLiteral("b.sh"), b);
+    const QString ct = counter(QStringLiteral("t.sh"), t);
+    const QString cn = counter(QStringLiteral("n.sh"), needs);
+    ASSERT_NO_FATAL_FAILURE(load(QStringLiteral(R"({"sections":[{"id":"a","command":["%1"],"refresh_seconds":300},
+        {"id":"b","command":["%2"],"refresh_seconds":300}],
+        "topbar_items":[{"id":"t","command":["%3"],"refresh_seconds":9999}],
+        "needs_command":["%4"],"needs_refresh_seconds":300})")
+                                     .arg(ca, cb, ct, cn)
+                                     .toUtf8()));
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("a.sh run 1")));
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("b.sh run 1")));
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_topbar"), QStringLiteral("t.sh run 1")));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("n.sh run 1")));
+
+    // One section: only its command runs again.
+    Client& one = fleetRun(QStringLiteral("refresh"), {QStringLiteral("b")}, 0);
+    EXPECT_EQ(one.status.value_or(-1), 0) << one.err.toStdString();
+    EXPECT_EQ(one.out, QStringLiteral("refreshed\n"));
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("b.sh run 2")));
+    pump(20);
+    EXPECT_EQ(runsOf(a), 1);
+    EXPECT_EQ(runsOf(t), 1);
+    EXPECT_EQ(runsOf(needs), 1);
+
+    // A top bar item has an id too.
+    EXPECT_EQ(fleetRun(QStringLiteral("refresh"), {QStringLiteral("t")}, 0).status.value_or(-1), 0);
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_topbar"), QStringLiteral("t.sh run 2")));
+    EXPECT_EQ(runsOf(b), 2);
+
+    // An id that names nothing is an error, and runs nothing.
+    for (const QString& bad : {QStringLiteral("nope"), QStringLiteral("a;b"), QStringLiteral("")}) {
+        Client& c = fleetRun(QStringLiteral("refresh"), {bad}, 0);
+        EXPECT_EQ(c.status.value_or(-1), 2) << bad.toStdString();
+        EXPECT_TRUE(c.err.contains(QStringLiteral("no section and no top bar item"))) << c.err.toStdString();
+    }
+    pump(20);
+    EXPECT_EQ(runsOf(a), 1);
+
+    // With no id, every command runs again.
+    EXPECT_EQ(fleetRun(QStringLiteral("refresh"), {}, 0).status.value_or(-1), 0);
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("a.sh run 2")));
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("b.sh run 3")));
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_topbar"), QStringLiteral("t.sh run 3")));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("n.sh run 2")));
+    // No command ran more often than the test asked: a run that an earlier step started by mistake counts here.
+    pump(20);
+    EXPECT_EQ(runsOf(a), 2);
+    EXPECT_EQ(runsOf(b), 3);
+    EXPECT_EQ(runsOf(t), 3);
+    EXPECT_EQ(runsOf(needs), 2);
+    expectNoScriptErrors();
+}
+
+// A command runs again after its interval, which is 5 seconds at least.
+TEST_F(AgentFleetSectionsTest, ASectionRunsAgainAfterItsIntervalOfFiveSecondsAtLeast)
+{
+    const QString runs = files.filePath(QStringLiteral("runs"));
+    const QString command =
+        script(QStringLiteral("count.sh"),
+               QStringLiteral("echo run >> %1\nprintf '[{\"title\":\"run %s\"}]' \"$(wc -l < %1 | tr -d ' ')\"")
+                   .arg(runs)
+                   .toUtf8());
+    // The tick timer of the host also runs, once in each second. The first half of the test counts
+    // only when less than 1,900 ms went by since the load. The host gave 1 tick at most in that time.
+    QElapsedTimer clock;
+    clock.start();
+    ASSERT_NO_FATAL_FAILURE(load(
+        QStringLiteral(R"({"sections":[{"id":"a","command":["%1"],"refresh_seconds":1}]})").arg(command).toUtf8()));
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("run 1")));
+    // The interval of 1 in the options is 5 seconds: 2 ticks after the run start no run. With the
+    // tick of the host, the package saw 3 ticks at most, which is below 5.
+    for (int i = 0; i < 2; ++i)
+        host->dispatch(QStringLiteral("on_timer"), 0, {{QStringLiteral("name"), QStringLiteral("tick")}});
+    const bool ranAgain = await(
+        [&] {
+            return runsOf(runs) > 1;
+        },
+        300);
+    if (clock.elapsed() < 1900) {
+        EXPECT_FALSE(ranAgain) << "the command ran again before its 5 seconds";
+    }
+    // 5 ticks after the run, the command runs again.
+    const int before = runsOf(runs);
+    tick(5);
+    EXPECT_TRUE(await(
+        [&] {
+            return runsOf(runs) > before;
+        },
+        3000))
+        << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+    // The ticks of the test come with no time between them, so the package can start its draw timer
+    // while that timer still waits: an effect error of the test, not of a handler.
+    const auto d = firstDiagnostic();
+    EXPECT_EQ(d[QStringLiteral("status")].toString(), QStringLiteral("active"));
+    EXPECT_EQ(d[QStringLiteral("handler_errors")].toULongLong(), 0u)
+        << d[QStringLiteral("last_error")].toString().toStdString();
+}
+
+// A top bar item shows the titles of the first two rows of its command, in
+// the bar. A row that names a pane focuses it. A command that fails shows
+// one text with the id of the item.
+TEST_F(AgentFleetSectionsTest, ATopBarItemShowsTheFirstRowsOfItsCommand)
+{
+    const QString status =
+        script(QStringLiteral("status.sh"),
+               R"(echo '[{"title":"queue 2/2 busy","state":"blocked","pane_var":{"name":"agent_x_queue","value":"1"},
+ "actions":[{"title":"Free","argv":["/bin/true"]}]},
+ {"title":"core up 3h 12m and a text that is much longer than the room of an item"},{"title":"third row"}]')");
+    const QString broken = script(QStringLiteral("broken.sh"), "exit 4");
+    ASSERT_NO_FATAL_FAILURE(
+        load(QStringLiteral(R"({"topbar_items":[{"id":"status","command":["%1"]},{"id":"broken","command":["%2"]}]})")
+                 .arg(status, broken)
+                 .toUtf8()));
+    auto barCols = [&](int cols) {
+        host->dispatch(QStringLiteral("on_dock_layout"), 7,
+                       {{QStringLiteral("dock"), QStringLiteral("fleet_topbar")},
+                        {QStringLiteral("scope"), QStringLiteral("window")},
+                        {QStringLiteral("window"), 1},
+                        {QStringLiteral("shown"), true},
+                        {QStringLiteral("cols"), cols},
+                        {QStringLiteral("rows"), 1}});
+        pump();
+    };
+    barCols(240);
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_topbar"), QStringLiteral("core up 3h 12m")))
+        << dockText(QStringLiteral("fleet_topbar")).toStdString();
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_topbar"), QStringLiteral("✕ broken: it ended with status 4")))
+        << dockText(QStringLiteral("fleet_topbar")).toStdString();
+    const QString bar = dockText(QStringLiteral("fleet_topbar"));
+    // The second row is cut to 32 columns, and the third does not show. An item has no actions.
+    EXPECT_TRUE(bar.contains(QStringLiteral(" core up 3h 12m and a text that … |"))) << bar.toStdString();
+    EXPECT_FALSE(bar.contains(QStringLiteral("third row"))) << bar.toStdString();
+    EXPECT_FALSE(bar.contains(QStringLiteral("Free"))) << bar.toStdString();
+    EXPECT_FALSE(bar.contains(QStringLiteral("NEED YOU"))) << bar.toStdString();
+    // The sidebar shows no row of a top bar item.
+    EXPECT_FALSE(dockText(QStringLiteral("fleet_sidebar")).contains(QStringLiteral("queue 2/2 busy")));
+    // The items take at most half of the bar. The three texts need 87 columns: a bar of 173 columns
+    // has no room for the third, and a bar of 174 columns has.
+    barCols(173);
+    EXPECT_TRUE(await([&] {
+        const QString narrow = dockText(QStringLiteral("fleet_topbar"));
+        return !narrow.contains(QStringLiteral("broken")) && narrow.contains(QStringLiteral("core up 3h 12m"));
+    })) << dockText(QStringLiteral("fleet_topbar")).toStdString();
+    barCols(174);
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_topbar"), QStringLiteral("✕ broken")))
+        << dockText(QStringLiteral("fleet_topbar")).toStdString();
+
+    const QRegularExpressionMatch shown = QRegularExpression(QStringLiteral("top_focus:(\\d+):status:1\\|")).match(bar);
+    ASSERT_TRUE(shown.hasMatch()) << bar.toStdString();
+    host->dispatch(
+        QStringLiteral("on_user_var"), 8,
+        {{QStringLiteral("name"), QStringLiteral("agent_x_queue")}, {QStringLiteral("value"), QStringLiteral("1")}});
+    pump();
+    rec.applied.clear();
+    clickDock(QStringLiteral("fleet_topbar"), QStringLiteral("top_focus:%1:status:1").arg(shown.captured(1)));
+    ASSERT_EQ(appliedOf(QStringLiteral("focus")).size(), 1);
+    EXPECT_EQ(appliedOf(QStringLiteral("focus"))[0].value(QStringLiteral("pane")).toUInt(), 8u);
+    // An item of rows that are gone focuses nothing.
+    rec.applied.clear();
+    clickDock(QStringLiteral("fleet_topbar"),
+              QStringLiteral("top_focus:%1:status:1").arg(shown.captured(1).toInt() + 7));
+    EXPECT_TRUE(appliedOf(QStringLiteral("focus")).isEmpty());
+    const auto d = firstDiagnostic();
+    EXPECT_EQ(d[QStringLiteral("handler_errors")].toULongLong(), 0u)
+        << d[QStringLiteral("last_error")].toString().toStdString();
+}
+
+// The header of a pane shows the values of its user variables agent_x_*, in
+// name order, at most 4, each cut to 32 columns and with no control character.
+TEST_F(AgentFleetSectionsTest, ThePaneHeaderShowsTheUserVariablesAgentX)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    paneState[7][QStringLiteral("cols")] = 200;
+    auto setVar = [&](const QString& name, const QString& value) {
+        host->dispatch(QStringLiteral("on_user_var"), 7,
+                       {{QStringLiteral("name"), name}, {QStringLiteral("value"), value}});
+        pump();
+    };
+    setVar(QStringLiteral("agent_x_route"), QStringLiteral("lead to worker"));
+    setVar(QStringLiteral("agent_x_account"), QStringLiteral("account-2"));
+    // Another variable of the pane is no field.
+    setVar(QStringLiteral("agent_xtra"), QStringLiteral("not a field"));
+    setVar(QStringLiteral("other_x_var"), QStringLiteral("not a field"));
+    ASSERT_TRUE(await([&] {
+        return header().contains(QStringLiteral("account-2 · lead to worker"));
+    })) << header().toStdString();
+    EXPECT_FALSE(header().contains(QStringLiteral("not a field"))) << header().toStdString();
+
+    // A value is cut to 32 columns, and its control characters are spaces.
+    setVar(QStringLiteral("agent_x_task"), QStringLiteral("task\x1b[31m 12\n") + QString(40, QLatin1Char('y')));
+    ASSERT_TRUE(await([&] {
+        return header().contains(QStringLiteral("account-2 · lead to worker · task [31m 12 ")
+                                 + QString(18, QLatin1Char('y')) + QStringLiteral("…"));
+    })) << header().toStdString();
+    EXPECT_FALSE(header().contains(QChar(0x1b)));
+    EXPECT_FALSE(header().contains(QString(19, QLatin1Char('y')))) << header().toStdString();
+
+    // Only the first 4 names show.
+    setVar(QStringLiteral("agent_x_zone"), QStringLiteral("zone-4"));
+    setVar(QStringLiteral("agent_x_zz"), QStringLiteral("fifth"));
+    ASSERT_TRUE(await([&] {
+        return header().contains(QStringLiteral("zone-4"));
+    })) << header().toStdString();
+    EXPECT_FALSE(header().contains(QStringLiteral("fifth"))) << header().toStdString();
+    // An empty value removes the field, and the next name takes its place.
+    setVar(QStringLiteral("agent_x_account"), QString());
+    ASSERT_TRUE(await([&] {
+        return header().contains(QStringLiteral("fifth")) && !header().contains(QStringLiteral("account-2"));
+    })) << header().toStdString();
+    expectNoScriptErrors();
+}
+
+// A spawn preset gives its agent an environment and a directory, runs its
+// check first, and names its default place. A check that fails starts
+// nothing, and the user sees what it printed.
+TEST_F(AgentFleetSectionsTest, ASpawnPresetSetsEnvAndCwdAndStartsOnlyAfterItsCheck)
+{
+    const QString work = files.filePath(QStringLiteral("work"));
+    ASSERT_TRUE(QDir().mkpath(work));
+    const QString seen = files.filePath(QStringLiteral("check.seen"));
+    // The check passes only with the file "allowed". It records its directory and a variable of the preset.
+    const QString check =
+        script(QStringLiteral("check.sh"),
+               QStringLiteral("printf '%s|%s|%s' \"$PWD\" \"$FLEET_TEST_ACCOUNT\" \"$1\" > %1\n"
+                              "[ -e %2/allowed ] || { echo 'the account is not set up; run setup' >&2; exit 3; }\n"
+                              "echo 'usage 12%'")
+                   .arg(seen, files.path())
+                   .toUtf8());
+    paneState[7][QStringLiteral("cwd")] = files.path();
+    paneState[7][QStringLiteral("focused")] = true;
+
+    QStringList answers;
+    QMap<QString, QStringList> offered;
+    applyHook = [&](const QVariantMap& e) -> ScriptHost::EffectResult {
+        const QString kind = e.value(QStringLiteral("kind")).toString();
+        if (kind == QLatin1String("select")) {
+            QStringList ids;
+            for (const QVariant& itemVar : e.value(QStringLiteral("items")).toList())
+                ids << itemVar.toMap().value(QStringLiteral("id")).toString() + QLatin1Char('=')
+                        + itemVar.toMap().value(QStringLiteral("title")).toString();
+            offered.insert(e.value(QStringLiteral("title")).toString(), ids);
+            if (answers.isEmpty())
+                return {QStringLiteral("Canceled"), {}, QStringLiteral("cancelled")};
+            return {{}, {{QStringLiteral("id"), answers.takeFirst()}}, {}};
+        }
+        if (kind == QLatin1String("split") || kind == QLatin1String("new_tab"))
+            return {{}, {{QStringLiteral("pane_id"), 50}}, {}};
+        if (kind == QLatin1String("mux_new"))
+            return {{},
+                    {{QStringLiteral("name"), e.value(QStringLiteral("name"))}, {QStringLiteral("session_pane"), 1}},
+                    {}};
+        return {};
+    };
+    ASSERT_NO_FATAL_FAILURE(load(QStringLiteral(R"({"agents":[
+        {"id":"worker","title":"Worker","argv":["sh","-c","true"],
+         "env":{"FLEET_TEST_ACCOUNT":"account-2","FLEET_TEST_MODE":"a b; c"},
+         "cwd":"%1","check":["%2","one arg; touch %3/shell"],"open":"tab"},
+        {"id":"plain","title":"Plain","argv":["sh"]},
+        {"id":"broken","title":"Broken","argv":["sh"],"check":"exit 0"},
+        {"id":"badopen","title":"Bad open","argv":["sh"],"open":"window"},
+        {"id":"badenv","title":"Bad env","argv":["sh"],"env":{"A=B":"c"}},
+        {"id":"badcwd","title":"Bad cwd","argv":["sh"],"cwd":"relative/dir"},
+        {"id":"shell","title":"Checked shell","argv":["sh",""],"check":["false"]},
+        {"id":"numargv","title":"Number","argv":5},
+        {"id":"mapargv","title":"Map","argv":{"program":"sh"}},
+        {"id":"envshell","title":"Shell with env","argv":[],"env":{"A":"b"}},
+        {"id":"equals","title":"Equals","argv":["%3/a=b/sh"],"env":{"A":"b"}}]})")
+                                     .arg(work, check, files.path())
+                                     .toUtf8()));
+    auto spawn = [&](const QStringList& choices) -> Client& {
+        answers = choices;
+        offered.clear();
+        rec.applied.clear();
+        // Each spawn gets new budget windows of the host: effects in a second, and structural effects in 10.
+        host->advanceClockForTest(11000);
+        QFile::remove(seen);
+        Client& c = newClient();
+        start(QStringLiteral("agent-fleet"), QStringLiteral("spawn"), c, {}, 7);
+        EXPECT_TRUE(await(
+            [&] {
+                return c.status.has_value();
+            },
+            8000));
+        return c;
+    };
+    auto launches = [&] {
+        return appliedOf(QStringLiteral("split")).size() + appliedOf(QStringLiteral("new_tab")).size()
+            + appliedOf(QStringLiteral("mux_new")).size();
+    };
+    auto noticed = [&](const QString& text) {
+        for (const QVariantMap& n : appliedOf(QStringLiteral("notify"))) {
+            if (n.value(QStringLiteral("body")).toString().contains(text))
+                return true;
+        }
+        return false;
+    };
+
+    // 1. The check fails: nothing starts, and the error has the status and what the check printed.
+    Client& failed = spawn({QStringLiteral("worker"), QStringLiteral("preset"), QStringLiteral("new-tab")});
+    EXPECT_EQ(failed.status.value_or(-1), 1);
+    EXPECT_TRUE(failed.err.contains(QStringLiteral("The check of the preset \"worker\" failed (status 3)")))
+        << failed.err.toStdString();
+    EXPECT_TRUE(failed.err.contains(QStringLiteral("the account is not set up; run setup")))
+        << failed.err.toStdString();
+    EXPECT_EQ(launches(), 0);
+    // The directory of the preset is the first choice, and its place is the first place.
+    EXPECT_TRUE(offered.value(QStringLiteral("Spawn agent · Directory")).value(0).startsWith(QStringLiteral("preset=")))
+        << offered.value(QStringLiteral("Spawn agent · Directory")).join(QLatin1Char(',')).toStdString();
+    EXPECT_TRUE(offered.value(QStringLiteral("Spawn agent · Place")).value(0).startsWith(QStringLiteral("new-tab=")))
+        << offered.value(QStringLiteral("Spawn agent · Place")).join(QLatin1Char(',')).toStdString();
+    // The check ran in the directory of the preset, with its environment, and with no shell.
+    QFile record(seen);
+    ASSERT_TRUE(record.open(QIODevice::ReadOnly));
+    EXPECT_EQ(QString::fromUtf8(record.readAll()),
+              QStringLiteral("%1|account-2|one arg; touch %2/shell").arg(QDir(work).canonicalPath(), files.path()));
+    EXPECT_FALSE(QFile::exists(files.filePath(QStringLiteral("shell"))));
+
+    // 2. The check passes: the agent starts in the directory and with the environment of the preset.
+    WRITE(files, QStringLiteral("allowed"), "");
+    Client& passed = spawn({QStringLiteral("worker"), QStringLiteral("preset"), QStringLiteral("new-tab")});
+    EXPECT_EQ(passed.status.value_or(-1), 0) << passed.err.toStdString();
+    ASSERT_EQ(appliedOf(QStringLiteral("new_tab")).size(), 1);
+    const QVariantMap tab = appliedOf(QStringLiteral("new_tab"))[0];
+    EXPECT_EQ(tab.value(QStringLiteral("command")).toStringList(),
+              (QStringList{QStringLiteral("sh"), QStringLiteral("-c"), QStringLiteral("true")}));
+    const QVariantMap options = tab.value(QStringLiteral("options")).toMap();
+    EXPECT_EQ(options.value(QStringLiteral("cwd")).toString(), work);
+    const QVariantMap env = options.value(QStringLiteral("env")).toMap();
+    EXPECT_EQ(env.value(QStringLiteral("FLEET_TEST_ACCOUNT")).toString(), QStringLiteral("account-2"));
+    EXPECT_EQ(env.value(QStringLiteral("FLEET_TEST_MODE")).toString(), QStringLiteral("a b; c"));
+    EXPECT_EQ(env.value(QStringLiteral("AFTERGLOW_AGENT_NAME")).toString(), QStringLiteral("worker"));
+    // What the check printed shows.
+    EXPECT_TRUE(noticed(QStringLiteral("usage 12%")));
+
+    // 3. Another directory is still a choice: the check runs there.
+    Client& current = spawn({QStringLiteral("worker"), QStringLiteral("current"), QStringLiteral("split-right")});
+    EXPECT_EQ(current.status.value_or(-1), 0) << current.err.toStdString();
+    ASSERT_EQ(appliedOf(QStringLiteral("split")).size(), 1);
+    EXPECT_EQ(
+        appliedOf(QStringLiteral("split"))[0].value(QStringLiteral("options")).toMap().value(QStringLiteral("cwd")),
+        files.path());
+    QFile there(seen);
+    ASSERT_TRUE(there.open(QIODevice::ReadOnly));
+    EXPECT_TRUE(there.readAll().startsWith(QDir(files.path()).canonicalPath().toUtf8() + "|account-2|"));
+
+    // 4. A detached session takes the environment through the env program, with no shell.
+    Client& detached = spawn({QStringLiteral("worker"), QStringLiteral("preset"), QStringLiteral("mux-detach")});
+    EXPECT_EQ(detached.status.value_or(-1), 0) << detached.err.toStdString();
+    ASSERT_EQ(appliedOf(QStringLiteral("mux_new")).size(), 1);
+    EXPECT_EQ(appliedOf(QStringLiteral("mux_new"))[0].value(QStringLiteral("command")).toStringList(),
+              (QStringList{QStringLiteral("env"), QStringLiteral("FLEET_TEST_ACCOUNT=account-2"),
+                           QStringLiteral("FLEET_TEST_MODE=a b; c"), QStringLiteral("sh"), QStringLiteral("-c"),
+                           QStringLiteral("true")}));
+    EXPECT_EQ(appliedOf(QStringLiteral("mux_new"))[0].value(QStringLiteral("cwd")).toString(), work);
+
+    // 5. A preset with no new field starts as before: no check, and only the name of the agent in its environment.
+    Client& plain = spawn({QStringLiteral("plain"), QStringLiteral("current"), QStringLiteral("split-right")});
+    EXPECT_EQ(plain.status.value_or(-1), 0) << plain.err.toStdString();
+    ASSERT_EQ(appliedOf(QStringLiteral("split")).size(), 1);
+    EXPECT_EQ(appliedOf(QStringLiteral("split"))[0]
+                  .value(QStringLiteral("options"))
+                  .toMap()
+                  .value(QStringLiteral("env"))
+                  .toMap()
+                  .keys(),
+              QStringList{QStringLiteral("AFTERGLOW_AGENT_NAME")});
+    EXPECT_EQ(offered.value(QStringLiteral("Spawn agent · Place")).value(0), QStringLiteral("split-right=Split right"));
+    EXPECT_FALSE(QFile::exists(seen));
+
+    // 6. A preset with a field that breaks a rule starts nothing, and says which field.
+    const std::pair<const char*, const char*> broken[] = {
+        {"broken", "check is not a list"},
+        {"badopen", "open is not split, tab or detached"},
+        {"badenv", "env is not a map"},
+        {"badcwd", "cwd is not an absolute path"},
+        // It has the ID of a built-in preset, which does not start in its place.
+        {"shell", "argv is not a text or a list"},
+        {"numargv", "argv is not a text or a list"},
+        {"mapargv", "argv is not a text or a list"}};
+    for (const auto& [id, why] : broken) {
+        Client& c = spawn({QString::fromUtf8(id), QStringLiteral("current"), QStringLiteral("split-right")});
+        EXPECT_EQ(c.status.value_or(-1), 1) << id;
+        EXPECT_TRUE(c.err.contains(QString::fromUtf8(why))) << c.err.toStdString();
+        EXPECT_EQ(launches(), 0) << id;
+    }
+
+    // 7. The env program cannot start the shell, or a program with "=" in its name: such a preset
+    // starts in a pane, and not in a detached session.
+    for (const char* id : {"envshell", "equals"}) {
+        Client& c = spawn({QString::fromUtf8(id), QStringLiteral("current"), QStringLiteral("mux-detach")});
+        EXPECT_EQ(c.status.value_or(-1), 1) << id;
+        EXPECT_TRUE(c.err.contains(QStringLiteral("cannot start in a detached session"))) << c.err.toStdString();
+        EXPECT_EQ(launches(), 0) << id;
+        // The place dialog does not offer the detached session for such a preset.
+        EXPECT_FALSE(offered.value(QStringLiteral("Spawn agent · Place"))
+                         .join(QLatin1Char(','))
+                         .contains(QStringLiteral("mux-detach")))
+            << id;
+    }
+    EXPECT_EQ(spawn({QStringLiteral("envshell"), QStringLiteral("current"), QStringLiteral("split-right")})
+                  .status.value_or(-1),
+              0);
+    EXPECT_EQ(appliedOf(QStringLiteral("split")).size(), 1);
+
+    // 8. In a pane of another host, a preset with env, cwd or check starts nothing: its check cannot run there.
+    paneState[7][QStringLiteral("session_host")] = QStringLiteral("far");
+    Client& far = spawn({QStringLiteral("worker"), QStringLiteral("preset"), QStringLiteral("new-tab")});
+    EXPECT_EQ(far.status.value_or(-1), 1);
+    EXPECT_TRUE(far.err.contains(QStringLiteral("work only in a pane of this computer"))) << far.err.toStdString();
+    EXPECT_EQ(launches(), 0);
+    EXPECT_FALSE(QFile::exists(seen));
+    // The checks that failed and the pane that the test did not make count as effect errors. No handler failed.
+    const auto d = firstDiagnostic();
+    EXPECT_EQ(d[QStringLiteral("status")].toString(), QStringLiteral("active"));
+    EXPECT_EQ(d[QStringLiteral("handler_errors")].toULongLong(), 0u)
+        << d[QStringLiteral("last_error")].toString().toStdString();
 }
 
 // After a new load, only the subagents of mux session panes come back: the
@@ -14567,6 +15334,85 @@ TEST_F(ScriptHostTest, AgentFleetSpawnIncludesAgyCustomPresetsAndParallelFanout)
     const auto d = firstDiagnostic();
     EXPECT_EQ(d[QStringLiteral("handler_errors")].toULongLong(), 0u);
     EXPECT_EQ(d[QStringLiteral("effect_errors")].toULongLong(), 0u);
+}
+
+// The check of a preset runs before Agent Fleet makes a new worktree: a
+// check that fails leaves no worktree.
+TEST_F(AgentFleetSectionsTest, AFailedCheckMakesNoWorktree)
+{
+    if (QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty())
+        GTEST_SKIP() << "git is required";
+    QString repoDir, linkedDir;
+    ASSERT_TRUE(makeTempGitRepo(files.path(), repoDir, linkedDir));
+    paneState[7][QStringLiteral("cwd")] = repoDir;
+    paneState[7][QStringLiteral("focused")] = true;
+    const QString seen = files.filePath(QStringLiteral("check.seen"));
+    const QString check = script(QStringLiteral("check.sh"),
+                                 QStringLiteral("pwd > %1\n[ -e %2/allowed ] || { echo 'not ready'; exit 1; }")
+                                     .arg(seen, files.path())
+                                     .toUtf8());
+    QStringList answers;
+    applyHook = [&](const QVariantMap& e) -> ScriptHost::EffectResult {
+        const QString kind = e.value(QStringLiteral("kind")).toString();
+        if (kind == QLatin1String("select")) {
+            // The dialog of the base branch comes only for a repository with more than one branch.
+            if (e.value(QStringLiteral("title")).toString().startsWith(QLatin1String("Base branch")))
+                return {{}, {{QStringLiteral("id"), QStringLiteral("HEAD")}}, {}};
+            if (answers.isEmpty())
+                return {QStringLiteral("Canceled"), {}, QStringLiteral("cancelled")};
+            return {{}, {{QStringLiteral("id"), answers.takeFirst()}}, {}};
+        }
+        if (kind == QLatin1String("split"))
+            return {{}, {{QStringLiteral("pane_id"), 8}}, {}};
+        return {};
+    };
+    ASSERT_NO_FATAL_FAILURE(
+        load(QStringLiteral(R"({"agents":[{"id":"worker","argv":["sh"],"check":["%1"]}]})").arg(check).toUtf8()));
+    auto spawn = [&](const QString& branch) -> Client& {
+        answers = {QStringLiteral("worker"), QStringLiteral("worktree"), QStringLiteral("split-right")};
+        rec.applied.clear();
+        host->advanceClockForTest(11000);
+        Client& c = newClient();
+        start(QStringLiteral("agent-fleet"), QStringLiteral("spawn"), c, {}, 7);
+        EXPECT_TRUE(await(
+            [&] {
+                return bool(pendingReply);
+            },
+            5000));
+        if (pendingReply)
+            std::exchange(pendingReply, {})({{}, {{QStringLiteral("text"), branch}}, {}});
+        EXPECT_TRUE(await(
+            [&] {
+                return c.status.has_value();
+            },
+            8000));
+        return c;
+    };
+    Client& failed = spawn(QStringLiteral("feat/refused"));
+    EXPECT_EQ(failed.status.value_or(-1), 1);
+    EXPECT_TRUE(failed.err.contains(QStringLiteral("failed (status 1): not ready"))) << failed.err.toStdString();
+    EXPECT_TRUE(appliedOf(QStringLiteral("split")).isEmpty());
+    EXPECT_FALSE(QDir(repoDir + QStringLiteral("/.worktrees")).exists());
+    // The check ran in the directory of the pane.
+    QFile record(seen);
+    ASSERT_TRUE(record.open(QIODevice::ReadOnly));
+    EXPECT_EQ(QString::fromUtf8(record.readAll()).trimmed(), QDir(repoDir).canonicalPath());
+
+    // With a check that passes, the worktree exists and the agent starts in it.
+    WRITE(files, QStringLiteral("allowed"), "");
+    Client& passed = spawn(QStringLiteral("feat/allowed"));
+    EXPECT_EQ(passed.status.value_or(-1), 0) << passed.err.toStdString();
+    ASSERT_EQ(appliedOf(QStringLiteral("split")).size(), 1);
+    const QString cwd = appliedOf(QStringLiteral("split"))[0]
+                            .value(QStringLiteral("options"))
+                            .toMap()
+                            .value(QStringLiteral("cwd"))
+                            .toString();
+    EXPECT_TRUE(cwd.contains(QStringLiteral(".worktrees"))) << cwd.toStdString();
+    EXPECT_TRUE(QDir(cwd).exists()) << cwd.toStdString();
+    const auto d = firstDiagnostic();
+    EXPECT_EQ(d[QStringLiteral("handler_errors")].toULongLong(), 0u)
+        << d[QStringLiteral("last_error")].toString().toStdString();
 }
 
 // A package runs one instance for each config that the windows give it. The
