@@ -16,6 +16,7 @@ Afterglow does not expose background tabs or panes that zoom hides.
 While the pane overview is open, Afterglow exposes every pane of the current tab, also a pane that zoom hides.
 The geometry of each pane is then its place in the split layout, not its card.
 Qt Quick controls expose tab activation and the history scrollbar.
+The tab bar, the search field, the command palette and the prompts give screen readers their place on the screen.
 
 ### Pane actions
 

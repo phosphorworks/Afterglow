@@ -84,6 +84,7 @@
 #include <QThread>
 #include <QThreadPool>
 #include <QtGui/qtestsupport_gui.h>
+#include <qpa/qplatformwindow.h>
 #include <qpa/qwindowsysteminterface.h>
 #include <QImageReader>
 #include <QImageWriter>
@@ -2371,29 +2372,95 @@ public:
 private:
     const bool m_wasActive = QAccessible::isActive();
 };
-TEST_F(NativeWindow, AccessibleChromeExposesFocusedEditor)
+// Opens the search field of @p window, and gives its accessible object once
+// the field has the focus. Null when the chrome or the field did not come.
+QAccessibleInterface* openAccessibleSearchField(TerminalWindow* window)
 {
-    const AccessibilityOn accessibility;
     auto* chrome = window->findChild<ChromeController*>();
-    ASSERT_NE(chrome, nullptr);
+    if (!chrome)
+        return nullptr;
     chrome->setSearchOpen(true);
     // The chrome scene is made in the background and may not be ready
     // yet, which on a new window can take longer than a fixed wait.
-    ASSERT_TRUE(waitFor([&] {
-        return window->accessibleChrome() != nullptr;
-    }));
-    auto* root = window->accessibleRoot();
-    ASSERT_NE(root, nullptr);
+    if (!waitFor([&] {
+            return window->accessibleChrome() != nullptr && window->accessibleRoot() != nullptr;
+        }))
+        return nullptr;
     // The search field takes the focus one event-loop turn after it shows.
     QAccessibleInterface* focus = nullptr;
-    ASSERT_TRUE(waitFor([&] {
-        focus = root->focusChild();
+    const bool focused = waitFor([&] {
+        focus = window->accessibleRoot()->focusChild();
         return focus != nullptr && focus->state().editable;
-    }));
+    });
+    return focused ? focus : nullptr;
+}
+TEST_F(NativeWindow, AccessibleChromeExposesFocusedEditor)
+{
+    const AccessibilityOn accessibility;
+    QAccessibleInterface* focus = openAccessibleSearchField(window);
+    ASSERT_NE(focus, nullptr);
+    auto* root = window->accessibleRoot();
     EXPECT_GE(root->childCount(), 2);
     EXPECT_EQ(window->accessibleChrome()->parent(), root);
     EXPECT_GT(window->accessibleChrome()->childCount(), 0);
     EXPECT_TRUE(root->rect().contains(focus->rect().center()));
+}
+TEST_F(NativeWindow, AccessibleChromeRectsFollowTheWindowOnTheScreen)
+{
+    // The chrome scene draws in an offscreen window, and Qt Quick's
+    // accessibility maps its items to the screen through that window. A
+    // chrome item must give clients its place on the screen, also when the
+    // window is not at the top left corner of the screen. On Wayland, a
+    // window on a second output is at the top left corner of that output.
+    const AccessibilityOn accessibility;
+    QAccessibleInterface* focus = openAccessibleSearchField(window);
+    ASSERT_NE(focus, nullptr);
+    auto* field = qobject_cast<QQuickItem*>(focus->object());
+    ASSERT_NE(field, nullptr);
+    // The platform tells Qt that the window moved, as the Wayland plugin
+    // does when the window goes to another output. The geometry is in
+    // native pixels.
+    QPlatformWindow* platform = window->handle();
+    ASSERT_NE(platform, nullptr);
+    const QRect before = platform->geometry();
+    const auto moveTo = [&](const QRect& geometry) {
+        platform->QPlatformWindow::setGeometry(geometry);
+        QWindowSystemInterface::handleGeometryChange<QWindowSystemInterface::SynchronousDelivery>(window, geometry);
+    };
+    const auto restore = qScopeGuard([&] {
+        moveTo(before);
+    });
+    const auto expectInWindow = [&] {
+        EXPECT_EQ(window->accessibleChrome()->rect().topLeft(), window->mapToGlobal(QPoint()));
+        EXPECT_EQ(focus->rect().topLeft(), window->mapToGlobal(field->mapToScene(QPointF()).toPoint()));
+        EXPECT_TRUE(window->accessibleRoot()->rect().contains(focus->rect().center()));
+    };
+    const QPoint start = window->mapToGlobal(QPoint());
+    moveTo(before.translated(320, 240));
+    ASSERT_NE(window->mapToGlobal(QPoint()), start);
+    ASSERT_NE(window->mapToGlobal(QPoint()), QPoint());
+    expectInWindow();
+    // Only y changes, then only x: each signal moves the scene alone.
+    moveTo(before.translated(320, 480));
+    expectInWindow();
+    moveTo(before.translated(0, 480));
+    expectInWindow();
+    // A new size keeps the place: the frame that renders the chrome at the
+    // new size puts the scene at the window again.
+    const QRect resized(before.topLeft() + QPoint(0, 480), before.size() - QSize(100, 50));
+    const auto frames = window->submittedFrames();
+    moveTo(resized);
+    window->requestUpdate();
+    ASSERT_TRUE(waitFor([&] {
+        // Within a pixel: the scene's size is rounded from the frame's
+        // pixels, and an item's rect truncates it.
+        const QSize size = window->accessibleChrome()->rect().size();
+        return window->submittedFrames() > frames && std::abs(size.width() - window->width()) <= 1
+            && std::abs(size.height() - window->height()) <= 1;
+    }));
+    expectInWindow();
+    moveTo(before);
+    expectInWindow();
 }
 // What the accessibility layer tells clients, as Qt's AT-SPI bridge hears it.
 struct AccessibleEvents

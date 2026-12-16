@@ -110,6 +110,11 @@ private:
     void sceneCreated(bool ready);
     /// Gives the scene the keyboard focus, once it has a window.
     void focusScene();
+    /// Puts the scene's offscreen window on the host window's screen, where
+    /// the host window is, at @p size (logical pixels). Qt Quick's
+    /// accessibility maps the items to the screen through the offscreen
+    /// window, as it does for a QQuickWidget.
+    void placeScene(const QSize& size);
     /// Finishes the scene now, for a frame that shows chrome before the
     /// background made it.
     void completeScene();

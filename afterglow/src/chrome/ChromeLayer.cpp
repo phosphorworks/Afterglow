@@ -231,9 +231,17 @@ void ChromeLayer::sceneCreated(bool ready)
     m_root->setParentItem(m_window->contentItem());
     // At the window's size now, so that the layout settles here and not on
     // the first frame; renderIfNeeded follows later changes.
-    m_window->setGeometry(QRect(QPoint(), m_host->size()));
+    placeScene(m_host->size());
     m_root->setSize(m_host->size());
     installChromeAccessibility(m_root.get(), m_host);
+    // The host moves when the compositor moves it or puts it on another
+    // output: the offscreen window follows it.
+    const auto follow = [this] {
+        placeScene(m_window->size());
+    };
+    connect(m_host, &QWindow::xChanged, this, follow);
+    connect(m_host, &QWindow::yChanged, this, follow);
+    connect(m_host, &QWindow::screenChanged, this, follow);
 
     auto markDirty = [this] {
         m_dirty = true;
@@ -262,6 +270,15 @@ void ChromeLayer::focusScene()
     // application's focus window, or while no window is.
     QFocusEvent focusIn(QEvent::FocusIn, Qt::ActiveWindowFocusReason);
     QCoreApplication::sendEvent(m_window.get(), &focusIn);
+}
+
+void ChromeLayer::placeScene(const QSize& size)
+{
+    // On the host's screen too: QWindow::mapToGlobal scales a point by the
+    // factor of the window's own screen.
+    if (m_window->screen() != m_host->screen())
+        m_window->setScreen(m_host->screen());
+    m_window->setGeometry(QRect(m_host->mapToGlobal(QPoint()), size));
 }
 
 void ChromeLayer::completeScene()
@@ -341,7 +358,7 @@ void ChromeLayer::renderIfNeeded(const QSize& pixelSize)
     const QSize logicalSize(int(std::lround(pixelSize.width() / dpr)), int(std::lround(pixelSize.height() / dpr)));
     if (m_dpr != dpr || m_window->size() != logicalSize) {
         m_dpr = dpr;
-        m_window->setGeometry(QRect(QPoint(), logicalSize));
+        placeScene(logicalSize);
         m_root->setSize(logicalSize);
         m_dirty = true;
     }
