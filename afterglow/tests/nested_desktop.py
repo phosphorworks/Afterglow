@@ -788,8 +788,9 @@ class Session:
         return self.ctl("get-text", "--pane", pane, "--screen")
 
     def script(self, script_id):
-        """The ctl diagnostics entry of one script, or None when it is not loaded."""
-        return next((s for s in json.loads(self.ctl("scripts")) if s["id"] == script_id), None)
+        """The ctl diagnostics entry of one script, or None when it is not loaded. An entry of a package that
+        another one overrides, such as one installed on the system, has no id."""
+        return next((s for s in json.loads(self.ctl("scripts")) if s.get("id") == script_id), None)
 
     def wait(self, condition, timeout=10):
         deadline = time.monotonic() + timeout
