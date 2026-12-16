@@ -42,7 +42,7 @@ export type Needs = {
 export type Merge = { by_request: { [number]: number }, by_row: { [number]: number }, count: number }
 
 -- Finds the row of the command for each permission request: the first row
--- whose pane_var names the pane of the request. Only the first permission
+-- with merge "request" whose pane_var names the pane of the request. Only the first permission
 -- request of a pane takes a row, and a row goes to one request only.
 function M.merge(panesMeta: { [number]: st.PaneMeta }, requests: { reqMod.Request }, rows: { extMod.Row }): Merge
     local out: Merge = { by_request = {}, by_row = {}, count = 0 }
@@ -53,7 +53,7 @@ function M.merge(panesMeta: { [number]: st.PaneMeta }, requests: { reqMod.Reques
             paneTaken[req.pane_id] = true
             for ri, row in ipairs(rows) do
                 local link = row.pane_var
-                if link and not out.by_row[ri] and not row.failed and meta.vars[link.name] == link.value then
+                if link and row.merge == "request" and not out.by_row[ri] and not row.failed and meta.vars[link.name] == link.value then
                     out.by_request[req.handle] = ri
                     out.by_row[ri] = req.handle
                     out.count += 1
