@@ -800,11 +800,14 @@ return {
     // A script that unloads while its graph compiles: the same, and the window gets nothing.
     gate.close();
     host->dispatch(QStringLiteral("on_bell"), 7);
+    // The compiler has one worker: the second compile starts when glslang
+    // returns from the first, which the cancel does not stop. That takes
+    // seconds on a slow runner, within the time limit of a compile.
     ASSERT_TRUE(await(
         [&] {
             return gate.count() == 2;
         },
-        3000));
+        int(AfterglowRender::GraphCompiler::DefaultTimeLimit.count()) + 10000));
     const std::uint64_t second = gate.last();
     EXPECT_NE(second, first);
     EXPECT_EQ(host->graphScript(second), QStringLiteral("life"));
