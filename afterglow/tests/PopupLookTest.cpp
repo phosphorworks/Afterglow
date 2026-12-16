@@ -133,19 +133,21 @@ TEST(PopupLook, TheBorderTitleAndDimComeFromTheSettings)
         overlay.snapshot = &programSnapshot;
         // The window's look, at a rectangle given here: the grid of 8 by 2
         // cells from cell (5, 2), its border one cell around it.
-        overlay.popup = popupLook(settings, true, "\u2588");
+        overlay.popup = popupLook(settings, true, "\u2588", "\u2588");
         overlay.popup->rect = QRect(5 * cw, 2 * ch, 8 * cw, 2 * ch);
         drawn.overlay = overlay;
         const QImage image = renderer.renderToImage(drawn.params.rect.size(), {drawn}, {}, paneSnapshot.defaultBg);
         // The left and right edges, and the bottom.
         for (const QRect& edge :
-             {QRect(4 * cw, 2 * ch, cw, ch), QRect(13 * cw, 3 * ch, cw, ch), QRect(8 * cw, 4 * ch, cw, ch)}) {
+             {QRect(4 * cw, 2 * ch, cw, ch), QRect(13 * cw, 3 * ch, cw, ch), QRect(10 * cw, 4 * ch, cw, ch)}) {
             EXPECT_TRUE(showsColor(image, edge, each.border)) << edge.x() / cw << "," << edge.y() / ch;
             EXPECT_FALSE(showsColor(image, edge, qRgb(255, 0, 0))) << "the divider's color";
             EXPECT_FALSE(showsColor(image, edge, qRgb(255, 0, 255))) << "the config's color under a theme";
         }
         // The title, a full block, from the frame's fourth column ("╭─ █ ─").
         EXPECT_TRUE(showsColor(image, QRect((4 + 3) * cw, ch, cw, ch), each.title));
+        // The footer, a full block too, in the same place of the bottom edge.
+        EXPECT_TRUE(showsColor(image, QRect((4 + 3) * cw, 4 * ch, cw, ch), each.title));
         // A corner of the pane, away from the popup.
         EXPECT_TRUE(showsColor(image, QRect(0, 0, 2, 2), each.around));
     }

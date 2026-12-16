@@ -229,9 +229,9 @@ function __afterglow_ctl
                     complete -C (string join ' ' -- $rest "$cur")
                 end
                 return
-            case --pane --cwd --layout --direction --cells --pages --prompt --env --var --stdin-text --size --timeout --tail --until --pattern --quiet-ms --wait-text --arg --socket --profile --capture --title -w --width -h --height --position
+            case --pane --cwd --layout --direction --cells --pages --prompt --env --var --stdin-text --size --timeout --tail --until --pattern --quiet-ms --wait-text --arg --socket --profile --capture --title --footer -w --width -h --height --position
                 # The options after --layout are those of overlay. Elsewhere they are no option of ctl.
-                if test $command = overlay; or not contains -- $argv[$i] --capture --title -w --width -h --height --position
+                if test $command = overlay; or not contains -- $argv[$i] --capture --title --footer -w --width -h --height --position
                     if test $i -eq $n
                         # The cursor is at the option's value.
                         test $argv[$i] = --cwd; and __fish_complete_directories "$cur"
@@ -414,6 +414,7 @@ function __afterglow_ctl
             contains -- --capture $argv; or set -a offer --capture\t'Where the result comes from'
             contains -- --cwd $argv; or set -a offer --cwd\t'Working directory'
             contains -- --title $argv; or set -a offer --title\t"The pane's title while the command runs"
+            contains -- --footer $argv; or set -a offer --footer\t'The text in the bottom edge of a popup border'
             contains -- -n $argv; or contains -- --no-stdin $argv
             or set -a offer -n\t'Keep standard input from the command' \
                 --no-stdin\t'Keep standard input from the command'

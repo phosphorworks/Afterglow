@@ -8,6 +8,7 @@
 #include "ScriptTasks.h"
 #include "ScriptFiles.h"
 #include "ScriptPackage.h"
+#include "ScriptNames.h"
 #include "ScriptState.h"
 #include "../config/Keybinds.h"
 #include "MuxProtocol.h"
@@ -1989,7 +1990,7 @@ QStringList ScriptHost::performScan(const QStringList& directories)
                     pulses.insert(p.key(), p.value());
                 QVariantList commands;
                 for (const ScriptCommand& c : std::as_const(package.commands))
-                    commands.append(QVariantList{c.name, c.summary, c.usage, c.palette, c.input, c.remote});
+                    commands.append(QVariantList{c.name, c.summary, c.usage, c.palette, c.input, c.remote, c.tone});
                 const QVariantMap identity{{QStringLiteral("id"), package.id},
                                            {QStringLiteral("version"), package.version},
                                            {QStringLiteral("state_version"), package.stateVersion},
@@ -4184,47 +4185,142 @@ void ScriptHost::applyEffect(const ScriptPtr& script, const QVariantMap& raw, qu
                 error = QStringLiteral("Too many entries");
             if (entries.isEmpty())
                 error = QStringLiteral("A selector needs at least one item");
-            for (const auto& item : entries) {
-                const auto map = item.toMap();
+            // An entry or an action: its id, title, detail and tone, or an error. The title of an action
+            // shows on one line.
+            auto readEntry = [](const QVariantMap& map, QSet<QString>& seen, bool action,
+                                QVariantMap& entry) -> QString {
                 const auto id = str(map, "id"), title = str(map, "title");
-                if (id.isEmpty() || id.size() > 64 || title.size() > 512 || ids.contains(id)) {
-                    error = QStringLiteral("Invalid or duplicate entry");
-                    break;
+                if (id.isEmpty() || id.size() > 64 || title.size() > 512 || seen.contains(id))
+                    return QStringLiteral("Invalid or duplicate entry");
+                // An action without a title shows its id.
+                if (action && !oneLine(title.isEmpty() ? id : title))
+                    return QStringLiteral("An action title has a control character or a line break");
+                entry = {{QStringLiteral("id"), id}, {QStringLiteral("title"), title.isEmpty() ? id : title}};
+                // A detail is a second, muted text of the entry.
+                const QVariant detail = map.value(QStringLiteral("detail"));
+                if (detail.isValid() && !detail.isNull()) {
+                    if (detail.typeId() != QMetaType::QString || detail.toString().size() > 128
+                        || !oneLine(detail.toString()))
+                        return QStringLiteral("An entry detail is a string of at most 128 characters on one line");
+                    if (!detail.toString().isEmpty())
+                        entry.insert(QStringLiteral("detail"), detail.toString());
                 }
-                QVariantMap entry{{QStringLiteral("id"), id}, {QStringLiteral("title"), title.isEmpty() ? id : title}};
                 // A tone colors the entry in the list: one of the names the dialog knows.
                 const QVariant tone = map.value(QStringLiteral("tone"));
-                if (tone.isValid()) {
-                    static const QSet<QString> Tones{QStringLiteral("muted"), QStringLiteral("accent"),
-                                                     QStringLiteral("blocked"), QStringLiteral("error"),
-                                                     QStringLiteral("done")};
-                    if (tone.typeId() != QMetaType::QString || !Tones.contains(tone.toString())) {
-                        error = QStringLiteral("An entry tone is muted, accent, blocked, error or done");
-                        break;
-                    }
+                if (tone.isValid() && !tone.isNull()) {
+                    if (tone.typeId() != QMetaType::QString || !scriptTone(tone.toString()))
+                        return QStringLiteral("An entry tone is muted, accent, blocked, error or done");
                     entry.insert(QStringLiteral("tone"), tone.toString());
                 }
-                ids.insert(id);
+                seen.insert(id);
+                return {};
+            };
+            for (const auto& item : entries) {
+                // An error of the effect so far stays: the loop only adds its own.
+                if (!error.isEmpty())
+                    break;
+                const auto map = item.toMap();
+                QVariantMap entry;
+                if (const QString problem = readEntry(map, ids, false, entry); !problem.isEmpty()) {
+                    error = problem;
+                    break;
+                }
+                // The actions of an entry: a panel beside the list, with a title, the actions and a note.
+                const QVariant actions = map.value(QStringLiteral("actions"));
+                if (actions.isValid() && !actions.isNull()) {
+                    const QVariantMap panel = actions.toMap();
+                    const QVariantList rows = panel.value(QStringLiteral("items")).toList();
+                    const QVariant panelTitle = panel.value(QStringLiteral("title"));
+                    const QVariant panelNote = panel.value(QStringLiteral("note"));
+                    if (actions.typeId() != QMetaType::QVariantMap || rows.isEmpty() || rows.size() > 32) {
+                        error = QStringLiteral("Entry actions need 1 to 32 items");
+                        break;
+                    }
+                    for (auto it = panel.begin(); error.isEmpty() && it != panel.end(); ++it) {
+                        if (it.key() != QLatin1String("items") && it.key() != QLatin1String("title")
+                            && it.key() != QLatin1String("note"))
+                            error = QStringLiteral("Unknown entry actions field %1").arg(it.key().left(64));
+                    }
+                    if (error.isEmpty()
+                        && ((panelTitle.isValid() && !panelTitle.isNull()
+                             && (panelTitle.typeId() != QMetaType::QString || panelTitle.toString().size() > 128
+                                 || !oneLine(panelTitle.toString())))
+                            || (panelNote.isValid() && !panelNote.isNull()
+                                && (panelNote.typeId() != QMetaType::QString || panelNote.toString().size() > 512))))
+                        error = QStringLiteral(
+                            "An actions title is at most 128 characters on one line and a note at most 512");
+                    if (!error.isEmpty())
+                        break;
+                    QSet<QString> actionIds;
+                    QVariantList checkedActions;
+                    for (const auto& row : rows) {
+                        QVariantMap action;
+                        if (row.typeId() != QMetaType::QVariantMap)
+                            error = QStringLiteral("Invalid or duplicate entry");
+                        else
+                            error = readEntry(row.toMap(), actionIds, true, action);
+                        if (!error.isEmpty())
+                            break;
+                        checkedActions << action;
+                    }
+                    if (!error.isEmpty())
+                        break;
+                    QVariantMap checkedPanel{{QStringLiteral("items"), checkedActions}};
+                    if (!panelTitle.toString().isEmpty())
+                        checkedPanel.insert(QStringLiteral("title"), panelTitle.toString());
+                    if (!panelNote.toString().isEmpty())
+                        checkedPanel.insert(QStringLiteral("note"), panelNote.toString());
+                    entry.insert(QStringLiteral("actions"), checkedPanel);
+                }
                 checked << entry;
             }
             effect.insert(QStringLiteral("items"), checked);
         }
         if (kind == QLatin1String("select") || kind == QLatin1String("prompt")) {
-            // The options of a dialog: only a note, a text below the field or the list.
+            // The options of a dialog: a note, a text below the field or the list, and for a select the
+            // key hints of its footer.
             const QVariant value = raw.value(QStringLiteral("options"));
             const QVariantMap options = value.toMap();
             if (value.isValid() && value.typeId() != QMetaType::QVariantMap
                 && !(value.typeId() == QMetaType::QVariantList && value.toList().isEmpty()))
                 error = QStringLiteral("Dialog options must be an object");
+            QVariantList hints;
             for (auto it = options.begin(); error.isEmpty() && it != options.end(); ++it) {
-                if (it.key() != QLatin1String("note"))
+                if (it.key() == QLatin1String("note")) {
+                    if (it.value().typeId() != QMetaType::QString || it.value().toString().size() > 512)
+                        error = QStringLiteral("A dialog note is a string of at most 512 characters");
+                } else if (it.key() == QLatin1String("hints") && kind == QLatin1String("select")) {
+                    // An empty Luau table arrives as an empty map: no hints.
+                    const bool none = it.value().typeId() == QMetaType::QVariantMap && it.value().toMap().isEmpty();
+                    const QVariantList given = it.value().toList();
+                    if (!none && (it.value().typeId() != QMetaType::QVariantList || given.size() > 8))
+                        error = QStringLiteral("Dialog hints are a list of at most 8");
+                    for (const QVariant& hint : given) {
+                        if (!error.isEmpty())
+                            break;
+                        const QVariantMap map = hint.toMap();
+                        const QVariant keys = map.value(QStringLiteral("keys"));
+                        const QVariant label = map.value(QStringLiteral("label"));
+                        if (hint.typeId() != QMetaType::QVariantMap || map.size() != 2
+                            || keys.typeId() != QMetaType::QString || label.typeId() != QMetaType::QString
+                            || keys.toString().isEmpty() || keys.toString().size() > 16 || label.toString().isEmpty()
+                            || label.toString().size() > 24 || !oneLine(keys.toString())
+                            || !oneLine(label.toString())) {
+                            error = QStringLiteral(
+                                "A dialog hint is { keys, label }: keys of 1-16 characters, a label of 1-24");
+                            break;
+                        }
+                        hints << QVariantMap{{QStringLiteral("keys"), keys.toString()},
+                                             {QStringLiteral("label"), label.toString()}};
+                    }
+                } else
                     error = QStringLiteral("Unknown dialog option %1").arg(it.key().left(64));
-                else if (it.value().typeId() != QMetaType::QString || it.value().toString().size() > 512)
-                    error = QStringLiteral("A dialog note is a string of at most 512 characters");
             }
             const QString note = options.value(QStringLiteral("note")).toString();
             if (error.isEmpty() && !note.isEmpty())
                 effect.insert(QStringLiteral("note"), note);
+            if (error.isEmpty() && !hints.isEmpty())
+                effect.insert(QStringLiteral("hints"), hints);
         }
         if (kind == QLatin1String("set_commands")) {
             // The shape and the rules of the manifest's commands table.

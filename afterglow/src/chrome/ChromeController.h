@@ -90,9 +90,10 @@ public:
             Q_EMIT scriptDialogChanged();
         }
     }
-    Q_INVOKABLE void answerScriptDialog(bool accepted, const QString& value)
+    /// @p action is the id of the chosen action of an entry with actions.
+    Q_INVOKABLE void answerScriptDialog(bool accepted, const QString& value, const QString& action = {})
     {
-        Q_EMIT scriptDialogAnswered(accepted, value);
+        Q_EMIT scriptDialogAnswered(accepted, value, action);
     }
     QString scriptStatus() const
     {
@@ -602,7 +603,7 @@ Q_SIGNALS:
     void agentMarkerChanged();
     void urlHintsChanged();
     void scriptDialogChanged();
-    void scriptDialogAnswered(bool accepted, const QString& value);
+    void scriptDialogAnswered(bool accepted, const QString& value, const QString& action);
     void scriptStatusChanged();
     void historyChanged();
     void historyRequested(double position);

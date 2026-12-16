@@ -569,7 +569,7 @@ The program shows in the place of the pane, or over a part of it as a popup, wit
 selected=$(git branch --format='%(refname:short)' | afterglow ctl overlay -w 80% -h 60% -- fzf) && git switch "$selected"
 ```
 
-`afterglow ctl overlay [--capture stdout|file|none] [--cwd DIR] [--title TEXT] [-n|--no-stdin] [-w|--width N[%]] [-h|--height N[%]] [--position POS] [--border|--no-border] -- CMD...`
+`afterglow ctl overlay [--capture stdout|file|none] [--cwd DIR] [--title TEXT] [--footer TEXT] [-n|--no-stdin] [-w|--width N[%]] [-h|--height N[%]] [--position POS] [--border|--no-border] -- CMD...`
 opens the overlay over the [target pane](#which-process-and-pane).
 It waits until the program exits, with no time limit.
 Then it writes the result's `stdout` to its standard output, and exits with the program's exit status.
@@ -580,6 +580,7 @@ Then it writes the result's `stdout` to its standard output, and exits with the 
 | `--capture MODE` | `stdout` (the default), `file` or `none`, as the `capture` option |
 | `--cwd DIR` | The program's directory. The default is the directory of `afterglow ctl`. The directory must exist. When the directory of `afterglow ctl` was removed, `afterglow ctl` exits with status 1. Then give an absolute `--cwd`, `~` or one that starts with `~/`. |
 | `--title TEXT` | The pane's title while the overlay runs. It must not have a control character, a line break or a bidirectional control. |
+| `--footer TEXT` | A text in the bottom edge of the border of a popup, for example the keys that the program takes. It has the rules of `--title`. |
 | `-n`, `--no-stdin` | Standard input does not go to the program. |
 | `-w`, `--width N` | A popup N cells wide, or `N%` of the pane's columns. The border is part of the width. N has no leading zero. |
 | `-h`, `--height N` | A popup N cells tall, or `N%` of the pane's rows. The border is part of the height. N has no leading zero. |
@@ -614,7 +615,7 @@ The `overlay` call takes the pane (0 for the focused pane), the argv list and an
 
 | Option | Type |
 | --- | --- |
-| `stdin`, `capture`, `cwd`, `title` | string |
+| `stdin`, `capture`, `cwd`, `title`, `footer` | string |
 | `env` | object |
 | `width`, `height` | a JSON integer of cells, or a string such as `"80%"` |
 | `position` | string |

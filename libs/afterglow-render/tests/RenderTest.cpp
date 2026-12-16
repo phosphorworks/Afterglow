@@ -6759,6 +6759,26 @@ TEST_F(PopupRender, ATitleThatDoesNotFitIsCutAndAZeroWidthCharacterTakesNoCell)
     EXPECT_TRUE(cellIs(title, cell(8, 0), blue));
 }
 
+TEST_F(PopupRender, AFooterShowsInTheBottomEdgeAndAChangeDrawsItAgain)
+{
+    const QRgb yellow = qRgb(255, 255, 0), blue = qRgb(0, 0, 0xc0);
+    // The frame is cells 4 to 11 and rows 0 to 3: the footer is in row 3,
+    // after a corner, a line cell and a space.
+    WindowRenderer::Pane drawn = withPopup(true);
+    drawn.overlay->popup->footer = "F";
+    const QImage image = frame(drawn);
+    EXPECT_TRUE(cellIs(image, cell(6, 3), blue));
+    EXPECT_TRUE(shows(image, cell(7, 3), yellow));
+    EXPECT_TRUE(cellIs(image, cell(8, 3), blue));
+    // The same popup with another footer: the cached border is drawn anew.
+    drawn.overlay->popup->footer = "\u200B";
+    const QImage none = frame(drawn);
+    EXPECT_FALSE(shows(none, cell(7, 3), yellow));
+    // No footer: the bottom edge is the line.
+    drawn.overlay->popup->footer.clear();
+    EXPECT_FALSE(shows(frame(drawn), cell(7, 3), yellow));
+}
+
 TEST_F(PopupRender, SquareCornersAndATitleInVisualOrder)
 {
     const QRgb yellow = qRgb(255, 255, 0), cyan = qRgb(0, 255, 255);

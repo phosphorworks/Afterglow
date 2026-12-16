@@ -53,6 +53,9 @@ struct OverlaySpec
     /// Shows as the pane's title while the overlay runs, and in the top
     /// edge of its border.
     QString title;
+    /// Shows in the bottom edge of the border, for example the keys that
+    /// the program takes. A popup without a border does not show it.
+    QString footer;
 
     /// A size along one side of a popup: cells, or a percentage of the host
     /// pane's grid. It counts the border.

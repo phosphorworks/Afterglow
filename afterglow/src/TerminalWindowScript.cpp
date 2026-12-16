@@ -134,7 +134,7 @@ QString TerminalWindow::showScriptDialog(const QString& owner, Pane* pane, const
     scheduleRender();
     return {};
 }
-void TerminalWindow::finishScriptDialog(bool accepted, const QString& value)
+void TerminalWindow::finishScriptDialog(bool accepted, const QString& value, const QString& action)
 {
     if (!m_scriptDialog)
         return;
@@ -153,6 +153,22 @@ void TerminalWindow::finishScriptDialog(bool accepted, const QString& value)
                 break;
             }
         }
+        // An entry with actions answers with one of them, as { id, title }.
+        const QVariantList actions =
+            data.value(QStringLiteral("actions")).toMap().value(QStringLiteral("items")).toList();
+        data.remove(QStringLiteral("actions"));
+        if (!actions.isEmpty()) {
+            const auto chosen = std::find_if(actions.cbegin(), actions.cend(), [&action](const QVariant& a) {
+                return a.toMap().value(QStringLiteral("id")).toString() == action;
+            });
+            if (chosen == actions.cend())
+                data.clear();
+            else
+                data.insert(QStringLiteral("action"),
+                            QVariantMap{{QStringLiteral("id"), chosen->toMap().value(QStringLiteral("id"))},
+                                        {QStringLiteral("title"), chosen->toMap().value(QStringLiteral("title"))}});
+        } else if (!action.isEmpty())
+            data.clear();
         if (data.isEmpty())
             error = QStringLiteral("Dialog canceled");
     } else

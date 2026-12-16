@@ -180,7 +180,7 @@ any target of the socket. They take no --session or --pane:
                                         mux session or a window as the project says
   action NAME                           run a keybind action (split_right, new_tab...)
                                         or start a script command (script:ID.COMMAND)
-  overlay [--capture stdout|file|none] [--cwd DIR] [--title TEXT] [-n|--no-stdin]
+  overlay [--capture stdout|file|none] [--cwd DIR] [--title TEXT] [--footer TEXT] [-n|--no-stdin]
           [-w|--width N[%]] [-h|--height N[%]] [--position POS] [--border|--no-border]
           [--stdin-text SCOPE [--stdin-ansi]] -- CMD...
                                         run CMD over the pane until it exits, print its
@@ -974,9 +974,10 @@ int runCtl(int argc, char** argv)
     // like an option, as the shell completions read it.
     QStringList valueOptions{QStringLiteral("--pane")};
     if (command == QLatin1String("overlay")) {
-        valueOptions += {QStringLiteral("--capture"), QStringLiteral("--cwd"),      QStringLiteral("--title"),
-                         QStringLiteral("-w"),        QStringLiteral("--width"),    QStringLiteral("-h"),
-                         QStringLiteral("--height"),  QStringLiteral("--position"), QStringLiteral("--stdin-text")};
+        valueOptions += {QStringLiteral("--capture"),   QStringLiteral("--cwd"),    QStringLiteral("--title"),
+                         QStringLiteral("--footer"),    QStringLiteral("-w"),       QStringLiteral("--width"),
+                         QStringLiteral("-h"),          QStringLiteral("--height"), QStringLiteral("--position"),
+                         QStringLiteral("--stdin-text")};
     } else if (command == QLatin1String("new-window") || command == QLatin1String("new-tab")
                || command == QLatin1String("split")) {
         valueOptions += {QStringLiteral("--env"), QStringLiteral("--var")};
@@ -2126,6 +2127,7 @@ int runCtl(int argc, char** argv)
         // By default the directory of ctl, which "." names.
         const QString cwd = takeValue(QStringLiteral("--cwd")).value_or(QStringLiteral("."));
         const std::optional<QString> title = takeValue(QStringLiteral("--title"));
+        const std::optional<QString> footer = takeValue(QStringLiteral("--footer"));
         // A popup, in tmux's forms: -w 80% or -w 60.
         const auto width = takeValue(QStringLiteral("-w")), longWidth = takeValue(QStringLiteral("--width"));
         const auto height = takeValue(QStringLiteral("-h")), longHeight = takeValue(QStringLiteral("--height"));
@@ -2157,6 +2159,8 @@ int runCtl(int argc, char** argv)
         std::optional<QByteArray> overlayInput;
         if (title)
             options.insert(QStringLiteral("title"), *title);
+        if (footer)
+            options.insert(QStringLiteral("footer"), *footer);
         // A count of cells goes as a number, a percentage as text, by the
         // rules of afterglow.overlay, which take no leading zero in either.
         auto size = [](const QString& value) {

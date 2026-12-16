@@ -5398,7 +5398,14 @@ void TerminalWindow::updatePaletteActions()
         // Afterglow's own actions ("Close Window").
         const QString title = tr("%1: %2").arg(c.script, c.palette);
         const QStringList shortcuts = scriptCommandShortcuts(c.token());
+        // The palette's word for the tone of the command.
+        const QString tone = c.tone == QLatin1String("blocked") ? QStringLiteral("warning")
+            : c.tone == QLatin1String("error")                  ? QStringLiteral("danger")
+            : c.tone == QLatin1String("done")                   ? QStringLiteral("success")
+                                                                : c.tone;
         actions.append(QVariantMap{{QStringLiteral("id"), ScriptCommandBase + int(m_paletteCommands.size())},
+                                   {QStringLiteral("tone"), tone},
+                                   {QStringLiteral("summary"), c.summary},
                                    {QStringLiteral("title"), title},
                                    {QStringLiteral("text"), title},
                                    {QStringLiteral("icon"), QStringLiteral("script")},

@@ -500,6 +500,9 @@ int run(QGuiApplication& app)
     parser.addOption({QStringLiteral("overlay-title"),
                       QStringLiteral("With a popup: the title in its border, in visual order with --bidi."),
                       QStringLiteral("text")});
+    parser.addOption({QStringLiteral("overlay-footer"),
+                      QStringLiteral("With a popup: the text in the bottom edge of its border."),
+                      QStringLiteral("text")});
     parser.addOption(
         {QStringLiteral("popup-corners"),
          QStringLiteral("With a popup: rounded (default) or square corners of its border (Window.popupCorners)."),
@@ -1222,6 +1225,8 @@ int run(QGuiApplication& app)
         }
         if (parser.isSet(QStringLiteral("overlay-title")))
             shape.insert(QStringLiteral("title"), parser.value(QStringLiteral("overlay-title")));
+        if (parser.isSet(QStringLiteral("overlay-footer")))
+            shape.insert(QStringLiteral("footer"), parser.value(QStringLiteral("overlay-footer")));
         if (parser.isSet(QStringLiteral("overlay-border"))) {
             const QString value = parser.value(QStringLiteral("overlay-border"));
             shape.insert(QStringLiteral("border"),
@@ -1236,8 +1241,8 @@ int run(QGuiApplication& app)
             return 1;
         }
         if (!spec->popup()) {
-            for (const char* option :
-                 {"overlay-position", "overlay-title", "popup-border", "popup-dim", "popup-corners"}) {
+            for (const char* option : {"overlay-position", "overlay-title", "overlay-footer", "popup-border",
+                                       "popup-dim", "popup-corners"}) {
                 if (!parser.isSet(QLatin1String(option)))
                     continue;
                 std::fprintf(stderr, "--%s needs a popup: --overlay-width, --overlay-height or --overlay-border true\n",
@@ -1277,6 +1282,7 @@ int run(QGuiApplication& app)
                                QSize(grid.width() * metrics.cellWidth, grid.height() * metrics.cellHeight));
             popup.border = placement.border;
             popup.title = spec->title.toStdString();
+            popup.footer = spec->footer.toStdString();
             // The window's look (popupLook): a border halfway from the
             // configured background to the configured text, and that text
             // color for the title. OSC 10 and 11 in a terminal's text
@@ -1306,9 +1312,9 @@ int run(QGuiApplication& app)
         }
         panes.front().overlay = overlay;
     } else {
-        for (const char* option :
-             {"overlay-progress", "overlay-transition", "overlay-ended", "overlay-width", "overlay-height",
-              "overlay-position", "overlay-border", "overlay-title", "popup-border", "popup-dim", "popup-corners"}) {
+        for (const char* option : {"overlay-progress", "overlay-transition", "overlay-ended", "overlay-width",
+                                   "overlay-height", "overlay-position", "overlay-border", "overlay-title",
+                                   "overlay-footer", "popup-border", "popup-dim", "popup-corners"}) {
             if (!parser.isSet(QLatin1String(option)))
                 continue;
             std::fprintf(stderr, "--%s needs --overlay\n", option);

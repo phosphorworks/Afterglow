@@ -4009,6 +4009,73 @@ end }
     ASSERT_TRUE(bool(pendingReply));
 }
 
+// A select item can have a detail and a panel of actions, and a select can have key hints. Each
+// field is checked: a wrong one refuses the effect.
+TEST_F(ScriptHostTest, ASelectTakesDetailsActionsAndHintsOnlyOfTheRightShape)
+{
+    WRITE(user, QStringLiteral("actions.luau"), R"lua(
+local function many(n)
+    local out = {}
+    for i = 1, n do out[i] = {id = "a" .. i} end
+    return out
+end
+return { on_bell = function(ev)
+    local good = {id="t", title="Task", detail="small", actions={title="Task · actions", note="What each does",
+        items={{id="open", title="Open", detail="(pane)"}, {id="cancel", title="Cancel", tone="error"}}}}
+    return {
+        afterglow.select(ev.pane, "Good", {good, {id="u"}}, {hints={{keys="enter", label="actions"}}}),
+        afterglow.select(ev.pane, "No action", {{id="t", actions={items={}}}}),
+        afterglow.select(ev.pane, "Many", {{id="t", actions={items=many(33)}}}),
+        afterglow.select(ev.pane, "Same id", {{id="t", actions={items={{id="a"}, {id="a"}}}}}),
+        afterglow.select(ev.pane, "Other field", {{id="t", actions={items={{id="a"}}, other=1}}}),
+        afterglow.select(ev.pane, "Long title", {{id="t", actions={title=string.rep("x", 129), items={{id="a"}}}}}),
+        afterglow.select(ev.pane, "Action tone", {{id="t", actions={items={{id="a", tone="red"}}}}}),
+        afterglow.select(ev.pane, "Detail", {{id="t", detail=string.rep("x", 129)}}),
+        afterglow.select(ev.pane, "Hint keys", {{id="t"}}, {hints={{keys="", label="x"}}}),
+        afterglow.select(ev.pane, "Hint label", {{id="t"}}, {hints={{keys="k", label=string.rep("x", 25)}}}),
+        afterglow.select(ev.pane, "Hint field", {{id="t"}}, {hints={{keys="k", label="x", tone="accent"}}}),
+        afterglow.select(ev.pane, "Hints", {{id="t"}}, {hints=many(9)}),
+        afterglow.prompt(ev.pane, "Prompt hints", "", {hints={{keys="k", label="x"}}}),
+        -- An error before the items stays, whatever the items are.
+        afterglow.select(ev.pane, "Too many", many(501)),
+        afterglow.select(-1, "Bad pane", {{id="t"}}),
+        -- A text that shows on one line takes no line break or control character.
+        afterglow.select(ev.pane, "Detail break", {{id="t", detail="a\nb"}}),
+        afterglow.select(ev.pane, "Action break", {{id="t", actions={items={{id="a", title="a\nb"}}}}}),
+        afterglow.select(ev.pane, "Panel break", {{id="t", actions={title="a\u{202E}b", items={{id="a"}}}}}),
+        afterglow.select(ev.pane, "Hint break", {{id="t"}}, {hints={{keys="k\tl", label="x"}}}),
+        afterglow.select(ev.pane, "Action id break", {{id="t", actions={items={{id="a\nb"}}}}}),
+        -- No hints: an empty table.
+        afterglow.select(ev.pane, "No hints", {{id="t"}}, {hints={}}),
+    }
+end }
+)lua");
+    host->setEnabled(true);
+    host->dispatch(QStringLiteral("on_bell"), 7);
+    ASSERT_EQ(rec.results.size(), 21);
+    EXPECT_TRUE(rec.results[0].second.isEmpty()) << rec.results[0].second.toStdString();
+    EXPECT_TRUE(rec.results[20].second.isEmpty()) << rec.results[20].second.toStdString();
+    for (int i = 1; i < 20; ++i)
+        EXPECT_FALSE(rec.results[i].second.isEmpty()) << i;
+    ASSERT_EQ(appliedOf(QStringLiteral("select")).size(), 2);
+    const QVariantMap select = appliedOf(QStringLiteral("select"))[0];
+    EXPECT_EQ(select.value(QStringLiteral("hints")).toList(),
+              (QVariantList{QVariantMap{{QStringLiteral("keys"), QStringLiteral("enter")},
+                                        {QStringLiteral("label"), QStringLiteral("actions")}}}));
+    const QVariantList items = select.value(QStringLiteral("items")).toList();
+    ASSERT_EQ(items.size(), 2);
+    const QVariantMap task = items[0].toMap();
+    EXPECT_EQ(task.value(QStringLiteral("detail")), QStringLiteral("small"));
+    const QVariantMap actions = task.value(QStringLiteral("actions")).toMap();
+    EXPECT_EQ(actions.value(QStringLiteral("title")), QStringLiteral("Task · actions"));
+    EXPECT_EQ(actions.value(QStringLiteral("note")), QStringLiteral("What each does"));
+    const QVariantList rows = actions.value(QStringLiteral("items")).toList();
+    ASSERT_EQ(rows.size(), 2);
+    EXPECT_EQ(rows[0].toMap().value(QStringLiteral("detail")), QStringLiteral("(pane)"));
+    EXPECT_EQ(rows[1].toMap().value(QStringLiteral("tone")), QStringLiteral("error"));
+    EXPECT_FALSE(items[1].toMap().contains(QStringLiteral("actions")));
+}
+
 // A menu reaches the window only with rows that ContextMenu.qml can show:
 // each field of its type, each text within its limit and on one line, each
 // id once, and the rows and the depth bounded. The helper passes the items
@@ -8414,6 +8481,13 @@ TEST_F(ScriptHostTest, PackageCommandsComeFromItsManifest)
     host->reload();
     ASSERT_EQ(host->commands().size(), 1);
     EXPECT_TRUE(host->commands()[0].remote);
+    // tone alone is a change too.
+    WRITE(user, QStringLiteral("pkg/package.json"),
+          R"({"id":"pkg","version":"1.0.0","api_version":1,"entry":"main","modules":{"main":"init.luau"},
+        "commands":{"come":{"summary":"Come","remote":true,"tone":"error"}}})");
+    host->reload();
+    ASSERT_EQ(host->commands().size(), 1);
+    EXPECT_EQ(host->commands()[0].tone, QStringLiteral("error"));
 }
 
 namespace {
@@ -9940,12 +10014,15 @@ return { on_bell = function(ev)
         afterglow.overlay(ev.pane, "fzf", {env = {["A=B"] = "x"}}),
         afterglow.overlay(ev.pane, "fzf", {env = {HOME = true}}),
         afterglow.overlay(ev.pane, "fzf", {title = string.rep("t", 513)}),
+        afterglow.overlay(ev.pane, "fzf", {footer = "q\nclose"}),
+        afterglow.overlay(ev.pane, "fzf", {footer = string.rep("f", 513)}),
+        afterglow.overlay(ev.pane, "fzf", {footer = 5}),
         afterglow.overlay(ev.pane, "fzf", {captur = "file"}),
         afterglow.overlay(ev.pane, "fzf", {cwd = 5}),
         afterglow.overlay(ev.pane, "fzf", {cwd = "src"}),
         afterglow.overlay(ev.pane, "fzf", "--multi"),
         afterglow.request("pick", afterglow.overlay(ev.pane, {"fzf", "--multi"},
-            {stdin = "a\nb\n", capture = "file", cwd = "/srv/remote", env = {LANG = "C", EDITOR = false}, title = "Pick"})),
+            {stdin = "a\nb\n", capture = "file", cwd = "/srv/remote", env = {LANG = "C", EDITOR = false}, title = "Pick", footer = "q close"})),
     }
 end }
 )");
@@ -9961,6 +10038,9 @@ end }
                                    "valid variable names",
                                    "valid variable names",
                                    "title is over 512",
+                                   "The overlay footer has a control character",
+                                   "The overlay footer is over 512",
+                                   "option footer must be a string",
                                    "Unknown overlay option captur",
                                    "option cwd must be a string",
                                    "cwd must be an absolute path",
@@ -9981,6 +10061,7 @@ end }
     EXPECT_EQ(spec.argv, (QStringList{QStringLiteral("fzf"), QStringLiteral("--multi")}));
     ASSERT_TRUE(spec.input.has_value());
     EXPECT_EQ(*spec.input, QByteArray("a\nb\n"));
+    EXPECT_EQ(spec.footer, QStringLiteral("q close"));
     EXPECT_EQ(spec.capture, OverlaySpec::Capture::File);
     EXPECT_EQ(spec.cwd, QStringLiteral("/srv/remote"));
     EXPECT_EQ(spec.title, QStringLiteral("Pick"));

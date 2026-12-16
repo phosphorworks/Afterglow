@@ -42,6 +42,21 @@
 -- The options of afterglow.select and afterglow.prompt.
 export type DialogOptions = {
     note: string?, -- a text below the dialog's field or list, at most 512 UTF-16 units
+    -- select only: at most 8 key hints in a line below the list, keys 1-16 and label 1-24 UTF-16 units
+    hints: { { keys: string, label: string } }?,
+}
+
+export type SelectTone = "muted" | "accent" | "blocked" | "error" | "done"
+-- An action of a select item: id 1-64, title 512, detail 128 UTF-16 units.
+export type SelectAction = { id: string, title: string?, detail: string?, tone: SelectTone? }
+-- An item of afterglow.select. With actions, Enter opens a panel of them beside the list, and the
+-- result also has action = { id, title }: 1-32 actions, a title of 128 and a note of 512 UTF-16 units.
+export type SelectItem = {
+    id: string,
+    title: string?,
+    detail: string?,
+    tone: SelectTone?,
+    actions: { title: string?, note: string?, items: { SelectAction } }?,
 }
 
 -- A row of afterglow.menu: an item to choose (id, with title, shortcut, enabled and checked), a submenu
@@ -288,6 +303,9 @@ export type OverlayOptions = {
     -- A line around the program's grid, in the popup border color. The default is true for
     -- a popup and false for a full-pane overlay. true without a size: a popup that fills the pane.
     border: boolean?,
+    -- Shows in the bottom edge of the border, for example the keys that the program takes, with the
+    -- limits and the character rules of title.
+    footer: string?,
 }
 export type OperationData = {
     regions: {SemanticRegion}?,
@@ -295,6 +313,8 @@ export type OperationData = {
     shaders: { ShaderInstance }?,
     text: string?, truncated: boolean?, available: boolean?, name: string?,
     stdout: string?, stderr: string?, exit_code: number?, id: string?, title: string?,
+    -- select: the detail and tone of the chosen item, and the chosen action of an item with actions.
+    detail: string?, tone: SelectTone?, action: { id: string, title: string }?,
     pane: Pane?, pane_id: number?, tab_id: number?, window_id: number?, panes: { number }?,
     -- The values that a shader_preset applied.
     values: {[string]: number | boolean | string}?,
@@ -339,7 +359,7 @@ export type SignalValue = { channel: number, value: number }
 export type Effect = { kind: string, request_id: string? }
 -- A command's fields, in metadata.commands, package.json and set_commands.
 -- remote: aglow run on a remote host can run it, through afterglow ssh or a mux session of that host (Terminal.sshRemoteCommands).
-export type CommandSpec = { summary: string, usage: string?, palette: string?, stdin: boolean?, remote: boolean? }
+export type CommandSpec = { summary: string, usage: string?, palette: string?, stdin: boolean?, remote: boolean?, tone: SelectTone? }
 export type Effects = Effect | { Effect }
 
 -- Handlers a script may define, all optional:
@@ -536,7 +556,7 @@ declare afterglow: {
     -- An item without a title shows its id.
     -- tone colors an item: "muted", "accent", "blocked", "error" or "done".
     -- options.note shows below the list, at most 512 UTF-16 units.
-    select: (pane: PaneRef, title: string, items: { { id: string, title: string?, tone: string? } }, options: DialogOptions?) -> Effect,
+    select: (pane: PaneRef, title: string, items: { SelectItem }, options: DialogOptions?) -> Effect,
     prompt: (pane: PaneRef, title: string, text: string?, options: DialogOptions?) -> Effect,
     -- A menu that looks and works as the context menu: at the last click on an item of a docked area of the
     -- pane's window, else at the pointer, or at the pane's text cursor with at = "cursor".

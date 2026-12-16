@@ -344,11 +344,13 @@ public:
                 /// its top left. The border goes around it.
                 QRect rect;
                 /// A line one cell wide around the grid, with @c title
-                /// (UTF-8) in its top edge, on the grid's default background.
+                /// (UTF-8) in its top edge and @c footer in its bottom edge,
+                /// on the grid's default background.
                 bool border = false;
                 std::string title;
+                std::string footer;
                 bool roundedCorners = true; ///< else square
-                /// The order of the title, as Terminal.bidi orders a pane's
+                /// The order of the title and the footer, as Terminal.bidi orders a pane's
                 /// text: logical when off, else visual with that direction.
                 AfterglowVt::BidiMode bidi{}; ///< Off
                 std::uint32_t borderColor = 0; ///< packRgba
@@ -823,6 +825,7 @@ private:
         int cols = 0;
         int rows = 0;
         std::string title;
+        std::string footer;
         bool roundedCorners = true;
         AfterglowVt::BidiMode bidi{};
         std::uint32_t borderColor = 0;

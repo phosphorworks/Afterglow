@@ -697,7 +697,7 @@ QString origin(const QList<ScriptPackage::Module>& modules, int line)
     return {};
 }
 
-/// Checks one command's fields (summary, usage, palette, stdin, remote) and fills
+/// Checks one command's fields (summary, usage, palette, stdin, remote, tone) and fills
 /// @p out. Returns an error, or empty.
 QString readCommand(const QString& name, const QVariantMap& fields, ScriptCommand& out)
 {
@@ -713,6 +713,12 @@ QString readCommand(const QString& name, const QVariantMap& fields, ScriptComman
             if (value.typeId() != QMetaType::Bool)
                 return QStringLiteral("Command %1: %2 must be a boolean").arg(name, key);
             (key == QLatin1String("stdin") ? out.input : out.remote) = value.toBool();
+            continue;
+        }
+        if (key == QLatin1String("tone")) {
+            if (value.typeId() != QMetaType::QString || !scriptTone(value.toString()))
+                return QStringLiteral("Command %1: tone must be muted, accent, blocked, error or done").arg(name);
+            out.tone = value.toString();
             continue;
         }
         QString* text = key == QLatin1String("summary") ? &out.summary

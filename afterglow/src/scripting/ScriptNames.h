@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <QRegularExpression>
+#include <algorithm>
 #include <QString>
 
 namespace Afterglow {
@@ -38,6 +39,20 @@ inline bool unprintable(QChar c)
     const char16_t u = c.unicode();
     return u < 0x20 || (u >= 0x7f && u < 0xa0) || u == 0x061c || u == 0x200e || u == 0x200f || u == 0x2028
         || u == 0x2029 || (u >= 0x202a && u <= 0x202e) || (u >= 0x2066 && u <= 0x2069);
+}
+
+/// A text that shows on one line: no character of unprintable.
+inline bool oneLine(const QString& text)
+{
+    return std::none_of(text.begin(), text.end(), unprintable);
+}
+
+/// A tone of a row that a script gives: a select item, an action of an item
+/// or a command of the palette. The window maps each one to a color of its theme.
+inline bool scriptTone(const QString& tone)
+{
+    return tone == QLatin1String("muted") || tone == QLatin1String("accent") || tone == QLatin1String("blocked")
+        || tone == QLatin1String("error") || tone == QLatin1String("done");
 }
 
 /// A directory of a package's shaders directory that is a shader pack:

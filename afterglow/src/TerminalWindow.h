@@ -97,10 +97,10 @@ struct ScriptCommand;
 
 /// How a popup overlay looks with @p settings: the popup border color for
 /// its border line (when @p border) with Window.popupCorners, the text
-/// color for @p title (UTF-8) in Terminal.bidi's order, and Colors.popupDim
-/// over the pane around it.
-AfterglowRender::WindowRenderer::Pane::Overlay::Popup popupLook(const Settings& settings, bool border,
-                                                                const std::string& title);
+/// color for @p title and @p footer (UTF-8) in Terminal.bidi's order, and
+/// Colors.popupDim over the pane around it.
+AfterglowRender::WindowRenderer::Pane::Overlay::Popup
+popupLook(const Settings& settings, bool border, const std::string& title, const std::string& footer = {});
 
 /// A top-level terminal window: a split tree of panes drawn in one render
 /// pass on the shared GpuDevice.
@@ -1089,7 +1089,7 @@ private:
         QString request;
     };
     std::optional<ScriptDialog> m_scriptDialog;
-    void finishScriptDialog(bool accepted, const QString& value);
+    void finishScriptDialog(bool accepted, const QString& value, const QString& action = {});
     /// The open script menu: its rows have the ids ScriptMenuBase + i, where
     /// items[i] is the { id, title } that the script gets.
     struct ScriptMenu
@@ -2047,14 +2047,15 @@ private:
         std::shared_ptr<AfterglowRender::PaneSnapshot> last;
         std::optional<OverlaySpec::Placement> lastPopup;
         std::string lastTitle; ///< UTF-8, as the border shows it
+        std::string lastFooter; ///< UTF-8, as the border shows it
         /// prepareOverlay advanced it in the frame that is being built.
         bool advanced = false;
     };
     /// A popup's grid at @p placement in its host's grid, drawn at @p origin
-    /// (the host's cell 0,0), with @p title (UTF-8) in its border, into
-    /// @p shown.
-    void preparePopup(const OverlaySpec::Placement& placement, const std::string& title, QPoint origin,
-                      AfterglowRender::WindowRenderer::Pane::Overlay& shown) const;
+    /// (the host's cell 0,0), with @p title and @p footer (UTF-8) in its
+    /// border, into @p shown.
+    void preparePopup(const OverlaySpec::Placement& placement, const std::string& title, const std::string& footer,
+                      QPoint origin, AfterglowRender::WindowRenderer::Pane::Overlay& shown) const;
     std::unordered_map<const Pane*, OverlayFade> m_overlayFades;
     CurveCache m_overlayCurve;
     /// The unfocused dim (when @p dim) and the dividers of a pane drawn at

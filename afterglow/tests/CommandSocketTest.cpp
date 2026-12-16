@@ -1759,6 +1759,10 @@ TEST(CtlBinaryTest, UsageErrorsExitWithTwoBeforeAnyConnection)
               QStringList{ctl, QStringLiteral("overlay"), QStringLiteral("--title"), QStringLiteral("a\tb"),
                           QStringLiteral("--"), QStringLiteral("fzf")},
               QStringLiteral("the overlay title has a control character, a line break or a bidirectional control")},
+          std::pair{
+              QStringList{ctl, QStringLiteral("overlay"), QStringLiteral("--footer"), QStringLiteral("a\nb"),
+                          QStringLiteral("--"), QStringLiteral("fzf")},
+              QStringLiteral("the overlay footer has a control character, a line break or a bidirectional control")},
           // The session comes before the command, with a name.
           std::pair{QStringList{ctl, QStringLiteral("--session")},
                     QStringLiteral("--session needs the name of a session")},
