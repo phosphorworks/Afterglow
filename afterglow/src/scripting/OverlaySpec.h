@@ -4,10 +4,13 @@
 #pragma once
 
 #include <QByteArray>
+#include <QList>
 #include <QMetaType>
 #include <QRect>
+#include <QSize>
 #include <QString>
 #include <QStringList>
+#include <QStringView>
 #include <QVariantMap>
 
 #include <functional>
@@ -77,9 +80,18 @@ struct OverlaySpec
         BottomLeft,
         BottomRight
     };
-    /// Unset: the whole grid of the host pane.
+    /// Unset: the whole grid of the host pane. "fit" in the options sets
+    /// the size of the stdin text, as cells, with the border.
     std::optional<Extent> width;
     std::optional<Extent> height;
+    /// The most that width and height take in a host grid. Unset: no limit
+    /// but the grid.
+    std::optional<Extent> maxWidth;
+    std::optional<Extent> maxHeight;
+    /// A height of "fit": the cells of each line of the text, of the first
+    /// MaxCells lines. place() counts the rows that they take when they wrap
+    /// at the width of the popup.
+    std::optional<QList<int>> fitLines;
     Position position = Position::Center;
     /// Unset: a border for a popup, none for a full-pane overlay.
     std::optional<bool> border;
@@ -112,6 +124,20 @@ struct OverlaySpec
         bool operator==(const Placement&) const = default;
     };
     Placement place(int cols, int rows) const;
+    /// The fields that place() reads, and no others: what an overlay keeps
+    /// to place its popup again, without its input and its command.
+    OverlaySpec shape() const
+    {
+        OverlaySpec only;
+        only.width = width;
+        only.height = height;
+        only.maxWidth = maxWidth;
+        only.maxHeight = maxHeight;
+        only.fitLines = fitLines;
+        only.position = position;
+        only.border = border;
+        return only;
+    }
 
     /// Arguments, as for exec.
     static constexpr qsizetype MaxArguments = 64;
@@ -124,10 +150,25 @@ struct OverlaySpec
     static constexpr qsizetype MaxTitle = 512;
     /// Of a width or a height in cells.
     static constexpr int MaxCells = 10000;
+    /// The cells of a border beside its title or its footer: a corner, a
+    /// line and a space on each side, as the renderer draws them.
+    static constexpr int EdgeTextMargin = 6;
 
-    /// @p argv with @p options (stdin, capture, cwd, env, title, width,
-    /// height, position, border), or nothing with @p error set when one
-    /// breaks a rule. An option that is not listed is refused, not dropped.
+    /// The cells that @p text takes in a terminal: its widest line and its
+    /// count of lines. Escape sequences take no cells, a tab goes to the
+    /// next multiple of 8 columns, and a line break at the end starts no
+    /// new line. With @p lines, the cells of each of the first MaxCells
+    /// lines go there too.
+    static QSize textSize(QStringView text, QList<int>* lines = nullptr);
+    /// The cells of a title or a footer in the edge of a border, by the
+    /// rules of the renderer, which differ from those of the grid: VS15
+    /// narrows nothing there.
+    static int edgeTextCells(QStringView text);
+
+    /// @p argv with @p options (stdin, capture, cwd, env, title, footer,
+    /// width, height, max_width, max_height, position, border), or nothing
+    /// with @p error set when one breaks a rule. An option that is not
+    /// listed is refused, not dropped.
     static std::optional<OverlaySpec> read(const QStringList& argv, const QVariantMap& options, QString* error);
 };
 

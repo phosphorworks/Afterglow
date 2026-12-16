@@ -1703,16 +1703,29 @@ TEST(CtlBinaryTest, UsageErrorsExitWithTwoBeforeAnyConnection)
           // A popup's options, by the rules of afterglow.overlay.
           std::pair{QStringList{ctl, QStringLiteral("overlay"), QStringLiteral("-w"), QStringLiteral("0"),
                                 QStringLiteral("--"), QStringLiteral("fzf")},
-                    QStringLiteral(
-                        "width must be a number of cells from 1 to 10000, or a percentage from \"1%\" to \"100%\"")},
+                    QStringLiteral("width must be a number of cells from 1 to 10000, a percentage from \"1%\" to "
+                                   "\"100%\", or \"fit\"")},
+          // A fit measures the input, so it needs one, and a limit needs its side.
+          std::pair{QStringList{ctl, QStringLiteral("overlay"), QStringLiteral("-n"), QStringLiteral("-w"),
+                                QStringLiteral("fit"), QStringLiteral("--"), QStringLiteral("less")},
+                    QStringLiteral("width \"fit\" needs stdin, the text that it fits")},
+          std::pair{QStringList{ctl, QStringLiteral("overlay"), QStringLiteral("--max-height"), QStringLiteral("50%"),
+                                QStringLiteral("--"), QStringLiteral("less")},
+                    QStringLiteral("max_height needs height")},
+          std::pair{
+              QStringList{ctl, QStringLiteral("overlay"), QStringLiteral("-w"), QStringLiteral("fit"),
+                          QStringLiteral("--max-width"), QStringLiteral("fit"), QStringLiteral("--"),
+                          QStringLiteral("less")},
+              QStringLiteral(
+                  "max_width must be a number of cells from 1 to 10000, or a percentage from \"1%\" to \"100%\"")},
           std::pair{QStringList{ctl, QStringLiteral("overlay"), QStringLiteral("-w"), QStringLiteral("+40"),
                                 QStringLiteral("--"), QStringLiteral("fzf")},
-                    QStringLiteral(
-                        "width must be a number of cells from 1 to 10000, or a percentage from \"1%\" to \"100%\"")},
+                    QStringLiteral("width must be a number of cells from 1 to 10000, a percentage from \"1%\" to "
+                                   "\"100%\", or \"fit\"")},
           std::pair{QStringList{ctl, QStringLiteral("overlay"), QStringLiteral("-h"), QStringLiteral("150%"),
                                 QStringLiteral("--"), QStringLiteral("fzf")},
-                    QStringLiteral(
-                        "height must be a number of cells from 1 to 10000, or a percentage from \"1%\" to \"100%\"")},
+                    QStringLiteral("height must be a number of cells from 1 to 10000, a percentage from \"1%\" to "
+                                   "\"100%\", or \"fit\"")},
           std::pair{QStringList{ctl, QStringLiteral("overlay"), QStringLiteral("--position"), QStringLiteral("middle"),
                                 QStringLiteral("--"), QStringLiteral("fzf")},
                     QStringLiteral("position must be center, top, bottom, left, right, top-left, top-right, "
@@ -1741,8 +1754,8 @@ TEST(CtlBinaryTest, UsageErrorsExitWithTwoBeforeAnyConnection)
           // A leading zero, as a percentage refuses one.
           std::pair{QStringList{ctl, QStringLiteral("overlay"), QStringLiteral("-w"), QStringLiteral("060"),
                                 QStringLiteral("--"), QStringLiteral("fzf")},
-                    QStringLiteral(
-                        "width must be a number of cells from 1 to 10000, or a percentage from \"1%\" to \"100%\"")},
+                    QStringLiteral("width must be a number of cells from 1 to 10000, a percentage from \"1%\" to "
+                                   "\"100%\", or \"fit\"")},
           std::pair{QStringList{ctl, QStringLiteral("screenshot"), QStringLiteral("--tab"), QStringLiteral("--window"),
                                 QStringLiteral("shot.png")},
                     QStringLiteral("screenshot takes --tab or --window, not both")},

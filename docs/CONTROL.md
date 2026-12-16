@@ -569,7 +569,7 @@ The program shows in the place of the pane, or over a part of it as a popup, wit
 selected=$(git branch --format='%(refname:short)' | afterglow ctl overlay -w 80% -h 60% -- fzf) && git switch "$selected"
 ```
 
-`afterglow ctl overlay [--capture stdout|file|none] [--cwd DIR] [--title TEXT] [--footer TEXT] [-n|--no-stdin] [-w|--width N[%]] [-h|--height N[%]] [--position POS] [--border|--no-border] -- CMD...`
+`afterglow ctl overlay [--capture stdout|file|none] [--cwd DIR] [--title TEXT] [--footer TEXT] [-n|--no-stdin] [-w|--width N[%]|fit] [-h|--height N[%]|fit] [--max-width N[%]] [--max-height N[%]] [--position POS] [--border|--no-border] -- CMD...`
 opens the overlay over the [target pane](#which-process-and-pane).
 It waits until the program exits, with no time limit.
 Then it writes the result's `stdout` to its standard output, and exits with the program's exit status.
@@ -582,8 +582,9 @@ Then it writes the result's `stdout` to its standard output, and exits with the 
 | `--title TEXT` | The pane's title while the overlay runs. It must not have a control character, a line break or a bidirectional control. |
 | `--footer TEXT` | A text in the bottom edge of the border of a popup, for example the keys that the program takes. It has the rules of `--title`. |
 | `-n`, `--no-stdin` | Standard input does not go to the program. |
-| `-w`, `--width N` | A popup N cells wide, or `N%` of the pane's columns. The border is part of the width. N has no leading zero. |
-| `-h`, `--height N` | A popup N cells tall, or `N%` of the pane's rows. The border is part of the height. N has no leading zero. |
+| `-w`, `--width N` | A popup N cells wide, or `N%` of the pane's columns. The border is part of the width. N has no leading zero. `fit` is the widest line of the input and the border. A popup with a border is also wide enough for its title and its footer. It needs input. |
+| `-h`, `--height N` | A popup N cells tall, or `N%` of the pane's rows. The border is part of the height. N has no leading zero. `fit` is the rows of the lines of the input, as they wrap at the width of the popup, and the border. It needs input. |
+| `--max-width N`, `--max-height N` | The largest width or height, in cells or `N%` of the pane. A larger size is cut to it. Each needs its side: `--max-width` needs a width. |
 | `--position POS` | Where the popup is: `center` (the default), `top`, `bottom`, `left`, `right`, `top-left`, `top-right`, `bottom-left` or `bottom-right`. It has no effect without `-w` or `-h`. |
 | `--border`, `--no-border` | A border around the program, or none. A popup has a border by default, and a full-pane overlay has none. |
 
@@ -617,7 +618,8 @@ The `overlay` call takes the pane (0 for the focused pane), the argv list and an
 | --- | --- |
 | `stdin`, `capture`, `cwd`, `title`, `footer` | string |
 | `env` | object |
-| `width`, `height` | a JSON integer of cells, or a string such as `"80%"` |
+| `width`, `height` | a JSON integer of cells, or a string such as `"80%"` or `"fit"` |
+| `max_width`, `max_height` | a JSON integer of cells, or a string such as `"90%"` |
 | `position` | string |
 | `border` | boolean |
 

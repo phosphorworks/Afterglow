@@ -803,7 +803,8 @@ The command is a list of 1 to 64 strings of at most 4,096 characters each, or a 
 | `cwd` | The program's directory: an absolute path, `~`, or a path that starts with `~/`. Another value refuses the effect. An empty value, or no `cwd`, starts the program in `$HOME`. When the directory does not exist on this machine, for example a path that a remote shell reported, the program starts in `$HOME`. |
 | `env` | Variables for the program, as for `exec`. `false` removes a variable. At most 256 variables and 64 KiB of names and values. |
 | `title` | Shows as the pane's title while the overlay runs, at most 512 UTF-16 units. It follows the character rules of command text (see [Commands](#commands)): no control character, line break or bidirectional control. A border shows it in its top edge. |
-| `width`, `height` | Make the overlay a popup. Give a whole number of cells, such as `60`, or a percentage of the pane's grid as a string, such as `"80%"`. The border is part of the size. A side that you do not give takes the whole grid. Without `width` and `height`, the overlay takes the whole pane. |
+| `width`, `height` | Make the overlay a popup. Give a whole number of cells, such as `60`, a percentage of the pane's grid as a string, such as `"80%"`, or `"fit"`. `"fit"` is the size of the `stdin` text and needs `stdin`. The border is part of the size. A side that you do not give takes the whole grid. Without `width` and `height`, the overlay takes the whole pane. |
+| `max_width`, `max_height` | The largest size of a side, in cells or as a percentage of the pane's grid, as `width` and `height`. A larger size is cut to it. Each needs its side: `max_width` needs `width`. |
 | `position` | Where a popup is in the pane: `"center"` (the default), `"top"`, `"bottom"`, `"left"`, `"right"`, `"top-left"`, `"top-right"`, `"bottom-left"` or `"bottom-right"`. It has no effect without `width` or `height`. |
 | `footer` | Shows in the bottom edge of the border, for example the keys that the program takes: `"q close"`. It has the limits and the character rules of `title`. A popup with no border does not show it. |
 | `border` | `true` puts a line one cell wide around the program's grid, in the popup border color, with the title in its top edge. `true` without `width` and `height` makes a popup that fills the pane. The default is `true` for a popup and `false` for a full-pane overlay. |
@@ -875,10 +876,20 @@ local r = afterglow.await(afterglow.overlay(ev.pane, "fzf", {
 }))
 ```
 
+A popup that shows a text takes the size of the text, up to a limit. Here `report` has no line break at its end, and the second break gives less a row for its prompt:
+
+```lua
+afterglow.overlay(ev.pane, {"less", "-R"}, {
+    stdin = report .. "\n\n", width = "fit", height = "fit", max_width = "90%", max_height = "90%",
+})
+```
+
 | Rule | Value |
 | --- | --- |
 | Width | A whole number from 1 to 10,000 cells, or `"1%"` to `"100%"` of the pane's columns |
 | Height | A whole number from 1 to 10,000 cells, or `"1%"` to `"100%"` of the pane's rows |
+| Fit | `"fit"` takes the cells of the `stdin` text and the border. The width is the widest line. The height is the rows of the lines when they wrap at the width of the popup. A width with a border is also wide enough to show the title and the footer whole. Escape sequences take no cells, and a tab goes to the next multiple of 8 columns. A carriage return goes back to the start of the line, and a backspace goes back one cell. Characters of East Asian Ambiguous width take one cell, also when `Terminal.ambiguousWide` is on. A line break at the end of the text adds no line. A program that keeps rows of its own, such as the prompt line of a pager, needs them in the text: add `"\n"` after the last line break for a prompt line. |
+| Limit | `max_width` and `max_height` cut the size before the pane's grid does. A fit height counts the lines of a text wider than its limit as they wrap. `width = "fit", max_width = "90%"` is the size of the text, up to 90% of the pane. |
 | Largest | The pane's grid. A larger size is cut to the grid. |
 | Smallest | 2 columns by 1 row inside the border, or the whole pane when the pane is smaller. A smaller size grows to this. |
 | Border | One cell on each side. When the pane has fewer than 4 columns or fewer than 3 rows, the popup has no border. |

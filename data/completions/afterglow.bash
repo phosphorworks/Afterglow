@@ -186,7 +186,7 @@ _afterglow_ctl()
             --timeout | --tail | --until | --pattern | --quiet-ms | --wait-text | --arg | --socket | --profile)
             ((i++))
             ;;
-        --capture | --title | --footer | -w | --width | -h | --height | --position)
+        --capture | --title | --footer | -w | --width | -h | --height | --max-width | --max-height | --position)
             # The options of overlay. Elsewhere they are no option of ctl,
             # and -w and -h are words, as -x.png is.
             if [[ $command == overlay ]]; then
@@ -242,7 +242,7 @@ _afterglow_ctl()
     esac
     if [[ $command == overlay ]]; then
         case $prev in
-        --title | --footer | -w | --width | -h | --height) return ;;
+        --title | --footer | -w | --width | -h | --height | --max-width | --max-height) return ;;
         --capture)
             _afterglow_matching stdout file none
             return
@@ -390,7 +390,7 @@ _afterglow_ctl()
         _afterglow_unused --cwd --profile --hold
         _afterglow_matching --env --var
         ;;
-    overlay) _afterglow_unused $pane --capture --cwd --title --footer "-n|--no-stdin" "-w|--width" "-h|--height" --position "--border|--no-border" \
+    overlay) _afterglow_unused $pane --capture --cwd --title --footer "-n|--no-stdin" "-w|--width" "-h|--height" --max-width --max-height --position "--border|--no-border" \
         --stdin-text --stdin-ansi ;;
     open-directory) _afterglow_unused --layout ;;
     save-project) _afterglow_unused $pane --overwrite ;;

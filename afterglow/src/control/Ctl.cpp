@@ -181,15 +181,18 @@ any target of the socket. They take no --session or --pane:
   action NAME                           run a keybind action (split_right, new_tab...)
                                         or start a script command (script:ID.COMMAND)
   overlay [--capture stdout|file|none] [--cwd DIR] [--title TEXT] [--footer TEXT] [-n|--no-stdin]
-          [-w|--width N[%]] [-h|--height N[%]] [--position POS] [--border|--no-border]
+          [-w|--width N[%]|fit] [-h|--height N[%]|fit] [--max-width N[%]] [--max-height N[%]]
+          [--position POS] [--border|--no-border]
           [--stdin-text SCOPE [--stdin-ansi]] -- CMD...
                                         run CMD over the pane until it exits, print its
                                         result and exit with its status. Standard input,
                                         unless it is a terminal or -n is given, goes to
                                         CMD (at most 4 MiB). A width or a height
-                                        (cells, or N% of the pane) or --border makes a
-                                        popup at POS (center, top, bottom, left, right,
-                                        top-left, top-right, bottom-left or bottom-right)
+                                        (cells, N% of the pane, or fit, the size of the
+                                        input) or --border makes a popup at POS (center,
+                                        top, bottom, left, right, top-left, top-right,
+                                        bottom-left or bottom-right). --max-width and
+                                        --max-height limit its size
   watch [--text-changes]                print events as JSON lines until interrupted, and
                                         textChanged only with --text-changes
 
@@ -974,10 +977,10 @@ int runCtl(int argc, char** argv)
     // like an option, as the shell completions read it.
     QStringList valueOptions{QStringLiteral("--pane")};
     if (command == QLatin1String("overlay")) {
-        valueOptions += {QStringLiteral("--capture"),   QStringLiteral("--cwd"),    QStringLiteral("--title"),
-                         QStringLiteral("--footer"),    QStringLiteral("-w"),       QStringLiteral("--width"),
-                         QStringLiteral("-h"),          QStringLiteral("--height"), QStringLiteral("--position"),
-                         QStringLiteral("--stdin-text")};
+        valueOptions += {QStringLiteral("--capture"),    QStringLiteral("--cwd"),      QStringLiteral("--title"),
+                         QStringLiteral("--footer"),     QStringLiteral("-w"),         QStringLiteral("--width"),
+                         QStringLiteral("-h"),           QStringLiteral("--height"),   QStringLiteral("--max-width"),
+                         QStringLiteral("--max-height"), QStringLiteral("--position"), QStringLiteral("--stdin-text")};
     } else if (command == QLatin1String("new-window") || command == QLatin1String("new-tab")
                || command == QLatin1String("split")) {
         valueOptions += {QStringLiteral("--env"), QStringLiteral("--var")};
@@ -2131,6 +2134,8 @@ int runCtl(int argc, char** argv)
         // A popup, in tmux's forms: -w 80% or -w 60.
         const auto width = takeValue(QStringLiteral("-w")), longWidth = takeValue(QStringLiteral("--width"));
         const auto height = takeValue(QStringLiteral("-h")), longHeight = takeValue(QStringLiteral("--height"));
+        const auto maxWidth = takeValue(QStringLiteral("--max-width"));
+        const auto maxHeight = takeValue(QStringLiteral("--max-height"));
         const auto position = takeValue(QStringLiteral("--position"));
         // The pane's text in place of standard input, as kitten @ launch
         // --stdin-source: read with getText before the call.
@@ -2171,6 +2176,10 @@ int runCtl(int argc, char** argv)
             options.insert(QStringLiteral("width"), size(*w));
         if (const auto h = height ? height : longHeight)
             options.insert(QStringLiteral("height"), size(*h));
+        if (maxWidth)
+            options.insert(QStringLiteral("max_width"), size(*maxWidth));
+        if (maxHeight)
+            options.insert(QStringLiteral("max_height"), size(*maxHeight));
         if (position)
             options.insert(QStringLiteral("position"), *position);
         if (border || noBorder)
@@ -2178,7 +2187,12 @@ int runCtl(int argc, char** argv)
         // Checked here by the rules afterglow reads them by: a bad value is a
         // usage error before any input is read or a connection made.
         // Its messages start as sentences do; usage errors do not.
-        if (QString problem; !OverlaySpec::read(trailing, options.toVariantMap(), &problem)) {
+        // A "fit" size measures the input, which comes later: an empty
+        // text stands in for it when there will be one.
+        QVariantMap checked = options.toVariantMap();
+        if (stdinText || (!noInput && !isatty(STDIN_FILENO)))
+            checked.insert(QStringLiteral("stdin"), QString());
+        if (QString problem; !OverlaySpec::read(trailing, checked, &problem)) {
             if (!problem.isEmpty())
                 problem[0] = problem[0].toLower();
             return usage(problem);

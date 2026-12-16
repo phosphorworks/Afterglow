@@ -14744,6 +14744,42 @@ TEST_F(NativeWindow, APopupOverOneOfTwoPanesIsPlacedAgainByEachLayout)
     expectIdle(window);
 }
 
+TEST_F(NativeWindow, AFitPopupTakesTheSizeOfItsTextWithinItsLimits)
+{
+    Pane* pane = window->focusedPane();
+    ASSERT_NE(pane, nullptr);
+    // The program reads its text and says the size of its grid.
+    const QStringList argv{QStringLiteral("/bin/sh"), QStringLiteral("-c"),
+                           QStringLiteral("cat > /dev/null; stty size < /dev/tty")};
+    const QString wide = QString(400, QLatin1Char('w')) + QStringLiteral("\nshort\n");
+    for (const QString& text : {QStringLiteral("one line\nand a second one\n"), wide}) {
+        const QVariantMap options{{QStringLiteral("stdin"), text},
+                                  {QStringLiteral("width"), QStringLiteral("fit")},
+                                  {QStringLiteral("height"), QStringLiteral("fit")},
+                                  {QStringLiteral("max_width"), QStringLiteral("50%")},
+                                  {QStringLiteral("max_height"), QStringLiteral("80%")}};
+        // The overlay places its popup by the limits and the rows of the
+        // wrapped lines, as the spec does.
+        const auto spec = OverlaySpec::read(argv, options, nullptr);
+        ASSERT_TRUE(spec);
+        const OverlaySpec::Placement placed = spec->place(pane->cols(), pane->rows());
+        if (text == wide) {
+            EXPECT_EQ(placed.grid.width() + 2, pane->cols() / 2);
+            EXPECT_GT(placed.grid.height(), 2);
+        } else {
+            EXPECT_EQ(placed.grid, QRect(placed.grid.topLeft(), QSize(16, 2)));
+        }
+        auto answer = runOverlay(window, pane, argv, options);
+        ASSERT_TRUE(waitFor([&] {
+            return answer->done;
+        }));
+        EXPECT_EQ(answer->result.value(QStringLiteral("stdout")).toString(),
+                  QStringLiteral("%1 %2\n").arg(placed.grid.height()).arg(placed.grid.width()));
+        ASSERT_TRUE(overlaySettled(window, pane));
+    }
+    expectIdle(window);
+}
+
 TEST_F(NativeWindow, APopupTooBigForItsPaneFillsTheGridBesideThePanesDock)
 {
     Pane* pane = window->focusedPane();

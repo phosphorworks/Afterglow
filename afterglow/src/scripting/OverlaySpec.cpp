@@ -4,6 +4,8 @@
 #include "OverlaySpec.h"
 #include "ScriptNames.h"
 
+#include <AfterglowVt/Unicode.h>
+
 #include <QRegularExpression>
 
 #include <algorithm>
@@ -61,17 +63,32 @@ OverlaySpec::Placement OverlaySpec::place(int cols, int rows) const
 {
     cols = std::max(1, cols);
     rows = std::max(1, rows);
-    auto along = [](const std::optional<Extent>& size, int whole) {
-        if (!size)
-            return whole;
-        return size->percent ? int(qint64(whole) * size->value / 100) : size->value;
+    auto along = [](const std::optional<Extent>& size, const std::optional<Extent>& most, int whole) {
+        auto cells = [whole](const Extent& extent) {
+            return extent.percent ? int(qint64(whole) * extent.value / 100) : extent.value;
+        };
+        const int wanted = size ? cells(*size) : whole;
+        return most ? std::min(wanted, cells(*most)) : wanted;
     };
     // The program's least grid, and the border's cell on each side, when
     // the host has room for both.
     const bool border = framed() && cols >= 4 && rows >= 3;
     const int edge = border ? 1 : 0;
-    const int w = std::clamp(along(width, cols), std::min(cols, 2 + 2 * edge), cols);
-    const int h = std::clamp(along(height, rows), 1 + 2 * edge, rows);
+    const int w = std::clamp(along(width, maxWidth, cols), std::min(cols, 2 + 2 * edge), cols);
+    // A fit height: the rows of the lines, each wrapped at the width inside
+    // the border, as a pager or cat shows them.
+    std::optional<Extent> tall = height;
+    if (fitLines) {
+        const qint64 inside = std::max(1, w - 2 * edge);
+        qint64 count = 2 * edge;
+        for (const int cells : *fitLines) {
+            count += std::max<qint64>(1, (cells + inside - 1) / inside);
+            if (count >= MaxCells)
+                break;
+        }
+        tall = Extent{int(std::min<qint64>(count, MaxCells)), false};
+    }
+    const int h = std::clamp(along(tall, maxHeight, rows), 1 + 2 * edge, rows);
     int x = (cols - w) / 2;
     int y = (rows - h) / 2;
     switch (position) {
@@ -103,6 +120,138 @@ OverlaySpec::Placement OverlaySpec::place(int cols, int rows) const
         break;
     }
     return {QRect(x + edge, y + edge, w - 2 * edge, h - 2 * edge), border};
+}
+
+int OverlaySpec::edgeTextCells(QStringView text)
+{
+    // As the renderer lays out the title and the footer: a cluster takes 1
+    // or 2 cells, VS16 widens it, and a zero-width character that starts no
+    // cluster takes none.
+    namespace Unicode = AfterglowVt::Unicode;
+    Unicode::GraphemeSegmenter segmenter;
+    int cells = 0;
+    int last = 0;
+    char32_t first = 0;
+    bool any = false;
+    for (const char32_t cp : text.toUcs4()) {
+        if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0))
+            continue;
+        const Unicode::Props props = Unicode::props(cp);
+        if (segmenter.breaksBefore(props) || !any) {
+            if (props.width == 0)
+                continue;
+            any = true;
+            first = cp;
+            last = std::clamp(int(props.width), 1, 2);
+            cells += last;
+        } else if (cp == Unicode::VariationSelector16 && last == 1 && Unicode::props(first).widensWithVs16) {
+            last = 2;
+            ++cells;
+        }
+    }
+    return cells;
+}
+
+QSize OverlaySpec::textSize(QStringView text, QList<int>* lines)
+{
+    namespace Unicode = AfterglowVt::Unicode;
+    const QList<uint> points = text.toUcs4();
+    int widest = 0;
+    int column = 0;
+    int count = 0;
+    // The widest that the line under way was: a carriage return or a
+    // backspace moves the column back, as on a terminal.
+    int lineWidest = 0;
+    auto endLine = [&] {
+        lineWidest = std::max(lineWidest, column);
+        widest = std::max(widest, lineWidest);
+        if (lines && count < MaxCells)
+            lines->append(lineWidest);
+        ++count;
+        lineWidest = 0;
+    };
+    // Whether the line under way has a character yet: a break at the end
+    // of the text starts no new line.
+    bool started = false;
+    Unicode::GraphemeSegmenter clusters;
+    // The first character of the cluster under way, and its cells now.
+    Unicode::Props base;
+    int baseWidth = 0;
+    for (qsizetype i = 0; i < points.size(); ++i) {
+        const char32_t cp = points[i];
+        if (cp == U'\n') {
+            endLine();
+            column = 0;
+            started = false;
+            clusters.reset();
+            continue;
+        }
+        // A control character that ends a sequence, or acts in its place.
+        auto control = [&points](qsizetype at) {
+            return at < points.size() && points[at] < 0x20;
+        };
+        if (cp == 0x1B && i + 1 < points.size() && !control(i + 1)) {
+            // A terminal shows none of an escape sequence: CSI ends at its
+            // final byte, a string (OSC, DCS, APC, PM, SOS) at BEL or ST,
+            // and any other escape at its final byte after its intermediate
+            // bytes, such as ESC ( B. A control character ends an escape or
+            // a CSI and still acts. A line break ends a string too.
+            const char32_t kind = points[++i];
+            if (kind == U'[') {
+                while (i + 1 < points.size() && !control(i + 1) && !(points[i + 1] >= 0x40 && points[i + 1] <= 0x7E))
+                    ++i;
+                if (i + 1 < points.size() && !control(i + 1))
+                    ++i;
+            } else if (kind == U']' || kind == U'P' || kind == U'_' || kind == U'^' || kind == U'X') {
+                while (i + 1 < points.size() && points[i + 1] != 0x07 && points[i + 1] != U'\n'
+                       && !(points[i + 1] == 0x1B && i + 2 < points.size() && points[i + 2] == U'\\'))
+                    ++i;
+                if (i + 1 < points.size() && points[i + 1] == 0x07)
+                    ++i;
+                else if (i + 1 < points.size() && points[i + 1] == 0x1B)
+                    i += 2;
+            } else if (kind >= 0x20 && kind <= 0x2F) {
+                while (i + 1 < points.size() && points[i + 1] >= 0x20 && points[i + 1] <= 0x2F)
+                    ++i;
+                if (i + 1 < points.size() && points[i + 1] >= 0x30 && points[i + 1] <= 0x7E)
+                    ++i;
+            }
+            clusters.reset();
+            continue;
+        }
+        if (cp == U'\t') {
+            started = true;
+            column = (column / 8 + 1) * 8;
+            clusters.reset();
+            continue;
+        }
+        // A carriage return goes back to the start of the line, and a
+        // backspace one cell back. The other controls take no cells.
+        if (cp == U'\r' || cp == 0x08) {
+            lineWidest = std::max(lineWidest, column);
+            column = cp == U'\r' ? 0 : std::max(0, column - 1);
+            clusters.reset();
+            continue;
+        }
+        if (cp < 0x20 || cp == 0x7F || (cp >= 0x80 && cp <= 0x9F))
+            continue;
+        started = true;
+        const Unicode::Props props = Unicode::props(cp);
+        if (clusters.breaksBefore(props)) {
+            base = props;
+            baseWidth = props.width;
+            column += baseWidth;
+        } else if (cp == Unicode::VariationSelector16 && base.widensWithVs16 && baseWidth == 1) {
+            baseWidth = 2;
+            ++column;
+        } else if (cp == Unicode::VariationSelector15 && base.narrowsWithVs15 && baseWidth == 2) {
+            baseWidth = 1;
+            --column;
+        }
+    }
+    if (started)
+        endLine();
+    return {widest, count};
 }
 
 QString EnvironmentOverrides::read(const QVariant& value, QVariantMap& env)
@@ -158,9 +307,10 @@ std::optional<OverlaySpec> OverlaySpec::read(const QStringList& argv, const QVar
     spec.argv = argv;
     for (auto it = options.cbegin(); it != options.cend(); ++it) {
         static const QStringList Known = {
-            QStringLiteral("stdin"),  QStringLiteral("capture"), QStringLiteral("cwd"),    QStringLiteral("env"),
-            QStringLiteral("title"),  QStringLiteral("width"),   QStringLiteral("height"), QStringLiteral("position"),
-            QStringLiteral("border"), QStringLiteral("footer")};
+            QStringLiteral("stdin"),  QStringLiteral("capture"),   QStringLiteral("cwd"),
+            QStringLiteral("env"),    QStringLiteral("title"),     QStringLiteral("width"),
+            QStringLiteral("height"), QStringLiteral("position"),  QStringLiteral("border"),
+            QStringLiteral("footer"), QStringLiteral("max_width"), QStringLiteral("max_height")};
         if (!Known.contains(it.key()))
             return refuse(QStringLiteral("Unknown overlay option %1").arg(it.key()));
     }
@@ -169,8 +319,11 @@ std::optional<OverlaySpec> OverlaySpec::read(const QStringList& argv, const QVar
         if (given(v) && v.typeId() != QMetaType::QString)
             return refuse(QStringLiteral("The overlay option %1 must be a string").arg(QLatin1String(key)));
     }
+    // The text as the script or the client gave it, for a fit.
+    QString inputText;
     if (const QVariant input = option("stdin"); given(input)) {
-        QByteArray bytes = input.toString().toUtf8();
+        inputText = input.toString();
+        QByteArray bytes = inputText.toUtf8();
         if (bytes.size() > MaxInput)
             return refuse(QStringLiteral("The overlay's stdin is over %1 MiB").arg(MaxInput >> 20));
         spec.input = std::move(bytes);
@@ -208,8 +361,28 @@ std::optional<OverlaySpec> OverlaySpec::read(const QStringList& argv, const QVar
             QStringLiteral("The overlay footer has a control character, a line break or a bidirectional control"));
     if (const QString problem = EnvironmentOverrides::read(option("env"), spec.env); !problem.isEmpty())
         return refuse(problem);
-    // Unset and null both leave an option at its default.
+    // Unset and null both leave an option at its default. "fit" stands in
+    // as one cell until the border is known.
+    bool fitWidth = false;
+    bool fitHeight = false;
     for (const char* key : {"width", "height"}) {
+        const QVariant value = option(key);
+        if (!given(value))
+            continue;
+        const bool fit = value.typeId() == QMetaType::QString && value.toString() == QLatin1String("fit");
+        const auto size = fit ? Extent{1, false} : extent(value);
+        if (!size)
+            return refuse(QStringLiteral("%1 must be a number of cells from 1 to %2, a percentage from \"1%\" to "
+                                         "\"100%\", or \"fit\"")
+                              .arg(QLatin1String(key))
+                              .arg(MaxCells));
+        if (fit && !spec.input)
+            return refuse(QStringLiteral("%1 \"fit\" needs stdin, the text that it fits").arg(QLatin1String(key)));
+        const bool wide = qstrcmp(key, "width") == 0;
+        (wide ? spec.width : spec.height) = size;
+        (wide ? fitWidth : fitHeight) = fit;
+    }
+    for (const char* key : {"max_width", "max_height"}) {
         const QVariant value = option(key);
         if (!given(value))
             continue;
@@ -219,7 +392,11 @@ std::optional<OverlaySpec> OverlaySpec::read(const QStringList& argv, const QVar
                 QStringLiteral("%1 must be a number of cells from 1 to %2, or a percentage from \"1%\" to \"100%\"")
                     .arg(QLatin1String(key))
                     .arg(MaxCells));
-        (qstrcmp(key, "width") == 0 ? spec.width : spec.height) = size;
+        const bool wide = qstrcmp(key, "max_width") == 0;
+        if (!(wide ? spec.width : spec.height))
+            return refuse(QStringLiteral("%1 needs %2")
+                              .arg(QLatin1String(key), wide ? QLatin1String("width") : QLatin1String("height")));
+        (wide ? spec.maxWidth : spec.maxHeight) = size;
     }
     if (const QVariant value = option("position"); given(value)) {
         const QString name = value.typeId() == QMetaType::QString ? value.toString() : QString();
@@ -239,6 +416,32 @@ std::optional<OverlaySpec> OverlaySpec::read(const QStringList& argv, const QVar
         if (value.typeId() != QMetaType::Bool)
             return refuse(QStringLiteral("border must be true or false"));
         spec.border = value.toBool();
+    }
+    if (fitWidth || fitHeight) {
+        // The text's cells and the border's, which place() takes off again.
+        QList<int> lines;
+        const QSize text = textSize(inputText, fitHeight ? &lines : nullptr);
+        const bool framed = spec.framed();
+        const int edge = framed ? 2 : 0;
+        auto cells = [](int wanted) {
+            return Extent{std::clamp(wanted, 1, MaxCells), false};
+        };
+        if (fitWidth) {
+            int wanted = text.width() + edge;
+            // A border shows its title and its footer whole, with a cell of
+            // line and a space on each side of them.
+            if (framed) {
+                for (const QString* edgeText : {&spec.title, &spec.footer}) {
+                    if (!edgeText->isEmpty())
+                        wanted = std::max(wanted, edgeTextCells(*edgeText) + EdgeTextMargin);
+                }
+            }
+            spec.width = cells(wanted);
+        }
+        if (fitHeight) {
+            spec.height = cells(text.height() + edge);
+            spec.fitLines = std::move(lines);
+        }
     }
     return spec;
 }

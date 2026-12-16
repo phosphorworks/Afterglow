@@ -229,9 +229,9 @@ function __afterglow_ctl
                     complete -C (string join ' ' -- $rest "$cur")
                 end
                 return
-            case --pane --cwd --layout --direction --cells --pages --prompt --env --var --stdin-text --size --timeout --tail --until --pattern --quiet-ms --wait-text --arg --socket --profile --capture --title --footer -w --width -h --height --position
+            case --pane --cwd --layout --direction --cells --pages --prompt --env --var --stdin-text --size --timeout --tail --until --pattern --quiet-ms --wait-text --arg --socket --profile --capture --title --footer -w --width -h --height --max-width --max-height --position
                 # The options after --layout are those of overlay. Elsewhere they are no option of ctl.
-                if test $command = overlay; or not contains -- $argv[$i] --capture --title --footer -w --width -h --height --position
+                if test $command = overlay; or not contains -- $argv[$i] --capture --title --footer -w --width -h --height --max-width --max-height --position
                     if test $i -eq $n
                         # The cursor is at the option's value.
                         test $argv[$i] = --cwd; and __fish_complete_directories "$cur"
@@ -419,9 +419,11 @@ function __afterglow_ctl
             or set -a offer -n\t'Keep standard input from the command' \
                 --no-stdin\t'Keep standard input from the command'
             contains -- -w $argv; or contains -- --width $argv
-            or set -a offer -w\t'A popup this wide, in cells or N%' --width\t'A popup this wide, in cells or N%'
+            or set -a offer -w\t'A popup this wide, in cells, N% or fit' --width\t'A popup this wide, in cells, N% or fit'
             contains -- -h $argv; or contains -- --height $argv
-            or set -a offer -h\t'A popup this tall, in cells or N%' --height\t'A popup this tall, in cells or N%'
+            or set -a offer -h\t'A popup this tall, in cells, N% or fit' --height\t'A popup this tall, in cells, N% or fit'
+            contains -- --max-width $argv; or set -a offer --max-width\t'The most width, in cells or N%'
+            contains -- --max-height $argv; or set -a offer --max-height\t'The most height, in cells or N%'
             contains -- --position $argv; or set -a offer --position\t'Where the popup sits'
             contains -- --border $argv; or contains -- --no-border $argv
             or set -a offer --border\t'Draw a border' --no-border\t'Draw no border'

@@ -295,9 +295,14 @@ export type OverlayOptions = {
     -- bidirectional control.
     title: string?,
     -- A popup over the pane, which stays visible around it: a whole number of cells, 1-10000,
-    -- or a percentage of the pane's grid, "1%"-"100%". The border counts. Unset: the whole grid.
+    -- a percentage of the pane's grid, "1%"-"100%", or "fit", the size of the stdin text (it
+    -- needs stdin). The border counts. Unset: the whole grid.
     width: (number | string)?,
     height: (number | string)?,
+    -- The largest width or height, in cells or as a percentage, as width and height. Each
+    -- needs its side.
+    max_width: (number | string)?,
+    max_height: (number | string)?,
     -- Where a popup sits in the pane. The default is "center". No effect without a size.
     position: ("center" | "top" | "bottom" | "left" | "right" | "top-left" | "top-right" | "bottom-left" | "bottom-right")?,
     -- A line around the program's grid, in the popup border color. The default is true for

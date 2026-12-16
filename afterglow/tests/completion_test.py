@@ -968,6 +968,10 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow ctl overlay --width ', set()
     yield 'afterglow ctl overlay --height ', set()
     yield 'afterglow ctl overlay -h 5 -', lambda got: '--pane' in got and not {'-h', '--height'} & got
+    yield 'afterglow ctl overlay --max-width ', set()
+    yield 'afterglow ctl overlay --max-height ', set()
+    yield 'afterglow ctl overlay -w fit --max-width 50% -', lambda got: {'--pane', '--max-height'} <= got and not {
+        '-w', '--width', '--max-width'} & got
     yield 'afterglow ctl overlay --position top -', lambda got: '--pane' in got and '--position' not in got
     yield 'afterglow ctl overlay --position ', {'center', 'top', 'bottom', 'left', 'right', 'top-left', 'top-right',
                                                 'bottom-left', 'bottom-right'}
