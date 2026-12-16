@@ -7,8 +7,9 @@ Usage:
   python3 tools/headless_native.py [--filter 'NativeWindow.*:KeyMapping.*'] [--icd lvp.json]
 
 --icd selects a Vulkan driver manifest, such as a lavapipe build for software rendering. Without it the tests use
-the host driver. On a failure, the last KWin log lines are printed. The runner starts itself again under
-dbus-run-session, so that KWin and the tests use a private session bus.
+the host driver. On a failure, the last KWin log lines are printed. The runner starts itself again on a private
+session bus that starts no service, in a private environment (run_on_private_bus of nested_desktop.py), so that KWin
+and the tests reach no part of the user's session.
 """
 import argparse
 import os
@@ -22,7 +23,8 @@ import time
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'afterglow/tests'))
-from nested_desktop import KWINRC  # noqa: E402  (one KWin configuration for every runner)
+# One KWin configuration and one private bus for every runner.
+from nested_desktop import KWINRC, private_bus, private_root, run_on_private_bus  # noqa: E402
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--binary', default='build/afterglow/afterglow_native_tests')
@@ -40,16 +42,16 @@ if not re.fullmatch(r'[1-9][0-9]*x[1-9][0-9]*', args.size):
     parser.error(f'--size takes WIDTHxHEIGHT, such as 1100x750, not {args.size}')
 if args.timeout < 1 or args.outputs < 1:
     parser.error('--timeout and --outputs take 1 or more')
-if not os.path.isabs(os.environ.get('XDG_RUNTIME_DIR', '')):
-    sys.exit('XDG_RUNTIME_DIR is not an absolute path: KWin makes its socket there')
-
 binary = Path(args.binary).resolve()
 if not binary.exists():
     sys.exit(f'{binary} does not exist. Build it: cmake --build build --target afterglow_native_tests')
 if not args.private_bus:
-    # KWin must not join the user's session bus: run everything below on a private one.
-    sys.exit(subprocess.call(['dbus-run-session', '--', sys.executable, __file__, *sys.argv[1:],
-                              '--binary', str(binary), '--private-bus']))
+    # KWin must not join the user's session bus: run everything below on a private one, in a private environment.
+    # The run below has its own time limit: this one only ends a run that does not stop at it.
+    sys.exit(run_on_private_bus([sys.executable, __file__, *sys.argv[1:], '--binary', str(binary), '--private-bus'],
+                                args.timeout + 60))
+# KWin makes its socket in the private runtime directory.
+private_root()
 # Stop KWin on SIGTERM too, through the finally block below.
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
 width, height = args.size.split('x')
@@ -113,7 +115,7 @@ with tempfile.TemporaryDirectory(prefix='afterglow-headless-') as temporary:
                 env.update(AFTERGLOW_VULKAN_VALIDATION='1', QT_LOGGING_RULES='qt.vulkan=true;afterglow.gpu=true')
             # A group of its own: at the timeout, the test binary and its bus stop with the
             # dbus-run-session that runs them.
-            tests = subprocess.Popen(['dbus-run-session', '--', str(binary), f'--gtest_filter={args.filter}'],
+            tests = subprocess.Popen(private_bus([binary, f'--gtest_filter={args.filter}']),
                                      env=env, cwd=root, start_new_session=True)
             try:
                 code = tests.wait(timeout=args.timeout + 10)

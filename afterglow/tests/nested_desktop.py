@@ -5,9 +5,9 @@
 HeadlessDesktop runs KWin's virtual backend, with no window on the user's
 desktop. Input goes through KWin's emulated input (EIS, with libei and
 libxkbcommon), and screenshots through KWin's screenshot interface. It needs
-XDG_RUNTIME_DIR, and the aglow of the build next to afterglow for aglow run.
-Run the caller under dbus-run-session (run_on_private_bus), so that the test
-KWin, its emulated input and its screenshots are on a private session bus.
+the aglow of the build next to afterglow for aglow run. Run the caller with
+run_on_private_bus, so that the test KWin, its emulated input and its
+screenshots are on a private session bus, in a private environment.
 """
 import ctypes as C
 import json
@@ -18,6 +18,7 @@ import select
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 import zlib
@@ -42,21 +43,91 @@ def check(condition, *detail):
         raise AssertionError(*detail)
 
 
+# The private session bus: session-bus.conf names no service directory, so the bus starts no service. A call to a
+# name that no process of the run owns, such as a portal or the notification server, fails at once.
+SESSION_BUS_CONFIG = Path(__file__).resolve().with_name("session-bus.conf")
+
+# The variable that tells a harness the root directory of the private environment of run_on_private_bus.
+PRIVATE_ROOT = "NESTED_DESKTOP_ROOT"
+
+# The variables of the user's session that private_environment removes: by prefix, and by name.
+PRIVATE_DROP_PREFIXES = ("AFTERGLOW_", "DBUS_", "WAYLAND_", "XDG_", "AT_SPI_", "KITTY_", "KONSOLE_", "WEZTERM_",
+                         "ALACRITTY_", "VSCODE_", "TMUX", "PIPEWIRE_", "PULSE_", "SSH_", "GPG_")
+PRIVATE_DROP_NAMES = ("DISPLAY", "XAUTHORITY", "ICEAUTHORITY", "SESSION_MANAGER", "GNUPGHOME", "NOTIFY_SOCKET", "NVIM",
+                      "QT_WAYLAND_SHELL_INTEGRATION")
+# The XDG variables that private_environment keeps: system search paths and the name of the desktop.
+PRIVATE_KEEP = ("XDG_CURRENT_DESKTOP", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS")
+
+
+def private_bus(argv):
+    """The command that runs ARGV under dbus-run-session on a private bus that starts no service."""
+    return ["dbus-run-session", f"--config-file={SESSION_BUS_CONFIG}", "--", *map(str, argv)]
+
+
+def private_environment(root, base):
+    """BASE, an environment of the user, made private under the directory ROOT: a home, a runtime directory and the
+    XDG configuration, data, cache and state directories in ROOT, and no variable that leads to the user's display,
+    session bus, Afterglow, terminal, editor or agents. A search path of XDG_DATA_DIRS or XDG_CONFIG_DIRS in the user's
+    home goes too, such as ~/.config/kdedefaults or a Nix profile: what a run finds only there, it does not find. PATH
+    stays. PRIVATE_ROOT names ROOT. It makes the directories."""
+    root = Path(root)
+    home = Path(base.get("HOME") or Path.home()).resolve()
+    env = {name: value for name, value in base.items()
+           if name in PRIVATE_KEEP
+           or not (name.startswith(PRIVATE_DROP_PREFIXES) or name in PRIVATE_DROP_NAMES)}
+    for name in ("XDG_DATA_DIRS", "XDG_CONFIG_DIRS"):
+        kept = [entry for entry in env.get(name, "").split(":")
+                if entry and not Path(entry).resolve().is_relative_to(home)]
+        if kept:
+            env[name] = ":".join(kept)
+        else:
+            env.pop(name, None)
+    directories = {"HOME": "home", "XDG_RUNTIME_DIR": "run", "XDG_CONFIG_HOME": "config", "XDG_DATA_HOME": "data",
+                   "XDG_CACHE_HOME": "cache", "XDG_STATE_HOME": "state"}
+    for name, sub in directories.items():
+        (root / sub).mkdir(mode=0o700, parents=True, exist_ok=True)
+        env[name] = str(root / sub)
+    env[PRIVATE_ROOT] = str(root)
+    return env
+
+
+def private_root():
+    """The root directory of the private environment that run_on_private_bus made for this process. Raises
+    RuntimeError when the process does not run in one, or when its home or runtime directory is not in it."""
+    value = os.environ.get(PRIVATE_ROOT, "")
+    root = Path(value).resolve() if value else None
+    if root is None or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        raise RuntimeError("no private bus and environment: start the harness with run_on_private_bus")
+    for name in ("HOME", "XDG_RUNTIME_DIR"):
+        if not Path(os.environ.get(name, "/")).resolve().is_relative_to(root):
+            raise RuntimeError(f"{name} is not in {root}: start the harness with run_on_private_bus")
+    return root
+
+
 def run_on_private_bus(argv, timeout):
-    """Runs ARGV under dbus-run-session, so that the nested KWin does not join the user's session bus, and returns
-    its exit status. The run has a process group of its own. At the time limit or an interrupt, SIGTERM goes to the
+    """Runs ARGV on a private session bus that starts no service (private_bus), in a private environment
+    (private_environment) under a new directory in /tmp, and returns its exit status. The bus and every program of
+    the run get this environment from the start, so none can reach the user's display, session bus, files or
+    Afterglow. The run has a process group of its own. At the time limit or an interrupt, SIGTERM goes to the
     whole group, so that the harness stops KWin and Afterglow and removes what it made (exit_on_sigterm). SIGKILL
-    follows for what is left 15 s later."""
-    process = subprocess.Popen(["dbus-run-session", "--", *map(str, argv)], start_new_session=True)
-    try:
-        return process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        print(f"Timed out after {timeout} s", file=sys.stderr)
-        code = 124
-    except KeyboardInterrupt:
-        code = 128 + signal.SIGINT
-    stop_group(process, 15)
-    return code
+    follows for what is left 15 s later. Then the processes that left the group, such as a mux daemon, end too."""
+    # Under /tmp, so that the paths of the sockets in the runtime directory stay short.
+    # A process that ends at the sweep below can still write there while the directory goes.
+    with tempfile.TemporaryDirectory(prefix="afterglow-bus-", dir="/tmp", ignore_cleanup_errors=True) as tmp:
+        env = private_environment(Path(tmp), os.environ)
+        try:
+            process = subprocess.Popen(private_bus(argv), env=env, start_new_session=True)
+            try:
+                return process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                print(f"Timed out after {timeout} s", file=sys.stderr)
+                code = 124
+            except KeyboardInterrupt:
+                code = 128 + signal.SIGINT
+            stop_group(process, 15)
+            return code
+        finally:
+            kill_all(processes_of(env["XDG_RUNTIME_DIR"], skip={os.getpid()}))
 
 
 def stop_group(process, grace):
@@ -151,13 +222,12 @@ def desktop_environment(root, socket):
     # The application environment. A private data home keeps the user's own
     # scripts and shader packs out of the run, and private cache and state
     # homes keep the run's caches and state out of the user's. The runtime
-    # directory stays the user's: KWin makes its socket there, and so does
-    # Afterglow, under the name of the nested display, which no other
-    # Afterglow uses. The audio server is found there too. The generic
-    # platform theme keeps portal activation out of the run, and Afterglow
-    # selects its own built-in Phosphor.Style. Qt's default message pattern keeps log
-    # lines in the form that the harnesses match, whatever the developer's
-    # own pattern is.
+    # directory is the private one of run_on_private_bus: KWin makes its
+    # socket there, and so does Afterglow, under the name of the nested
+    # display. The generic platform theme keeps portal calls out of the run,
+    # and Afterglow selects its own built-in Phosphor.Style. Qt's default
+    # message pattern keeps log lines in the form that the harnesses match,
+    # whatever the developer's own pattern is.
     env = dict(os.environ, XDG_CONFIG_HOME=str(root), XDG_DATA_HOME=str(root / "data"),
                XDG_CACHE_HOME=str(root / "cache"), XDG_STATE_HOME=str(root / "state"),
                QT_QPA_PLATFORM="wayland", WAYLAND_DISPLAY=socket,
@@ -338,8 +408,8 @@ KEY_SHIFT_LEFT = 42
 class PrivateAudio:
     """An audio server of a test's own: PipeWire, WirePlumber with no hardware and pipewire-pulse, with their
     sockets, configuration and state under ROOT. env() gives a client this server. No stream, sink or module reaches
-    the user's audio server, and no sound reaches a device. Run the caller under dbus-run-session
-    (run_on_private_bus): the servers then use the private session bus too."""
+    the user's audio server, and no sound reaches a device. Run the caller with run_on_private_bus: the servers
+    then use the private session bus too."""
 
     # The policy of WirePlumber, which links the streams, with no device monitors and no saved state.
     WIREPLUMBER = """wireplumber.profiles = {
@@ -449,14 +519,15 @@ def require_private_mux(env, root):
 
 class HeadlessDesktop:
     """A KWin with no window on the user's desktop: the virtual backend on a socket of its own, with one output of
-    WIDTH x HEIGHT logical pixels. Input goes through KWin's emulated input (EmulatedInput). Run the caller under
-    dbus-run-session, so that KWin, its emulated input and its screenshot interface are on a private session bus."""
+    WIDTH x HEIGHT logical pixels. Input goes through KWin's emulated input (EmulatedInput). Run the caller with
+    run_on_private_bus, so that KWin, its emulated input and its screenshot interface are on a private session bus,
+    in a private environment. Without it, the desktop does not start."""
 
     def __init__(self, root, width=1100, height=750, fixed_size=False):
         if not 640 <= width <= 7680 or not 480 <= height <= 4320:
             raise ValueError("Invalid headless desktop dimensions")
-        if not os.path.isabs(os.environ.get("XDG_RUNTIME_DIR", "")):
-            raise RuntimeError("XDG_RUNTIME_DIR is not an absolute path: KWin makes its socket there")
+        # KWin makes its socket in the private runtime directory.
+        private_root()
         self.width, self.height = width, height
         self.root = root
         self.socket = f"afterglow-headless-{os.getpid()}"

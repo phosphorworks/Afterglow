@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Native AT-SPI text, selection and pane actions, and the question of an OSC 1337 download: Refuse, Save As with a
-name typed in the Save dialog, and Save As then Cancel.
+"""Native AT-SPI text, selection and pane actions, and the question of an OSC 1337 download: Deny, Save as with a
+name typed in the Save dialog, and Save as then Cancel.
 Requires python-dbus and the nested_desktop dependencies. Runs on a private bus.
 """
 import argparse
@@ -34,6 +34,11 @@ REGISTRY_PATHS = ('/usr/lib/at-spi2-registryd', '/usr/libexec/at-spi2-registryd'
 registryd = next((path for path in REGISTRY_PATHS if os.access(path, os.X_OK)), shutil.which('at-spi2-registryd'))
 if not registryd:
     sys.exit('at-spi2-registryd was not found')
+# The private bus starts no service, so the run starts the accessibility bus (org.a11y.Bus) itself.
+LAUNCHER_PATHS = tuple(path.replace('at-spi2-registryd', 'at-spi-bus-launcher') for path in REGISTRY_PATHS)
+launcher = next((path for path in LAUNCHER_PATHS if os.access(path, os.X_OK)), shutil.which('at-spi-bus-launcher'))
+if not launcher:
+    sys.exit('at-spi-bus-launcher was not found')
 A = 'org.a11y.atspi.Accessible'
 T = 'org.a11y.atspi.Text'
 P = 'org.freedesktop.DBus.Properties'
@@ -58,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix='afterglow-desktop-') as tmp:
         # Save dialog opens, is root/downloads (HeadlessDesktop's
         # user-dirs.dirs): no download can reach the user's own files.
         env = dict(desktop.env, HOME=tmp, QT_LINUX_ACCESSIBILITY_ALWAYS_ON='1', QT_ACCESSIBILITY='1', QT_QPA_PLATFORMTHEME='generic', QT_LOGGING_TO_CONSOLE='1', QT_FORCE_STDERR_LOGGING='1')
-        registry_process = app = None
+        launcher_process = registry_process = app = None
         def ctl(*items):
             p = subprocess.run([binary, 'ctl', *map(str, items)], env=env, capture_output=True, text=True, timeout=10)
             if p.returncode: raise RuntimeError(p.stderr)
@@ -67,6 +72,9 @@ with tempfile.TemporaryDirectory(prefix='afterglow-desktop-') as tmp:
             try: return json.loads(ctl('ls', '--json'))
             except RuntimeError: return []
         try:
+            launcher_process = subprocess.Popen([launcher, '--launch-immediately'], env=env, stdout=log,
+                                                stderr=subprocess.STDOUT)
+            wait_for(lambda: dbus.SessionBus().name_has_owner('org.a11y.Bus'))
             address, bus = accessibility_bus()
             registry_process = subprocess.Popen([registryd], env=dict(env, AT_SPI_BUS_ADDRESS=str(address)), stdout=log, stderr=subprocess.STDOUT)
             wait_for(lambda: bus.name_has_owner('org.a11y.atspi.Registry'))
@@ -143,8 +151,8 @@ with tempfile.TemporaryDirectory(prefix='afterglow-desktop-') as tmp:
                 return next((obj for obj, name, role, interfaces in nodes() if name.startswith(prefix)), None)
             def save_dialog(): return dialog('Save file received from')
             # The question of a download comes first, before its data
-            # (Terminal.downloads is ask): a box named Download.
-            def question(): return dialog('Download')
+            # (Terminal.downloads is ask): the prompt of the pane, named after the file.
+            def question(): return dialog('Save desktop-test.txt?')
             # A dialog's own buttons: the window's chrome has a Cancel and a
             # Save of its own prompts too.
             def button(name, of=save_dialog):
@@ -173,14 +181,14 @@ with tempfile.TemporaryDirectory(prefix='afterglow-desktop-') as tmp:
             def written(): return [p for p in root.rglob(offered) if p != source]
             offer('REFUSED')
             wait_for(question)
-            press('refuse', question)
+            press('deny', question)
             wait_for(lambda: question() is None)
             answered('REFUSED')
             # HOME is the temporary root, so every place that a download can go is under it.
             check(not written(), written())
             check(not (root / 'accepted.txt').exists())
             offer('SAVED')
-            press('save as…', question)
+            press('save as', question)
             wait_for(lambda: button('save'), timeout=10)
             destination = root / 'accepted.txt'
             fields = [(obj, name) for obj, name, role, interfaces in nodes(save_dialog()) if 'org.a11y.atspi.EditableText' in interfaces]
@@ -195,7 +203,7 @@ with tempfile.TemporaryDirectory(prefix='afterglow-desktop-') as tmp:
             check(not list(root.rglob('*.part')), list(root.rglob('*.part')))
             # Save As, then Cancel in the Save dialog: no file, and the program goes on.
             offer('CANCELLED')
-            press('save as…', question)
+            press('save as', question)
             wait_for(lambda: button('cancel'), timeout=10)
             press('cancel')
             wait_for(lambda: save_dialog() is None)
@@ -206,7 +214,7 @@ with tempfile.TemporaryDirectory(prefix='afterglow-desktop-') as tmp:
         finally:
             if (root / 'kwin.log').exists():
                 shutil.copyfile(root / 'kwin.log', logs / 'kwin.log')
-            for process in (registry_process, app):
+            for process in (app, registry_process, launcher_process):
                 if process is None:
                     continue
                 process.terminate()

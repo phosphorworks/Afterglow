@@ -38,7 +38,7 @@ from pathlib import Path
 # One KWin configuration for every runner: the user's KWin plugins must not
 # load into the test compositor.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from nested_desktop import KWINRC, exit_on_sigterm, kill_all, processes_of, stop_group  # noqa: E402
+from nested_desktop import KWINRC, exit_on_sigterm, kill_all, private_bus, processes_of, stop_group  # noqa: E402
 
 VERSION = '2026-07-28'
 META = {'io.modelcontextprotocol/protocolVersion': VERSION, 'io.modelcontextprotocol/clientCapabilities': {}}
@@ -1094,10 +1094,10 @@ def script_command_through_a_window(home):
     pane = s.first_pane()
     display = f'aglow-mcp-{os.getpid()}'
     env = home.env()
-    kwin = subprocess.Popen(['dbus-run-session', '--', 'kwin_wayland', '--virtual', '--socket', display,
-                             '--width', '1100', '--height', '750', '--no-lockscreen', '--no-global-shortcuts',
-                             '--no-kactivities'], env=env, stdout=home.log_file('kwin'), stderr=subprocess.STDOUT,
-                            start_new_session=True)
+    kwin = subprocess.Popen(private_bus(['kwin_wayland', '--virtual', '--socket', display, '--width', '1100',
+                                         '--height', '750', '--no-lockscreen', '--no-global-shortcuts',
+                                         '--no-kactivities']),
+                            env=env, stdout=home.log_file('kwin'), stderr=subprocess.STDOUT, start_new_session=True)
     window = None
     try:
         try:
@@ -1107,7 +1107,7 @@ def script_command_through_a_window(home):
         if kwin.poll() is not None:
             raise Skip('the headless KWin did not start (no GPU?)')
         window_env = dict(env, WAYLAND_DISPLAY=display, QT_QPA_PLATFORM='wayland', QT_QPA_PLATFORMTHEME='generic')
-        window = subprocess.Popen(['dbus-run-session', '--', home.binary, 'mux', 'attach', s.session],
+        window = subprocess.Popen(private_bus([home.binary, 'mux', 'attach', s.session]),
                                   env=window_env, stdout=home.log_file('window'), stderr=subprocess.STDOUT,
                                   start_new_session=True)
         wait_for(lambda: home.sessions().get(s.session, {}).get('attached') or window.poll() is not None, 30,

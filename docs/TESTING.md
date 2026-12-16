@@ -128,6 +128,9 @@ Keep the default unwinder for the leak run. The full unwinder (`fast_unwind_on_m
 The native window suite, the native benchmark, the shader scene tests, the desktop tests and the project and navigator tests use a headless KWin.
 The test of tabs in the background uses it too.
 It is the virtual backend of KWin on a private session bus, with no window on your desktop.
+Before the bus starts, the run gets a private home, runtime directory and XDG directories.
+No variable of the run names your display, session bus, Afterglow or terminal.
+The bus starts no service, such as a portal or a notification server. A call to a name that no program of the run owns fails at once.
 Input goes through the emulated input of KWin, and screenshots come from the screenshot interface of KWin (`ScreenShot2`) on that bus.
 They need this software:
 
@@ -161,7 +164,7 @@ python3 afterglow/tests/native_window_acceptance.py --binary build/afterglow/aft
 
 The runner starts a headless KWin on a private session bus. It opens no window on your desktop.
 It sends the keys and pointer drags of the tests that need real compositor input through the emulated input of that KWin.
-It keeps your `HOME` and `XDG_RUNTIME_DIR`. For this reason, the tests set `Terminal.shell` to `/bin/sh`, which reads none of your startup files.
+It gives the run a private home and runtime directory. The tests also set `Terminal.shell` to `/bin/sh`, which reads no startup files.
 The test binary runs only in a runner. Without one, it stops with exit status 2.
 See [native test dependencies](#native-test-dependencies) for the required software.
 It uses the Basic control style and generic Qt platform theme.
@@ -182,7 +185,7 @@ python3 afterglow/tests/desktop_acceptance.py build/afterglow/afterglow
 ```
 
 This suite also requires `python-dbus` and AT-SPI.
-It uses temporary configuration, a private session bus and a separate accessibility registry.
+It uses temporary configuration, a private session bus, and an accessibility bus and registry that the run starts.
 The generic Qt platform theme keeps Save and Cancel inside the isolated desktop.
 The suite checks public AT-SPI interfaces. It does not certify individual screen readers.
 
@@ -880,8 +883,8 @@ python3 afterglow/tests/kitty_transfer_interop.py --relay build/afterglow/tests/
 With `--kitty`, the script runs `aglow` against Kitty itself.
 Each transfer is a Kitty window in a headless nested KWin on a private session bus.
 Kitty and the client share a password, so Kitty shows no permission prompt.
-The script gives Kitty, KWin and the bus a temporary home directory.
-Without Kitty, `kwin_wayland`, `dbus-run-session` or `XDG_RUNTIME_DIR`, the script prints a message and exits with code 77.
+The script gives Kitty, KWin and the bus a private home, runtime directory and XDG directories.
+Without Kitty, `kwin_wayland` or `dbus-run-session`, the script prints a message and exits with code 77.
 
 ```sh
 python3 afterglow/tests/kitty_transfer_interop.py --kitty --aglow build/afterglow/aglow

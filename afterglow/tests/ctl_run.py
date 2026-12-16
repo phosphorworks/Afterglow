@@ -27,7 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp_session import Failure, Home, Skip, check, sweep_stale_runs, wait_for  # noqa: E402
-from nested_desktop import KWINRC, exit_on_sigterm, stop_group  # noqa: E402
+from nested_desktop import KWINRC, exit_on_sigterm, private_bus, stop_group  # noqa: E402
 
 TIMED_OUT = 124
 FAILED = 125
@@ -179,10 +179,10 @@ def run_in_a_window(home):
     (home.config / 'kwinrc').write_text(KWINRC)
     display = f'aglow-ctl-{os.getpid()}'
     env = home.env()
-    kwin = subprocess.Popen(['dbus-run-session', '--', 'kwin_wayland', '--virtual', '--socket', display,
-                             '--width', '1100', '--height', '750', '--no-lockscreen', '--no-global-shortcuts',
-                             '--no-kactivities'], env=env, stdout=home.log_file('kwin'), stderr=subprocess.STDOUT,
-                            start_new_session=True)
+    kwin = subprocess.Popen(private_bus(['kwin_wayland', '--virtual', '--socket', display, '--width', '1100',
+                                         '--height', '750', '--no-lockscreen', '--no-global-shortcuts',
+                                         '--no-kactivities']),
+                            env=env, stdout=home.log_file('kwin'), stderr=subprocess.STDOUT, start_new_session=True)
     window = None
     try:
         try:
@@ -192,7 +192,7 @@ def run_in_a_window(home):
         if kwin.poll() is not None:
             raise Skip('the headless KWin did not start (no GPU?)')
         window_env = dict(env, WAYLAND_DISPLAY=display, QT_QPA_PLATFORM='wayland', QT_QPA_PLATFORMTHEME='generic')
-        window = subprocess.Popen(['dbus-run-session', '--', home.binary], env=window_env,
+        window = subprocess.Popen(private_bus([home.binary]), env=window_env,
                                   stdout=home.log_file('window'), stderr=subprocess.STDOUT, start_new_session=True)
         ctl = Ctl(home, env=window_env)
 
