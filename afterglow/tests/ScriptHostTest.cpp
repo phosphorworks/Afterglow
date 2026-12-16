@@ -13753,6 +13753,76 @@ TEST_F(AgentFleetRequestTest, ARequestThatMovesOtherEntriesTakesNoAnswerAtOnce)
     expectNoScriptErrors();
 }
 
+// A request that holds the dialog of its agent back (the hook of Antigravity runs before
+// the check of Antigravity) waits held_request_wait_seconds, and has a third button that
+// ends the wait at once with no decision. A request that does not hold has no such button.
+TEST_F(AgentFleetRequestTest, ARequestThatHoldsTheDialogHasAskInTheTerminalAndAShortWait)
+{
+    ASSERT_NO_FATAL_FAILURE(load());
+    Client& plain = request(permission(QStringLiteral("make")), 7);
+    EXPECT_TRUE(plain.out.contains(QLatin1String("\"wait_seconds\":300"))) << plain.out.toStdString();
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:1")));
+    EXPECT_FALSE(dockText(QStringLiteral("fleet_inspector")).contains(QStringLiteral("req_pane:1")));
+
+    const QString held = QStringLiteral(R"(,"holds_dialog":true)");
+    Client& ask = request(permission(QStringLiteral("npm test"), held), 8);
+    EXPECT_TRUE(ask.out.contains(QLatin1String("\"wait_seconds\":30"))) << ask.out.toStdString();
+    EXPECT_FALSE(ask.out.contains(QLatin1String("\"wait_seconds\":300"))) << ask.out.toStdString();
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_pane:2")));
+    const QString tab = dockText(QStringLiteral("fleet_inspector"));
+    EXPECT_TRUE(tab.contains(QStringLiteral(" Ask in the terminal |req_pane:2"))) << tab.toStdString();
+    EXPECT_TRUE(tab.contains(QStringLiteral("req_allow:2")) && tab.contains(QStringLiteral("req_deny:2")));
+
+    // Another button than the left one does nothing. The left one ends the run with no decision.
+    click(QStringLiteral("req_pane:2"), QStringLiteral("right"));
+    EXPECT_FALSE(ended(ask, 200));
+    click(QStringLiteral("req_pane:2"));
+    ASSERT_TRUE(ended(ask));
+    EXPECT_EQ(ask.status.value_or(-1), 0);
+    EXPECT_TRUE(decision(ask).contains(QLatin1String("\"decision\":\"none\""))) << ask.out.toStdString();
+    EXPECT_TRUE(appliedOf(QStringLiteral("send_text")).isEmpty());
+
+    // The rows moved up at that press: an answer at once does nothing.
+    rec.applied.clear();
+    click(QStringLiteral("req_allow:1"));
+    EXPECT_FALSE(ended(plain, 300));
+    EXPECT_TRUE(lastNotice().contains(QStringLiteral("The list moved"))) << lastNotice().toStdString();
+    settle();
+
+    // Allow once and Deny answer a request that holds, as any other.
+    Client& allow = request(permission(QStringLiteral("npm run build"), held), 8);
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_allow:3")));
+    click(QStringLiteral("req_allow:3"));
+    ASSERT_TRUE(ended(allow));
+    EXPECT_TRUE(decision(allow).contains(QLatin1String("\"decision\":\"allow\""))) << allow.out.toStdString();
+    EXPECT_FALSE(plain.status.has_value());
+    expectNoScriptErrors();
+}
+
+// In the narrowest tab the third button has a short label, so that it shows whole.
+TEST_F(AgentFleetRequestTest, TheThirdButtonFitsTheNarrowestTab)
+{
+    ASSERT_NO_FATAL_FAILURE(load(R"({"inspector_width":20})"));
+    request(permission(QStringLiteral("ls"), QStringLiteral(R"(,"holds_dialog":true)")), 8);
+    ASSERT_TRUE(inspectorShows(QStringLiteral("req_pane:1")));
+    const QString tab = dockText(QStringLiteral("fleet_inspector"));
+    EXPECT_TRUE(tab.contains(QStringLiteral(" In terminal |req_pane:1"))) << tab.toStdString();
+    EXPECT_FALSE(tab.contains(QStringLiteral("Ask in the terminal"))) << tab.toStdString();
+    expectNoScriptErrors();
+}
+
+// A request that holds the dialog ends with no decision after held_request_wait_seconds.
+TEST_F(AgentFleetRequestTest, ARequestThatHoldsTheDialogEndsAfterItsOwnWait)
+{
+    ASSERT_NO_FATAL_FAILURE(load(R"({"held_request_wait_seconds":5,"request_wait_seconds":300})"));
+    Client& c = request(permission(QStringLiteral("npm test"), QStringLiteral(R"(,"holds_dialog":true)")), 8);
+    EXPECT_TRUE(c.out.contains(QLatin1String("\"wait_seconds\":5"))) << c.out.toStdString();
+    ASSERT_TRUE(ended(c, 15000));
+    EXPECT_EQ(c.status.value_or(-1), 0);
+    EXPECT_TRUE(decision(c).contains(QLatin1String("no answer in 5 seconds"))) << c.out.toStdString();
+    expectNoScriptErrors();
+}
+
 // Two windows show the same request. The first answer counts, and the answer
 // of the other window finds no request.
 TEST_F(AgentFleetRequestTest, TwoWindowsAnswerOneRequestAndTheFirstAnswerCounts)

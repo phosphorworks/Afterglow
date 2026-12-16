@@ -252,7 +252,9 @@ local function answer(
         if allow then
             -- A key never allows a request: the header of the pane can cut the call, and the user
             -- allows only a call that shows whole. The tab shows it, with its buttons.
-            return { afterglow.notify("Agent Fleet", "Allow the request in the Needs you tab or in the pane", ev.pane) }, true, "needs"
+            -- A request that holds the dialog of its agent back has no dialog in the pane yet.
+            local where = req.holds and "Allow the request in the Needs you tab" or "Allow the request in the Needs you tab or in the pane"
+            return { afterglow.notify("Agent Fleet", where, ev.pane) }, true, "needs"
         end
         -- The rows that this answer moves in the tab are the user's own move.
         reqMod.touch(requests, tick)

@@ -371,6 +371,7 @@ A value of the wrong type takes the default, and a number goes into its range.
 | `approve_text` | `"1\n"` | 64 bytes | What `y` types in triage into a pane with no request |
 | `deny_text` | Escape (`"\u001b"`) | 64 bytes | What `n` types in triage into a pane with no request. Escape cancels the dialog of Claude Code. A number is not safe: the dialog can have three or four options, and the third is not always "No" |
 | `request_wait_seconds` | `300` | 5 to 540 | The seconds that a request waits for your answer in the "Needs you" tab. Keep it below `Scripts.commandTimeout` and below the `timeout` of the hook |
+| `held_request_wait_seconds` | `30` | 5 to 120 | The seconds that a request waits when it holds the dialog of its agent back, as a request of Antigravity does. Keep it below the `timeout` of the hook |
 | `needs_command` | `[]` | 1 to 64 arguments | A command, as a list of arguments, whose rows show in the "Needs you" tab (see [Rows of a command](#rows-of-a-command)) |
 | `needs_refresh_seconds` | `30` | 5 to 300 | The seconds between two runs of `needs_command` |
 | `sections` | `[]` | up to 4 sections | The sections of the sidebar that show the rows of a command (see [Sections and top bar items](#sections-and-top-bar-items)) |
@@ -447,17 +448,20 @@ The **▲** tab of the inspector is "Needs you". It lists what waits for you in 
 | --- | --- | --- |
 | A permission request | The pane, the tool and the whole call, on as many lines as it needs. ` ⏎ ` marks each line break of the call. For a tool that writes a file, the request shows the tool and the path, and not the content | **Allow once** or **Deny**. A click on the row focuses the pane |
 | A question | Each question with its options. A question with one answer has `( )` rows, and one with more answers has `[ ]` rows | Choose the options, or **Other…** for a text of your own, then **Submit**. **In the pane** ends the wait, so that you answer in the terminal |
+| A permission request of Antigravity | As a permission request. Antigravity asks nothing in its terminal while the request waits | **Allow once**, **Deny**, or **Ask in the terminal**, which ends the wait so that Antigravity makes its own check |
 | A blocked pane with no request | The pane and its status text, and "Answer in the pane" | **Focus**. Agent Fleet cannot answer for this agent |
 | A row of `needs_command` | The title and the lines of the row | The actions of the row. A click on a row that names a pane focuses the pane |
 
 A request comes from the hook of an agent (see [Agent hooks](#agent-hooks)). The hook sends the request and waits
 for your answer. Your answer goes back through the hook, as the decision of that hook. Agent Fleet types no key for
-it, so an answer can never go to another dialog. The dialog of the agent's terminal shows at the same time, and the
-first answer counts.
+it, so an answer can never go to another dialog. For Claude Code, the dialog of the agent's terminal shows at the
+same time, and the first answer counts. For Antigravity, the dialog comes only after the request (see
+[Antigravity](#antigravity)).
 
 - A request stays in the memory of the package. It does not go to the saved state, to a user variable or to a log,
   and `afterglow ctl` does not show it.
-- A request waits for `request_wait_seconds`. Then it leaves the tab, and you answer in the terminal.
+- A request waits for `request_wait_seconds`, and a request of Antigravity for `held_request_wait_seconds`. Then
+  it leaves the tab, and you answer in the terminal.
 - A request also leaves the tab when its agent goes on, when the program of its pane ends, and when no window
   shows its pane. An answer to a request that is gone does nothing, and a notice says so.
 - Claude Code tells no hook when you answer in its terminal. The request then stays in the tab until the agent
@@ -489,7 +493,9 @@ first answer counts.
 - A request from a [mux session of another host](MUX.md#script-commands-in-a-session-pane) shows the host. It needs
   `Terminal.sshRemoteCommands`, as every remote command.
 - At most 8 requests wait at once, and at most 4 of one pane. The agent of the next request asks in its terminal.
-- Antigravity has no event for a call that needs approval, so its panes are blocked panes with no request.
+- Antigravity has no event for a call that needs approval. Without `--wait` on its `PreToolUse` hook, its panes are
+  blocked panes with no request. With `--wait`, each call that the hook matches is a request
+  (see [Antigravity](#antigravity)).
 
 ### The request command
 
@@ -506,6 +512,7 @@ first answer counts.
 | --- | --- |
 | `kind` | Required. `"permission"` or `"question"` |
 | `tool` | The name of the tool, a string of at most 64 bytes |
+| `holds_dialog` | `true` when the agent cannot ask in its terminal before the run ends. The request then waits `held_request_wait_seconds`, and the tab has **Ask in the terminal** |
 | `text` | The call, a string of at most 1,024 bytes. A permission request needs `tool` or `text` |
 | `agent`, `agent_name` | The ID and the name of the subagent that asks |
 | `questions` | For a question: 1 to 4 objects with `question` (1 to 512 bytes on one line), `header`, `multi` and `options`. `options` has at most 8 objects with `label` (1 to 128 bytes on one line) and `description` |
@@ -649,7 +656,7 @@ hooks of the package that is installed with them, also before you turn the packa
 | Program | What it does |
 | --- | --- |
 | `aglow-session-start` | Gives the agent a short card about Afterglow at the start of a session. Outside Afterglow it gives nothing. |
-| `aglow-agent-hook` | Reports the state of the agent and of its subagents. It also sets `agent_pr` from `gh pr create` and `agent_port` from a server that starts to listen. With `--wait`, it sends the permission requests and the questions of Claude Code to the "Needs you" tab. With `--statusline`, it sets `agent_context` and `agent_limits`. |
+| `aglow-agent-hook` | Reports the state of the agent and of its subagents. It also sets `agent_pr` from `gh pr create` and `agent_port` from a server that starts to listen. With `--wait`, it sends the permission requests and the questions of Claude Code, and the calls of Antigravity, to the "Needs you" tab. With `--statusline`, it sets `agent_context` and `agent_limits`. |
 
 The hooks need `python3`. Without it, `aglow-agent-hook` reports only a STATE that you give, and the card is shorter.
 A copy of the package that you change (`afterglow pkg fork agent-fleet`) has the same hooks in its `hooks` directory,
@@ -703,8 +710,7 @@ The hook keeps the tasks of each session in `$XDG_RUNTIME_DIR/afterglow-agent-fl
 
 ### Antigravity
 
-Add the hooks to `~/.gemini/config/hooks.json`. Do not add a hook to `PreToolUse`: Antigravity reads its answer as a
-permission decision.
+Add the hooks to `~/.gemini/config/hooks.json`:
 
 ```json
 {
@@ -724,6 +730,70 @@ permission decision.
 
 The hooks keep the subagents of an Antigravity pane in `$XDG_RUNTIME_DIR/afterglow-agent-fleet`, a directory that
 only you can read. Without `XDG_RUNTIME_DIR`, a subagent of Antigravity does not get the name of its role.
+
+Antigravity reads the output of a `PreToolUse` hook as a permission decision. `aglow-agent-hook --agy` gives no
+decision for that event. Only `--agy --wait` gives one, and only the decision that you gave in the "Needs you" tab.
+
+#### Answer the calls of Antigravity in the "Needs you" tab
+
+This is optional. Add a `PreToolUse` entry with `--wait` to the same `afterglow-fleet` object:
+
+```json
+{
+  "afterglow-fleet": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [{ "type": "command", "command": "aglow-agent-hook --agy --wait", "timeout": 40 }]
+      }
+    ]
+  }
+}
+```
+
+The hook sends each call that the `matcher` names to the "Needs you" tab, and waits for your answer:
+
+| Your answer | What the hook returns | What Antigravity does |
+| --- | --- | --- |
+| **Allow once** | `{"decision":"auto_approve"}` | It runs the call, unless one of your rules says to ask or to deny |
+| **Deny** | `{"decision":"deny","reason":"..."}` | It does not run the call |
+| **Ask in the terminal** | No decision, at once | It makes its own check, and asks in its terminal when its rules say so |
+| No answer in `held_request_wait_seconds` | No decision | The same |
+
+Know these limits before you turn it on:
+
+- Antigravity tells no hook whether it would ask about a call. So each call that the `matcher` names waits for your
+  answer, also a call that Antigravity would run with no question. Keep the `matcher` to the tools that you want to
+  see, such as `run_command`.
+- The hook of Antigravity runs before its own check. While a request waits, Antigravity shows no question in its
+  terminal. Its question comes only after the wait, or after **Ask in the terminal**.
+- **Allow once** does not override your rules. Antigravity can still ask after it.
+  Its release notes name three such cases: the policy of an administrator, an exit from the sandbox, and a file
+  with an "always ask" rule.
+- The wait is `held_request_wait_seconds` (30 by default), not `request_wait_seconds`. Set the `timeout` of the hook
+  10 seconds above it. Antigravity stops a hook at its `timeout`, and then makes its own check.
+- The hook returns no decision in every other case, and Antigravity makes its own check:
+
+  | Case | What you see |
+  | --- | --- |
+  | The call matches a secret pattern, or is over 1,000 bytes | No request |
+  | The name of the tool is over 64 bytes, or has a character that does not show | No request |
+  | The hook runs outside Afterglow or without `python3`, `aglow` is not in `PATH`, or no window shows the pane | No request |
+  | 8 requests wait already, or 4 of the pane | No request |
+  | The pane or its subagent reports another state | The request leaves the tab |
+
+- After a request ends with no decision, the pane stays blocked. The hook cannot know whether Antigravity asks in
+  its terminal then. The next `PostToolUse`, `Stop` or first `PreInvocation` event ends the blocked state. So name in
+  the `PreToolUse` `matcher` only tools that the `PostToolUse` `matcher` also names.
+- In that time, `y` and `n` of triage type `approve_text` and `deny_text` into the pane, as for every blocked pane
+  with no request. Use them only when Antigravity shows its question.
+- A request shows the command that runs. A call with a field that changes how it runs, such as `BypassSandbox`,
+  shows its whole input as JSON.
+- A request of a tool that writes a file shows the tool and the path, with "(the request does not show the
+  content)". It does not show the content or the other fields, such as `Overwrite`. After **Allow once**, no dialog
+  shows them. Leave such tools out of the `matcher`, or answer with **Ask in the terminal**.
+- A call of a subagent shows the name of the subagent after the pane.
+- The hook tells a subagent by `rootConversationId`, which the CLI of Antigravity sends from version 1.5.22.
 
 ### The afterglow-terminal skill
 
@@ -780,6 +850,7 @@ packs and scripts of your panes do not use.
 | PR tab says `gh CLI not installed` or unavailable | Install and authenticate `gh`, then click `↻` in the inspector or run `refresh`. |
 | A pane stays idle while its agent works | The agent reports no state. Add the [agent hooks](#agent-hooks), or report with `aglow run agent-fleet report`. |
 | A blocked pane of Claude Code shows "Answer in the pane" and no buttons | The `PermissionRequest` hook has no `--wait`, or its `timeout` is below `request_wait_seconds`. The hook withheld the call, or the call is over 1,000 bytes, or the name of its tool is over 64 bytes. A question has a control character. No window showed the pane when the agent asked. `aglow` is not in `PATH`. Too many requests waited already. The request waited longer than `request_wait_seconds`. |
+| Antigravity waits before each command, and its terminal shows no question | The `PreToolUse` hook has `--wait`. Each call that its `matcher` names waits for your answer in the "Needs you" tab, for `held_request_wait_seconds`. Press **Ask in the terminal**, lower the option, or narrow the `matcher`. |
 | A section of the sidebar shows "The command failed", or the top bar shows `✕` and the ID of an item | The command of the entry broke a limit, ended with a status other than 0 or printed no JSON, or the entry breaks a rule. The text tells which. |
 | A spawn fails with "The check of the preset … failed" | The `check` command of the preset ended with a status other than 0. The error shows what it printed. |
 | The "Needs you" tab shows "The command failed" | The command of `needs_command` broke a limit, ended with a status other than 0 or printed no JSON. The row tells which. |

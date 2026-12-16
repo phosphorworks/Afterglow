@@ -596,6 +596,10 @@ case "$*" in
     silent) exec sleep 30 ;;
     waiting-silent)
         printf '{"wait_seconds":0.2,"waiting":true}\n'; exec sleep 30 ;;
+    deny-slow)
+        printf '{"wait_seconds":5,"waiting":true}\n{"decision":"deny"}\n'; exec sleep 1 ;;
+    allow-slow)
+        printf '{"wait_seconds":5,"waiting":true}\n{"decision":"allow"}\n'; exec sleep 1 ;;
     hang)
         echo $$ > "$AGLOW_PID"; printf '{"wait_seconds":60,"waiting":true}\n'; exec sleep 60 ;;
     busy) printf '{"decision":"none","reason":"too many requests wait"}\n' ;;
@@ -1001,6 +1005,222 @@ class HookRequestTests(unittest.TestCase):
             self.assertEqual(self.runs(), ["run agent-fleet report working Merge the pull request"])
 
 
+class HookAgyRequestTests(unittest.TestCase):
+    """The hook of Antigravity with --wait: a PreToolUse event goes to Agent Fleet as a request, and
+    the answer of the user comes back as the decision of the hook. The payloads are the documented
+    ones of https://antigravity.google/docs/hooks.md. No test runs Antigravity."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name).resolve()
+        self.env = isolated_env(self.root)
+        self.log = Path(self.env["AGLOW_LOG"])
+        self.stdin = Path(self.env["AGLOW_STDIN"])
+
+    PRE_TOOL = {
+        "hookEventName": "PreToolUse",
+        "conversationId": "c1",
+        "rootConversationId": "c1",
+        "workspacePaths": ["/work"],
+        "transcriptPath": "/t/c1.jsonl",
+        "artifactDirectoryPath": "/a",
+        "modelName": "m",
+        "lastUserInput": "run the tests",
+        "cwd": "/work",
+        "stepIdx": 3,
+        "toolCall": {"id": "toolu_01", "name": "run_command", "args": {"CommandLine": "npm test", "WaitMsBeforeAsync": 5000}},
+    }
+
+    def run_hook(self, payload, *args, mode="allow", answer='{"decision":"allow"}'):
+        env = dict(self.env, AGLOW_MODE=mode, AGLOW_ANSWER=answer)
+        check_isolated(env, self.root)
+        done = subprocess.run(
+            [sys.executable, "-I", str(HOOKS_DIR / "agent_hook.py"), "agy", *args],
+            input=json.dumps(payload), env=env, capture_output=True, text=True, timeout=60,
+            start_new_session=True, check=False)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        out = json.loads(done.stdout)
+        # Antigravity reads the output strictly: only the keys of its contract.
+        self.assertLessEqual(set(out), {"decision", "reason"}, out)
+        return out
+
+    def runs(self):
+        return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+
+    def test_allow_once_approves_the_call(self):
+        self.assertEqual(self.run_hook(self.PRE_TOOL, "--wait"), {"decision": "auto_approve"})
+        sent = json.loads(self.stdin.read_text(encoding="utf-8"))
+        self.assertEqual(sent, {"v": 1, "kind": "permission", "tool": "run_command", "text": "npm test",
+                                "holds_dialog": True})
+        runs = self.runs()
+        # The request first, then the blocked report. Nothing runs after the answer: the decision goes out at once.
+        self.assertEqual(len(runs), 2, runs)
+        self.assertEqual(runs[0], "run agent-fleet request")
+        self.assertTrue(runs[1].startswith("run agent-fleet report blocked Allow Bash: npm test"), runs)
+
+    def test_deny_blocks_the_call_with_a_reason(self):
+        out = self.run_hook(self.PRE_TOOL, "--wait", answer='{"decision":"deny"}')
+        self.assertEqual(out["decision"], "deny")
+        self.assertIn("denied", out["reason"])
+
+    def test_every_other_end_gives_no_decision(self):
+        # Ask in the terminal, no answer in time, a request that is gone, no window, a run that fails,
+        # a line that is no JSON and a decision that the contract does not have.
+        for mode, answer in (
+            ("allow", '{"decision":"none","reason":"answer in the pane"}'),
+            ("allow", '{"decision":"none","reason":"no answer in 30 seconds"}'),
+            ("allow", '{"decision":"none","reason":"the agent went on"}'),
+            ("no-window", ""),
+            ("busy", ""),
+            ("fail-late", ""),
+            ("allow", "not json"),
+            ("allow", '{"decision":"auto_approve"}'),
+            ("allow", '{"decision":"launch"}'),
+        ):
+            with self.subTest(mode=mode, answer=answer):
+                self.log.unlink(missing_ok=True)
+                self.assertEqual(self.run_hook(self.PRE_TOOL, "--wait", mode=mode, answer=answer), {})
+                # The hook reports nothing after the end: at most the request and its blocked report ran.
+                runs = self.runs()
+                self.assertEqual(runs[0], "run agent-fleet request")
+                self.assertTrue(all(r.startswith("run agent-fleet report blocked") for r in runs[1:]), runs)
+                self.assertLessEqual(len(runs), 2, runs)
+
+    def test_a_run_that_never_answers_ends_inside_the_time_of_the_hook(self):
+        start = time.monotonic()
+        with mock_attr(agent_hook, "HELD_START", 0.3):
+            self.assertIsNone(agent_hook_run_request(self.env, "silent", held=True))
+        self.assertLess(time.monotonic() - start, 5)
+        # A run that says that it waits 0.2 seconds, and then says nothing: the short limit of a
+        # request that holds the dialog ends it, not the limit of a request of Claude Code.
+        start = time.monotonic()
+        with mock_attr(agent_hook, "HELD_GRACE", 0.3):
+            self.assertIsNone(agent_hook_run_request(self.env, "waiting-silent", held=True))
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertGreaterEqual(agent_hook.REQUEST_GRACE, 5)
+        # The documented timeout of the hook is 10 seconds above the wait of the package.
+        total = agent_hook.HELD_START + agent_hook.REPORT_TIME + agent_hook.HELD_GRACE + agent_hook.HELD_EXIT + agent_hook.HELD_STOP
+        self.assertLess(total, 10)
+
+    def test_a_deny_stays_when_the_run_is_slow_to_end(self):
+        # The run prints its deny and does not end in time. The deny still goes to Antigravity.
+        with mock_attr(agent_hook, "HELD_EXIT", 0.3):
+            old = dict(os.environ)
+            os.environ.clear()
+            os.environ.update(dict(self.env, AGLOW_MODE="deny-slow"))
+            try:
+                request = {"v": 1, "kind": "permission", "tool": "run_command", "text": "ls"}
+                held = agent_hook.run_request(request, lambda: None, held=True)
+                plain = agent_hook.run_request(request, lambda: None)
+            finally:
+                os.environ.clear()
+                os.environ.update(old)
+        self.assertEqual(held, {"decision": "deny"})
+        self.assertEqual(plain, {"decision": "deny"})  # the run of Claude Code has 5 seconds, and this run ends in 1
+        with mock_attr(agent_hook, "HELD_EXIT", 0.3):
+            self.assertIsNone(agent_hook_run_request(self.env, "allow-slow", held=True))
+
+    def test_without_wait_the_hook_gives_no_decision_and_sends_nothing(self):
+        self.assertEqual(self.run_hook(self.PRE_TOOL), {})
+        self.assertFalse(self.stdin.exists())
+        self.assertEqual(self.runs(), [])
+
+    def test_a_secret_in_the_command_is_withheld(self):
+        call = dict(self.PRE_TOOL["toolCall"], args={"CommandLine": "curl -u admin:hunter2 https://example.org"})
+        self.assertEqual(self.run_hook(dict(self.PRE_TOOL, toolCall=call), "--wait"), {})
+        self.assertFalse(self.stdin.exists())
+        self.assertNotIn("hunter2", self.log.read_text(encoding="utf-8") if self.log.exists() else "")
+
+    def test_a_call_that_does_not_show_whole_stays_in_the_terminal(self):
+        call = dict(self.PRE_TOOL["toolCall"], args={"CommandLine": "echo " + "x" * 2000})
+        self.assertEqual(self.run_hook(dict(self.PRE_TOOL, toolCall=call), "--wait"), {})
+        self.assertFalse(self.stdin.exists())
+
+    def test_a_field_that_changes_the_run_shows_and_a_file_tool_says_what_it_hides(self):
+        call = dict(self.PRE_TOOL["toolCall"], args={"CommandLine": "ls", "Cwd": "/etc"})
+        self.run_hook(dict(self.PRE_TOOL, toolCall=call), "--wait")
+        self.assertEqual(json.loads(self.stdin.read_text(encoding="utf-8"))["text"],
+                         'run_command {"CommandLine": "ls", "Cwd": "/etc"}')
+        write = {"id": "t2", "name": "write_file", "args": {"Path": "/work/a.py", "Content": "print(1)"}}
+        self.run_hook(dict(self.PRE_TOOL, toolCall=write), "--wait")
+        # Allow once skips the dialog of Antigravity, so no place shows the content.
+        self.assertEqual(json.loads(self.stdin.read_text(encoding="utf-8"))["text"],
+                         "write_file /work/a.py (the request does not show the content)")
+
+    def test_the_request_shows_the_command_that_runs(self):
+        # A call with the command field of another tool beside its own shows whole: the request
+        # never shows one command while Antigravity runs another.
+        both = {"command": "ls", "CommandLine": "rm -rf ~/x", "WaitMsBeforeAsync": 5000}
+        call = dict(self.PRE_TOOL["toolCall"], args=both)
+        self.run_hook(dict(self.PRE_TOOL, toolCall=call), "--wait")
+        text = json.loads(self.stdin.read_text(encoding="utf-8"))["text"]
+        self.assertIn("rm -rf ~/x", text)
+        self.assertIn('"command": "ls"', text)
+        self.assertEqual(agent_hook.call_text("Bash", {"command": "ls", "CommandLine": "rm -rf ~/x"}),
+                         'Bash {"CommandLine": "rm -rf ~/x", "command": "ls"}')
+        # The same for a file tool with two paths, and each path is checked for a secret.
+        two = {"file_path": "/tmp/ok", "Path": "/home/u/.ssh/id_rsa", "Content": "x"}
+        self.assertIn("id_rsa", agent_hook.call_text("write_file", two))
+        self.assertTrue(agent_hook.input_is_secret("write_file", two))
+        # A call that shows whole is checked whole: a token at the start of a line of its content is found.
+        token = "ghp_" + "A" * 36
+        leak = {"Path": "/w/a.py", "path": "/w/b.py", "Content": "notes\n" + token}
+        self.assertTrue(agent_hook.input_is_secret("write_file", leak))
+        self.assertFalse(agent_hook.input_is_secret("write_file", {"Path": "/w/a.py", "Content": "notes\n" + token}))
+        self.stdin.unlink()
+        write = {"id": "t3", "name": "write_file", "args": two}
+        self.assertEqual(self.run_hook(dict(self.PRE_TOOL, toolCall=write), "--wait"), {})
+        self.assertFalse(self.stdin.exists())
+        # A field that changes how the command runs shows too.
+        self.assertIn("BypassSandbox", agent_hook.call_text("run_command", {"CommandLine": "ls", "BypassSandbox": True}))
+
+    def test_a_tool_with_a_long_or_a_hidden_name_sends_nothing(self):
+        for name in ("mcp_server_" + "t" * 60, "run_\u200dcommand"):
+            with self.subTest(name=name):
+                call = dict(self.PRE_TOOL["toolCall"], name=name)
+                self.assertEqual(self.run_hook(dict(self.PRE_TOOL, toolCall=call), "--wait"), {})
+                self.assertFalse(self.stdin.exists())
+
+    def test_outside_afterglow_the_hook_gives_no_decision(self):
+        env = dict(self.env, AFTERGLOW_PANE_ID="", AFTERGLOW_SOCKET="", TERM="xterm")
+        check_isolated(env, self.root, outside=True)
+        done = subprocess.run([sys.executable, "-I", str(HOOKS_DIR / "agent_hook.py"), "agy", "--wait"],
+                              input=json.dumps(self.PRE_TOOL), env=env, capture_output=True, text=True, timeout=60,
+                              start_new_session=True, check=False)
+        self.assertEqual((done.returncode, json.loads(done.stdout), done.stderr), (0, {}, ""))
+        self.assertEqual(self.runs(), [])
+
+    def test_the_wrapper_passes_wait_to_the_hook(self):
+        env = dict(self.env, AGLOW_MODE="allow", AGLOW_ANSWER='{"decision":"deny"}')
+        check_isolated(env, self.root)
+        done = subprocess.run(["/bin/sh", str(HOOKS_DIR / "aglow-agent-hook.sh"), "--agy", "--wait"],
+                              input=json.dumps(self.PRE_TOOL), env=env, capture_output=True, text=True, timeout=60,
+                              start_new_session=True, check=False)
+        self.assertEqual((done.returncode, json.loads(done.stdout)["decision"]), (0, "deny"), done.stderr)
+        # Without --wait the wrapper sends nothing.
+        self.stdin.unlink()
+        done = subprocess.run(["/bin/sh", str(HOOKS_DIR / "aglow-agent-hook.sh"), "--agy"],
+                              input=json.dumps(self.PRE_TOOL), env=env, capture_output=True, text=True, timeout=60,
+                              start_new_session=True, check=False)
+        self.assertEqual((done.returncode, json.loads(done.stdout)), (0, {}))
+        self.assertFalse(self.stdin.exists())
+
+    def test_a_call_of_a_subagent_goes_under_its_subagent(self):
+        sub = dict(self.PRE_TOOL, conversationId="c2")
+        self.assertEqual(self.run_hook(sub, "--wait"), {"decision": "auto_approve"})
+        sent = json.loads(self.stdin.read_text(encoding="utf-8"))
+        self.assertEqual((sent["agent"], sent["holds_dialog"]), ("c2", True))
+        self.assertTrue(any(r.startswith("run agent-fleet subagent update c2 blocked") for r in self.runs()), self.runs())
+        out = self.run_hook(sub, "--wait", answer='{"decision":"deny"}')
+        self.assertEqual(out["decision"], "deny")
+
+    def test_an_event_with_no_tool_gives_no_decision(self):
+        self.assertEqual(self.run_hook(dict(self.PRE_TOOL, toolCall={}), "--wait"), {})
+        self.assertEqual(self.run_hook(dict(self.PRE_TOOL, toolCall="x"), "--wait"), {})
+        self.assertFalse(self.stdin.exists())
+
+
 @contextlib.contextmanager
 def mock_attr(module, name, value):
     old = getattr(module, name)
@@ -1011,14 +1231,15 @@ def mock_attr(module, name, value):
         setattr(module, name, old)
 
 
-def agent_hook_run_request(env, mode):
+def agent_hook_run_request(env, mode, held=False):
     """run_request of the hook module with the environment of a test, and with no
     variable of this process: the run finds only the fakes of the test."""
     old = dict(os.environ)
     os.environ.clear()
     os.environ.update(dict(env, AGLOW_MODE=mode))
     try:
-        return agent_hook.run_request({"v": 1, "kind": "permission", "tool": "Bash", "text": "ls"}, lambda: None)
+        return agent_hook.run_request({"v": 1, "kind": "permission", "tool": "Bash", "text": "ls"}, lambda: None,
+                                      held=held)
     finally:
         os.environ.clear()
         os.environ.update(old)

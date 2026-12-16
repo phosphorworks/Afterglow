@@ -64,6 +64,7 @@
     "approve_text": "1\n",
     "deny_text": "\u001b",
     "request_wait_seconds": 300,
+    "held_request_wait_seconds": 30,
     "needs_command": [],
     "needs_refresh_seconds": 30,
     "sections": [],
