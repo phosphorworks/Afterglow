@@ -126,10 +126,14 @@ local function cleanLine(value: any, limit: number): string?
     return if clean ~= "" then clean else nil
 end
 
--- @p value when it is one character of at most 4 bytes, with no control
--- character and no space, else nil.
+-- @p value when it is one character of at most 4 bytes and one column, with
+-- no control character and no space, else nil.
 function M.icon(value: any): string?
     if type(value) ~= "string" or #value < 1 or #value > 4 or utf8.len(value) ~= 1 then
+        return nil
+    end
+    -- One column, as the icon of a state: a wide character would move the title.
+    if st.displayWidth(value) ~= 1 then
         return nil
     end
     local code = utf8.codepoint(value)

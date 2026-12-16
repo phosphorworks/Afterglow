@@ -669,6 +669,21 @@ local function rowActions(pushBody: (any) -> (), row: extMod.Row, ri: number, ge
     end
 end
 
+-- The title of a row of the command as a line of the card of a request: its
+-- parts keep their colors, and a long title wraps when it has no parts.
+local function rowTitle(pushBody: (any) -> (), row: extMod.Row, innerW: number)
+    if row.title_spans then
+        local runs = { { text = "   ", bg = T.sidebar_bg } }
+        for _, run in ipairs(extMod.spanRuns(row.title, row.title_spans, math.max(4, innerW - 4), T.text_strong, T.sidebar_bg, nil, true)) do
+            table.insert(runs, run)
+        end
+        table.insert(runs, { spacer = true, bg = T.sidebar_bg })
+        pushBody(withLeftBorder(runs))
+    else
+        textLines(pushBody, row.title, innerW, 2, T.text_strong, nil)
+    end
+end
+
 local function footerLine(pushBody: (any) -> (), text: string, innerW: number)
     textLines(pushBody, text, innerW, 2, T.text_subtle, nil)
 end
@@ -680,12 +695,15 @@ local function buildNeedsTab(
     needs: Needs,
     innerW: number,
     hoveredItem: string?
-): { [any]: number }
+): ({ [any]: number }, { [number]: { number } })
     local blockedPal = st.COLORS.blocked
     local any = false
     -- The row of the body that has the buttons of each request, by its handle,
     -- and the rows of the other entries of the tab, by a name.
     local answerRows: { [any]: number } = {}
+    -- The first and the last row of the body of the card of each permission request.
+    local cardTop: { [number]: number } = {}
+    local cardBottom: { [number]: number } = {}
     local rows = 0
     local function pushBody(runs: any)
         rows += 1
@@ -706,20 +724,20 @@ local function buildNeedsTab(
             -- The row of the command that tells more of this call: its title, lines, actions and footer.
             local ri = merge.by_request[req.handle]
             local row = ri and needs.rows[ri] or nil
+            -- The first row of the card: the answer goes to this pane, and to this subagent.
+            cardTop[req.handle] = rows + 1
+            needsHeader(pushBody, row and row.icon or "▲", blockedPal.text, label, tag, innerW, hoveredItem, focusItem)
+            if req.tool ~= "" then
+                -- The whole name of the tool, as the call below it.
+                textLines(pushBody, "Allow " .. req.tool .. "?", innerW, nil, T.text_muted, nil)
+            end
             if row then
-                needsHeader(pushBody, row.icon or "▲", blockedPal.text, row.title, tag, innerW, hoveredItem, focusItem, row.title_spans)
-            else
-                needsHeader(pushBody, "▲", blockedPal.text, label, tag, innerW, hoveredItem, focusItem)
-                if req.tool ~= "" then
-                    -- The whole name of the tool, as the call below it.
-                    textLines(pushBody, "Allow " .. req.tool .. "?", innerW, nil, T.text_muted, nil)
-                end
+                -- The title of the row of the command, in its colors, on as many lines as it needs.
+                rowTitle(pushBody, row, innerW)
             end
             if req.text ~= "" then
                 -- The whole call: the user allows what the tab shows, and scrolls to read a long one.
                 codeLines(pushBody, req.text, innerW)
-            elseif row and req.tool ~= "" then
-                codeLines(pushBody, req.tool, innerW)
             end
             if row then
                 rowLines(pushBody, row, innerW)
@@ -749,6 +767,7 @@ local function buildNeedsTab(
             elseif not req.holds then
                 footerLine(pushBody, "Also in the terminal. The first answer counts.", innerW)
             end
+            cardBottom[req.handle] = rows
         else
             needsHeader(pushBody, "?", T.accent, label, tag, innerW, hoveredItem, focusItem)
             for qi, q in ipairs(req.questions) do
@@ -851,7 +870,11 @@ local function buildNeedsTab(
             { spacer = true, bg = T.sidebar_bg },
         }))
     end
-    return answerRows
+    local cards: { [number]: { number } } = {}
+    for handle, top in pairs(cardTop) do
+        cards[handle] = { top, cardBottom[handle] or top }
+    end
+    return answerRows, cards
 end
 
 function M.build(
@@ -972,13 +995,14 @@ function M.build(
     end
     -- Where the buttons of each request are, for the "Needs you" tab only.
     local answerRows: { [any]: number }? = nil
+    local cards: { [number]: { number } }? = nil
 
     if tab == "changes" then
         buildChangesTab(pushBody, activePane, gitInfo, diffScope, innerW, hoveredItem, refs)
     elseif tab == "pr" then
         buildPrTab(pushBody, activePane, gitInfo, prInfo, innerW, hoveredItem, refs)
     elseif tab == "needs" then
-        answerRows = buildNeedsTab(pushBody, terminal, panesMeta, needs, innerW, hoveredItem)
+        answerRows, cards = buildNeedsTab(pushBody, terminal, panesMeta, needs, innerW, hoveredItem)
     else
         buildWorktreesTab(pushBody, terminal, activePane, panesMeta, gitCache, gitInfo, innerW, hoveredItem, refs)
     end
@@ -1000,6 +1024,8 @@ function M.build(
     end
     local pad = blankLine()
     local padRuns, padBytes = lineCost(pad)
+    -- The last row of the body that the dock shows.
+    local lastShown = offset
     for i = offset + 1, math.min(#body, offset + bodyRows) do
         local r, b = lineCost(body[i])
         local below = visibleRows - #lines - 1
@@ -1009,9 +1035,20 @@ function M.build(
         table.insert(lines, body[i])
         runs += r
         bytes += b
+        lastShown = i
     end
     while #lines < visibleRows do
         table.insert(lines, blankLine())
+    end
+    -- The requests whose whole card shows: a key allows only a call that the user can read whole.
+    local whole: { [number]: boolean }? = nil
+    if cards then
+        whole = {}
+        for handle, span in pairs(cards) do
+            if span[1] > offset and span[2] <= lastShown then
+                (whole :: { [number]: boolean })[handle] = true
+            end
+        end
     end
 
     return {
@@ -1025,7 +1062,8 @@ function M.build(
     },
         offset,
         refs,
-        answerRows
+        answerRows,
+        whole
 end
 
 return M

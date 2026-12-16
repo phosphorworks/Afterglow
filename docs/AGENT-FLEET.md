@@ -459,24 +459,11 @@ The **▲** tab of the inspector is "Needs you". It lists what waits for you in 
 | A permission request of Antigravity | As a permission request. Antigravity asks nothing in its terminal while the request waits | **Allow once**, **Deny**, or **Ask in the terminal**, which ends the wait so that Antigravity makes its own check |
 | A blocked pane with no request | The pane and its status text, and "Answer in the pane" | **Focus**. Agent Fleet cannot answer for this agent |
 | A row of `needs_command` | The title, the badge, the lines and the footer of the row | The actions of the row. A click on a row that names a pane focuses the pane |
-| A row of `needs_command` for the pane of a permission request | One card: the title and icon of the row, the call as code, the lines of the row, **Allow once**, **Deny**, the actions of the row and the footer of the row | As for a permission request, and the actions of the row. The row counts once |
+| A row of `needs_command` for the pane of a permission request | One card: the icon of the row, the pane, the tool, the title of the row, the call as code, the lines of the row, **Allow once**, **Deny**, the actions of the row and the footer of the row | As for a permission request, and the actions of the row. The row counts once |
 
 The header of the tab shows the count of its entries, and the `subtitle` of the output of `needs_command`. A card of
 a permission request with no row of the command ends with "Also in the terminal. The first answer counts." when the
 dialog of the agent's terminal shows at the same time.
-
-### Answer with a key
-
-The commands `allow` and `deny` answer the oldest open permission request, as its buttons do. The command
-`focus-need` focuses the pane of the first entry of the tab: a request, then a blocked pane, then a row of
-`needs_command` that names a pane. With nothing to act on, each command prints why and does nothing. The palette
-lists them, and the footer shows their keys when you bind them (see [Keys](#keys)).
-
-```sh
-aglow run agent-fleet allow       # prints "allowed: CALL"
-aglow run agent-fleet deny        # prints "denied: CALL"
-aglow run agent-fleet focus-need
-```
 
 A request comes from the hook of an agent (see [Agent hooks](#agent-hooks)). The hook sends the request and waits
 for your answer. Your answer goes back through the hook, as the decision of that hook. Agent Fleet types no key for
@@ -522,6 +509,21 @@ same time, and the first answer counts. For Antigravity, the dialog comes only a
 - Antigravity has no event for a call that needs approval. Without `--wait` on its `PreToolUse` hook, its panes are
   blocked panes with no request. With `--wait`, each call that the hook matches is a request
   (see [Antigravity](#antigravity)).
+
+### Answer with a key
+
+The commands `allow` and `deny` answer the oldest open permission request, as its buttons do. They answer only
+from a key, the palette or a menu. A run from a program, such as `aglow run`, answers nothing and ends with
+status 2.
+
+- `allow` answers only when the "Needs you" tab of the focused window shows the whole card of the request, as at
+  the key `y` of triage. Else it shows the tab and answers nothing, so that you read the call first.
+- `deny` needs no visible card.
+- Neither command prints the call. They print `allowed`, `denied`, or why they did nothing.
+
+The command `focus-need` focuses the pane of the first entry of the tab: a request, then a blocked pane, then a row
+of `needs_command` that names a pane. With nothing to act on, each command prints why and does nothing. The palette
+lists the 3 commands, and the footer shows their keys when you bind them (see [Keys](#keys)).
 
 ### The request command
 
@@ -586,7 +588,7 @@ JSON, `{"rows": [...]}` or the list of rows itself:
 | --- | --- |
 | `title` | Required. A text of at most 128 bytes |
 | `state` | `working`, `blocked`, `done`, `error` or `idle`: the icon of the row and the color of its stripe |
-| `icon` | One character of at most 4 bytes, not a space and not a control character. It shows in place of the icon of the state, in the same color |
+| `icon` | One character of at most 4 bytes and 1 column, not a space and not a control character. It shows in place of the icon of the state, in the same color |
 | `badge` | At most 16 bytes, at the right of the title in the color of the state |
 | `meter` | A number from 0 to 100. A section shows it as a meter with the percentage. The "Needs you" tab does not show it |
 | `meter_label` | At most 12 bytes. With a label, the meter has a line of its own under the title: the label, the meter and the percentage. The badge then shows at the right of the title |
@@ -607,10 +609,21 @@ one after the other, each in the color of its tone. The text of all parts togeth
 | `working`, `blocked`, `done`, `error`, `idle` | The color of that state |
 | `violet` | Violet |
 
-A field of another type, a state or a tone that is not in the list, or a meter out of the range is as if it was
-absent. A row with no title, a text with more than 16 parts or with a part that has no `text`, an action with no
-title or no `argv` list, an action with a `prompt` and 64 arguments, or text that is not JSON refuses the whole
-output. Control characters in a text show as spaces. Empty output gives no rows.
+These values are as if the field was absent:
+
+- A field of another type.
+- A state or a tone that is not in the list.
+- A meter out of the range.
+- A line with more than 16 parts, or with a part that has no `text`. The line does not show.
+
+These values refuse the whole output:
+
+- A row with no title. A title with more than 16 parts, or with a part that has no `text`, is no title.
+- An action with no title or no `argv` list.
+- An action with a `prompt` and 64 arguments: the text has no room.
+- Output that is not JSON.
+
+Control characters in a text show as spaces. Empty output gives no rows.
 
 An action runs only the `argv` list that the command printed for its row. Agent Fleet uses no shell, so a `;` or a
 `$` in an argument is text. An action with a `prompt` opens a dialog with that title. The text that you type goes
@@ -655,7 +668,7 @@ runs each command with no shell and reads its rows. The format and the limits of
 | `title` | For a section: its header, at most 32 bytes. The default is the ID |
 | `command` | Required. A list of 1 to 64 arguments, never one shell string |
 | `refresh_seconds` | The seconds between two runs of the command, from 5 to 300. A number out of the range goes into it. The default is 30 |
-| `place` | For a section: `"top"` (the default) or `"bottom"`. A section at the bottom shows below a rule at the bottom of the sidebar, in at most half of its lines. It does not scroll with the other parts |
+| `place` | For a section: `"top"` (the default) or `"bottom"`. A section at the bottom shows below a rule at the bottom of the sidebar, in at most half of its lines and in 2 lines at least. It does not scroll with the other parts. A line at the end tells how many lines have no room |
 
 A section shows these parts of each row:
 
@@ -673,9 +686,9 @@ A section shows these parts of each row:
 The header of a section shows its title, the count of rows and the `subtitle` of the output.
 
 A top bar item shows the titles of the first 2 rows of its command. Each title is cut to 32 columns and has the
-color of its state, or the colors of its parts. A click on a text whose row has a `pane_var` focuses the pane. An item shows no meter, no lines
-and no actions. The items take at most half of the columns of the bar, and a text with no room does not show. The
-items do not show while triage or the fleet menu has the keys.
+color of its state, or the colors of its parts. A click on a text whose row has a `pane_var` focuses the pane. An
+item shows no meter, no lines and no actions. The items take at most half of the columns of the bar, and a text
+with no room does not show. The items do not show while triage or the fleet menu has the keys.
 
 The rows of a section or of an item do not count in the pill of the top bar. For a row that waits for you, use
 `needs_command`.
