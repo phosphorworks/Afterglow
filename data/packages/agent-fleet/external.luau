@@ -38,6 +38,9 @@ export type Row = {
     pane_details: boolean?,
     -- "options": the actions are rows of their own, one under the other.
     layout: string?,
+    -- "request": a row of the needs command that shows inside the card of a
+    -- permission request of its linked pane. Without it, the row is a card of its own.
+    merge: string?,
     -- A muted line after the actions.
     footer: string?,
     actions: { Action },
@@ -288,6 +291,7 @@ function M.parseRows(stdout: any): ({ Row }?, string?, Meta)
         row.footer = cleanLine(raw.footer, M.MaxFooter)
         row.pane_details = raw.pane_details == true or nil
         row.layout = if raw.layout == "options" then "options" else nil
+        row.merge = if raw.merge == "request" then "request" else nil
         if type(raw.lines) == "table" then
             for _, line in ipairs(raw.lines) do
                 local clean, spans = M.rich(line, st.MaxText)
@@ -358,6 +362,7 @@ function M.signature(rows: { Row }): string
             icon = row.icon or "",
             pane_details = row.pane_details == true,
             layout = row.layout or "",
+            merge = row.merge or "",
             footer = row.footer or "",
         }))
     end

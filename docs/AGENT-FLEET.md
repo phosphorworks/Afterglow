@@ -459,7 +459,7 @@ The **▲** tab of the inspector is "Needs you". It lists what waits for you in 
 | A permission request of Antigravity | As a permission request. Antigravity asks nothing in its terminal while the request waits | **Allow once**, **Deny**, or **Ask in the terminal**, which ends the wait so that Antigravity makes its own check |
 | A blocked pane with no request | The pane and its status text, and "Answer in the pane" | **Focus**. Agent Fleet cannot answer for this agent |
 | A row of `needs_command` | The title, the badge, the lines and the footer of the row | The actions of the row. A click on a row that names a pane focuses the pane |
-| A row of `needs_command` for the pane of a permission request | One card: the icon of the row, the pane, the tool, the title of the row, the call as code, the lines of the row, **Allow once**, **Deny**, the actions of the row and the footer of the row | As for a permission request, and the actions of the row. The row counts once |
+| A row of `needs_command` with `"merge": "request"`, for the pane of a permission request | One card: the icon of the row, the pane, the tool, the title of the row, the call as code, the lines of the row, **Allow once**, **Deny**, the actions of the row and the footer of the row | As for a permission request, and the actions of the row. The row counts once |
 
 The header of the tab shows the count of its entries, and the `subtitle` of the output of `needs_command`. A card of
 a permission request with no row of the command ends with "Also in the terminal. The first answer counts." when the
@@ -594,6 +594,7 @@ JSON, `{"rows": [...]}` or the list of rows itself:
 | `meter_label` | At most 12 bytes. With a label, the meter has a line of its own under the title: the label, the meter and the percentage. The badge then shows at the right of the title |
 | `lines` | At most 8 texts, each at most 256 bytes |
 | `pane_var` | The `name` (at most 64 bytes) and the `value` (at most 64 bytes) of an `agent_` user variable. A click on the row focuses the first pane whose variable `name` has exactly this value |
+| `merge` | `"request"`: for a row of `needs_command` whose `pane_var` names the pane of an open permission request. The row shows inside the card of that request, and counts once. Without it, the row is a card of its own. Another value is as if the field was absent |
 | `pane_details` | `true`: a section shows the state of the linked pane under the lines of the row. That is the context meter of the agent when the row has no `meter`, the open request as `▲ asks: CALL`, and up to 4 subagents as `└ ICON NAME` |
 | `layout` | `"options"`: each action is a line of its own, as wide as the dock. Without it, the actions are buttons on one line |
 | `actions` | At most 4 actions, each with a `title` (at most 24 bytes) and an `argv` list of 1 to 64 arguments, each at most 4,096 bytes. An action with `prompt` (at most 128 bytes) asks for a text first (see below) |

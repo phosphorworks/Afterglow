@@ -14705,7 +14705,7 @@ TEST_F(AgentFleetSectionsTest, ANeedsRowOfAPaneWithARequestShowsInTheCardOfTheRe
 {
     const QString command = script(QStringLiteral("needs.sh"), QByteArray(R"SH(cat <<'JSON'
 {"subtitle":"from the queue","tone":"violet","rows":[
- {"title":[{"text":"Deploy "},{"text":"T-12","tone":"done"}],"icon":"◆","pane_var":{"name":"agent_name","value":"builder"},
+ {"title":[{"text":"Deploy "},{"text":"T-12","tone":"done"}],"icon":"◆","merge":"request","pane_var":{"name":"agent_name","value":"builder"},
   "lines":["the build is green"],"actions":[{"title":"Later","argv":["/bin/true"]}],"footer":"The queue waits for the answer"},
  {"title":"another row"}
 ]}
@@ -14759,6 +14759,38 @@ JSON)SH"));
         return QRegularExpression(QStringLiteral("ext_focus:\\d+:1\\|")).match(dockText(dock)).hasMatch();
     })) << dockText(dock).toStdString();
     pump(20);
+    expectNoScriptErrors();
+}
+
+// A needs row that links the pane of a permission request, with no merge
+// "request" or with another value, is a card of its own beside the card of
+// the request. Each counts.
+TEST_F(AgentFleetSectionsTest, ANeedsRowWithNoMergeStaysACardOfItsOwn)
+{
+    const QString command = script(QStringLiteral("needs.sh"), QByteArray(R"SH(cat <<'JSON'
+[{"title":"a question","icon":"?","pane_var":{"name":"agent_name","value":"builder"}},
+ {"title":"another question","merge":"yes","pane_var":{"name":"agent_name","value":"builder"}}]
+JSON)SH"));
+    ASSERT_NO_FATAL_FAILURE(
+        load(QStringLiteral(R"({"needs_command":["%1"],"needs_refresh_seconds":300})").arg(command).toUtf8()));
+    host->dispatch(
+        QStringLiteral("on_user_var"), 8,
+        {{QStringLiteral("name"), QStringLiteral("agent_name")}, {QStringLiteral("value"), QStringLiteral("builder")}});
+    pump();
+    Client& c = request(permission(QStringLiteral("make deploy")), 8);
+    ASSERT_FALSE(c.status.has_value()) << c.out.toStdString();
+    ASSERT_TRUE(inspectorShows(QStringLiteral("make deploy")));
+    ASSERT_TRUE(inspectorShows(QStringLiteral("another question")));
+    const QString tab = dockText(QStringLiteral("fleet_inspector"));
+    EXPECT_TRUE(tab.contains(QStringLiteral(" Needs you ||3|"))) << tab.toStdString();
+    // The rows have their own cards, with a focus item each, and the card of the request has no row.
+    EXPECT_TRUE(QRegularExpression(QStringLiteral(" \\? \\|ext_focus:\\d+:1\\|")).match(tab).hasMatch())
+        << tab.toStdString();
+    EXPECT_TRUE(QRegularExpression(QStringLiteral("ext_focus:\\d+:2\\|")).match(tab).hasMatch()) << tab.toStdString();
+    EXPECT_TRUE(inspectorWords().contains(QStringLiteral("Also in the terminal."))) << inspectorWords().toStdString();
+    EXPECT_TRUE(tab.contains(QStringLiteral(" ▲ |req_focus:1|"))) << tab.toStdString();
+    EXPECT_TRUE(dockText(QStringLiteral("fleet_topbar")).contains(QStringLiteral("3 NEED YOU")))
+        << dockText(QStringLiteral("fleet_topbar")).toStdString();
     expectNoScriptErrors();
 }
 
