@@ -10357,6 +10357,127 @@ TEST(OverlaySpecTest, APopupIsPlacedInItsHostGrid)
     EXPECT_EQ(resized.place(50, 20), (Placement{QRect(6, 9, 38, 10), true}));
 }
 
+TEST(OverlaySpecTest, TextSizeCountsTheCellsThatATerminalShows)
+{
+    EXPECT_EQ(OverlaySpec::textSize(u""), QSize(0, 0));
+    EXPECT_EQ(OverlaySpec::textSize(u"abc"), QSize(3, 1));
+    // A break at the end starts no new line, an empty line still counts.
+    EXPECT_EQ(OverlaySpec::textSize(u"ab\nabcd\n"), QSize(4, 2));
+    EXPECT_EQ(OverlaySpec::textSize(u"ab\n\n"), QSize(2, 2));
+    // Styles, a hyperlink and a carriage return take no cells.
+    EXPECT_EQ(OverlaySpec::textSize(u"\x1b[1;31mred\x1b[0m\r\n"), QSize(3, 1));
+    EXPECT_EQ(OverlaySpec::textSize(u"\x1b]8;;https://example.org\x1b\\link\x1b]8;;\x07!"), QSize(5, 1));
+    // A tab goes to the next stop of 8 columns.
+    EXPECT_EQ(OverlaySpec::textSize(u"ab\tc"), QSize(9, 1));
+    // A reset or a carriage return after the last break starts no line.
+    EXPECT_EQ(OverlaySpec::textSize(u"a\n\x1b[0m"), QSize(1, 1));
+    EXPECT_EQ(OverlaySpec::textSize(u"a\n\r"), QSize(1, 1));
+    // A carriage return and a backspace move back: the text shows over
+    // itself, as a progress line or an overstrike does.
+    EXPECT_EQ(OverlaySpec::textSize(u"10%\r100%\nab"), QSize(4, 2));
+    EXPECT_EQ(OverlaySpec::textSize(u"X\bX_\b_"), QSize(2, 1));
+    QList<int> lines;
+    EXPECT_EQ(OverlaySpec::textSize(u"long line\rok\nab", &lines), QSize(9, 2));
+    EXPECT_EQ(lines, (QList<int>{9, 2}));
+    // An escape with an intermediate byte ends at its final byte, and a
+    // control character ends an escape and still acts.
+    EXPECT_EQ(OverlaySpec::textSize(u"\x1b(Babc"), QSize(3, 1));
+    EXPECT_EQ(OverlaySpec::textSize(u"a\x1b\nb"), QSize(1, 2));
+    EXPECT_EQ(OverlaySpec::textSize(u"a\x1b[1\nbc"), QSize(2, 2));
+    // Wide characters take two cells, a combining mark none, and VS16 widens
+    // an emoji that shows as text by default.
+    EXPECT_EQ(OverlaySpec::textSize(u"\u4e2d\u6587"), QSize(4, 1));
+    EXPECT_EQ(OverlaySpec::textSize(u"e\u0301"), QSize(1, 1));
+    EXPECT_EQ(OverlaySpec::textSize(u"\u2764\ufe0f"), QSize(2, 1));
+    // VS15 narrows a wide emoji in the grid, not in the edge of a border.
+    EXPECT_EQ(OverlaySpec::textSize(u"\u231a\ufe0e"), QSize(1, 1));
+    EXPECT_EQ(OverlaySpec::edgeTextCells(u"\u231a\ufe0e"), 2);
+    EXPECT_EQ(OverlaySpec::edgeTextCells(u"\u2764\ufe0f ok"), 5);
+}
+
+TEST(OverlaySpecTest, AFitPopupTakesTheSizeOfItsTextWithinItsLimits)
+{
+    QString error;
+    const QStringList argv{QStringLiteral("less")};
+    auto read = [&](const QVariantMap& options) {
+        return OverlaySpec::read(argv, options, &error);
+    };
+    const QString text = QStringLiteral("first line\na longer second line\nthird\n");
+    using Placement = OverlaySpec::Placement;
+    // The text's cells and the border's.
+    const auto fit = read({{QStringLiteral("stdin"), text},
+                           {QStringLiteral("width"), QStringLiteral("fit")},
+                           {QStringLiteral("height"), QStringLiteral("fit")}});
+    ASSERT_TRUE(fit) << error.toStdString();
+    EXPECT_EQ(fit->width, (OverlaySpec::Extent{22, false}));
+    EXPECT_EQ(fit->height, (OverlaySpec::Extent{5, false}));
+    EXPECT_EQ(fit->place(100, 30), (Placement{QRect(40, 13, 20, 3), true}));
+    // Without a border, the text alone.
+    const auto bare = read({{QStringLiteral("stdin"), text},
+                            {QStringLiteral("width"), QStringLiteral("fit")},
+                            {QStringLiteral("border"), false}});
+    ASSERT_TRUE(bare) << error.toStdString();
+    EXPECT_EQ(bare->width, (OverlaySpec::Extent{20, false}));
+    EXPECT_FALSE(bare->height);
+    // A border shows its title and its footer whole: each with 6 cells of
+    // border beside it. Without a border, they take no cells.
+    const QString title = QStringLiteral("A title that is wider than the text");
+    const auto titled = read({{QStringLiteral("stdin"), text},
+                              {QStringLiteral("width"), QStringLiteral("fit")},
+                              {QStringLiteral("title"), title}});
+    ASSERT_TRUE(titled) << error.toStdString();
+    EXPECT_EQ(titled->width, (OverlaySpec::Extent{int(title.size()) + 6, false}));
+    const auto footed = read({{QStringLiteral("stdin"), text},
+                              {QStringLiteral("width"), QStringLiteral("fit")},
+                              {QStringLiteral("title"), QStringLiteral("T")},
+                              {QStringLiteral("footer"), QStringLiteral("q close \u00b7 \u2191 \u2193 scroll keys")}});
+    ASSERT_TRUE(footed) << error.toStdString();
+    EXPECT_EQ(footed->width, (OverlaySpec::Extent{25 + 6, false}));
+    const auto untitled = read({{QStringLiteral("stdin"), text},
+                                {QStringLiteral("width"), QStringLiteral("fit")},
+                                {QStringLiteral("title"), title},
+                                {QStringLiteral("border"), false}});
+    ASSERT_TRUE(untitled) << error.toStdString();
+    EXPECT_EQ(untitled->width, (OverlaySpec::Extent{20, false}));
+    // The limits cap a size in cells or in a percentage of the host grid,
+    // and the host grid caps it in any case.
+    const auto capped = read({{QStringLiteral("stdin"), text},
+                              {QStringLiteral("width"), QStringLiteral("fit")},
+                              {QStringLiteral("height"), QStringLiteral("fit")},
+                              {QStringLiteral("max_width"), 12},
+                              {QStringLiteral("max_height"), QStringLiteral("50%")}});
+    ASSERT_TRUE(capped) << error.toStdString();
+    EXPECT_EQ(capped->place(100, 6), (Placement{QRect(45, 2, 10, 1), true}));
+    // A narrower popup is taller: the lines of 10, 20 and 5 cells wrap at
+    // 8 cells to 2, 3 and 1 rows.
+    EXPECT_EQ(capped->place(10, 30), (Placement{QRect(1, 12, 8, 6), true}));
+    EXPECT_EQ(capped->fitLines, (QList<int>{10, 20, 5}));
+    // What an overlay keeps of the spec places it the same way.
+    EXPECT_EQ(capped->shape().place(10, 30), capped->place(10, 30));
+    EXPECT_EQ(capped->shape().place(100, 6), capped->place(100, 6));
+    EXPECT_FALSE(capped->shape().input);
+    const auto percent = read({{QStringLiteral("width"), QStringLiteral("90%")}, {QStringLiteral("max_width"), 50}});
+    ASSERT_TRUE(percent) << error.toStdString();
+    EXPECT_EQ(percent->place(100, 30).grid.width(), 48);
+    EXPECT_EQ(percent->place(40, 30).grid.width(), 34);
+    // A fit needs the text, a limit needs its side, and a limit is never "fit".
+    EXPECT_FALSE(read({{QStringLiteral("width"), QStringLiteral("fit")}}));
+    EXPECT_TRUE(error.contains(QLatin1String("needs stdin"))) << error.toStdString();
+    EXPECT_FALSE(read({{QStringLiteral("stdin"), text}, {QStringLiteral("max_height"), 10}}));
+    EXPECT_EQ(error, QStringLiteral("max_height needs height"));
+    EXPECT_FALSE(read({{QStringLiteral("stdin"), text},
+                       {QStringLiteral("width"), QStringLiteral("fit")},
+                       {QStringLiteral("max_width"), QStringLiteral("fit")}}));
+    EXPECT_TRUE(error.startsWith(QLatin1String("max_width"))) << error.toStdString();
+    EXPECT_FALSE(read({{QStringLiteral("stdin"), text}, {QStringLiteral("width"), QStringLiteral("Fit")}}));
+    // Empty text: no cells and no lines, which place() grows to its least.
+    const auto empty = read({{QStringLiteral("stdin"), QString()},
+                             {QStringLiteral("width"), QStringLiteral("fit")},
+                             {QStringLiteral("height"), QStringLiteral("fit")}});
+    ASSERT_TRUE(empty) << error.toStdString();
+    EXPECT_EQ(empty->place(100, 30), (Placement{QRect(49, 14, 2, 1), true}));
+}
+
 TEST_F(ScriptHostTest, OverlayDefaultsReadTheTerminalAndCaptureStdout)
 {
     WRITE(user, QStringLiteral("plain.luau"), R"(

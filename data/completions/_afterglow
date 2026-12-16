@@ -361,8 +361,9 @@ _afterglow_ctl() {
             '--cwd[working directory]:directory:_directories' '--title[the pane title while the command runs]:title:' \
             '--footer[the text in the bottom edge of a popup border]:footer:' \
             '(-n --no-stdin)'{-n,--no-stdin}'[keep standard input from the command]' \
-            '(-w --width)'{-w,--width}'[a popup this wide, in cells or N%]:width:' \
-            '(-h --height)'{-h,--height}'[a popup this tall, in cells or N%]:height:' \
+            '(-w --width)'{-w,--width}'[a popup this wide, in cells, N% or fit]:width:' \
+            '(-h --height)'{-h,--height}'[a popup this tall, in cells, N% or fit]:height:' \
+            '--max-width[the most width, in cells or N%]:width:' '--max-height[the most height, in cells or N%]:height:' \
             '--position[where the popup sits]:position:(center top bottom left right top-left top-right bottom-left bottom-right)' \
             '(--border --no-border)--border[draw a border]' '(--border --no-border)--no-border[draw no border]' \
             "${reads[@]}" ;;

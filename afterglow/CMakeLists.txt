@@ -221,7 +221,7 @@ target_link_libraries(afterglow_audio PUBLIC PhosphorAudio::PhosphorAudio Qt6::C
 # socket read them, and afterglow_renderpng places its popups by them.
 qt_add_library(afterglow_overlayspec STATIC src/scripting/OverlaySpec.cpp src/scripting/OverlaySpec.h)
 target_include_directories(afterglow_overlayspec PUBLIC src)
-target_link_libraries(afterglow_overlayspec PUBLIC Qt6::Core)
+target_link_libraries(afterglow_overlayspec PUBLIC Qt6::Core PRIVATE Afterglow::Vt)
 
 # The script host, shared with its tests. The Control binding lives in the app.
 qt_add_library(afterglow_scripting STATIC src/scripting/ScriptHost.cpp src/scripting/ScriptHost.h

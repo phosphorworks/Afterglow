@@ -27,10 +27,7 @@ PaneOverlay* PaneOverlay::start(Pane& host, const OverlaySpec& spec, const Launc
     overlay->m_capture = spec.capture;
     overlay->m_borderTitle = spec.title.toStdString();
     overlay->m_borderFooter = spec.footer.toStdString();
-    overlay->m_shape.width = spec.width;
-    overlay->m_shape.height = spec.height;
-    overlay->m_shape.position = spec.position;
-    overlay->m_shape.border = spec.border;
+    overlay->m_shape = spec.shape();
     overlay->m_placement = overlay->m_shape.place(launch.cols, launch.rows);
     AfterglowPty::SpawnOptions options = launch.spawn;
     for (const QString& arg : spec.argv)

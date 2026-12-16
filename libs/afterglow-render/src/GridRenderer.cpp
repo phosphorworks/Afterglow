@@ -1836,6 +1836,8 @@ const PaneSnapshot& WindowRenderer::popupFrame(const Pane::Overlay& overlay, int
     // A text in an edge, "─ text ─", cut with an ellipsis where it does not
     // fit: a grapheme cluster to a cell or two. The title is in the top edge
     // and the footer in the bottom edge.
+    // OverlaySpec::edgeTextCells measures a text by these rules, for a popup
+    // that fits its title: change both together.
     auto edgeText = [&](const std::string& utf8, int y) {
         int room = s.cols - 6;
         if (room >= 1 && !utf8.empty()) {
