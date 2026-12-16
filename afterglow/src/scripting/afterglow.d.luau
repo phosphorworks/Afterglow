@@ -121,8 +121,13 @@ export type MuxSession = {
 
 -- The colors of a window's theme, as the panes of the window draw them by default, each "#rrggbb" in
 -- lowercase. name: the theme that Colors.theme picked, "" when no theme gives the colors. palette: the
--- 16 theme colors, palette[1] for color 0 to palette[16] for color 15. on_theme_changed says when they change.
-export type ThemeColors = { name: string, foreground: string, background: string, palette: { string } }
+-- 16 theme colors, palette[1] for color 0 to palette[16] for color 15. roles and states: the roles that
+-- Afterglow derives from them, which the window chrome also takes. on_theme_changed says when they change.
+export type ThemeStateColors = { fg: string, bg: string, solid_fg: string, solid_bg: string, text: string }
+export type ThemeColors = { name: string, foreground: string, background: string, palette: { string },
+    roles: { [string]: string }, -- bar_bg, surface, text, text_muted, accent and the others (docs/SCRIPTING.md)
+    states: { [string]: ThemeStateColors }, -- working, blocked, done, error and idle
+}
 
 -- The pane overview: cards are the pane IDs of every tab in tab order while it is open, else the current tab's.
 export type Overview = { open: boolean, highlighted: number, cards: { number } }

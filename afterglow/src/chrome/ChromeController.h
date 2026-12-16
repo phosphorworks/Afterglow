@@ -48,6 +48,13 @@ class ChromeController : public QObject
     Q_PROPERTY(QVariantList urlHints READ urlHints NOTIFY urlHintsChanged)
     Q_PROPERTY(QVariantMap unicodeInput READ unicodeInput NOTIFY unicodeInputChanged)
     Q_PROPERTY(QString chromeScheme READ chromeScheme NOTIFY chromeSchemeChanged)
+    /// The colors of the window's terminal theme for the chrome, used while
+    /// chromeScheme is "theme": whether the background is darker than the
+    /// foreground, the roles for Theme.palette (ThemeRoles::designPalette),
+    /// and the second hue where the chrome needs one (a tab dropped here).
+    Q_PROPERTY(bool chromeThemeDark READ chromeThemeDark NOTIFY chromeThemeChanged)
+    Q_PROPERTY(QVariantMap chromeThemePalette READ chromeThemePalette NOTIFY chromeThemeChanged)
+    Q_PROPERTY(QColor chromeThemeViolet READ chromeThemeViolet NOTIFY chromeThemeChanged)
     Q_PROPERTY(QColor chromeDividerColor READ chromeDividerColor WRITE setChromeDividerColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(QColor chromeBellColor READ chromeBellColor WRITE setChromeBellColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(int currentTab READ currentTab NOTIFY tabsChanged)
@@ -324,6 +331,28 @@ public:
         if (m_chromeScheme != scheme) {
             m_chromeScheme = scheme;
             Q_EMIT chromeSchemeChanged();
+        }
+    }
+
+    bool chromeThemeDark() const
+    {
+        return m_chromeThemeDark;
+    }
+    const QVariantMap& chromeThemePalette() const
+    {
+        return m_chromeThemePalette;
+    }
+    QColor chromeThemeViolet() const
+    {
+        return m_chromeThemeViolet;
+    }
+    void setChromeTheme(bool dark, const QVariantMap& palette, const QColor& violet)
+    {
+        if (m_chromeThemeDark != dark || m_chromeThemePalette != palette || m_chromeThemeViolet != violet) {
+            m_chromeThemeDark = dark;
+            m_chromeThemePalette = palette;
+            m_chromeThemeViolet = violet;
+            Q_EMIT chromeThemeChanged();
         }
     }
 
@@ -618,6 +647,7 @@ Q_SIGNALS:
     void clipboardPromptChanged();
     void clipboardAnswered(int answer);
     void chromeSchemeChanged();
+    void chromeThemeChanged();
     void chromeTokensChanged();
     void actionsChanged();
     void paletteOpenChanged();
@@ -685,7 +715,10 @@ private:
     bool m_clipboardPromptOpen = false;
     QString m_clipboardPromptText;
     QString m_clipboardPromptName;
-    QString m_chromeScheme = QStringLiteral("system");
+    QString m_chromeScheme = QStringLiteral("theme");
+    bool m_chromeThemeDark = true;
+    QVariantMap m_chromeThemePalette;
+    QColor m_chromeThemeViolet;
     QColor m_chromeDividerColor;
     QColor m_chromeBellColor;
     int m_currentTab = 0;

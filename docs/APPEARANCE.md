@@ -67,8 +67,12 @@ A development build or a replacement executable starts a separate process.
 ## Desktop controls
 
 Tabs, menus, prompts and search use `Phosphor.Style` with colors from `Window.colorScheme`.
-By default (`system`), the window chrome follows the active Qt platform palette and updates when the desktop color scheme changes.
-Set `Window.colorScheme` to `auto` to follow the desktop dark or light preference with the built-in Phosphor palettes, or set `dark` or `light` directly.
+By default (`theme`), the window chrome takes the colors of the terminal theme of each window. The chrome and the terminal look like one piece.
+Two windows with two themes or profiles show two looks at the same time, and a change of the theme changes the chrome at once.
+The chrome starts from the [theme roles](SCRIPTING.md#theme-roles) that Agent Fleet uses too. Each text has a contrast of at least 4.5 to 1 on the surface or the row that it sits on.
+In a theme whose foreground has little contrast on its background, the muted text can have the color of the text.
+Set `Window.colorScheme` to `system` to follow the active Qt platform palette, which updates when the desktop color scheme changes.
+Set it to `auto` to follow the desktop dark or light preference with the built-in Phosphor palettes, or to `dark` or `light` directly.
 Choose Color Scheme (`choose_color_scheme`) lets you pick one from the command palette and writes `Window.colorScheme` to the configuration file.
 What Is New (`whats_new`) opens the bundled release notes (`data/whatsnew.json`) in a dialog. On the first start after an upgrade, a non-modal toast announces the new version without taking keyboard focus, and `What Is New…` keeps a `New` detail in the command palette until opened. Seen and notified versions are stored in `$XDG_STATE_HOME/phosphor-works/afterglow/whatsnew.json`.
 Terminal fonts and colors have separate settings.

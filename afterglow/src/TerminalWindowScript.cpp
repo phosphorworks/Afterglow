@@ -787,7 +787,8 @@ bool TerminalWindow::chooseColorScheme(Pane* pane)
         QString detail;
         const char* icon;
     };
-    const std::array<SchemeOption, 4> options{{
+    const std::array<SchemeOption, 5> options{{
+        {"theme", tr("Theme"), tr("Colors of the terminal theme"), "palette"},
         {"system", tr("System"), tr("Desktop palette"), "screen"},
         {"auto", tr("Auto"), tr("Phosphor dark or light"), "contrast"},
         {"dark", tr("Dark"), tr("Phosphor dark"), "moon"},

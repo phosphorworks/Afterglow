@@ -111,6 +111,7 @@ M.LABEL = {
 -- The colors of the docks, from the theme of the window that they are built
 -- for (theme.luau). useTheme() fills these tables in place, so a module may
 -- keep them in a local: build the docks of a window after useTheme() of it.
+-- They are empty until the first useTheme().
 M.THEME = ({} :: any) :: theme.Roles
 -- The colors of each state: tinted badges, and solid ones for the states that need attention.
 M.COLORS = ({} :: any) :: { [string]: theme.StateColors }
@@ -133,7 +134,6 @@ function M.useTheme(colors: theme.Colors)
     end
 end
 
-M.useTheme(theme.derive(nil))
 
 -- Programs that stay open and report their state themselves (OSC 7501, the
 -- hooks), or wait for the user: their start does not make the pane "working".

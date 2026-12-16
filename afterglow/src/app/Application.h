@@ -7,6 +7,7 @@
 #include "SessionEnd.h"
 #include "../TerminalWindow.h"
 #include "../audio/AudioController.h"
+#include "../chrome/ChromeEngine.h"
 #include "../control/Control.h"
 #include "../control/CommandSocket.h"
 #include "../control/RemoteSockets.h"
@@ -23,8 +24,6 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
-#include <QQmlComponent>
-#include <QQmlEngine>
 #include <QHash>
 #include <QStringList>
 
@@ -197,12 +196,10 @@ private:
 
     SettingsStore m_settings;
     AfterglowRender::GpuDevice m_device;
-    QQmlEngine m_engine;
-    // The chrome scene, one for all windows. It outlives every window
-    // (~Application deletes them first) and goes just before the engine it
-    // loads into: a window's own component could be freed while its
-    // asynchronous load still runs.
-    QQmlComponent m_chromeComponent;
+    // The engine of the next window's chrome, which starts to load the
+    // chrome type here, with the style chosen (Startup.h). Each window keeps
+    // its own engine.
+    ChromeEngines m_chromeEngines;
     ShaderLibrary m_shaders;
     // Before the services, which hand the script host to windows.
     Control m_control;

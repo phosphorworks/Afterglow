@@ -3,8 +3,6 @@
 
 #pragma once
 
-class QQmlComponent;
-
 namespace AfterglowRender {
 class GpuDevice;
 }
@@ -12,18 +10,19 @@ class GpuDevice;
 namespace Afterglow {
 
 class AudioController;
+class ChromeEngines;
 class ScriptHost;
 class SettingsStore;
 class ShaderLibrary;
 class WhatsNewStore;
 
-/// What every window shares: one GPU device, the settings, the chrome's QML
-/// component, the shader library, the scripts, the audio analyzer and release notes.
+/// What every window shares: one GPU device, the settings, the engines of the
+/// chrome, the shader library, the scripts, the audio analyzer and release notes.
 struct Services
 {
     AfterglowRender::GpuDevice& device;
     SettingsStore& settings;
-    QQmlComponent& chrome;
+    ChromeEngines& chrome;
     ShaderLibrary& shaders;
     ScriptHost& scripts;
     AudioController& audio;

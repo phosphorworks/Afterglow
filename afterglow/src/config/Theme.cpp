@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Theme.h"
+#include "ThemeRoles.h"
 
 #include "app/BuildTree.h"
 
@@ -194,14 +195,23 @@ QString hexName(AfterglowVt::Rgb rgb)
 
 QVariantMap scriptColors(const AfterglowVt::TerminalOptions& options, const QString& name)
 {
+    return scriptColors(options, name,
+                        ThemeRoles::derive(options.defaultForeground, options.defaultBackground, options.basePalette));
+}
+
+QVariantMap scriptColors(const AfterglowVt::TerminalOptions& options, const QString& name,
+                         const ThemeRoles::Roles& roles)
+{
     QVariantList palette;
     palette.reserve(qsizetype(options.basePalette.size()));
     for (const AfterglowVt::Rgb& color : options.basePalette)
         palette.append(hexName(color));
-    return {{QStringLiteral("name"), name},
-            {QStringLiteral("foreground"), hexName(options.defaultForeground)},
-            {QStringLiteral("background"), hexName(options.defaultBackground)},
-            {QStringLiteral("palette"), palette}};
+    QVariantMap colors = ThemeRoles::scriptRoles(roles);
+    colors.insert(QStringLiteral("name"), name);
+    colors.insert(QStringLiteral("foreground"), hexName(options.defaultForeground));
+    colors.insert(QStringLiteral("background"), hexName(options.defaultBackground));
+    colors.insert(QStringLiteral("palette"), palette);
+    return colors;
 }
 
 bool isColorName(const QString& name)

@@ -4,6 +4,7 @@
 #include "config/ProfileFiles.h"
 #include "config/Settings.h"
 #include "config/Theme.h"
+#include "config/ThemeRoles.h"
 #include "animation/MomentumScroll.h"
 #include "desktop/DragDrop.h"
 #include "desktop/FileTransfer.h"
@@ -17,6 +18,7 @@
 
 #include <PhosphorConfig/Schema.h>
 
+#include <QColor>
 #include <QDir>
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -34,11 +36,14 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
+#include <random>
 #include <tuple>
 
 #include <sys/stat.h>
@@ -542,6 +547,202 @@ TEST_F(ConfigTest, ScriptsGetTheNameAndTheColorsOfTheTheme)
         ADD_FAILURE() << "the name of the pair: " << paired.themeName().toStdString();
 }
 
+namespace {
+
+/// @p color (a "#rrggbb", or a "#aarrggbb" that lies over @p ground) as it
+/// shows on the opaque @p ground.
+ThemeRoles::Color shownOn(const QString& color, ThemeRoles::Color ground)
+{
+    const QColor c(color);
+    const ThemeRoles::Color solid{double(c.red()), double(c.green()), double(c.blue())};
+    return ThemeRoles::mix(ground, solid, c.alphaF());
+}
+
+ThemeRoles::Color colorOf(const QVariantMap& palette, const char* role)
+{
+    return shownOn(palette.value(QLatin1String(role)).toString(), {});
+}
+
+} // namespace
+
+// Window.theme has the roles that the host derives from the colors of the
+// theme. The window chrome takes the same grounds.
+TEST_F(ConfigTest, ScriptsGetTheRolesOfTheTheme)
+{
+    SettingsStore themed(write(QStringLiteral("dark.json"), R"({"Colors": {"theme": "afterglow-dark"}})"));
+    const AfterglowVt::TerminalOptions& terminal = themed.settings().terminal;
+    const QVariantMap given = Themes::scriptColors(terminal, themed.themeName());
+    const ThemeRoles::Roles roles =
+        ThemeRoles::derive(terminal.defaultForeground, terminal.defaultBackground, terminal.basePalette);
+    const QVariantMap expected = ThemeRoles::scriptRoles(roles);
+    EXPECT_EQ(given.value(QStringLiteral("roles")), expected.value(QStringLiteral("roles")));
+    EXPECT_EQ(given.value(QStringLiteral("states")), expected.value(QStringLiteral("states")));
+    const QVariantMap scripted = given.value(QStringLiteral("roles")).toMap();
+    const QVariantMap chrome = ThemeRoles::designPalette(roles);
+    // The chrome and the scripts take the same grounds.
+    EXPECT_EQ(chrome.value(QStringLiteral("surface_container_low")), scripted.value(QStringLiteral("sidebar_bg")));
+    EXPECT_EQ(chrome.value(QStringLiteral("surface_container")), scripted.value(QStringLiteral("bar_bg")));
+    EXPECT_EQ(chrome.value(QStringLiteral("surface")), scripted.value(QStringLiteral("header_bg")));
+    EXPECT_EQ(chrome.value(QStringLiteral("surface_container_high")), scripted.value(QStringLiteral("surface")));
+    EXPECT_EQ(chrome.value(QStringLiteral("surface_container_highest")), scripted.value(QStringLiteral("surface_hi")));
+    EXPECT_EQ(chrome.value(QStringLiteral("line")), scripted.value(QStringLiteral("border")));
+    EXPECT_TRUE(roles.dark);
+    EXPECT_EQ(ThemeRoles::hex(roles.background), QStringLiteral("#1c1c1c"));
+    // The surfaces go from the background toward the foreground.
+    EXPECT_LT(ThemeRoles::luminance(roles.sidebarBg), ThemeRoles::luminance(roles.surface));
+    EXPECT_LT(ThemeRoles::luminance(roles.surface), ThemeRoles::luminance(roles.hoverBg));
+
+    SettingsStore light(write(QStringLiteral("light.json"), R"({"Colors": {"theme": "afterglow-light"}})"));
+    const AfterglowVt::TerminalOptions& lightTerminal = light.settings().terminal;
+    EXPECT_FALSE(
+        ThemeRoles::derive(lightTerminal.defaultForeground, lightTerminal.defaultBackground, lightTerminal.basePalette)
+            .dark);
+}
+
+// The roles of three bundled themes, as fixed values: a change of the math
+// shows here.
+TEST_F(ConfigTest, TheRolesOfThreeBundledThemesKeepTheirValues)
+{
+    const std::map<QString, std::map<QString, QString>> expected{
+        {QStringLiteral("afterglow-dark"),
+         {{QStringLiteral("text"), QStringLiteral("#d8d8d8")},
+          {QStringLiteral("text_strong"), QStringLiteral("#f4f4f4")},
+          {QStringLiteral("text_muted"), QStringLiteral("#b7b7b7")},
+          {QStringLiteral("text_subtle"), QStringLiteral("#969696")},
+          {QStringLiteral("accent"), QStringLiteral("#bbbbff")},
+          {QStringLiteral("focused_bg"), QStringLiteral("#414149")},
+          {QStringLiteral("error"), QStringLiteral("#ff9999")}}},
+        {QStringLiteral("afterglow-light"),
+         {{QStringLiteral("text"), QStringLiteral("#2b2b2f")},
+          {QStringLiteral("text_strong"), QStringLiteral("#0d0d12")},
+          {QStringLiteral("text_muted"), QStringLiteral("#4f4e51")},
+          {QStringLiteral("text_subtle"), QStringLiteral("#68686a")},
+          {QStringLiteral("accent"), QStringLiteral("#264c8b")},
+          {QStringLiteral("focused_bg"), QStringLiteral("#c9cdd3")},
+          {QStringLiteral("error"), QStringLiteral("#8f2b2f")}}},
+        {QStringLiteral("nord"),
+         {{QStringLiteral("text"), QStringLiteral("#d8dee9")},
+          {QStringLiteral("text_strong"), QStringLiteral("#f2f8ff")},
+          {QStringLiteral("text_muted"), QStringLiteral("#ccd2dd")},
+          {QStringLiteral("text_subtle"), QStringLiteral("#a5abb6")},
+          {QStringLiteral("accent"), QStringLiteral("#cdd9e6")},
+          {QStringLiteral("focused_bg"), QStringLiteral("#515864")},
+          {QStringLiteral("error"), QStringLiteral("#ecd0d2")}}}};
+    for (const auto& [name, values] : expected) {
+        SettingsStore store(
+            write(name + QStringLiteral(".conf"), QStringLiteral(R"({"Colors": {"theme": "%1"}})").arg(name).toUtf8()));
+        ASSERT_EQ(store.themeName(), name);
+        const QVariantMap colors = Themes::scriptColors(store.settings().terminal, name);
+        const QVariantMap roles = colors.value(QStringLiteral("roles")).toMap();
+        for (const auto& [role, value] : values) {
+            const QString given = role == QLatin1String("error") ? colors.value(QStringLiteral("states"))
+                                                                       .toMap()
+                                                                       .value(role)
+                                                                       .toMap()
+                                                                       .value(QStringLiteral("text"))
+                                                                       .toString()
+                                                                 : roles.value(role).toString();
+            EXPECT_EQ(given, value) << name.toStdString() << ": " << role.toStdString();
+        }
+    }
+}
+
+// The chrome's accent settles on its own current rows, for any theme: it is
+// readable on them, or it is white or black when no color is.
+TEST_F(ConfigTest, TheChromeAccentIsReadableOnItsOwnRows)
+{
+    std::mt19937 random(1);
+    const auto channel = [&](int low, int high) {
+        return std::uniform_int_distribution<int>(low, high)(random);
+    };
+    int settled = 0;
+    for (int theme = 0; theme < 2000; ++theme) {
+        const int back = channel(0, 60);
+        const int front = channel(150, 255);
+        AfterglowVt::Rgb bg{uint8_t(back + channel(0, 20)), uint8_t(back), uint8_t(back + channel(0, 30))};
+        AfterglowVt::Rgb fg{uint8_t(front), uint8_t(front - channel(0, 30)), uint8_t(front)};
+        std::array<AfterglowVt::Rgb, 16> palette;
+        for (AfterglowVt::Rgb& color : palette)
+            color = {uint8_t(channel(0, 255)), uint8_t(channel(0, 255)), uint8_t(channel(0, 255))};
+        // Every second theme is light: a light background, a dark text.
+        if (theme % 2 == 1) {
+            for (AfterglowVt::Rgb* c : {&bg, &fg})
+                *c = {uint8_t(255 - c->r), uint8_t(255 - c->g), uint8_t(255 - c->b)};
+        }
+        const ThemeRoles::Roles roles = ThemeRoles::derive(fg, bg, palette);
+        const QVariantMap chrome = ThemeRoles::designPalette(roles);
+        const ThemeRoles::Color primary = colorOf(chrome, "primary");
+        bool readable = true;
+        for (const ThemeRoles::Color& ground : {roles.sidebarBg, roles.barBg, roles.headerBg, roles.surface}) {
+            const ThemeRoles::Color row =
+                ThemeRoles::rounded(ThemeRoles::mix(ThemeRoles::rounded(ground), primary, ThemeRoles::SelectedAlpha));
+            readable = readable && ThemeRoles::contrast(primary, row) >= ThemeRoles::TextContrast;
+        }
+        const QString written = chrome.value(QStringLiteral("primary")).toString();
+        EXPECT_TRUE(readable || written == QLatin1String(roles.dark ? "#ffffff" : "#000000"))
+            << "fg " << ThemeRoles::hex(ThemeRoles::fromRgb(fg)).toStdString() << " bg "
+            << ThemeRoles::hex(ThemeRoles::fromRgb(bg)).toStdString() << ": primary " << written.toStdString();
+        settled += readable;
+    }
+    // Nearly every theme has a readable accent.
+    EXPECT_GT(settled, 1990);
+}
+
+// The chrome's roles keep each text of a dialog readable on every ground it
+// can sit on, for every bundled theme: the surfaces, a row under the pointer
+// (hover over a surface) and the current row (the accent at the
+// selectedAlpha of Phosphor.Design's Theme, 0.2, over a surface).
+TEST_F(ConfigTest, TheChromeRolesOfEveryBundledThemeKeepTheTextReadable)
+{
+    const QStringList files =
+        QDir(QStringLiteral(AFTERGLOW_THEME_DIR)).entryList({QStringLiteral("*.json")}, QDir::Files);
+    ASSERT_GE(files.size(), 33);
+    int checks = 0;
+    for (const QString& file : files) {
+        const QString name = QFileInfo(file).completeBaseName();
+        SettingsStore store(
+            write(name + QStringLiteral(".conf"), QStringLiteral(R"({"Colors": {"theme": "%1"}})").arg(name).toUtf8()));
+        EXPECT_EQ(store.themeName(), name);
+        if (store.themeName() != name)
+            continue;
+        const AfterglowVt::TerminalOptions& terminal = store.settings().terminal;
+        const ThemeRoles::Roles roles =
+            ThemeRoles::derive(terminal.defaultForeground, terminal.defaultBackground, terminal.basePalette);
+        const QVariantMap palette = ThemeRoles::designPalette(roles);
+        // The grounds of the chrome's dialogs, menus and bars.
+        QList<std::pair<QString, ThemeRoles::Color>> grounds;
+        for (const char* role : {"surface_container_low", "surface_container", "surface", "surface_container_high"}) {
+            const ThemeRoles::Color ground = colorOf(palette, role);
+            const QString base = QLatin1String(role);
+            grounds << std::pair{base, ground}
+                    << std::pair{QStringLiteral("hover on ") + base,
+                                 shownOn(palette.value(QStringLiteral("hover")).toString(), ground)}
+                    << std::pair{QStringLiteral("selected on ") + base,
+                                 ThemeRoles::mix(ground, colorOf(palette, "primary"), ThemeRoles::SelectedAlpha)};
+        }
+        for (const char* role : {"on_surface", "on_surface_variant", "primary", "danger", "success", "warning"}) {
+            for (const auto& [where, ground] : std::as_const(grounds)) {
+                // A ground that lies over another is drawn in whole numbers too.
+                EXPECT_GE(ThemeRoles::contrast(colorOf(palette, role), ThemeRoles::rounded(ground)),
+                          ThemeRoles::TextContrast)
+                    << name.toStdString() << ": " << role << " "
+                    << palette.value(QLatin1String(role)).toString().toStdString() << " on " << where.toStdString()
+                    << " " << ThemeRoles::hex(ground).toStdString();
+                ++checks;
+            }
+        }
+        // A focus ring and the edge of a field: 3 to 1 on the surfaces.
+        for (const char* role : {"surface_container_low", "surface_container", "surface", "surface_container_high"})
+            EXPECT_GE(ThemeRoles::contrast(colorOf(palette, "focus"), colorOf(palette, role)), ThemeRoles::HintContrast)
+                << name.toStdString() << ": focus on " << role;
+        // Text and icons on a fill of the accent.
+        EXPECT_GE(ThemeRoles::contrast(colorOf(palette, "on_primary"), colorOf(palette, "primary")),
+                  ThemeRoles::TextContrast)
+            << name.toStdString() << ": on_primary on primary";
+    }
+    EXPECT_EQ(checks, files.size() * 6 * 12);
+}
+
 TEST_F(ConfigTest, ColorSettingsTakeOklchAndLab)
 {
     const QString config = write(QStringLiteral("config.json"),
@@ -613,7 +814,7 @@ TEST_F(ConfigTest, APopupBorderComesFromTheThemeOrItsColorsOrTheConfig)
               AfterglowRender::packRgba(0x91, 0x90, 0x91));
 }
 
-TEST_F(ConfigTest, WindowColorSchemeTakesItsFourChoices)
+TEST_F(ConfigTest, WindowColorSchemeTakesItsFiveChoices)
 {
     auto schemeOf = [&](const QByteArray& json, QStringList* problems = nullptr) {
         SettingsStore store(write(QStringLiteral("config.json"), json));
@@ -621,13 +822,14 @@ TEST_F(ConfigTest, WindowColorSchemeTakesItsFourChoices)
             *problems = store.problems();
         return store.settings().window.colorScheme;
     };
-    EXPECT_EQ(schemeOf("{}"), WindowSettings::ColorScheme::System);
+    EXPECT_EQ(schemeOf("{}"), WindowSettings::ColorScheme::Theme);
+    EXPECT_EQ(schemeOf(R"({"Window": {"colorScheme": "theme"}})"), WindowSettings::ColorScheme::Theme);
     EXPECT_EQ(schemeOf(R"({"Window": {"colorScheme": "system"}})"), WindowSettings::ColorScheme::System);
     EXPECT_EQ(schemeOf(R"({"Window": {"colorScheme": "auto"}})"), WindowSettings::ColorScheme::Auto);
     EXPECT_EQ(schemeOf(R"({"Window": {"colorScheme": "DARK"}})"), WindowSettings::ColorScheme::Dark);
     EXPECT_EQ(schemeOf(R"({"Window": {"colorScheme": "light"}})"), WindowSettings::ColorScheme::Light);
     QStringList problems;
-    EXPECT_EQ(schemeOf(R"({"Window": {"colorScheme": "neon"}})", &problems), WindowSettings::ColorScheme::System);
+    EXPECT_EQ(schemeOf(R"({"Window": {"colorScheme": "neon"}})", &problems), WindowSettings::ColorScheme::Theme);
     EXPECT_TRUE(mentions(problems, QStringLiteral("Window.colorScheme must be one of")));
     EXPECT_FALSE(SettingsStore::profileCanSet(QStringLiteral("Window"), QStringLiteral("colorScheme")));
 }

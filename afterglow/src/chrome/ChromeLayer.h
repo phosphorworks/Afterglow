@@ -31,6 +31,7 @@ class GpuDevice;
 namespace Afterglow {
 
 class ChromeController;
+class ChromeEngine;
 class ChromeIncubator;
 class ChromeRenderControl;
 
@@ -38,19 +39,19 @@ class ChromeRenderControl;
 /// texture on the shared GpuDevice, which the window composites over the
 /// terminal. No second GPU device or context is involved.
 ///
-/// The scene is made in the background: the application loads the type on
-/// the QML loader thread once, and each layer incubates its objects in short
-/// slices of the event loop from the moment its window is made. The first
-/// frame that shows chrome then only renders it. A frame that needs the
-/// chrome before it is made finishes it.
+/// The scene is made in the background: the window's own engine loads the
+/// type on the QML loader thread before the window opens (ChromeEngines), and
+/// each layer incubates its objects in short slices of the event loop from
+/// the moment its window is made. The first frame that shows chrome then only
+/// renders it. A frame that needs the chrome before it is made finishes it.
 class ChromeLayer : public QObject
 {
     Q_OBJECT
 
 public:
-    /// @p component is the chrome type, shared by every window of the
-    /// engine, which the application loads.
-    ChromeLayer(AfterglowRender::GpuDevice& device, QWindow* host, QQmlComponent& component,
+    /// @p engine is the window's own engine, with the chrome type loading or
+    /// loaded. The layer keeps it until the scene is gone.
+    ChromeLayer(AfterglowRender::GpuDevice& device, QWindow* host, std::unique_ptr<ChromeEngine> engine,
                 ChromeController* controller);
     ~ChromeLayer() override;
 
@@ -126,6 +127,8 @@ private:
 
     AfterglowRender::GpuDevice& m_device;
     QWindow* m_host;
+    // Before every object of the scene, so that it goes after them.
+    std::unique_ptr<ChromeEngine> m_chromeEngine;
     QQmlComponent& m_component;
     QQmlEngine& m_engine;
     ChromeController* m_controller;

@@ -1,0 +1,324 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "ThemeRoles.h"
+
+#include <QString>
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <vector>
+
+namespace Afterglow::ThemeRoles {
+
+namespace {
+
+// The palette entry of each hue, from 0 to 7.
+constexpr int Red = 1;
+constexpr int Green = 2;
+constexpr int Yellow = 3;
+constexpr int Blue = 4;
+constexpr int Magenta = 5;
+constexpr int Cyan = 6;
+
+constexpr Color White{255, 255, 255};
+constexpr Color Black{0, 0, 0};
+
+bool clearer(Color ground, Color a, Color b);
+
+/// Whether @p color has @p least contrast on each of @p grounds.
+bool readableOn(Color color, const std::vector<Color>& grounds, double least)
+{
+    return std::ranges::all_of(grounds, [&](const Color& ground) {
+        return contrast(color, ground) >= least;
+    });
+}
+
+/// @p color, moved toward @p toward by the smallest step of a tenth that
+/// gives it @p least contrast on each of @p grounds. @p toward when no step
+/// does.
+Color readable(Color color, const std::vector<Color>& grounds, double least, Color toward)
+{
+    for (int step = 0; step <= 10; ++step) {
+        const Color c = mix(color, toward, step / 10.0);
+        if (readableOn(c, grounds, least))
+            return c;
+    }
+    return toward;
+}
+
+/// readable(), for colors as hex() writes them: the contrast holds for the
+/// written colors, not only for the unrounded ones.
+Color readableWritten(Color color, const std::vector<Color>& grounds, double least, Color toward)
+{
+    std::vector<Color> written;
+    std::ranges::transform(grounds, std::back_inserter(written), rounded);
+    for (int step = 0; step <= 10; ++step) {
+        const Color c = mix(color, toward, step / 10.0);
+        if (readableOn(rounded(c), written, least))
+            return c;
+    }
+    return toward;
+}
+
+/// On a fill of @p fill: the background or the foreground, whichever stands
+/// out more, then on toward black or white until it is readable.
+Color inkOn(Color fill, Color background, Color foreground, bool written)
+{
+    const Color base = clearer(fill, background, foreground) ? background : foreground;
+    const Color toward = clearer(fill, White, Black) ? White : Black;
+    return written ? readableWritten(base, {fill}, TextContrast, toward) : readable(base, {fill}, TextContrast, toward);
+}
+
+/// Whether @p a has at least the contrast of @p b on @p ground.
+bool clearer(Color ground, Color a, Color b)
+{
+    return contrast(a, ground) >= contrast(b, ground);
+}
+
+QVariantMap stateMap(const StateColors& state)
+{
+    return {{QStringLiteral("fg"), hex(state.fg)},
+            {QStringLiteral("bg"), hex(state.bg)},
+            {QStringLiteral("solid_fg"), hex(state.solidFg)},
+            {QStringLiteral("solid_bg"), hex(state.solidBg)},
+            {QStringLiteral("text"), hex(state.text)}};
+}
+
+QString hexWithAlpha(Color c, double alpha)
+{
+    const int a = std::clamp(int(std::lround(alpha * 255)), 0, 255);
+    return QStringLiteral("#%1").arg(a, 2, 16, QLatin1Char('0')) + hex(c).mid(1);
+}
+
+} // namespace
+
+Color rounded(Color c)
+{
+    const auto part = [](double v) {
+        return std::clamp(std::floor(v + 0.5), 0.0, 255.0);
+    };
+    return {part(c.r), part(c.g), part(c.b)};
+}
+
+QColor toQColor(Color c)
+{
+    const Color r = rounded(c);
+    return QColor::fromRgb(int(r.r), int(r.g), int(r.b));
+}
+
+Color fromRgb(AfterglowVt::Rgb rgb)
+{
+    return {double(rgb.r), double(rgb.g), double(rgb.b)};
+}
+
+Color mix(Color a, Color b, double t)
+{
+    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
+}
+
+double luminance(Color c)
+{
+    const auto channel = [](double v) {
+        const double s = std::clamp(v, 0.0, 255.0) / 255;
+        return s <= 0.04045 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+}
+
+double contrast(Color a, Color b)
+{
+    const double la = luminance(a);
+    const double lb = luminance(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+QString hex(Color c)
+{
+    const Color r = rounded(c);
+    return QStringLiteral("#%1%2%3")
+        .arg(int(r.r), 2, 16, QLatin1Char('0'))
+        .arg(int(r.g), 2, 16, QLatin1Char('0'))
+        .arg(int(r.b), 2, 16, QLatin1Char('0'));
+}
+
+Roles derive(AfterglowVt::Rgb foregroundRgb, AfterglowVt::Rgb backgroundRgb,
+             const std::array<AfterglowVt::Rgb, 16>& palette)
+{
+    const Color fg = fromRgb(foregroundRgb);
+    const Color bg = fromRgb(backgroundRgb);
+    Roles r;
+    r.dark = luminance(bg) < luminance(fg);
+    r.background = bg;
+    r.foreground = fg;
+    // The entry of a hue that stands out on the background.
+    const auto hue = [&](int normal) {
+        return fromRgb(palette[std::size_t(normal + (r.dark ? 8 : 0))]);
+    };
+    const auto tint = [&](double t) {
+        return mix(bg, fg, t);
+    };
+
+    r.sidebarBg = tint(0.03);
+    r.barBg = tint(0.045);
+    r.headerBg = tint(0.07);
+    r.surface = tint(0.11);
+    r.surfaceHi = tint(0.17);
+    r.hoverBg = tint(0.22);
+    // A color that is still too faint at the foreground goes on toward white
+    // on a dark theme and toward black on a light one. A hue goes there
+    // directly: it keeps its hue, which a move toward the foreground of a
+    // theme with a gray foreground would take away.
+    const Color far = r.dark ? White : Black;
+    // The grounds that the texts sit on: the surfaces, the rows under the
+    // pointer and, once the accent is known, the focused rows of the docks.
+    std::vector<Color> grounds{r.sidebarBg, r.barBg, r.headerBg, r.surface, r.surfaceHi, r.hoverBg};
+    const auto hueText = [&](Color c, double least = TextContrast) {
+        return readable(c, grounds, least, far);
+    };
+    r.focusedBg = mix(r.surface, hueText(hue(Blue)), 0.12);
+    grounds.push_back(r.focusedBg);
+
+    // A gray text: toward the foreground, then past it.
+    const auto text = [&](Color c, double least = TextContrast) {
+        return hueText(readable(c, grounds, least, fg), least);
+    };
+    // Past the foreground, away from the background.
+    r.textStrong = text(mix(fg, bg, -0.15));
+
+    Color accent = hueText(hue(Blue));
+    Color violet = hueText(hue(Magenta));
+    r.accentBg = mix(bg, accent, 0.16);
+    r.violetBg = mix(bg, violet, 0.16);
+    // The accent and violet texts also sit on their own tints.
+    r.accent = readable(accent, {r.accentBg}, TextContrast, far);
+    r.violet = readable(violet, {r.violetBg}, TextContrast, far);
+    r.accentDim = mix(bg, r.accent, 0.35);
+    r.accentInk = inkOn(r.accent, bg, fg, false);
+    r.focus = hueText(hue(Cyan));
+
+    const auto state = [&](Color raw) {
+        const Color fgColor = hueText(raw);
+        const Color tinted = mix(bg, raw, 0.16);
+        const bool inkIsBackground = clearer(raw, bg, fg);
+        const Color ink = inkIsBackground ? bg : fg;
+        const Color other = inkIsBackground ? fg : bg;
+        // Toward the other of the two, then on to black or white, away from the ink.
+        const Color away = luminance(ink) > luminance(other) ? Black : White;
+        Color solid = readable(raw, {ink}, TextContrast, other);
+        solid = readable(solid, {ink}, TextContrast, away);
+        return StateColors{.fg = readable(fgColor, {tinted}, TextContrast, far),
+                           .bg = tinted,
+                           .solidFg = ink,
+                           .solidBg = solid,
+                           .text = fgColor};
+    };
+
+    r.textMuted = text(tint(0.65));
+    r.textSubtle = text(tint(0.5), HintContrast);
+    r.text = text(fg);
+    r.border = tint(0.2);
+    r.rule = tint(0.13);
+    r.working = state(hue(Blue));
+    r.blocked = state(hue(Yellow));
+    r.done = state(hue(Green));
+    r.error = state(hue(Red));
+    r.idle = StateColors{.fg = r.textMuted,
+                         .bg = r.surface,
+                         .solidFg = r.text,
+                         .solidBg = r.surfaceHi,
+                         .text = r.textSubtle};
+    return r;
+}
+
+QVariantMap scriptRoles(const Roles& r)
+{
+    const QVariantMap roles{{QStringLiteral("bar_bg"), hex(r.barBg)},
+                            {QStringLiteral("sidebar_bg"), hex(r.sidebarBg)},
+                            {QStringLiteral("header_bg"), hex(r.headerBg)},
+                            {QStringLiteral("surface"), hex(r.surface)},
+                            {QStringLiteral("surface_hi"), hex(r.surfaceHi)},
+                            {QStringLiteral("focused_bg"), hex(r.focusedBg)},
+                            {QStringLiteral("hover_bg"), hex(r.hoverBg)},
+                            {QStringLiteral("border"), hex(r.border)},
+                            {QStringLiteral("rule"), hex(r.rule)},
+                            {QStringLiteral("text"), hex(r.text)},
+                            {QStringLiteral("text_strong"), hex(r.textStrong)},
+                            {QStringLiteral("text_muted"), hex(r.textMuted)},
+                            {QStringLiteral("text_subtle"), hex(r.textSubtle)},
+                            {QStringLiteral("accent"), hex(r.accent)},
+                            {QStringLiteral("accent_ink"), hex(r.accentInk)},
+                            {QStringLiteral("accent_dim"), hex(r.accentDim)},
+                            {QStringLiteral("accent_bg"), hex(r.accentBg)},
+                            {QStringLiteral("focus"), hex(r.focus)},
+                            {QStringLiteral("mux_fg"), hex(r.violet)},
+                            {QStringLiteral("violet"), hex(r.violet)},
+                            {QStringLiteral("mux_bg"), hex(r.violetBg)},
+                            {QStringLiteral("danger_bg"), hex(r.error.solidBg)},
+                            {QStringLiteral("danger_fg"), hex(r.error.solidFg)}};
+    const QVariantMap states{{QStringLiteral("working"), stateMap(r.working)},
+                             {QStringLiteral("blocked"), stateMap(r.blocked)},
+                             {QStringLiteral("done"), stateMap(r.done)},
+                             {QStringLiteral("error"), stateMap(r.error)},
+                             {QStringLiteral("idle"), stateMap(r.idle)}};
+    return {{QStringLiteral("roles"), roles}, {QStringLiteral("states"), states}};
+}
+
+QVariantMap designPalette(const Roles& r)
+{
+    const Color far = r.dark ? White : Black;
+    const Color fg = r.foreground;
+    const Color bg = r.background;
+    // The current row of a list of the chrome is the accent at SelectedAlpha
+    // over the ground of the list, so the texts of the chrome also sit on
+    // these rows. A move of the accent moves its rows by a fifth as much,
+    // and the accent moves only toward far: the rounds settle.
+    const auto rows = [&](Color with) {
+        std::vector<Color> made;
+        for (const Color& ground : {r.sidebarBg, r.barBg, r.headerBg, r.surface})
+            made.push_back(mix(rounded(ground), rounded(with), SelectedAlpha));
+        return made;
+    };
+    Color accent = r.accent;
+    for (int round = 0; round < MaxAccentRounds; ++round) {
+        const Color next = readableWritten(accent, rows(accent), TextContrast, far);
+        if (hex(next) == hex(accent))
+            break;
+        accent = next;
+    }
+    std::vector<Color> written;
+    std::ranges::transform(rows(accent), std::back_inserter(written), rounded);
+    if (!readableOn(rounded(accent), written, TextContrast))
+        accent = far;
+    std::vector<Color> grounds{r.sidebarBg, r.barBg,   r.headerBg,  r.surface,
+                               r.surfaceHi, r.hoverBg, r.focusedBg, r.accentBg};
+    std::ranges::copy(rows(accent), std::back_inserter(grounds));
+    const auto hueText = [&](Color c, double least = TextContrast) {
+        return readableWritten(c, grounds, least, far);
+    };
+    const auto text = [&](Color c) {
+        return hueText(readableWritten(c, grounds, TextContrast, fg));
+    };
+    // From the back forward: the grounds of the design language take the
+    // surfaces in the same order of lightness.
+    return {{QStringLiteral("background"), hex(r.background)},
+            {QStringLiteral("surface_container_low"), hex(r.sidebarBg)},
+            {QStringLiteral("surface_container"), hex(r.barBg)},
+            {QStringLiteral("surface"), hex(r.headerBg)},
+            {QStringLiteral("surface_container_high"), hex(r.surface)},
+            {QStringLiteral("surface_container_highest"), hex(r.surfaceHi)},
+            {QStringLiteral("primary"), hex(accent)},
+            {QStringLiteral("on_primary"), hex(inkOn(accent, bg, fg, true))},
+            {QStringLiteral("focus"), hex(hueText(r.focus, HintContrast))},
+            {QStringLiteral("danger"), hex(hueText(r.error.text))},
+            {QStringLiteral("success"), hex(hueText(r.done.text))},
+            {QStringLiteral("warning"), hex(hueText(r.blocked.text))},
+            {QStringLiteral("on_surface"), hex(text(r.text))},
+            {QStringLiteral("on_surface_variant"), hex(text(r.textMuted))},
+            {QStringLiteral("line"), hex(r.border)},
+            {QStringLiteral("hover"), hexWithAlpha(r.foreground, HoverAlpha)},
+            {QStringLiteral("shade"), hexWithAlpha(r.background, ShadeAlpha)}};
+}
+
+} // namespace Afterglow::ThemeRoles

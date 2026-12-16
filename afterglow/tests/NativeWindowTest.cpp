@@ -8,6 +8,11 @@
 #include "desktop/PathLinks.h"
 #include "desktop/FileTransfer.h"
 #include "desktop/UploadArchive.h"
+#include <QQmlEngine>
+#if QT_VERSION < QT_VERSION_CHECK(6, 12, 2)
+#include <private/qv4engine_p.h>
+#include <private/qv4mm_p.h>
+#endif
 #include <QAbstractButton>
 #include <QFileDialog>
 #include <QLineEdit>
@@ -38,6 +43,7 @@
 #include "TerminalWindow.h"
 #include "config/ModifierRemap.h"
 #include "config/Settings.h"
+#include "config/ThemeRoles.h"
 #include <QSaveFile>
 #include <AfterglowRender/FontSet.h>
 #include <AfterglowRender/GpuDevice.h>
@@ -2169,10 +2175,49 @@ public Q_SLOTS:
         updates.append(properties);
     }
 };
+
+// Each window's chrome has a QML engine of its own, which goes with the
+// window. A window that goes in the same turn as its palette opens or closes
+// leaves the objects that the scene deletes later with no engine: these must
+// not reach it. Under the asan preset, a use after free here fails every run.
+TEST_F(NativeWindow, AWindowThatGoesWithItsPaletteLeavesTheNextChromeSound)
+{
+    WindowOptions options;
+    options.command = {QStringLiteral("cat")};
+    for (int i = 0; i < 6; ++i) {
+        auto* each = application->newWindow(options);
+        ASSERT_NE(each, nullptr);
+        auto* layer = each->findChild<ChromeLayer*>();
+        auto* chrome = each->findChild<ChromeController*>();
+        ASSERT_TRUE(layer && chrome);
+        ASSERT_TRUE(waitFor([&] {
+            return layer->rootItem() != nullptr;
+        }));
+        ASSERT_TRUE(each->runAction(each->focusedPane(), Action::CommandPalette));
+        ASSERT_TRUE(chrome->paletteOpen());
+        // Closed in the same turn, or left open.
+        if (i % 2 == 0)
+            chrome->setPaletteOpen(false);
+        destroyWindow(each);
+    }
+    drain(200);
+    auto* next = application->newWindow(options);
+    ASSERT_NE(next, nullptr);
+    auto* layer = next->findChild<ChromeLayer*>();
+    auto* chrome = next->findChild<ChromeController*>();
+    ASSERT_TRUE(layer && chrome);
+    ASSERT_TRUE(waitFor([&] {
+        return layer->rootItem() != nullptr;
+    }));
+    ASSERT_TRUE(next->runAction(next->focusedPane(), Action::CommandPalette));
+    EXPECT_TRUE(chrome->paletteOpen());
+    destroyWindow(next);
+}
+
 TEST_F(NativeWindow, WindowsDeletedWhileTheirChromeLoadsLeaveTheNextChromeSound)
 {
-    // The application loads the chrome type in the background, and each
-    // window incubates its scene from it. A window that goes before its
+    // Each window takes a QML engine that loads the chrome type in the
+    // background, and incubates its scene from it. A window that goes before its
     // scene is made, or before the load ends, leaves the next window's
     // chrome sound, also across an engine that goes. A late completion into
     // a freed window shows as a crash in some runs only: the asan preset's
@@ -8929,6 +8974,60 @@ TEST_F(NativeWindow, ChromeSceneIsMadeBeforeTheFirstFrameThatShowsIt)
     expectIdle(window);
 }
 
+namespace {
+
+/// The Theme singleton of Phosphor.Design in the engine of @p window's
+/// chrome, or null while the scene is not made.
+QObject* chromeThemeOf(TerminalWindow* window)
+{
+    auto* layer = window ? window->findChild<ChromeLayer*>() : nullptr;
+    QQmlEngine* engine = layer && layer->rootItem() ? qmlEngine(layer->rootItem()) : nullptr;
+    return engine ? engine->singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"), QStringLiteral("Theme"))
+                  : nullptr;
+}
+
+/// Whether the chrome of @p window shows the roles of its terminal theme
+/// (ThemeRoles::designPalette): its Theme has them, and the colors that the
+/// renderer takes from it follow.
+bool chromeShowsItsTheme(TerminalWindow* window)
+{
+    QObject* theme = chromeThemeOf(window);
+    auto* chrome = window ? window->findChild<ChromeController*>() : nullptr;
+    if (!theme || !chrome)
+        return false;
+    const AfterglowVt::TerminalOptions& terminal = window->settings().terminal;
+    const ThemeRoles::Roles roles =
+        ThemeRoles::derive(terminal.defaultForeground, terminal.defaultBackground, terminal.basePalette);
+    const QVariantMap palette = ThemeRoles::designPalette(roles);
+    if (theme->property("dark").toBool() != roles.dark)
+        return false;
+    const std::pair<const char*, const char*> tokens[] = {{"desktop", "background"},
+                                                          {"sidebar", "surface_container_low"},
+                                                          {"surface", "surface_container"},
+                                                          {"card", "surface"},
+                                                          {"field", "surface_container_high"},
+                                                          {"track", "surface_container_highest"},
+                                                          {"text", "on_surface"},
+                                                          {"muted", "on_surface_variant"},
+                                                          {"accent", "primary"},
+                                                          {"ink", "on_primary"},
+                                                          {"focus", "focus"},
+                                                          {"danger", "danger"},
+                                                          {"warning", "warning"},
+                                                          {"success", "success"},
+                                                          {"line", "line"},
+                                                          {"hover", "hover"},
+                                                          {"shade", "shade"}};
+    for (const auto& [token, role] : tokens) {
+        if (theme->property(token).value<QColor>() != QColor(palette.value(QLatin1String(role)).toString()))
+            return false;
+    }
+    return chrome->chromeBellColor() == QColor(palette.value(QStringLiteral("on_surface")).toString())
+        && chrome->chromeThemeViolet() == ThemeRoles::toQColor(roles.violet);
+}
+
+} // namespace
+
 TEST_F(NativeWindow, ChromeFollowsWindowColorSchemeAndSystemPalette)
 {
     auto* layer = window->findChild<ChromeLayer*>();
@@ -8938,7 +9037,17 @@ TEST_F(NativeWindow, ChromeFollowsWindowColorSchemeAndSystemPalette)
     ASSERT_TRUE(waitFor([&] {
         return layer->rootItem() != nullptr;
     }));
-    EXPECT_EQ(chrome->chromeScheme(), QStringLiteral("system"));
+    EXPECT_EQ(chrome->chromeScheme(), QStringLiteral("theme"));
+
+    auto writeScheme = [&](const QString& scheme) {
+        QFile file(directory.filePath(QStringLiteral("afterglow.conf")));
+        const QByteArray payload = QStringLiteral("{\"Window\": {\"colorScheme\": \"%1\"}}").arg(scheme).toUtf8();
+        return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(payload) == payload.size();
+    };
+    ASSERT_TRUE(writeScheme(QStringLiteral("system")));
+    ASSERT_TRUE(waitFor([&] {
+        return chrome->chromeScheme() == QLatin1String("system");
+    }));
 
     const QPalette savedPalette = QGuiApplication::palette();
     const auto restorePalette = qScopeGuard([&] {
@@ -8962,29 +9071,28 @@ TEST_F(NativeWindow, ChromeFollowsWindowColorSchemeAndSystemPalette)
     }));
     EXPECT_TRUE(chrome->chromeDividerColor().isValid());
 
-    auto writeScheme = [&](const QString& scheme) {
-        QFile file(directory.filePath(QStringLiteral("afterglow.conf")));
-        ASSERT_TRUE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-        const QByteArray payload = QStringLiteral("{\"Window\": {\"colorScheme\": \"%1\"}}").arg(scheme).toUtf8();
-        ASSERT_EQ(file.write(payload), payload.size());
-    };
-
-    writeScheme(QStringLiteral("light"));
+    ASSERT_TRUE(writeScheme(QStringLiteral("light")));
     EXPECT_TRUE(waitFor([&] {
         return chrome->chromeScheme() == QLatin1String("light")
             && chrome->chromeBellColor() == QColor(QStringLiteral("#0b1730"));
     }));
 
-    writeScheme(QStringLiteral("dark"));
+    ASSERT_TRUE(writeScheme(QStringLiteral("dark")));
     EXPECT_TRUE(waitFor([&] {
         return chrome->chromeScheme() == QLatin1String("dark")
             && chrome->chromeBellColor() == QColor(QStringLiteral("#e6edff"));
     }));
 
-    writeScheme(QStringLiteral("system"));
+    ASSERT_TRUE(writeScheme(QStringLiteral("system")));
     EXPECT_TRUE(waitFor([&] {
         return chrome->chromeScheme() == QLatin1String("system")
             && chrome->chromeBellColor() == QColor(QStringLiteral("#e8f0ff"));
+    }));
+
+    // Back to the default: the colors of the terminal theme, not the palette.
+    ASSERT_TRUE(writeScheme(QStringLiteral("theme")));
+    EXPECT_TRUE(waitFor([&] {
+        return chrome->chromeScheme() == QLatin1String("theme") && chromeShowsItsTheme(window);
     }));
 }
 
@@ -19049,6 +19157,66 @@ TEST_F(NativeWindow, ChooseThemeWritesTheChosenThemeToTheConfigFile)
     chrome->answerScriptDialog(false, {});
 }
 
+// Each window's chrome takes the colors of its own terminal theme, through
+// a QML engine of its own: two windows with two themes show two looks at
+// once. A change of the theme, or a switch of the profile, recolors the
+// chrome of that window only.
+TEST_F(NativeWindow, TheChromeOfEachWindowTakesTheColorsOfItsTerminalTheme)
+{
+    const QByteArray givenGcTimeLimit = qgetenv("QV4_GC_TIMELIMIT");
+    ASSERT_TRUE(QDir(directory.path()).mkpath(QStringLiteral("profiles")));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/light.json")),
+                           R"({"Colors": {"theme": "afterglow-light"}})"));
+    startWithProfiles(R"({"Colors": {"theme": "afterglow-dark"}})");
+    if (HasFatalFailure())
+        return;
+    QPointer<TerminalWindow> dark = window;
+    QPointer<TerminalWindow> light = openWith(QStringLiteral("light"));
+    ASSERT_TRUE(dark && light);
+    EXPECT_EQ(dark->settings().terminal.defaultBackground, (AfterglowVt::Rgb{0x1c, 0x1c, 0x1c}));
+    EXPECT_EQ(light->settings().terminal.defaultBackground, (AfterglowVt::Rgb{0xf6, 0xf5, 0xf2}));
+    ASSERT_TRUE(waitFor([&] {
+        return chromeShowsItsTheme(dark) && chromeShowsItsTheme(light);
+    }));
+    EXPECT_NE(chromeThemeOf(dark), chromeThemeOf(light));
+    // The current rows that ThemeRoles keeps the texts readable on.
+    EXPECT_EQ(chromeThemeOf(dark)->property("selectedAlpha").toDouble(), ThemeRoles::SelectedAlpha);
+    // Each engine works around the defect of the garbage collector of a Qt
+    // without the fix, and the programs that afterglow starts do not get it.
+    // A value that the user set stays, and each engine reads it itself.
+    if (givenGcTimeLimit.isEmpty()) {
+#if QT_VERSION < QT_VERSION_CHECK(6, 12, 2)
+        for (TerminalWindow* each : {dark.data(), light.data()}) {
+            QV4::ExecutionEngine* v4 = qmlEngine(each->findChild<ChromeLayer*>()->rootItem())->handle();
+            EXPECT_EQ(v4->memoryManager->gcStateMachine->timeLimit.count(), 0);
+        }
+#endif
+        EXPECT_TRUE(qEnvironmentVariableIsEmpty("QV4_GC_TIMELIMIT"));
+    }
+    EXPECT_TRUE(chromeThemeOf(dark)->property("dark").toBool());
+    EXPECT_FALSE(chromeThemeOf(light)->property("dark").toBool());
+    EXPECT_NE(chromeThemeOf(dark)->property("text").value<QColor>(),
+              chromeThemeOf(light)->property("text").value<QColor>());
+
+    // A live change of the theme of the base config: only its window.
+    const QColor lightText = chromeThemeOf(light)->property("text").value<QColor>();
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles.conf")), R"({"Colors": {"theme": "dracula"}})"));
+    ASSERT_TRUE(waitFor([&] {
+        return dark->settings().terminal.defaultBackground == AfterglowVt::Rgb{0x28, 0x2a, 0x36}
+        && chromeShowsItsTheme(dark);
+    }));
+    EXPECT_TRUE(chromeShowsItsTheme(light));
+    EXPECT_EQ(chromeThemeOf(light)->property("text").value<QColor>(), lightText);
+
+    // A switch of the profile: the window takes the light theme.
+    ASSERT_EQ(application->control().setProfile(dark->focusedPane()->id(), QStringLiteral("light")), QString());
+    ASSERT_TRUE(waitFor([&] {
+        return chromeShowsItsTheme(dark) && !chromeThemeOf(dark)->property("dark").toBool();
+    }));
+    EXPECT_EQ(chromeThemeOf(dark)->property("text").value<QColor>(), lightText);
+    EXPECT_NE(chromeThemeOf(dark), chromeThemeOf(light));
+}
+
 TEST_F(NativeWindow, ChooseColorSchemeWritesTheChosenSchemeToTheConfigFile)
 {
     auto* chrome = window->findChild<ChromeController*>();
@@ -19070,11 +19238,11 @@ TEST_F(NativeWindow, ChooseColorSchemeWritesTheChosenSchemeToTheConfigFile)
     ASSERT_TRUE(window->runAction(pane, Action::ChooseColorScheme));
     ASSERT_TRUE(waitFor(dialogOpen));
     EXPECT_EQ(itemIds(),
-              (QStringList{QStringLiteral("system"), QStringLiteral("auto"), QStringLiteral("dark"),
-                           QStringLiteral("light")}));
+              (QStringList{QStringLiteral("theme"), QStringLiteral("system"), QStringLiteral("auto"),
+                           QStringLiteral("dark"), QStringLiteral("light")}));
     chrome->answerScriptDialog(false, {});
     EXPECT_FALSE(dialogOpen());
-    EXPECT_EQ(schemeOfFile(), QStringLiteral("system"));
+    EXPECT_EQ(schemeOfFile(), QStringLiteral("theme"));
 
     Control& control = application->control();
     ASSERT_EQ(control.runClientAction(pane->id(), QStringLiteral("choose_color_scheme")), QString());
