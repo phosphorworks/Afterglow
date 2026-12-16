@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <mutex>
 #include <deque>
@@ -12209,6 +12210,245 @@ TEST_F(ScriptHostTest, AgentFleetTogglesSidebarAndFooterPerWindow)
     EXPECT_EQ(d[QStringLiteral("effect_errors")].toULongLong(), 0u);
 }
 
+namespace {
+
+// A bundled theme as Window.theme gives it. Empty when the file is not a
+// theme with a foreground, a background and 16 palette colors.
+QVariantMap bundledTheme(const QString& name)
+{
+    QFile file(QStringLiteral(AFTERGLOW_DATA_PACKAGES "/../themes/") + name + QStringLiteral(".json"));
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+    QVariantList palette;
+    for (const QJsonValue& color : json.value(QStringLiteral("palette")).toArray())
+        palette.append(color.toString().toLower());
+    const QString foreground = json.value(QStringLiteral("foreground")).toString().toLower();
+    const QString background = json.value(QStringLiteral("background")).toString().toLower();
+    if (palette.size() != 16 || foreground.isEmpty() || background.isEmpty())
+        return {};
+    return {{QStringLiteral("name"), name},
+            {QStringLiteral("foreground"), foreground},
+            {QStringLiteral("background"), background},
+            {QStringLiteral("palette"), palette}};
+}
+
+// The relative luminance of "#rrggbb" (WCAG 2).
+double luminanceOf(const QString& hex)
+{
+    const auto channel = [&](int at) {
+        const double v = hex.mid(at, 2).toInt(nullptr, 16) / 255.0;
+        return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
+double contrastOf(const QString& a, const QString& b)
+{
+    const double la = luminanceOf(a);
+    const double lb = luminanceOf(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+} // namespace
+
+// on_theme_changed reaches the scripts that serve the window, with the window
+// and its theme colors, and no pane.
+TEST_F(ScriptHostTest, AThemeChangeReachesTheScriptsWithItsColors)
+{
+    WRITE(user, QStringLiteral("theme.luau"), R"(
+return {
+    on_theme_changed = function(ev)
+        return afterglow.copy(string.format("%s %d %s %s %s %d %s", tostring(ev.pane), ev.window, ev.theme.name,
+            ev.theme.foreground, ev.theme.background, #ev.theme.palette, ev.theme.palette[5]))
+    end,
+}
+)");
+    host->setEnabled(true);
+    host->dispatch(QStringLiteral("on_theme_changed"), 0,
+                   {{QStringLiteral("window"), 4}, {QStringLiteral("theme"), bundledTheme(QStringLiteral("dracula"))}});
+    ASSERT_EQ(rec.applied.size(), 1);
+    const QVariantMap dracula = bundledTheme(QStringLiteral("dracula"));
+    EXPECT_EQ(rec.applied[0][QStringLiteral("text")],
+              QStringLiteral("nil 4 dracula %1 %2 16 %3")
+                  .arg(dracula.value(QStringLiteral("foreground")).toString(),
+                       dracula.value(QStringLiteral("background")).toString(),
+                       dracula.value(QStringLiteral("palette")).toList().at(4).toString()));
+    EXPECT_TRUE(ScriptHost::waitingEvent(QStringLiteral("on_theme_changed")));
+}
+
+// Agent Fleet takes every color of its docks from the theme of their window.
+// Each window's docks have the colors of its own theme, each text is readable
+// on its ground, and on_theme_changed recolors the docks of its window. Every
+// bundled theme keeps the contrast.
+TEST_F(ScriptHostTest, AgentFleetTakesItsColorsFromTheThemeOfEachWindow)
+{
+    installPackage(QStringLiteral("agent-fleet"), QStringLiteral(AFTERGLOW_DATA_PACKAGES));
+    if (HasFatalFailure())
+        return;
+    WRITE(user, QStringLiteral("agent-fleet/config.json"), R"({"git":false,"ports":false,"subagent_scan":false})");
+    if (HasFatalFailure())
+        return;
+    const auto window = [](int id, int pane, int tab, const QVariantMap& theme) {
+        return QVariantMap{{QStringLiteral("id"), id},
+                           {QStringLiteral("project"), QStringLiteral("")},
+                           {QStringLiteral("session"), QStringLiteral("")},
+                           {QStringLiteral("agent"), false},
+                           {QStringLiteral("active_pane"), pane},
+                           {QStringLiteral("active_tab"), tab},
+                           {QStringLiteral("cols"), 120},
+                           {QStringLiteral("theme"), theme}};
+    };
+    const QVariantMap dark = bundledTheme(QStringLiteral("afterglow-dark"));
+    const QVariantMap light = bundledTheme(QStringLiteral("afterglow-light"));
+    ASSERT_FALSE(dark.isEmpty());
+    ASSERT_FALSE(light.isEmpty());
+    windows = {window(1, 7, 10, dark), window(2, 9, 20, light)};
+    tabs = {QVariantMap{{QStringLiteral("id"), 10},
+                        {QStringLiteral("window"), 1},
+                        {QStringLiteral("index"), 0},
+                        {QStringLiteral("title"), QStringLiteral("w1")},
+                        {QStringLiteral("active"), true},
+                        {QStringLiteral("active_pane"), 7}},
+            QVariantMap{{QStringLiteral("id"), 20},
+                        {QStringLiteral("window"), 2},
+                        {QStringLiteral("index"), 0},
+                        {QStringLiteral("title"), QStringLiteral("w2")},
+                        {QStringLiteral("active"), true},
+                        {QStringLiteral("active_pane"), 9}}};
+    paneState[7][QStringLiteral("status")] = QStringLiteral("working");
+    paneState[8][QStringLiteral("status")] = QStringLiteral("blocked");
+    paneState[9][QStringLiteral("status")] = QStringLiteral("done");
+    host->setEnabled(true);
+    pump();
+    ASSERT_TRUE(await(
+        [&] {
+            return std::any_of(rec.applied.begin(), rec.applied.end(), [](const QVariantMap& e) {
+                return e.value(QStringLiteral("kind")) == QLatin1String("dock") && e.value(QStringLiteral("pane")) == 9;
+            });
+        },
+        5000));
+
+    // The docks that the effects since @p from sent, by pane and dock: the last of each.
+    const auto docksSince = [&](qsizetype from) {
+        QMap<QPair<quint32, QString>, QVariantMap> docks;
+        for (qsizetype i = from; i < rec.applied.size(); ++i) {
+            const QVariantMap& e = rec.applied[i];
+            if (e.value(QStringLiteral("kind")) == QLatin1String("dock"))
+                docks[{e.value(QStringLiteral("pane")).toUInt(), e.value(QStringLiteral("id")).toString()}] = e;
+        }
+        return docks;
+    };
+    // Each dock of @p pane has a fill of @p theme's kind: dark or light. Each
+    // run with a letter or a digit is readable on its ground, as theme.luau
+    // keeps it: a contrast of at least 4.5, or 3 for the one color of hints.
+    const auto check = [&](const QMap<QPair<quint32, QString>, QVariantMap>& docks, quint32 pane,
+                           const QVariantMap& theme, const std::string& what) {
+        const bool darkTheme = luminanceOf(theme.value(QStringLiteral("background")).toString())
+            < luminanceOf(theme.value(QStringLiteral("foreground")).toString());
+        int seen = 0;
+        int checked = 0;
+        QMap<QString, QString> hints; // A color under 4.5, and where it was.
+        for (auto it = docks.begin(); it != docks.end(); ++it) {
+            if (it.key().first != pane)
+                continue;
+            ++seen;
+            const QString fill = it->value(QStringLiteral("fill")).toString();
+            if (!fill.startsWith(QLatin1Char('#'))) {
+                ADD_FAILURE() << what << " " << it.key().second.toStdString() << " has no fill color";
+                continue;
+            }
+            EXPECT_EQ(luminanceOf(fill) < 0.2, darkTheme) << what << " " << it.key().second.toStdString();
+            for (const QVariant& line : it->value(QStringLiteral("lines")).toList()) {
+                for (const QVariant& r : line.toList()) {
+                    const QVariantMap run = r.toMap();
+                    const QString text = run.value(QStringLiteral("text")).toString();
+                    const QVariant fg = run.value(QStringLiteral("fg"));
+                    if (fg.typeId() != QMetaType::QString || !std::any_of(text.begin(), text.end(), [](QChar c) {
+                            return c.isLetterOrNumber();
+                        }))
+                        continue;
+                    const QVariant bg = run.value(QStringLiteral("bg"));
+                    const QString ground = bg.typeId() == QMetaType::QString ? bg.toString() : fill;
+                    const double contrast = contrastOf(fg.toString(), ground);
+                    ++checked;
+                    if (contrast < 4.5)
+                        hints.insert(fg.toString(),
+                                     it.key().second + QStringLiteral(" \"") + text + QStringLiteral("\" on ")
+                                         + ground);
+                    EXPECT_GE(contrast, 3.0)
+                        << what << " " << it.key().second.toStdString() << " \"" << text.toStdString() << "\" "
+                        << fg.toString().toStdString() << " on " << ground.toStdString();
+                }
+            }
+        }
+        EXPECT_GE(seen, 2) << what;
+        EXPECT_GE(checked, 10) << what;
+        QStringList found;
+        for (auto hint = hints.begin(); hint != hints.end(); ++hint)
+            found << hint.key() + QStringLiteral(" (") + hint.value() + QLatin1Char(')');
+        EXPECT_LE(hints.size(), 1) << what << ": " << found.join(QStringLiteral(", ")).toStdString();
+    };
+    {
+        const auto docks = docksSince(0);
+        check(docks, 7, dark, "afterglow-dark");
+        check(docks, 9, light, "afterglow-light");
+        // Two windows with two themes: their top bars differ.
+        EXPECT_NE(docks.value({7, QStringLiteral("fleet_topbar")}).value(QStringLiteral("fill")),
+                  docks.value({9, QStringLiteral("fleet_topbar")}).value(QStringLiteral("fill")));
+    }
+
+    // Another theme for each window: its docks come again in the new colors.
+    const QVariantMap latte = bundledTheme(QStringLiteral("catppuccin-latte"));
+    const QVariantMap dracula = bundledTheme(QStringLiteral("dracula"));
+    ASSERT_FALSE(latte.isEmpty());
+    ASSERT_FALSE(dracula.isEmpty());
+    windows = {window(1, 7, 10, latte), window(2, 9, 20, dracula)};
+    const qsizetype before = rec.applied.size();
+    host->dispatch(QStringLiteral("on_theme_changed"), 0,
+                   {{QStringLiteral("window"), 1}, {QStringLiteral("theme"), latte}});
+    host->dispatch(QStringLiteral("on_theme_changed"), 0,
+                   {{QStringLiteral("window"), 2}, {QStringLiteral("theme"), dracula}});
+    pump();
+    {
+        const auto docks = docksSince(before);
+        check(docks, 7, latte, "catppuccin-latte");
+        check(docks, 9, dracula, "dracula");
+    }
+
+    // Every bundled theme, in both windows.
+    const QFileInfoList files = QDir(QStringLiteral(AFTERGLOW_DATA_PACKAGES "/../themes"))
+                                    .entryInfoList({QStringLiteral("*.json")}, QDir::Files);
+    ASSERT_GE(files.size(), 4);
+    for (const QFileInfo& file : files) {
+        const QVariantMap each = bundledTheme(file.completeBaseName());
+        ASSERT_FALSE(each.isEmpty()) << file.fileName().toStdString();
+        windows = {window(1, 7, 10, each), window(2, 9, 20, each)};
+        const qsizetype sent = rec.applied.size();
+        host->dispatch(QStringLiteral("on_theme_changed"), 0,
+                       {{QStringLiteral("window"), 1}, {QStringLiteral("theme"), each}});
+        // The event may wait past the callback limit of the script, and the
+        // docks may come in more than one flush: wait until each dock of the
+        // window came again in the new colors.
+        EXPECT_TRUE(await(
+            [&] {
+                const auto all = docksSince(0);
+                const auto fresh = docksSince(sent);
+                return std::all_of(all.keyBegin(), all.keyEnd(), [&](const QPair<quint32, QString>& key) {
+                    return key.first != 7 || fresh.contains(key);
+                });
+            },
+            5000))
+            << file.fileName().toStdString();
+        check(docksSince(0), 7, each, file.completeBaseName().toStdString());
+    }
+
+    const auto d = firstDiagnostic();
+    EXPECT_EQ(d[QStringLiteral("handler_errors")].toULongLong(), 0u)
+        << d[QStringLiteral("error")].toString().toStdString();
+    EXPECT_EQ(d[QStringLiteral("effect_errors")].toULongLong(), 0u);
+}
+
 // on_overview_changed and on_mux_changed reach every script that has them,
 // with no pane, and with the fields that the window or the daemon gave.
 TEST_F(ScriptHostTest, OverviewAndMuxChangesReachTheScriptsWithoutAPane)
@@ -15017,6 +15257,8 @@ TEST_F(AgentFleetRequestTest, ThePaneHeaderShowsTheContextMeterAndTheStep)
 
 // The sections of the sidebar, the items of the top bar, the extra fields of
 // the pane header and the presets of a spawn: workspace#104 A5, A6 and A7.
+// The windows of these tests give no theme, so the colors that they expect
+// are those that theme.luau derives from Afterglow's default theme.
 class AgentFleetSectionsTest : public AgentFleetRequestTest
 {
 protected:
@@ -15230,14 +15472,14 @@ JSON)SH"));
     // The header: the title in the tone, the count and the subtitle.
     EXPECT_TRUE(sidebar.contains(QStringLiteral(" Workers ||2|| · 2 run|"))) << sidebar.toStdString();
     EXPECT_EQ(runOf(sidebarDock, QStringLiteral(" Workers ")).value(QStringLiteral("fg")).toString().toUpper(),
-              QStringLiteral("#A78BFA"));
+              QStringLiteral("#FF88FF"));
     // The parts of the title and of a line in their tones. A tone that is not a tone gives no color of its own.
     EXPECT_EQ(runOf(sidebarDock, QStringLiteral("T-12")).value(QStringLiteral("fg")).toString().toUpper(),
-              QStringLiteral("#34D399"));
+              QStringLiteral("#55FF55"));
     EXPECT_EQ(runOf(sidebarDock, QStringLiteral("build")).value(QStringLiteral("fg")).toString().toUpper(),
-              QStringLiteral("#FBBF24"));
+              QStringLiteral("#FFFF55"));
     EXPECT_EQ(runOf(sidebarDock, QStringLiteral(" x")).value(QStringLiteral("fg")).toString().toUpper(),
-              QStringLiteral("#8B96AE"));
+              QStringLiteral("#B7B7B7"));
     EXPECT_TRUE(sidebar.contains(QStringLiteral("a plain line"))) << sidebar.toStdString();
     // The icon of the row in place of the icon of its state. An icon of more than one character is not one.
     EXPECT_TRUE(sidebar.contains(QStringLiteral("◆ |"))) << sidebar.toStdString();
@@ -15266,7 +15508,7 @@ JSON)SH"));
     ASSERT_GE(first, 0);
     EXPECT_TRUE(lines[first].startsWith(QStringLiteral(" ▎|")));
     EXPECT_EQ(runOf(sidebarDock, QStringLiteral(" ▎")).value(QStringLiteral("fg")).toString().toUpper(),
-              QStringLiteral("#38BDF8"));
+              QStringLiteral("#BBBBFF"));
     // The section at the bottom: below the other sections and a rule, at the end of the sidebar.
     const qsizetype pinned = lineOf(lines, QStringLiteral("pinned row"));
     EXPECT_GT(pinned, lineOf(lines, QStringLiteral("worker two")));
@@ -15386,7 +15628,7 @@ JSON)SH"));
                   .value(QStringLiteral("bg"))
                   .toString()
                   .toUpper(),
-              QStringLiteral("#1B2438"));
+              QStringLiteral("#414149"));
 }
 
 // A row of the needs command whose pane_var names the pane of an open
@@ -15420,12 +15662,12 @@ JSON)SH"));
     EXPECT_TRUE(tab.contains(QStringLiteral("Allow Bash?"))) << tab.toStdString();
     EXPECT_EQ(tab.count(QStringLiteral("Deploy ")), 1) << tab.toStdString();
     EXPECT_EQ(runOf(dock, QStringLiteral("T-12")).value(QStringLiteral("fg")).toString().toUpper(),
-              QStringLiteral("#34D399"));
+              QStringLiteral("#55FF55"));
     EXPECT_LT(lineOf(dockLines(dock), QStringLiteral("Allow Bash?")),
               lineOf(dockLines(dock), QStringLiteral("Deploy ")));
     // The call as code, on the color of a surface.
     EXPECT_EQ(runOf(dock, QStringLiteral(" make deploy ")).value(QStringLiteral("bg")).toString().toUpper(),
-              QStringLiteral("#1B2131"));
+              QStringLiteral("#313131"));
     // The action of the row comes after the buttons of the request, on their line.
     const QStringList lines = dockLines(dock);
     const qsizetype buttons = lineOf(lines, QStringLiteral("req_allow:1"));
@@ -15439,7 +15681,7 @@ JSON)SH"));
     EXPECT_TRUE(tab.contains(QStringLiteral("another row"))) << tab.toStdString();
     // A row with no state has an icon in the tone of the output.
     EXPECT_EQ(runOf(dock, QStringLiteral(" ○ ")).value(QStringLiteral("fg")).toString().toUpper(),
-              QStringLiteral("#A78BFA"));
+              QStringLiteral("#FF88FF"));
     EXPECT_FALSE(QRegularExpression(QStringLiteral("ext_focus:\\d+:1\\|")).match(tab).hasMatch()) << tab.toStdString();
     EXPECT_TRUE(dockText(QStringLiteral("fleet_topbar")).contains(QStringLiteral("2 NEED YOU")))
         << dockText(QStringLiteral("fleet_topbar")).toStdString();

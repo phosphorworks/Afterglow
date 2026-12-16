@@ -468,9 +468,9 @@ public:
     /// Whether an event of @p handler states news that no later call of it
     /// tells again: past the callback limit or the CPU budget, its call
     /// waits instead of being dropped. on_config_changed, on_mux_changed,
-    /// on_overview_changed, on_graph_state and on_window_profile_changed.
-    /// on_key_mode_ended goes to one script through dispatchTo(), which does
-    /// not count it.
+    /// on_overview_changed, on_graph_state, on_window_profile_changed and
+    /// on_theme_changed. on_key_mode_ended goes to one script through
+    /// dispatchTo(), which does not count it.
     static bool waitingEvent(const QString& handler);
 
     /// Scripts.cpuBudget, in ms of handler CPU time in each second.

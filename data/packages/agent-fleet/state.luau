@@ -3,6 +3,8 @@
 
 -- The state model of the agents, the palette, the display width of UTF-8 text,
 -- and the labels of panes and of detached aglow-mux sessions.
+local theme = require("theme")
+
 local M = {}
 
 export type AgentState = "blocked" | "error" | "working" | "done" | "idle"
@@ -106,39 +108,32 @@ M.LABEL = {
     idle = "IDLE",
 }
 
--- The colors of the docks, after the afterglow-dark theme.
-M.THEME = {
-    bar_bg = "#11141D",
-    sidebar_bg = "#10131C",
-    header_bg = "#141824",
-    surface = "#1B2131",
-    surface_hi = "#232B3E",
-    focused_bg = "#1B2438",
-    hover_bg = "#2A344D",
-    border = "#242C40",
-    rule = "#1F2638",
-    text = "#D8E0EE",
-    text_strong = "#F8FAFC",
-    text_muted = "#8B96AE",
-    text_subtle = "#5E6982",
-    accent = "#38BDF8",
-    accent_dim = "#25455C",
-    accent_bg = "#152838",
-    mux_fg = "#C084FC",
-    violet = "#A78BFA",
-    mux_bg = "#251936",
-    danger_bg = "#E11D48",
-    danger_fg = "#FFFFFF",
-}
-
+-- The colors of the docks, from the theme of the window that they are built
+-- for (theme.luau). useTheme() fills these tables in place, so a module may
+-- keep them in a local: build the docks of a window after useTheme() of it.
+M.THEME = ({} :: any) :: theme.Roles
 -- The colors of each state: tinted badges, and solid ones for the states that need attention.
-M.COLORS = {
-    blocked = { fg = "#FBBF24", bg = "#342610", solid_fg = "#11141D", solid_bg = "#F59E0B", text = "#FBBF24" },
-    error = { fg = "#FB7185", bg = "#361622", solid_fg = "#FFFFFF", solid_bg = "#E11D48", text = "#FB7185" },
-    working = { fg = "#38BDF8", bg = "#14293A", solid_fg = "#11141D", solid_bg = "#38BDF8", text = "#38BDF8" },
-    done = { fg = "#34D399", bg = "#122E25", solid_fg = "#11141D", solid_bg = "#10B981", text = "#34D399" },
-    idle = { fg = "#94A3B8", bg = "#1B2131", solid_fg = "#E2E8F0", solid_bg = "#334155", text = "#6B768F" },
-}
+M.COLORS = ({} :: any) :: { [string]: theme.StateColors }
+
+-- The key of the colors that THEME and COLORS have now.
+local usedKey = ""
+
+-- Makes THEME and COLORS the colors of @p colors, from theme.derive(). Does
+-- nothing when they already have those colors.
+function M.useTheme(colors: theme.Colors)
+    if colors.key == usedKey then
+        return
+    end
+    usedKey = colors.key
+    for role, value in pairs(colors.roles :: any) do
+        (M.THEME :: any)[role] = value
+    end
+    for name, value in pairs(colors.states) do
+        M.COLORS[name] = value
+    end
+end
+
+M.useTheme(theme.derive(nil))
 
 -- Programs that stay open and report their state themselves (OSC 7501, the
 -- hooks), or wait for the user: their start does not make the pane "working".

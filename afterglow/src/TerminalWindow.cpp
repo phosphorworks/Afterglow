@@ -738,6 +738,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     });
     reportProblems(ProblemSource::Config, m_baseSettings.problems());
     connectSettings();
+    m_themeState = Themes::scriptColors(settings().terminal, settings().themeName);
     // Shaders.params entries that apply nowhere, packs that do not draw.
     connect(&m_shaders, &ShaderLibrary::problemsChanged, this, [](const QStringList& problems) {
         reportProblems(ProblemSource::Shaders, problems);
@@ -6893,6 +6894,10 @@ void TerminalWindow::applySettings(const Settings& previous)
     updateChrome();
     updatePaletteActions(); // the bindings shown beside the actions
     scheduleRender();
+    if (QVariantMap theme = Themes::scriptColors(now.terminal, now.themeName); theme != m_themeState) {
+        m_themeState = std::move(theme);
+        Q_EMIT themeChanged(m_id, m_themeState);
+    }
 }
 
 void TerminalWindow::applyPaneSettings(Pane* pane)

@@ -27971,6 +27971,8 @@ TEST_F(NativeWindow, ProfileProjectsAndTheRestoreKeepTheProfile)
 // Switch Profile… and afterglow ctl set-profile change the profile of a
 // window at once: its settings and the window snapshot, with one
 // Control::windowProfileChanged (on_window_profile_changed) for each change.
+// The profiles have other colors, so each change also brings one
+// Control::windowThemeChanged (on_theme_changed) with the new colors.
 TEST_F(NativeWindow, ProfileSwitchProfileChangesTheWindowAtOnce)
 {
     startWithProfiles();
@@ -27984,8 +27986,15 @@ TEST_F(NativeWindow, ProfileSwitchProfileChangesTheWindowAtOnce)
         QObject::connect(&control, &Control::windowProfileChanged, [&changes](quint32 id, const QString& profile) {
             changes.append({id, profile});
         });
-    const auto disconnect = qScopeGuard([&heard] {
+    QStringList themes;
+    const QMetaObject::Connection themed = QObject::connect(
+        &control, &Control::windowThemeChanged, [&themes, id = shown->id()](quint32 window, const QVariantMap& theme) {
+            if (window == id)
+                themes << theme.value(QStringLiteral("foreground")).toString();
+        });
+    const auto disconnect = qScopeGuard([&heard, &themed] {
         QObject::disconnect(heard);
+        QObject::disconnect(themed);
     });
     const quint32 pane = shown->focusedPane()->id();
     EXPECT_EQ(control.setProfile(pane, QStringLiteral("gone")),
@@ -27995,9 +28004,16 @@ TEST_F(NativeWindow, ProfileSwitchProfileChangesTheWindowAtOnce)
     EXPECT_EQ(shown->profile(), QStringLiteral("work"));
     EXPECT_EQ(shown->settings().terminal.defaultForeground, (AfterglowVt::Rgb{0x10, 0x20, 0x30}));
     EXPECT_EQ(stateWindow(control, shown->id()).value(QStringLiteral("profile")).toString(), QStringLiteral("work"));
+    EXPECT_EQ(stateWindow(control, shown->id())
+                  .value(QStringLiteral("theme"))
+                  .toMap()
+                  .value(QStringLiteral("foreground"))
+                  .toString(),
+              QStringLiteral("#102030"));
     // The same profile again: no change.
     ASSERT_EQ(control.setProfile(pane, QStringLiteral("work")), QString());
     EXPECT_EQ(changes, (QList<std::pair<quint32, QString>>{{shown->id(), QStringLiteral("work")}}));
+    EXPECT_EQ(themes, QStringList{QStringLiteral("#102030")});
 
     // Switch Profile…: a chooser with the current profile marked.
     auto* chrome = shown->findChild<ChromeController*>();
@@ -28025,6 +28041,7 @@ TEST_F(NativeWindow, ProfileSwitchProfileChangesTheWindowAtOnce)
     EXPECT_EQ(shown->settings().terminal.defaultForeground, (AfterglowVt::Rgb{0xa0, 0xb0, 0xc0}));
     EXPECT_EQ(changes.size(), 3);
     EXPECT_EQ(changes.last(), (std::pair<quint32, QString>{shown->id(), QString()}));
+    EXPECT_EQ(themes, (QStringList{QStringLiteral("#102030"), QStringLiteral("#405060"), QStringLiteral("#a0b0c0")}));
 }
 
 // New Profile… asks for a name, makes the profile as a copy of the

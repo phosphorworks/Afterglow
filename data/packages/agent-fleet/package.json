@@ -18,6 +18,7 @@
   "modules": {
     "main": "init.luau",
     "state": "state.luau",
+    "theme": "theme.luau",
     "git": "git.luau",
     "worktree": "worktree.luau",
     "sidebar": "sidebar.luau",

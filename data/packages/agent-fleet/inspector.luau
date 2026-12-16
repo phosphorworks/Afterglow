@@ -409,7 +409,7 @@ local function buildPrTab(
     end
     if prInfo.mergeable == "CONFLICTING" then
         pushBody(withLeftBorder({
-            { text = " ▲ Merge conflicts with base", fg = st.COLORS.blocked.text, bg = st.COLORS.blocked.bg, bold = true },
+            { text = " ▲ Merge conflicts with base", fg = st.COLORS.blocked.fg, bg = st.COLORS.blocked.bg, bold = true },
             { spacer = true, bg = st.COLORS.blocked.bg },
         }))
     elseif prInfo.review ~= "" then

@@ -21,6 +21,7 @@ local spawnMod = require("spawn")
 local fleetMenu = require("fleet_menu")
 local reqMod = require("requests")
 local extMod = require("external")
+local theme = require("theme")
 
 local script = {
     metadata = {
@@ -589,10 +590,15 @@ local function flush(out: { any }, terminal: any, limit: number?): number
         end
         return a.id < b.id
     end)
+    -- The colors of each window's docks come from its theme. A pane of a
+    -- window that the snapshot does not list gets the default colors.
+    local themeOf: { [number]: theme.Colors } = {}
     for _, window in ipairs(windows) do
         liveWin[window.id] = true
+        themeOf[window.id] = theme.derive(window.theme)
         local anchor = windowPane(terminal, window)
         if anchor then
+            st.useTheme(themeOf[window.id])
             local mode = activeModeFor(window)
             local w = tostring(window.id)
             local sbHoverKey = "window:" .. w .. ":fleet_sidebar"
@@ -709,6 +715,7 @@ local function flush(out: { any }, terminal: any, limit: number?): number
         livePane[pane.id] = true
         local spec = nil
         if headersOn(pane.window) then
+            st.useTheme(themeOf[pane.window] or theme.derive(nil))
             local g = pane.cwd and gitCache[pane.cwd] or nil
             local pr = lookupPr(g)
             local hKey = "pane:" .. tostring(pane.id) .. ":fleet_pane"
@@ -1774,6 +1781,12 @@ end
 function script.on_mux_changed(ev)
     muxSessions = st.normalizeMuxSessions(ev.sessions)
     return redraw({}, ev.terminal)
+end
+
+-- Another theme, or a profile with other colors: the docks of the window take
+-- its colors.
+function script.on_theme_changed(ev)
+    return redraw({}, ev.terminal, true)
 end
 
 function script.on_overview_changed(ev)

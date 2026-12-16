@@ -2,7 +2,7 @@
     "id": "agent-fleet.rim",
     "name": "Agent Fleet Rim",
     "category": "Status",
-    "description": "Draws a line at the edge of each agent pane in the color of the agent's state: working, blocked, done or error. The line is bright when the state changes and then settles. An idle pane has no line.",
+    "description": "Draws a line at the edge of each agent pane in the theme color of the agent's state: working, blocked, done or error. The line is bright when the state changes and then settles. An idle pane has no line.",
     "author": "afterglow",
     "version": "1.0",
     "fragmentShader": "effect.frag",
@@ -45,41 +45,6 @@
             "default": 6,
             "min": 0,
             "max": 7
-        },
-        {
-            "id": "followTheme",
-            "name": "Follow terminal palette",
-            "group": "Colors",
-            "type": "bool",
-            "default": false
-        },
-        {
-            "id": "workingColor",
-            "name": "Working color",
-            "group": "Colors",
-            "type": "color",
-            "default": "#38BDF8"
-        },
-        {
-            "id": "blockedColor",
-            "name": "Blocked color",
-            "group": "Colors",
-            "type": "color",
-            "default": "#F59E0B"
-        },
-        {
-            "id": "doneColor",
-            "name": "Done color",
-            "group": "Colors",
-            "type": "color",
-            "default": "#34D399"
-        },
-        {
-            "id": "errorColor",
-            "name": "Error color",
-            "group": "Colors",
-            "type": "color",
-            "default": "#FB7185"
         }
     ],
     "presets": {

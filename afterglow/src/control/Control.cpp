@@ -184,6 +184,7 @@ void Control::attachWindow(TerminalWindow* window)
     });
     connect(window, &TerminalWindow::overviewChanged, this, &Control::overviewChanged);
     connect(window, &TerminalWindow::profileChanged, this, &Control::windowProfileChanged);
+    connect(window, &TerminalWindow::themeChanged, this, &Control::windowThemeChanged);
     connect(window, &TerminalWindow::focusedPaneChanged, this, [this](Pane* p) {
         if (p) {
             Q_EMIT focusChanged(p->id());
@@ -566,6 +567,7 @@ QVariantMap Control::state() const
                                    {QStringLiteral("session"), w->sessionName()},
                                    {QStringLiteral("session_host"), w->sessionHost()},
                                    {QStringLiteral("profile"), w->profile()},
+                                   {QStringLiteral("theme"), w->themeState()},
                                    {QStringLiteral("agent"), w->showsAgentSession()},
                                    {QStringLiteral("cols"), grid.width()},
                                    {QStringLiteral("rows"), grid.height()}});
