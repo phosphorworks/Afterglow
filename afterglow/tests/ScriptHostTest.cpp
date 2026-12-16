@@ -13576,6 +13576,8 @@ TEST_F(AgentFleetRequestTest, TheNeedsCommandGivesRowsAndItsActionsRunTheirArgvO
     const QString script = files.filePath(QStringLiteral("needs.sh"));
     WRITE(files, QStringLiteral("needs.sh"),
           QStringLiteral(R"(#!/bin/sh
+# Each run adds a line: the package runs the command again when an action ended.
+echo run >> %1.runs
 # With the file %1.second, the first row is another one: a new list of rows.
 [ -e %1.second ] && echo '[{"title":"A new row","actions":[{"title":"New","argv":["/bin/sh","-c","echo new > %1"]}]}]' && exit 0
 cat <<'JSON'
@@ -13618,18 +13620,26 @@ JSON
     EXPECT_EQ(appliedOf(QStringLiteral("focus"))[0].value(QStringLiteral("pane")).toUInt(), 8u);
 
     // The action: its argument with "; touch" stays one argument.
-    // Runs an action and waits for its marker. A click while the action before it still ends runs
-    // nothing: only then, with no marker after 1.5 s, the click repeats.
+    // Runs an action and waits for its marker. It then waits for the next run of the command, which
+    // the package starts when the action ended. A click while an action still ends would start
+    // nothing, and would count as an effect error: the marker shows before the process has gone.
+    auto commandRuns = [&] {
+        QFile file(marker + QStringLiteral(".runs"));
+        return file.open(QIODevice::ReadOnly) ? file.readAll().count('\n') : 0;
+    };
     auto runAction = [&](const QString& item, const QByteArray& content = {}) {
         auto ran = [&] {
             QFile file(marker);
             return file.open(QIODevice::ReadOnly) && (content.isEmpty() ? file.size() > 0 : file.readAll() == content);
         };
-        for (int i = 0; i < 4 && !ran(); ++i) {
-            click(item);
-            await(ran, 1500);
-        }
-        return ran();
+        const auto before = commandRuns();
+        click(item);
+        return await(ran, 6000)
+            && await(
+                   [&] {
+                       return commandRuns() > before;
+                   },
+                   6000);
     };
     // A click on a list of rows that is gone runs nothing: its row can be another one now.
     click(rowItem(QStringLiteral("ext_act"), generation - 1, QStringLiteral("1:1")));
