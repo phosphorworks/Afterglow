@@ -1957,6 +1957,132 @@ TEST_F(NativeWindow, MenuKeysJumpToTheEdgesAndToALetterAndFollowTheLayoutDirecti
     chrome->closeContextMenu();
 }
 
+// Return, Enter and Space choose the highlighted row, and open the submenu of a row that has one. A letter
+// or an arrow gives the row the keyboard focus first, so the keys come to the row, not to its panel.
+TEST_F(NativeWindow, MenuKeysChooseTheRowThatHasTheFocus)
+{
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    auto* layer = window->findChild<ChromeLayer*>();
+    ASSERT_NE(layer, nullptr);
+    const auto entry = [](int id, const QString& title) {
+        return QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("title"), title}};
+    };
+    QVariantMap more = entry(40005, QStringLiteral("More"));
+    more.insert(QStringLiteral("items"),
+                QVariantList{entry(40010, QStringLiteral("Inner one")), entry(40011, QStringLiteral("Inner two"))});
+    const QVariantList entries{entry(40000, QStringLiteral("Alpha")), entry(40001, QStringLiteral("Beta")), more};
+    QList<int> chosen;
+    const auto connection = QObject::connect(chrome, &ChromeController::menuItemActivated, chrome, [&chosen](int id) {
+        chosen.append(id);
+    });
+    const auto disconnectSpy = qScopeGuard([&] {
+        QObject::disconnect(connection);
+    });
+    // A key as the compositor sends it: the press, then the release.
+    const auto tap = [this](int key, const QString& text = {}) {
+        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier, text);
+        QCoreApplication::sendEvent(window, &press);
+        QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier, text);
+        QCoreApplication::sendEvent(window, &release);
+    };
+    const auto open = [&] {
+        chrome->openContextMenu({200, 50}, entries);
+        return waitFor([&] {
+            return chromeFocusReady(layer);
+        });
+    };
+    // The row with this title has the keyboard focus.
+    const auto focused = [&](const QString& title) {
+        return waitFor([&] {
+            auto* focus = layer->focusedItem();
+            return focus && focus->property("literalTitle").toString() == title;
+        });
+    };
+    struct Choice
+    {
+        int key;
+        QString text;
+        const char* name;
+    };
+    const auto ids = [&chosen] {
+        QStringList out;
+        for (const int id : chosen)
+            out << QString::number(id);
+        return out.join(QLatin1Char(',')).toStdString();
+    };
+    // Each key has a run of its own. A key that fails does not keep the next one from its run, and the result
+    // names the step that failed.
+    const auto chooses = [&](const Choice& choice) -> testing::AssertionResult {
+        chosen.clear();
+        if (!open())
+            return testing::AssertionFailure() << "the menu did not open";
+        tap(Qt::Key_B, QStringLiteral("b"));
+        if (!focused(QStringLiteral("Beta"))) {
+            chrome->closeContextMenu();
+            return testing::AssertionFailure() << "the row Beta did not take the focus";
+        }
+        tap(choice.key, choice.text);
+        const bool chose = waitFor([&] {
+            return chosen == QList<int>{40001};
+        });
+        const bool closed = !chrome->contextMenuOpen();
+        chrome->closeContextMenu();
+        if (!chose)
+            return testing::AssertionFailure() << "the key chose [" << ids() << "], not the row Beta (40001)";
+        if (!closed)
+            return testing::AssertionFailure() << "the menu stayed open after the choice";
+        return testing::AssertionSuccess();
+    };
+    // On a row with a submenu, the key opens the submenu, and then chooses in it.
+    const auto opensAndChooses = [&](const Choice& choice) -> testing::AssertionResult {
+        chosen.clear();
+        if (!open())
+            return testing::AssertionFailure() << "the menu did not open";
+        const auto failed = [&](const char* step) {
+            chrome->closeContextMenu();
+            return testing::AssertionFailure() << step << "; chosen [" << ids() << "]";
+        };
+        tap(Qt::Key_M, QStringLiteral("m"));
+        if (!focused(QStringLiteral("More")))
+            return failed("the row More did not take the focus");
+        tap(choice.key, choice.text);
+        if (!focused(QStringLiteral("Inner one")) || !chosen.isEmpty())
+            return failed("the key did not open the submenu of More");
+        tap(Qt::Key_Down);
+        if (!focused(QStringLiteral("Inner two")))
+            return failed("Down did not move to the row Inner two");
+        tap(choice.key, choice.text);
+        if (!waitFor([&] {
+                return chosen == QList<int>{40011};
+            }))
+            return failed("the key did not choose the row Inner two (40011)");
+        if (chrome->contextMenuOpen())
+            return failed("the menu stayed open after the choice");
+        return testing::AssertionSuccess();
+    };
+    for (const Choice& choice :
+         {Choice{Qt::Key_Return, QStringLiteral("\r"), "Return"}, Choice{Qt::Key_Enter, QStringLiteral("\r"), "Enter"},
+          Choice{Qt::Key_Space, QStringLiteral(" "), "Space"}}) {
+        SCOPED_TRACE(choice.name);
+        EXPECT_TRUE(chooses(choice));
+        EXPECT_TRUE(opensAndChooses(choice));
+    }
+
+    // The press action of an accessibility client has no key. It is the click of the row, and it chooses the
+    // row too.
+    chosen.clear();
+    ASSERT_TRUE(open());
+    tap(Qt::Key_B, QStringLiteral("b"));
+    ASSERT_TRUE(focused(QStringLiteral("Beta")));
+    ASSERT_TRUE(QMetaObject::invokeMethod(layer->focusedItem(), "accessiblePressAction"));
+    EXPECT_TRUE(waitFor([&] {
+        return chosen == QList<int>{40001};
+    })) << ids();
+    EXPECT_FALSE(chrome->contextMenuOpen());
+    chrome->closeContextMenu();
+}
+
 TEST_F(NativeWindow, LazyChromeInitializesPanelFocusAndTitle)
 {
     // Each panel opens after the scene is made, and while it is still being
