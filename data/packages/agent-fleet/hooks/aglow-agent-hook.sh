@@ -7,12 +7,13 @@
 #
 #   aglow-agent-hook.sh STATE [MESSAGE...]   STATE: working, blocked, done, error or idle
 #   aglow-agent-hook.sh --hook [--wait]      a Claude Code hook event on stdin
-#   aglow-agent-hook.sh --agy                an Antigravity hook event on stdin
+#   aglow-agent-hook.sh --agy [--wait]       an Antigravity hook event on stdin
 #   aglow-agent-hook.sh --statusline [-- COMMAND...]
 #                                            the status line JSON of Claude Code on stdin
 #
 # With --wait, a permission request or a question of Claude Code also goes to
 # the "Needs you" tab of Agent Fleet, and the hook waits for the answer there.
+# With --agy --wait, a PreToolUse event of Antigravity does the same.
 # --statusline sets the user variables agent_context and agent_limits, then
 # gives the JSON to COMMAND and prints what COMMAND prints.
 #

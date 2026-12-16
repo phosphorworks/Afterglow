@@ -6,7 +6,7 @@ aglow-agent-hook.sh and aglow-session-start.sh run this file with python3 -I:
 
     agent_hook.py report STATE [MESSAGE]   report a state: working, blocked, done, error or idle
     agent_hook.py hook [--wait]            a Claude Code hook event on stdin
-    agent_hook.py agy                      an Antigravity hook event on stdin
+    agent_hook.py agy [--wait]             an Antigravity hook event on stdin
     agent_hook.py session-start MODE       the card of SessionStart: MODE is auto, --claude or --agy
     agent_hook.py statusline [-- COMMAND...]
                                            the status line JSON of Claude Code on stdin
@@ -23,6 +23,12 @@ counts. The hook returns the answer of the "Needs you" tab as its decision.
 With no answer there, it returns no decision. A
 call that matches a secret pattern does not go to Afterglow, and neither does
 a call over 1,000 bytes: the pane shows why, and the user answers in the terminal.
+
+With --wait, a PreToolUse event of Antigravity goes to the same command. The
+hook of Antigravity runs before its own check of the call, so the request
+holds that check back: it waits a short time only. Allow once returns
+auto_approve, Deny returns deny, and every other end returns no decision,
+so that the check of Antigravity decides.
 
 statusline sets the user variables agent_context and agent_limits from the
 JSON, then gives the JSON to COMMAND and prints what COMMAND prints.
@@ -66,6 +72,12 @@ REPORT_TIME = 2
 # The seconds that the run has to end after its decision line, and to stop after a signal.
 RUN_EXIT = 5
 RUN_STOP = 2
+# The same limits for a request that holds the dialog of its agent back (Antigravity).
+# The installed hook has 10 seconds past held_request_wait_seconds.
+HELD_START = 3
+HELD_GRACE = 2
+HELD_EXIT = 1
+HELD_STOP = 1
 # The longest wait for an answer that the hook accepts from Agent Fleet, in seconds.
 # It is the upper limit of request_wait_seconds.
 MAX_REQUEST_WAIT = 540
@@ -201,9 +213,20 @@ def set_user_vars(pairs, clear=()):
         run_quiet(["afterglow", "ctl", "set-user-var"] + ["{}={}".format(k, v) for k, v in pairs.items()])
 
 
-def emit_subagent(args):
-    if in_afterglow() and can_run_aglow():
-        run_quiet(["aglow", "run", "agent-fleet", "subagent"] + [public(str(a), 4096) for a in args])
+def emit_subagent(args, wait=True):
+    """Runs `aglow run agent-fleet subagent ARGS`. Without wait, the hook does not
+    wait for the end of the run: a hook that must answer in a short time has none to give."""
+    if not (in_afterglow() and can_run_aglow()):
+        return
+    argv = ["aglow", "run", "agent-fleet", "subagent"] + [public(str(a), 4096) for a in args]
+    if wait:
+        run_quiet(argv)
+        return
+    try:
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def agent_name_var():
@@ -221,6 +244,8 @@ WITHHELD = "withheld, answer in the terminal"
 TOO_LONG = "too long to show, answer in the terminal"
 # After the path of a tool that writes a file: the request shows the tool and the path only.
 CONTENT_NOTE = "(the terminal shows the content)"
+# The same for a request that holds the dialog of its agent back: after Allow once, no dialog comes.
+CONTENT_NOTE_HELD = "(the request does not show the content)"
 # A line break of a call, in the one line that a request shows.
 LINE_BREAK = " ⏎ "
 
@@ -378,9 +403,11 @@ def file_path_of(tool_input):
 def input_is_secret(name, tool_input):
     """Whether the input of a tool call matches a secret pattern. Each text of
     the input is checked as it is, with its line breaks, and each name with its
-    value. For a file tool only the path counts: a request shows no content."""
-    if name.lower() in _FILE_TOOLS and isinstance(tool_input, dict):
-        return is_secret(file_path_of(tool_input))
+    value. For a file tool with one path only the path counts: its request
+    shows no content. A file tool with no path or with two shows whole, so all of it is checked."""
+    paths = [key for key in _PATH_KEYS if tool_input.get(key)] if isinstance(tool_input, dict) else []
+    if name.lower() in _FILE_TOOLS and len(paths) == 1:
+        return is_secret(str(tool_input[paths[0]]))
     left = [200]  # the most values that the check reads
 
     def walk(value, depth):
@@ -413,10 +440,15 @@ def one_line(text):
 # The fields of a shell call that do not change what the command does. A call with
 # another field (dangerouslyDisableSandbox) shows whole, as JSON: the user never
 # allows a field that the request does not show.
-_SHELL_PLAIN_KEYS = ("command", "CommandLine", "description", "toolSummary", "timeout", "run_in_background")
+# Each shell tool has its own field for the command. A call that also has the field of
+# the other tool shows whole too: the request must show the command that runs.
+_SHELL_TOOLS = {
+    "bash": ("command", ("description", "timeout", "run_in_background")),
+    "run_command": ("CommandLine", ("toolSummary", "WaitMsBeforeAsync", "NotificationTimeoutSeconds")),
+}
 
 
-def call_text(name, tool_input):
+def call_text(name, tool_input, held=False):
     """The full call of a tool as a request shows it: the command of a shell
     tool, the file of a file tool, else the tool and its input as JSON. A shell
     call with a field that changes how the command runs also shows as JSON. None
@@ -430,14 +462,17 @@ def call_text(name, tool_input):
         except (TypeError, ValueError):
             return None
         text = one_line("{} {}".format(name, body) if tool_input not in (None, "") else name)
-    elif low in ("bash", "run_command") and not any(
-        value not in (None, False, "") for key, value in tool_input.items() if key not in _SHELL_PLAIN_KEYS
+    elif low in _SHELL_TOOLS and not any(
+        value not in (None, False, "")
+        for key, value in tool_input.items()
+        if key != _SHELL_TOOLS[low][0] and key not in _SHELL_TOOLS[low][1]
     ):
-        text = one_line(tool_input.get("command") or tool_input.get("CommandLine") or "")
-    elif low in _FILE_TOOLS:
+        text = one_line(tool_input.get(_SHELL_TOOLS[low][0]) or "")
+    elif low in _FILE_TOOLS and sum(1 for key in _PATH_KEYS if tool_input.get(key)) <= 1:
+        # With two paths the request cannot tell which one the tool takes: such a call shows whole.
         path = file_path_of(tool_input)
         # A request has no room for the content that a tool writes, and it says so.
-        note = "" if low in ("read", "read_file") else " " + CONTENT_NOTE
+        note = "" if low in ("read", "read_file") else " " + (CONTENT_NOTE_HELD if held else CONTENT_NOTE)
         text = one_line("{} {}{}".format(name, path, note)) if path else ""
     if not text and isinstance(tool_input, dict):
         try:
@@ -491,7 +526,7 @@ class _Lines:
         return parsed if isinstance(parsed, dict) else None
 
 
-def run_request(request, on_waiting):
+def run_request(request, on_waiting, held=False):
     """Sends a request to Agent Fleet and waits for its answer.
 
     Runs `aglow run agent-fleet request` with the request on its stdin. The run
@@ -499,8 +534,11 @@ def run_request(request, on_waiting):
     blocked, so that the reports from before the request never end it. The run
     prints the decision at its end. Returns the decision line as a dict, or None
     for no decision: no aglow, no window that shows the pane, a run that failed
-    or gave no line in time. Any exit status but 0 is no decision.
+    or gave no line in time. Any exit status but 0 is no decision. With held,
+    the request holds the dialog of its agent back, and the short limits apply.
     """
+    start, grace = (HELD_START, HELD_GRACE) if held else (REQUEST_START, REQUEST_GRACE)
+    run_exit, run_stop = (HELD_EXIT, HELD_STOP) if held else (RUN_EXIT, RUN_STOP)
     if not (in_afterglow() and can_run_aglow()):
         return None
     try:
@@ -521,25 +559,28 @@ def run_request(request, on_waiting):
         except OSError:
             return None
         lines = _Lines(proc.stdout)
-        first = lines.read(REQUEST_START)
+        first = lines.read(start)
         if first and first.get("waiting") is True:
             on_waiting()
             wait = first.get("wait_seconds")
             wait = wait if isinstance(wait, (int, float)) and 0 < wait <= MAX_REQUEST_WAIT else 30
-            decision = lines.read(wait + REQUEST_GRACE)
+            decision = lines.read(wait + grace)
         elif first and "decision" in first:
             decision = first
         if decision is not None:
             try:
-                if proc.wait(timeout=RUN_EXIT) != 0:
+                if proc.wait(timeout=run_exit) != 0:
                     decision = None
             except subprocess.TimeoutExpired:
-                decision = None
+                # A run that gave its line and does not end in time. A deny of a request that holds the
+                # dialog stays: without it the agent would run a call that the user denied. An allow goes.
+                if not (held and decision.get("decision") == "deny"):
+                    decision = None
     finally:
         if proc.poll() is None:
             proc.terminate()
             try:
-                proc.wait(timeout=RUN_STOP)
+                proc.wait(timeout=run_stop)
             except subprocess.TimeoutExpired:
                 proc.kill()
         proc.stdout.close()
@@ -569,7 +610,7 @@ def _summarize_tool(name, tool_input):
         summary = str(tool_input.get("toolSummary") or tool_input.get("description") or "").strip()
         if summary:
             return clean(summary, 48)
-        cmd = str(tool_input.get("command") or tool_input.get("CommandLine") or "").strip()
+        cmd = str(tool_input.get(_SHELL_TOOLS[low][0]) or "").strip()
         if cmd:
             return "Bash: " + clean(cmd.splitlines()[0], 40)
     if low in (
@@ -736,6 +777,10 @@ def agy_env_root():
 def agy_is_subagent(payload, conv_id, state):
     if payload.get("parentConversationId"):
         return True
+    # Antigravity gives each event the root of its conversation (CLI 1.5.22 and later).
+    event_root = str(payload.get("rootConversationId") or "").strip()
+    if event_root and conv_id:
+        return conv_id != event_root
     env_root = agy_env_root()
     if env_root and conv_id and conv_id != env_root:
         return True
@@ -743,18 +788,70 @@ def agy_is_subagent(payload, conv_id, state):
     return bool(root and conv_id and conv_id != root)
 
 
-def handle_agy(payload):
+def agy_request(payload, sub_id="", sub_name=""):
+    """A PreToolUse event of Antigravity with --wait: sends the call to Agent
+    Fleet as a request and returns the answer as the decision of the hook.
+    Antigravity runs this hook before its own check of the call, and tells no
+    hook whether it would ask. So each call that the matcher of the user names
+    waits here, and the request says that it holds the dialog back.
+
+    Returns {"decision": "auto_approve"} only when the user pressed Allow once
+    for this call, {"decision": "deny", ...} for Deny, and {} in every other
+    case: Antigravity then goes on with its own check."""
+    call = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
+    name = str(call.get("name") or "")
+    args = call.get("args")
+    if not name:
+        return {}
+    text = call_text(name, args, held=True)
+    if (
+        text is None
+        or len(name.encode("utf-8", "replace")) > MAX_TOOL
+        or _CONTROLS.search(name)
+        or input_is_secret(name, args)
+        or is_secret(text)
+    ):
+        # A call that cannot show whole, or that can hold a secret, stays with Antigravity.
+        return {}
+    request = {"v": 1, "kind": "permission", "tool": name, "text": text, "holds_dialog": True}
+    if sub_id:
+        request.update({"agent": sub_id, "agent_name": sub_name})
+    summary = summarize_tool(name, args)
+
+    def report_blocked():
+        if sub_id:
+            emit_subagent(["update", sub_id, "blocked", "--name", sub_name, "Allow " + summary])
+        else:
+            emit_status("blocked", "Allow " + summary, kind="permission")
+
+    # After an answer the hook reports nothing more: Agent Fleet marks the pane itself, and the
+    # decision must reach Antigravity inside the time of the hook. After an end with no decision
+    # the pane stays blocked. Antigravity then makes its own check, and can ask in the pane. Its
+    # next event (PostToolUse) reports that the agent goes on.
+    decision = run_request(request, report_blocked, held=True)
+    behavior = decision.get("decision") if isinstance(decision, dict) else None
+    if behavior == "allow":
+        return {"decision": "auto_approve"}
+    if behavior == "deny":
+        return {"decision": "deny", "reason": "The user denied this call in Afterglow."}
+    return {}
+
+
+def handle_agy(payload, wait=False):
     ev = str(payload.get("hookEventName") or "")
     conv_id = str(payload.get("conversationId") or "").strip()
     with PaneState() as state:
         is_sub = agy_is_subagent(payload, conv_id, state)
         if is_sub:
-            return handle_agy_subagent(payload, ev, conv_id, state)
+            return handle_agy_subagent(payload, ev, conv_id, state, wait)
         # The first conversation of a pane is its root, until a SessionStart names another.
         if conv_id and not state.data.get("root_id"):
             state.data["root_id"] = conv_id
             state.save()
 
+    if ev == "PreToolUse":
+        # Without --wait the hook gives no decision: Antigravity reads the output of this event as one.
+        return agy_request(payload) if wait else {}
     if ev == "PreInvocation":
         inv = payload.get("invocationNum")
         if inv is None or inv == 1:
@@ -824,7 +921,7 @@ def handle_agy(payload):
     return {}
 
 
-def handle_agy_subagent(payload, ev, conv_id, state):
+def handle_agy_subagent(payload, ev, conv_id, state, wait=False):
     sub_id = conv_id or "subagent"
     roles = state.data.get("roles") if isinstance(state.data.get("roles"), dict) else {}
     sub_name = roles.get(sub_id) or ""
@@ -848,8 +945,11 @@ def handle_agy_subagent(payload, ev, conv_id, state):
             state.save()
     state.close()
     if stopped:
-        emit_subagent(["stop", stopped, "idle"])
+        # A request has its time for the answer only: the stop of the old entry does not take from it.
+        emit_subagent(["stop", stopped, "idle"], wait=not (wait and ev == "PreToolUse"))
     sub_name = public(sub_name or payload.get("role") or payload.get("agentName") or "sub-" + sub_id[:6], 36)
+    if ev == "PreToolUse":
+        return agy_request(payload, sub_id, sub_name) if wait else {}
     if ev == "PreInvocation":
         emit_subagent(["update", sub_id, "working", "--name", sub_name, "Thinking…"])
         return {"injectSteps": [], "terminationBehavior": ""}
@@ -1232,7 +1332,12 @@ def session_start(mode, payload):
         env_root = agy_env_root()
         # The event itself says whether a subagent starts. The stored root does
         # not: it can be the root of the session before this one.
-        is_subagent = bool(payload.get("parentConversationId")) or bool(env_root and conv_id and conv_id != env_root)
+        event_root = str(payload.get("rootConversationId") or "").strip()
+        is_subagent = (
+            bool(payload.get("parentConversationId"))
+            or bool(event_root and conv_id and conv_id != event_root)
+            or bool(env_root and conv_id and conv_id != env_root)
+        )
         if not is_subagent and conv_id:
             with PaneState() as state:
                 # A new root conversation starts a new state. The same root keeps its roles.
@@ -1290,7 +1395,7 @@ def main(argv):
         return statusline(argv[2:])
     payload = read_payload()
     if command == "agy" or "hookEventName" in payload:
-        out = handle_agy(payload)
+        out = handle_agy(payload, wait="--wait" in argv[2:])
         print(json.dumps(out if out is not None else {}))
         return 0
     handle_claude(payload, wait="--wait" in argv[2:])

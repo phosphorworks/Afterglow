@@ -30,6 +30,9 @@ export type Request = {
     sub_id: string?,
     sub_name: string,
     host: string,
+    -- The request holds the dialog of its agent back: the agent asks in its terminal only
+    -- after the run ends. The tab then has a button that ends the run at once.
+    holds: boolean,
     questions: { Question },
     since: number,
     deadline: number,
@@ -170,6 +173,8 @@ function M.parse(stdin: any): ({ [string]: any }?, string?)
         text = text(data.text, M.MaxText) or "",
         sub_id = st.cleanSubagentId(if type(data.agent) == "string" then data.agent else nil),
         sub_name = text(data.agent_name, 48) or "",
+        -- The hook of the agent runs before the dialog of the agent, so the dialog comes only after this run.
+        holds = kind == "permission" and data.holds_dialog == true,
         questions = {},
     }
     if kind == "permission" then
@@ -274,6 +279,7 @@ function M.add(store: Store, paneId: number, fields: { [string]: any }, host: st
         sub_id = fields.sub_id,
         sub_name = fields.sub_name,
         host = st.cleanText(host or "", 64),
+        holds = fields.holds == true,
         questions = fields.questions,
         since = tick,
         deadline = tick + waitSeconds,

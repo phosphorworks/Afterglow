@@ -606,6 +606,15 @@ local function buildNeedsTab(
             table.insert(actRuns, { spacer = true, bg = T.sidebar_bg })
             pushBody(withLeftBorder(actRuns))
             answerRows[req.handle] = rows
+            if req.holds then
+                -- The agent cannot ask in its terminal while this request waits: this button ends the wait.
+                local askRuns = { { text = "   ", bg = T.sidebar_bg } }
+                -- The short label fits the narrowest tab.
+                local ask = innerW >= 25 and " Ask in the terminal " or " In terminal "
+                actionPill(askRuns, ask, "req_pane:" .. h, hoveredItem, T.text_muted, T.surface)
+                table.insert(askRuns, { spacer = true, bg = T.sidebar_bg })
+                pushBody(withLeftBorder(askRuns))
+            end
         else
             needsHeader(pushBody, "?", T.accent, label, tag, innerW, hoveredItem, focusItem)
             for qi, q in ipairs(req.questions) do

@@ -58,6 +58,7 @@ local Defaults: { [string]: any } = {
     approve_text = "1\n",
     deny_text = "\27",
     request_wait_seconds = 300,
+    held_request_wait_seconds = 30,
     needs_command = {},
     needs_refresh_seconds = 30,
     sections = {},
@@ -78,6 +79,7 @@ local Ranges: { [string]: { number } } = {
     port_poll_seconds = { 5, 120 },
     subagent_scan_seconds = { 2, 30 },
     request_wait_seconds = { 5, 540 },
+    held_request_wait_seconds = { 5, 120 },
     needs_refresh_seconds = { 5, 300 },
     signal_channel = { 0, 7 },
 }
@@ -2398,12 +2400,17 @@ local function needsClick(ev: any, item: string): { any }?
             return gone()
         end
         local meta = panesMeta[req.pane_id]
-        local answers = action == "allow" or action == "deny" or action == "submit" or action == "opt" or action == "other"
+        local answers = action == "allow"
+            or action == "deny"
+            or action == "submit"
+            or action == "opt"
+            or action == "other"
+            or action == "pane"
         if answers and ev.button ~= "left" then
             -- Only the left button answers: another button on a row does nothing.
             return out
         end
-        if (action == "allow" or action == "deny" or action == "submit") and reqMod.rowsMoved(requests, tick) then
+        if (action == "allow" or action == "deny" or action == "submit" or action == "pane") and reqMod.rowsMoved(requests, tick) then
             -- A request ended a moment ago with no answer of the user, and the rows moved under the pointer.
             local anchor = ev.pane and afterglow.panes(terminal, "pane", ev.pane)[1]
             if anchor then
@@ -2445,8 +2452,11 @@ local function needsClick(ev: any, item: string): { any }?
                 end
             end
         elseif action == "pane" then
-            -- The run ends with no answer, and the agent asks in its terminal. The user ended it: no row moved unseen.
-            reqMod.resolve(req, "none", "answer in the pane")
+            -- The run ends with no answer, and the agent asks in its terminal. The rows below move up,
+            -- so a second press at the same place answers nothing for a moment.
+            if reqMod.resolve(req, "none", "answer in the pane") then
+                requests.moved_tick = tick
+            end
             focusPane(req.pane_id)
         end
         return redraw(out, terminal, true)
@@ -3350,7 +3360,9 @@ local function requestCommand(ev: any, target: any?): { any }
         return fail(ev, "request: " .. (err or "the request is refused"), 2)
     end
     local host = (ev.source == "remote" and type(ev.remote) == "table" and ev.remote.host) or target.session_host or ""
-    local wait = config.request_wait_seconds
+    -- A request that holds the dialog of its agent back waits a short time: the agent cannot ask
+    -- in its terminal before the run ends.
+    local wait = fields.holds and config.held_request_wait_seconds or config.request_wait_seconds
     local req = reqMod.add(requests, target.id, fields, host, tick, wait)
     if not req then
         return { afterglow.output(ev, reqMod.decisionLine(nil, "none", "too many requests wait")) }
