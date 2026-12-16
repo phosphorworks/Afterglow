@@ -2332,12 +2332,16 @@ TEST_F(NativeWindow, ChromeButtonsReceiveKeyReleases)
     ASSERT_TRUE(waitFor([&] {
         return layer->rootItem() != nullptr && chromeFocusReady(layer);
     }));
+    // The regex button of the search bar: the button that holds the label ".*". The label is an item of its
+    // own, with no state of a button, so the button is the nearest item above it that can be pressed.
     QQuickItem* button = nullptr;
     for (auto* item : layer->rootItem()->findChildren<QQuickItem*>())
         if (item->property("text").toString() == QStringLiteral(".*")) {
             button = item;
             break;
         }
+    while (button && !button->property("pressed").isValid())
+        button = button->parentItem();
     ASSERT_NE(button, nullptr);
     button->forceActiveFocus();
     QKeyEvent press(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
