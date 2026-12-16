@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 
 -- The top bar: a window dock in place of the tab bar, with the state of each
--- tab and a pill for the agents that need attention. It hides while the pane
+-- tab and a pill that counts what needs the user. It hides while the pane
 -- overview shows.
 local st = require("state")
 local T = st.THEME
@@ -32,10 +32,18 @@ local function rightRuns(
     muxSessions: { st.MuxSession },
     hoveredItem: string?,
     activeMode: string?,
-    inspectorOpen: boolean?
+    inspectorOpen: boolean?,
+    extraNeeds: number,
+    tabEntries: number
 ): { any }
     local runs = {}
     local counts = st.counts(terminal, panesMeta)
+    -- The requests of a pane past its first, and the rows of the needs command:
+    -- they wait for the user as a blocked pane does.
+    counts.blocked += extraNeeds
+    counts.attention += extraNeeds
+    -- What the "Needs you" tab lists, as the tab counts it. The detached sessions below are not in it.
+    local inTab = tabEntries
     for _, sess in ipairs(muxSessions or {}) do
         if not sess.attached then
             counts.blocked += sess.blocked
@@ -69,7 +77,9 @@ local function rightRuns(
         return runs
     end
     if counts.attention > 0 then
-        local attHover = hoveredItem == "next_attention"
+        -- A click shows the "Needs you" tab. A pill that counts only errors or detached sessions goes to the pane or the session.
+        local pillItem = inTab > 0 and "open_needs" or "next_attention"
+        local attHover = hoveredItem == pillItem
         local label
         local pillBg
         local pillFg
@@ -78,7 +88,7 @@ local function rightRuns(
             pillBg = st.COLORS.blocked.solid_bg
             pillFg = st.COLORS.blocked.solid_fg
         elseif counts.blocked > 0 then
-            label = string.format(" ▲ %d NEED INPUT ", counts.blocked)
+            label = string.format(" ▲ %d NEED YOU ", counts.blocked)
             pillBg = st.COLORS.blocked.solid_bg
             pillFg = st.COLORS.blocked.solid_fg
         else
@@ -91,7 +101,7 @@ local function rightRuns(
             fg = attHover and T.text_strong or pillFg,
             bg = attHover and T.hover_bg or pillBg,
             bold = true,
-            item = "next_attention",
+            item = pillItem,
         })
         table.insert(runs, { text = " ", bg = T.bar_bg })
     end
@@ -144,7 +154,9 @@ function M.build(
     hoveredItem: string?,
     activeMode: string?,
     dockCols: number?,
-    inspectorOpen: boolean?
+    inspectorOpen: boolean?,
+    extraNeeds: number?,
+    tabEntries: number?
 )
     local runs = {}
     local cols = dockCols or window.cols or 100
@@ -164,7 +176,7 @@ function M.build(
 
     -- The right side is measured first: the tabs get the columns that are left,
     -- so that a window with many tabs never pushes the attention pill out.
-    local right = rightRuns(terminal, panesMeta, muxSessions, hoveredItem, activeMode, inspectorOpen)
+    local right = rightRuns(terminal, panesMeta, muxSessions, hoveredItem, activeMode, inspectorOpen, extraNeeds or 0, tabEntries or 0)
     local addButton = 4 -- " " and " + "
     local tabAvail = math.max(0, cols - st.displayWidth(brand) - 1 - addButton - runsWidth(right) - 1)
 

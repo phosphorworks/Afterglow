@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Unit, integration and PTY tests for Agent Fleet's bundled Python helpers."""
+"""Unit, integration and PTY tests for Agent Fleet's bundled Python helpers and its agent hook."""
 
+import contextlib
 import fcntl
 import importlib.util
+import io
+import json
 import os
 from pathlib import Path
 import pty
@@ -23,10 +26,11 @@ sys.dont_write_bytecode = True
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS_DIR = ROOT / "data" / "packages" / "agent-fleet" / "tools"
+HOOKS_DIR = ROOT / "data" / "packages" / "agent-fleet" / "hooks"
 
 
-def load_tool(name):
-    path = TOOLS_DIR / f"{name}.py"
+def load_tool(name, directory=TOOLS_DIR):
+    path = directory / f"{name}.py"
     spec = importlib.util.spec_from_file_location(f"agent_fleet_{name}", path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
@@ -38,6 +42,7 @@ def load_tool(name):
 git_probe = load_tool("git_probe")
 gh_probe = load_tool("gh_probe")
 diff_review = load_tool("diff_review")
+agent_hook = load_tool("agent_hook", HOOKS_DIR)
 
 
 def run_git(cwd, *args):
@@ -503,6 +508,583 @@ class DiffReviewTests(unittest.TestCase):
             self.assertTrue(payload.startswith("ACTION:send_review\nSUBMIT:1\nCOUNT:1\n---\n"), payload)
             self.assertIn("alpha.txt", payload)
             self.assertIn("Fix line two", payload)
+
+
+# A fake aglow for the hook: it records its arguments and its stdin, then does what AGLOW_MODE names.
+FAKE_AGLOW = r"""#!/bin/sh
+printf '%s\n' "$*" >> "$AGLOW_LOG"
+case "$*" in
+"run agent-fleet request")
+    cat > "$AGLOW_STDIN"
+    case "${AGLOW_MODE:-allow}" in
+    no-window)
+        echo "aglow run: no window shows session 'work', and only a window runs the commands of scripts" >&2
+        exit 1 ;;
+    silent) exec sleep 30 ;;
+    busy) printf '{"decision":"none","reason":"too many requests wait"}\n' ;;
+    fail-late)
+        printf '{"wait_seconds":5,"waiting":true}\n'; printf '{"decision":"allow"}\n'; exit 1 ;;
+    *)
+        printf '{"wait_seconds":5,"waiting":true}\n'
+        printf '%s\n' "$AGLOW_ANSWER" ;;
+    esac ;;
+esac
+"""
+
+
+class HookRequestTests(unittest.TestCase):
+    """The agent hook with --wait: what it sends to Agent Fleet, and the decision that it returns."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        aglow = self.bin / "aglow"
+        aglow.write_text(FAKE_AGLOW, encoding="utf-8")
+        aglow.chmod(0o755)
+        self.log = root / "aglow.log"
+        self.stdin = root / "request.json"
+        runtime = root / "run"
+        runtime.mkdir(mode=0o700)
+        self.env = {
+            "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "AFTERGLOW_PANE_ID": "7",
+            "AFTERGLOW_SOCKET": str(root / "afterglow.sock"),
+            "XDG_RUNTIME_DIR": str(runtime),
+            "AGLOW_LOG": str(self.log),
+            "AGLOW_STDIN": str(self.stdin),
+            "HOME": str(root),
+        }
+
+    def run_hook(self, payload, *args, mode="allow", answer='{"decision":"allow"}', extra=None):
+        env = dict(self.env, AGLOW_MODE=mode, AGLOW_ANSWER=answer)
+        env.update(extra or {})
+        # A session of its own: the hook has no terminal, so its reports go through aglow.
+        done = subprocess.run(
+            [sys.executable, "-I", str(HOOKS_DIR / "agent_hook.py"), *args],
+            input=json.dumps(payload) if not isinstance(payload, (bytes, str)) else payload,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            start_new_session=True,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def runs(self):
+        return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+
+    PERMISSION = {
+        "session_id": "s1",
+        "hook_event_name": "PermissionRequest",
+        "permission_mode": "default",
+        "tool_name": "Bash",
+        "tool_input": {"command": "gh pr merge 70 --rebase\n  --delete-branch", "description": "Merge the pull request"},
+    }
+    QUESTION = {
+        "session_id": "s1",
+        "hook_event_name": "PermissionRequest",
+        "tool_name": "AskUserQuestion",
+        "tool_input": {
+            "questions": [
+                {
+                    "question": "Which framework?",
+                    "header": "Framework",
+                    "options": [{"label": "React", "description": "Components"}, {"label": "Vue", "description": "x"}],
+                    "multiSelect": False,
+                },
+                {"question": "Which checks?", "header": "Checks", "options": [{"label": "Lint"}], "multiSelect": True},
+            ]
+        },
+    }
+
+    def test_allow_returns_the_decision_and_sends_the_full_call(self):
+        out = self.run_hook(self.PERMISSION, "hook", "--wait")
+        self.assertEqual(
+            json.loads(out),
+            {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}},
+        )
+        sent = json.loads(self.stdin.read_text(encoding="utf-8"))
+        # A line break of the command shows as a mark: the user sees each line of the call.
+        self.assertEqual(sent, {"v": 1, "kind": "permission", "tool": "Bash",
+                                "text": "gh pr merge 70 --rebase ⏎ --delete-branch"})
+        # The request first, then the blocked report: the reports from before the request never end it.
+        runs = self.runs()
+        self.assertEqual(runs[0], "run agent-fleet request")
+        self.assertTrue(runs[1].startswith("run agent-fleet report blocked Allow Merge the pull request"), runs)
+
+    def test_deny_returns_a_deny_with_a_message(self):
+        out = self.run_hook(self.PERMISSION, "hook", "--wait", answer='{"decision":"deny"}')
+        decision = json.loads(out)["hookSpecificOutput"]["decision"]
+        self.assertEqual(decision["behavior"], "deny")
+        self.assertIn("denied", decision["message"])
+
+    def test_no_answer_in_time_returns_no_decision(self):
+        out = self.run_hook(self.PERMISSION, "hook", "--wait",
+                            answer='{"decision":"none","reason":"no answer in 5 seconds"}')
+        self.assertEqual(out, "")
+        self.assertIn("run agent-fleet report blocked Allow Merge the pull request", self.runs())
+
+    def test_no_window_returns_no_decision_and_does_not_wait(self):
+        start = time.monotonic()
+        out = self.run_hook(self.PERMISSION, "hook", "--wait", mode="no-window")
+        self.assertEqual(out, "")
+        self.assertLess(time.monotonic() - start, 5)
+        # The pane still shows that it waits.
+        self.assertTrue(any(r.startswith("run agent-fleet report blocked") for r in self.runs()), self.runs())
+
+    def test_a_busy_fleet_and_a_failed_run_return_no_decision(self):
+        self.assertEqual(self.run_hook(self.PERMISSION, "hook", "--wait", mode="busy"), "")
+        self.assertEqual(self.run_hook(self.PERMISSION, "hook", "--wait", mode="fail-late"), "")
+        self.assertEqual(self.run_hook(self.PERMISSION, "hook", "--wait", answer="not json"), "")
+        self.assertEqual(self.run_hook(self.PERMISSION, "hook", "--wait", answer='{"decision":"launch"}'), "")
+
+    def test_a_run_that_says_nothing_ends_at_the_start_limit(self):
+        start = time.monotonic()
+        with mock_attr(agent_hook, "REQUEST_START", 0.3):
+            self.assertIsNone(agent_hook_run_request(self.env, "silent"))
+        self.assertLess(time.monotonic() - start, 5)
+
+    def test_without_wait_the_hook_only_reports(self):
+        out = self.run_hook(self.PERMISSION, "hook")
+        self.assertEqual(out, "")
+        self.assertNotIn("run agent-fleet request", self.runs())
+        self.assertFalse(self.stdin.exists())
+
+    def test_a_call_with_a_token_is_withheld(self):
+        payload = dict(self.PERMISSION, tool_input={
+            "command": "curl -H 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345' https://example.org"})
+        out = self.run_hook(payload, "hook", "--wait")
+        self.assertEqual(out, "")
+        self.assertFalse(self.stdin.exists())
+        runs = self.runs()
+        self.assertEqual(runs, ["run agent-fleet report blocked Allow Bash: withheld, answer in the terminal"])
+        self.assertNotIn("abcdefghijklmnopqrstuvwxyz012345", self.log.read_text(encoding="utf-8"))
+
+    def test_a_call_that_does_not_fit_stays_in_the_terminal(self):
+        payload = dict(self.PERMISSION, tool_input={"command": "echo " + "x" * 2000 + "; rm -rf build"})
+        self.assertEqual(self.run_hook(payload, "hook", "--wait"), "")
+        self.assertFalse(self.stdin.exists())
+        self.assertEqual(self.runs(), ["run agent-fleet report blocked Allow Bash: too long to show, answer in the terminal"])
+
+    def test_a_secret_in_a_tool_with_no_shell_is_withheld(self):
+        # The token starts a line of a text value: the check reads the value, not its JSON form.
+        token = "ghp_0123456789abcdefghijABCDEFGHIJ012345"
+        payload = dict(self.PERMISSION, tool_name="mcp__chat__send", tool_input={"text": "the key is\n" + token})
+        self.assertEqual(self.run_hook(payload, "hook", "--wait"), "")
+        self.assertFalse(self.stdin.exists())
+        self.assertNotIn(token, self.log.read_text(encoding="utf-8"))
+        self.assertEqual(self.runs(),
+                         ["run agent-fleet report blocked Allow mcp__chat__send: withheld, answer in the terminal"])
+
+    def test_a_secret_in_a_question_or_of_a_subagent_is_withheld(self):
+        question = json.loads(json.dumps(self.QUESTION))
+        question["tool_input"]["questions"][0]["options"][0]["label"] = "Use password=hunter2"
+        self.assertEqual(self.run_hook(question, "hook", "--wait"), "")
+        self.assertFalse(self.stdin.exists())
+        self.assertNotIn("hunter2", self.log.read_text(encoding="utf-8"))
+        sub = dict(self.PERMISSION, agent_id="a1", agent_type="worker",
+                   tool_input={"command": "curl -u admin:hunter2 https://example.org"})
+        self.assertEqual(self.run_hook(sub, "hook", "--wait"), "")
+        self.assertFalse(self.stdin.exists())
+        self.assertNotIn("hunter2", self.log.read_text(encoding="utf-8"))
+
+    def test_an_edit_of_code_that_names_a_token_is_sent_with_its_path_only(self):
+        payload = dict(self.PERMISSION, tool_name="Write",
+                       tool_input={"file_path": "/src/auth.py", "content": "token = load()\npassword: str = ''"})
+        self.run_hook(payload, "hook", "--wait")
+        self.assertEqual(json.loads(self.stdin.read_text(encoding="utf-8"))["text"], "Write /src/auth.py")
+        self.stdin.unlink()
+        env_file = dict(payload, tool_input={"file_path": "/src/.env", "content": "A=1"})
+        self.assertEqual(self.run_hook(env_file, "hook", "--wait"), "")
+        self.assertFalse(self.stdin.exists())
+
+    def test_a_question_returns_its_answers_with_the_whole_input(self):
+        answer = json.dumps({"decision": "allow",
+                             "answers": {"Which framework?": "Vue", "Which checks?": "Lint, a dry run"}})
+        out = self.run_hook(self.QUESTION, "hook", "--wait", answer=answer)
+        decision = json.loads(out)["hookSpecificOutput"]
+        self.assertEqual(decision["hookEventName"], "PermissionRequest")
+        self.assertEqual(decision["decision"]["behavior"], "allow")
+        updated = decision["decision"]["updatedInput"]
+        self.assertEqual(updated["questions"], self.QUESTION["tool_input"]["questions"])
+        self.assertEqual(updated["answers"], {"Which framework?": "Vue", "Which checks?": "Lint, a dry run"})
+        sent = json.loads(self.stdin.read_text(encoding="utf-8"))
+        self.assertEqual(sent["kind"], "question")
+        self.assertEqual([q["question"] for q in sent["questions"]], ["Which framework?", "Which checks?"])
+        self.assertEqual([q["multi"] for q in sent["questions"]], [False, True])
+        self.assertIn("run agent-fleet report blocked Which framework?", self.runs())
+
+    def test_a_long_question_still_goes_to_the_tab(self):
+        # The limit of a call is for a permission request. A question has limits of its own.
+        question = json.loads(json.dumps(self.QUESTION))
+        for item in question["tool_input"]["questions"]:
+            item["options"] = [{"label": f"Option {n}", "description": "d" * 190} for n in range(4)]
+        self.assertGreater(len(json.dumps(question["tool_input"])), 1500)
+        answer = json.dumps({"decision": "allow", "answers": {"Which framework?": "Option 1", "Which checks?": "Option 2"}})
+        out = self.run_hook(question, "hook", "--wait", answer=answer)
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["decision"]["updatedInput"]["answers"]["Which checks?"],
+                         "Option 2")
+        self.assertEqual(json.loads(self.stdin.read_text(encoding="utf-8"))["kind"], "question")
+
+    def test_a_long_plan_reports_no_call(self):
+        payload = dict(self.PERMISSION, tool_name="ExitPlanMode", tool_input={"plan": "step\n" * 600})
+        self.assertEqual(self.run_hook(payload, "hook", "--wait"), "")
+        self.assertEqual(self.runs(), ["run agent-fleet report blocked Allow ExitPlanMode"])
+
+    def test_a_question_with_an_answer_missing_returns_no_decision(self):
+        answer = json.dumps({"decision": "allow", "answers": {"Which framework?": "Vue"}})
+        self.assertEqual(self.run_hook(self.QUESTION, "hook", "--wait", answer=answer), "")
+        # A plain allow is no answer to a question.
+        self.assertEqual(self.run_hook(self.QUESTION, "hook", "--wait"), "")
+
+    def test_a_question_before_its_permission_request_does_not_wait(self):
+        payload = dict(self.QUESTION, hook_event_name="PreToolUse")
+        self.assertEqual(self.run_hook(payload, "hook", "--wait"), "")
+        self.assertFalse(self.stdin.exists())
+
+    def test_a_plan_stays_in_the_terminal(self):
+        payload = dict(self.PERMISSION, tool_name="ExitPlanMode", tool_input={"plan": "1. Do it"})
+        self.assertEqual(self.run_hook(payload, "hook", "--wait"), "")
+        self.assertFalse(self.stdin.exists())
+
+    def test_a_subagent_request_names_its_subagent(self):
+        payload = dict(self.PERMISSION, agent_id="a1", agent_type="build-reviewer", description="Review the build")
+        self.run_hook(payload, "hook", "--wait")
+        sent = json.loads(self.stdin.read_text(encoding="utf-8"))
+        self.assertEqual((sent["agent"], sent["agent_name"]), ("a1", "Review the build"))
+        self.assertTrue(any(r.startswith("run agent-fleet subagent update a1 blocked") for r in self.runs()))
+
+    def test_a_denied_or_failed_call_reports_that_the_agent_goes_on(self):
+        for event in ("PostToolUseFailure", "PermissionDenied"):
+            self.log.unlink(missing_ok=True)
+            self.run_hook(dict(self.PERMISSION, hook_event_name=event), "hook", "--wait")
+            self.assertEqual(self.runs(), ["run agent-fleet report working Merge the pull request"])
+
+
+@contextlib.contextmanager
+def mock_attr(module, name, value):
+    old = getattr(module, name)
+    setattr(module, name, value)
+    try:
+        yield
+    finally:
+        setattr(module, name, old)
+
+
+def agent_hook_run_request(env, mode):
+    """run_request of the hook module with the environment of a test."""
+    old = dict(os.environ)
+    os.environ.update(dict(env, AGLOW_MODE=mode))
+    try:
+        return agent_hook.run_request({"v": 1, "kind": "permission", "tool": "Bash", "text": "ls"}, lambda: None)
+    finally:
+        os.environ.clear()
+        os.environ.update(old)
+
+
+class HookSecretPatternTests(unittest.TestCase):
+    """The calls that the hook withholds from Afterglow, and the calls that it sends."""
+
+    SECRET = [
+        "curl -H 'Authorization: Bearer abcdefghijklmnop' https://example.org",
+        "gh auth login --with-token",
+        "export GITHUB_TOKEN=ghp_0123456789abcdefghijABCDEFGHIJ012345",
+        "git remote set-url origin https://user:hunter2@example.org/r.git",
+        "echo ghp_0123456789abcdefghijABCDEFGHIJ012345",
+        "echo github_pat_0123456789abcdefghij_ABCDEFGHIJ",
+        "echo sk-ant-api03-0123456789abcdefghij",
+        "aws configure set aws_access_key_id AKIAIOSFODNN7EXAMPLE",
+        "echo eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl",
+        "printf '%s' '-----BEGIN OPENSSH PRIVATE KEY-----'",
+        "cat .env",
+        "cat config/.env.production | grep URL",
+        "source ./.env",
+        "cat ~/.ssh/id_ed25519",
+        "openssl x509 -in server.pem -text",
+        "mysql --password=hunter2 db",
+        "DB_PASSWORD=hunter2 ./run",
+        "curl -u admin:hunter2 https://example.org",
+        "curl -H 'X-Api-Key: abc123' https://example.org",
+        "docker login -u me registry.example.org",
+        "sshpass -p hunter2 ssh host",
+        "tool --pass hunter2",
+        "echo sk_live_0123456789abcdef",
+        "echo AIzaSyA0123456789abcdefghijklmnopqrstuv",
+        "cat .envrc",
+        "cat deploy/prod.env",
+        "printenv",
+        "env | sort",
+        "set -e\nenv",
+        "wget --user=me:hunter2 https://example.org/file",
+        "curl https://example.org \\\n  -u admin:hunter2",
+        "MYSQL_PWD=hunter2 mysql db",
+        "/usr/bin/curl -u admin:hunter2 https://example.org",
+        'sh -c "curl -u admin:hunter2 https://example.org"',
+        "echo `curl -u admin:hunter2 https://example.org`",
+        "curl\\\n  -u admin:hunter2 https://example.org",
+        "GITHUB_TOKENS=abc ./run",
+        "curl -H 'X-Auth-Tokens: abc' https://example.org",
+        "curl -H 'x-access-key: abc' https://example.org",
+        "gh auth token",
+        "cat ~/.kube/config",
+        'Write {"content": "api_key: abc123", "file_path": "/x/config.yml"}',
+        'mcp__db__query {"password": "hunter2"}',
+        "xoxb-0123456789-abcdefghij",
+        "cat ~/.netrc",
+    ]
+    PLAIN = [
+        "git push --force-with-lease origin main",
+        "gh pr merge 70 --rebase",
+        "ctest --test-dir build -j12",
+        "cmake --build build --target afterglow",
+        "ls -la src/environment",
+        "grep -rn password_field docs/",
+        "git tag v1.0.0",
+        "rm -rf build",
+        "cat README.md",
+        "python3 tools/tokenize.py input.txt",
+        "env LANG=C sort names.txt",
+        "ssh -u root host uptime",
+        "docker run --rm -u 1000:1000 image",
+        'chown "$(id -u):$(id -g)" out',
+        "sort -u names:all",
+        "grep -rn process.env src/",
+        "PWD=$(pwd) make",
+        "tool --max-token-count=5",
+        "git push -u origin HEAD:main",
+        "git clone https://example.org/r.git && docker run -u 1000:1000 image",
+        "echo https://example.org && sort -u a:b",
+        "tool --max-tokens=4096",
+        "echo tokens: 5",
+        "llm --num-tokens=64 --max_tokens=128",
+        "cmake -DCMAKE_BUILD_TYPE=Debug -B build",
+    ]
+
+    def test_secret_calls_are_withheld(self):
+        for call in self.SECRET:
+            self.assertTrue(agent_hook.is_secret(call), call)
+
+    def test_plain_calls_are_sent(self):
+        for call in self.PLAIN:
+            self.assertFalse(agent_hook.is_secret(call), call)
+
+    def test_the_summary_of_a_status_withholds_a_secret_command(self):
+        self.assertEqual(agent_hook.summarize_tool("Bash", {"command": "export API_KEY=abcdef123"}), "Bash: withheld")
+        self.assertEqual(agent_hook.summarize_tool("Bash", {"command": "make -j12"}), "Bash: make -j12")
+        # The description of a command, a search pattern and a file name go to the status too.
+        token = "ghp_0123456789abcdefghijABCDEFGHIJ012345"
+        for name, tool_input in (
+            ("Bash", {"command": "curl -u a:hunter2 https://example.org", "description": "Fetch the page"}),
+            ("Bash", {"command": "true", "description": "Use " + token}),
+            ("Grep", {"pattern": token}),
+            ("Read", {"file_path": "/home/me/.ssh/id_ed25519"}),
+            ("Agent", {"description": "Try password=hunter2"}),
+            # The cut of the summary would keep the start of these tokens.
+            ("Grep", {"pattern": "the header value is " + token}),
+            ("Bash", {"command": "true", "description": "x" * 30 + " " + token}),
+            ("Agent", {"description": "Call the API with the key sk-ant-api03-0123456789abcdefghij"}),
+        ):
+            summary = agent_hook.summarize_tool(name, tool_input)
+            self.assertEqual(summary, name + ": withheld")
+        # The content of a file and the prompt of a subagent are not in a summary, so they do not withhold it.
+        self.assertEqual(agent_hook.summarize_tool("write_file", {"Path": "/a/b.py", "CodeContent": "token = load()"}),
+                         "write_file: b.py")
+        self.assertEqual(agent_hook.summarize_tool("Agent", {"description": "Review", "prompt": "check credentials: x"}),
+                         "Subagent: Review")
+        self.assertEqual(agent_hook.summarize_tool("write_file", {"Path": "/a/.env", "CodeContent": "A=1"}),
+                         "write_file: withheld")
+
+    def test_the_call_text(self):
+        self.assertEqual(agent_hook.call_text("Bash", {"command": "a\n\tb\n\nc", "description": "d"}), "a ⏎ b ⏎ c")
+        self.assertEqual(agent_hook.call_text("Write", {"file_path": "/x/y.py", "content": "print(1)"}), "Write /x/y.py")
+        self.assertEqual(agent_hook.call_text("mcp__x__y", {"b": 1, "a": "z"}), 'mcp__x__y {"a": "z", "b": 1}')
+        self.assertEqual(agent_hook.call_text("Tool", {}), "Tool")
+        # A call is whole or not there: the limit is in bytes.
+        self.assertEqual(len(agent_hook.call_text("Bash", {"command": "x" * agent_hook.MAX_CALL})), agent_hook.MAX_CALL)
+        self.assertIsNone(agent_hook.call_text("Bash", {"command": "x" * (agent_hook.MAX_CALL + 1)}))
+        self.assertIsNone(agent_hook.call_text("Bash", {"command": "é" * (agent_hook.MAX_CALL // 2 + 1)}))
+        self.assertIsNone(agent_hook.call_text("mcp__x__y", {"text": "y" * 2000}))
+
+
+class HookStatusLineTests(unittest.TestCase):
+    """The status line JSON of Claude Code: the user variables that the hook sets from it."""
+
+    SAMPLE = {
+        "session_id": "s1",
+        "model": {"id": "m", "display_name": "M"},
+        "context_window": {"context_window_size": 200000, "used_percentage": 41.6, "remaining_percentage": 58.4},
+        "rate_limits": {
+            "five_hour": {"used_percentage": 23.5, "resets_at": 1738425600},
+            "seven_day": {"used_percentage": 41.2, "resets_at": 1738857600},
+        },
+    }
+
+    def test_all_fields(self):
+        self.assertEqual(agent_hook.statusline_vars(self.SAMPLE),
+                         {"agent_context": "42", "agent_limits": "5h:24:1738425600,7d:41:1738857600"})
+
+    def test_a_missing_field_leaves_its_variable_out(self):
+        no_five = json.loads(json.dumps(self.SAMPLE))
+        del no_five["rate_limits"]["five_hour"]
+        self.assertEqual(agent_hook.statusline_vars(no_five)["agent_limits"], "7d:41:1738857600")
+        no_limits = {"context_window": {"used_percentage": 8}}
+        self.assertEqual(agent_hook.statusline_vars(no_limits), {"agent_context": "8"})
+        early = {"context_window": {"used_percentage": None}, "rate_limits": {}}
+        self.assertEqual(agent_hook.statusline_vars(early), {})
+        self.assertEqual(agent_hook.statusline_vars({}), {})
+        zero = {"context_window": {"used_percentage": 0}}
+        self.assertEqual(agent_hook.statusline_vars(zero), {"agent_context": "0"})
+
+    def test_wrong_values_leave_their_variables_out(self):
+        for wrong in ("42", True, -1, 101, float("nan"), [], {}):
+            self.assertEqual(agent_hook.statusline_vars({"context_window": {"used_percentage": wrong}}), {}, wrong)
+        limits = {"rate_limits": {"seven_day": {"used_percentage": 50, "resets_at": "soon"}, "five_hour": "x"}}
+        self.assertEqual(agent_hook.statusline_vars(limits), {"agent_limits": "7d:50:"})
+
+    def run_statusline(self, text, *command, env=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "ctl.log"
+            ctl = Path(tmp) / "afterglow"
+            ctl.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CTL_LOG"\n', encoding="utf-8")
+            ctl.chmod(0o755)
+            full = {"PATH": f"{tmp}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}", "CTL_LOG": str(log),
+                    "AFTERGLOW_PANE_ID": "7", "HOME": tmp}
+            full.update(env or {})
+            done = subprocess.run(
+                ["/bin/sh", str(HOOKS_DIR / "aglow-agent-hook.sh"), "--statusline", *command],
+                input=text, env=full, capture_output=True, text=True, timeout=30, start_new_session=True, check=False)
+            return done, (log.read_text(encoding="utf-8") if log.exists() else "")
+
+    def test_it_sets_the_variables_and_runs_the_next_command_with_the_same_json(self):
+        text = json.dumps(self.SAMPLE)
+        done, ctl = self.run_statusline(text, "--", "sh", "-c", 'printf "next:"; cat')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout, "next:" + text)
+        self.assertEqual(ctl, "ctl set-user-var agent_context=42 agent_limits=5h:24:1738425600,7d:41:1738857600\n")
+
+    def test_no_command_prints_nothing_and_a_broken_json_still_runs_the_command(self):
+        done, ctl = self.run_statusline(json.dumps(self.SAMPLE))
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+        self.assertIn("agent_context=42", ctl)
+        done, ctl = self.run_statusline("{broken", "--", "sh", "-c", "cat; exit 3")
+        self.assertEqual((done.returncode, done.stdout, ctl), (3, "{broken", ""))
+
+    def test_the_command_ends_with_the_hook(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pid_file = Path(tmp) / "pid"
+            hook = subprocess.Popen(
+                ["/bin/sh", str(HOOKS_DIR / "aglow-agent-hook.sh"), "--statusline", "--", "sh", "-c",
+                 f'echo $$ > {pid_file}; exec sleep 60'],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                                                                        "HOME": tmp, "TERM": "xterm"},
+                start_new_session=True)
+            self.addCleanup(hook.kill)
+            hook.stdin.write(b"{}")
+            hook.stdin.close()
+            deadline = time.monotonic() + 10
+            while not (pid_file.exists() and pid_file.read_text().strip()) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(pid_file.exists() and pid_file.read_text().strip(), "the command did not start")
+            child = int(pid_file.read_text())
+            # Claude Code stops a status line run that a newer one replaces.
+            hook.kill()
+            hook.wait(timeout=5)
+            gone = False
+            while time.monotonic() < deadline and not gone:
+                try:
+                    with open(f"/proc/{child}/stat", encoding="utf-8") as f:
+                        gone = f.read().rsplit(")", 1)[-1].split()[0] == "Z"
+                except OSError:
+                    gone = True
+                time.sleep(0.05)
+            self.assertTrue(gone, "the command of the status line outlived the hook")
+
+    def test_outside_afterglow_it_sets_nothing_and_still_runs_the_command(self):
+        done, ctl = self.run_statusline(json.dumps(self.SAMPLE), "--", "echo", "line",
+                                        env={"AFTERGLOW_PANE_ID": "", "TERM": "xterm"})
+        self.assertEqual((done.stdout, ctl), ("line\n", ""))
+
+
+class HookTaskTests(unittest.TestCase):
+    """TaskCreated and TaskCompleted of Claude Code: agent_progress and agent_step."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        (root / "run").mkdir(mode=0o700)
+        self.log = root / "ctl.log"
+        ctl = root / "afterglow"
+        ctl.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CTL_LOG"\n', encoding="utf-8")
+        ctl.chmod(0o755)
+        self.env = {"PATH": f"{root}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}", "CTL_LOG": str(self.log),
+                    "AFTERGLOW_PANE_ID": "7", "XDG_RUNTIME_DIR": str(root / "run"), "HOME": str(root)}
+
+    def event(self, name, task_id, subject="", session="s1"):
+        payload = {"session_id": session, "hook_event_name": name, "task_id": task_id}
+        if subject:
+            payload["task_subject"] = subject
+        done = subprocess.run([sys.executable, "-I", str(HOOKS_DIR / "agent_hook.py"), "hook"],
+                              input=json.dumps(payload), env=self.env, capture_output=True, text=True, timeout=30,
+                              start_new_session=True, check=False)
+        self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
+        return self.log.read_text(encoding="utf-8").splitlines()[-1] if self.log.exists() else ""
+
+    def test_the_progress_and_the_oldest_open_task(self):
+        self.assertEqual(self.event("TaskCreated", "1", "Read the code"),
+                         "ctl set-user-var agent_progress=0/1 agent_step=Read the code")
+        self.assertEqual(self.event("TaskCreated", "2", "Write the tests"),
+                         "ctl set-user-var agent_progress=0/2 agent_step=Read the code")
+        self.assertEqual(self.event("TaskCompleted", "1", "Read the code"),
+                         "ctl set-user-var agent_progress=1/2 agent_step=Write the tests")
+        # The last task: the step clears, with an empty value.
+        self.assertEqual(self.event("TaskCompleted", "2"), "ctl set-user-var agent_progress=2/2 agent_step=")
+        # Every task is done: the next task starts a new list.
+        self.assertEqual(self.event("TaskCreated", "3", "Open the pull request"),
+                         "ctl set-user-var agent_progress=0/1 agent_step=Open the pull request")
+
+    def test_each_session_has_its_own_tasks_and_a_missing_field_sets_nothing(self):
+        self.event("TaskCreated", "1", "A", session="s1")
+        self.assertEqual(self.event("TaskCreated", "1", "B", session="s2"),
+                         "ctl set-user-var agent_progress=0/1 agent_step=B")
+        before = self.log.read_text(encoding="utf-8")
+        self.event("TaskCreated", "", "No id")
+        self.event("TaskCompleted", "9", "", session="")
+        self.assertEqual(self.log.read_text(encoding="utf-8"), before)
+        # A task that completes with no TaskCreated (the hook came later) still counts.
+        self.assertEqual(self.event("TaskCompleted", "7", "Late", session="s3"),
+                         "ctl set-user-var agent_progress=1/1 agent_step=")
+
+    def test_outside_afterglow_it_keeps_no_state(self):
+        self.env.update({"AFTERGLOW_PANE_ID": "", "TERM": "xterm"})
+        self.event("TaskCreated", "1", "A")
+        self.assertFalse((Path(self.env["XDG_RUNTIME_DIR"]) / "afterglow-agent-fleet").exists())
+        self.assertFalse(self.log.exists())
+
+    def test_the_tasks_of_an_old_session_go_and_its_lock_stays(self):
+        self.event("TaskCreated", "1", "A", session="old")
+        states = Path(self.env["XDG_RUNTIME_DIR"]) / "afterglow-agent-fleet"
+        old = list(states.glob("tasks-*"))
+        self.assertEqual(len(old), 2)
+        long_ago = time.time() - agent_hook.STATE_MAX_AGE - 60
+        for path in old:
+            os.utime(path, (long_ago, long_ago))
+        self.event("TaskCreated", "1", "B", session="new")
+        for path in old:
+            # A hook of a long session can hold the lock: only the tasks go.
+            self.assertEqual(path.exists(), path.suffix == ".lock", path)
+        self.assertEqual(len(list(states.glob("tasks-*.json"))), 1)
+
+    def test_the_state_is_private(self):
+        self.event("TaskCreated", "1", "A")
+        states = Path(self.env["XDG_RUNTIME_DIR"]) / "afterglow-agent-fleet"
+        self.assertEqual(stat.S_IMODE(states.stat().st_mode) & 0o077, 0)
+        self.assertEqual(len(list(states.glob("tasks-*.json"))), 1)
 
 
 if __name__ == "__main__":

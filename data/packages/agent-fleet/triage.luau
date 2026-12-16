@@ -5,6 +5,7 @@
 -- the interactive Git diff and review overlay.
 local st = require("state")
 local gitMod = require("git")
+local reqMod = require("requests")
 
 local M = {}
 
@@ -198,13 +199,55 @@ local function backToStart(triage: TriageState, terminal: any, effects: { any })
     end
 end
 
+-- What an answer does to the state of the pane, until the agent reports again.
+function M.markAnswered(meta: st.PaneMeta, nextState: st.AgentState, note: string, subId: string?)
+    if subId then
+        local sub = meta.subagents[subId]
+        if sub and sub.state == "blocked" then
+            sub.state = "working"
+        end
+        return
+    end
+    meta.state = nextState
+    meta.source = "agent"
+    meta.unread = false
+    meta.text = note
+end
+
 -- Answers the prompt of the pane that triage shows, when that pane waits for
--- it. @p text: what the answer types. Returns nil for another pane.
-local function answer(triage: TriageState, ev: any, panesMeta: { [number]: st.PaneMeta }, text: string, nextState: st.AgentState, note: string): { any }?
+-- it. A request of the pane takes the answer through its run, and nothing is
+-- typed. With no request, the answer types @p text. A question takes no yes
+-- or no: the answer is a notice, and the second value is true, so that triage
+-- stays on the pane. Returns nil for another pane.
+local function answer(
+    triage: TriageState,
+    ev: any,
+    panesMeta: { [number]: st.PaneMeta },
+    requests: reqMod.Store,
+    allow: boolean,
+    text: string,
+    nextState: st.AgentState,
+    note: string
+): ({ any }?, boolean)
     local paneId = ev.pane and ev.pane.id
     local meta = paneId and panesMeta[paneId]
-    if not paneId or paneId ~= triage.current_pane or st.effectiveState(meta) ~= "blocked" then
-        return nil
+    if not paneId or paneId ~= triage.current_pane then
+        return nil, false
+    end
+    -- The first request of the pane is the one that its header shows: the key answers what the user sees.
+    local req = reqMod.forPane(requests, paneId)[1]
+    if req and req.kind == "permission" then
+        reqMod.resolve(req, allow and "allow" or "deny", "answered in triage")
+        if meta then
+            M.markAnswered(meta, nextState, note, req.sub_id)
+        end
+        return {}, false
+    end
+    if req then
+        return { afterglow.notify("Agent Fleet", "Answer the question in the Needs you tab or in the pane", ev.pane) }, true
+    end
+    if st.effectiveState(meta) ~= "blocked" then
+        return nil, false
     end
     meta.state = nextState
     meta.source = "agent"
@@ -216,12 +259,12 @@ local function answer(triage: TriageState, ev: any, panesMeta: { [number]: st.Pa
             sub.state = "working"
         end
     end
-    return { afterglow.send_text(ev.pane, text) }
+    return { afterglow.send_text(ev.pane, text) }, false
 end
 
 -- Returns the effects of a key, whether triage took it, and an optional
 -- follow-up action ("diff") for init.luau to run after ending the key mode.
-function M.handleKey(triage: TriageState, ev: any, panesMeta: { [number]: st.PaneMeta }, config: any): ({ any }, boolean, string?)
+function M.handleKey(triage: TriageState, ev: any, panesMeta: { [number]: st.PaneMeta }, config: any, requests: reqMod.Store): ({ any }, boolean, string?)
     local key = ev.key
     local noMods = not ev.ctrl and not ev.alt and not ev.meta
 
@@ -243,9 +286,12 @@ function M.handleKey(triage: TriageState, ev: any, panesMeta: { [number]: st.Pan
     end
 
     if noMods and (key == "y" or key == "Y") then
-        local effects = answer(triage, ev, panesMeta, config.approve_text, "working", "Approved")
+        local effects, stay = answer(triage, ev, panesMeta, requests, true, config.approve_text, "working", "Approved")
         if not effects then
             return {}, true, nil
+        end
+        if stay then
+            return effects, true, nil
         end
         if #st.attentionQueue(ev.terminal, panesMeta) > 0 then
             for _, eff in ipairs(M.jumpNext(triage, ev.terminal, panesMeta, false)) do
@@ -259,9 +305,12 @@ function M.handleKey(triage: TriageState, ev: any, panesMeta: { [number]: st.Pan
     end
 
     if noMods and (key == "n" or key == "N") then
-        local effects = answer(triage, ev, panesMeta, config.deny_text, "idle", "Denied")
+        local effects, stay = answer(triage, ev, panesMeta, requests, false, config.deny_text, "idle", "Denied")
         if not effects then
             return {}, true, nil
+        end
+        if stay then
+            return effects, true, nil
         end
         M.reset(triage)
         table.insert(effects, afterglow.end_key_mode())

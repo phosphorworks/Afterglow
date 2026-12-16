@@ -19,6 +19,8 @@ local triageMod = require("triage")
 local overviewMod = require("overview_mode")
 local spawnMod = require("spawn")
 local fleetMenu = require("fleet_menu")
+local reqMod = require("requests")
+local extMod = require("external")
 
 local script = {
     metadata = {
@@ -54,7 +56,10 @@ local Defaults: { [string]: any } = {
     leader_label = "",
     overview_hints = true,
     approve_text = "1\n",
-    deny_text = "3\n",
+    deny_text = "\27",
+    request_wait_seconds = 300,
+    needs_command = {},
+    needs_refresh_seconds = 30,
     signal_channel = 6,
     agent_sessions = false,
     default_agent = "",
@@ -70,6 +75,8 @@ local Ranges: { [string]: { number } } = {
     pr_refresh_seconds = { 15, 600 },
     port_poll_seconds = { 5, 120 },
     subagent_scan_seconds = { 2, 30 },
+    request_wait_seconds = { 5, 540 },
+    needs_refresh_seconds = { 5, 300 },
     signal_channel = { 0, 7 },
 }
 local MaxTextOption: { [string]: number } = {
@@ -83,7 +90,7 @@ local MaxTextOption: { [string]: number } = {
 }
 local EnumOptions: { [string]: { [string]: boolean } } = {
     sidebar_mode = { worktree = true, window = true },
-    inspector_tab = { changes = true, pr = true, worktrees = true },
+    inspector_tab = { changes = true, pr = true, worktrees = true, needs = true },
     review_submit_mode = { ask = true, submit = true, paste = true },
 }
 local NoControlText: { [string]: boolean } = {
@@ -144,6 +151,27 @@ local footerEnabled: boolean = true
 local headersEnabled: boolean = true
 
 local panesMeta: { [number]: st.PaneMeta } = {}
+-- The requests that wait for the user. They are in this table only: not in
+-- the saved state, not in a user variable and not in a log.
+local requests = reqMod.new()
+-- The rows of the command of needs_command, and when it ran last.
+local needRows: { extMod.Row } = {}
+local needGeneration: number = 0
+local lastNeedsRun: number = -999
+
+-- Replaces the rows of the needs command. The items of the old rows name the
+-- old generation, so a click on them runs nothing of the new rows.
+local needSignature: string = ""
+local function setNeedRows(rows: { extMod.Row })
+    -- The same rows keep their generation, so a refresh with no news takes no click away.
+    local signature = extMod.signature(rows)
+    if signature == needSignature and #rows == #needRows then
+        return
+    end
+    needSignature = signature
+    needRows = rows
+    needGeneration += 1
+end
 local muxSessions: { st.MuxSession } = {}
 local triage = triageMod.new()
 local overviewState = overviewMod.new()
@@ -462,6 +490,24 @@ local function flush(out: { any }, terminal: any, limit: number?): number
     overviewMod.sync(overviewState, terminal)
     local left = flushSignals(out, terminal, cap)
 
+    local needs: inspector.Needs = { requests = reqMod.open(requests), rows = needRows, generation = needGeneration }
+    -- The first request of each pane, for its header, and what the top bar
+    -- counts past the blocked panes: the other requests and the rows.
+    local firstRequest: { [number]: reqMod.Request } = {}
+    local extraNeeds = #needRows
+    for _, req in ipairs(needs.requests) do
+        if firstRequest[req.pane_id] then
+            extraNeeds += 1
+        else
+            firstRequest[req.pane_id] = req
+            -- As st.counts reads the state of the pane, so that no pane counts twice.
+            local pane = afterglow.panes(terminal, "pane", req.pane_id)[1]
+            if not pane or st.paneState(pane, panesMeta[req.pane_id]) ~= "blocked" then
+                extraNeeds += 1
+            end
+        end
+    end
+
     local liveWin: { [number]: boolean } = {}
     local livePane: { [number]: boolean } = {}
     local pending: { { slot: string, key: string, effect: any } } = {}
@@ -531,7 +577,8 @@ local function flush(out: { any }, terminal: any, limit: number?): number
                     config.inspector_width,
                     inspectorWidths[window.id],
                     hovered[inspHoverKey],
-                    inspectorScroll[window.id] or 0
+                    inspectorScroll[window.id] or 0,
+                    needs
                 )
                 inspectorScroll[window.id] = offset
                 inspectorRefsByWin[window.id] = irefs
@@ -548,7 +595,9 @@ local function flush(out: { any }, terminal: any, limit: number?): number
                     hovered[tbHoverKey],
                     mode,
                     topbarWidths[window.id],
-                    inspectorOn(window.id)
+                    inspectorOn(window.id),
+                    extraNeeds,
+                    inspector.needsCount(terminal, panesMeta, needs)
                 )
             want("w:" .. w .. ":fleet_topbar", tbSpec or nil, anchor, "fleet_topbar")
 
@@ -588,7 +637,8 @@ local function flush(out: { any }, terminal: any, limit: number?): number
             local g = pane.cwd and gitCache[pane.cwd] or nil
             local pr = lookupPr(g)
             local hKey = "pane:" .. tostring(pane.id) .. ":fleet_pane"
-            spec = paneHeader.build(terminal, pane, panesMeta[pane.id], g, pr, hovered[hKey], tick)
+            local req = firstRequest[pane.id]
+            spec = paneHeader.build(terminal, pane, panesMeta[pane.id], g, pr, hovered[hKey], tick, req and reqMod.summary(req) or nil)
         end
         want("p:" .. tostring(pane.id) .. ":fleet_pane", spec, pane, "fleet_pane", "pane")
     end
@@ -866,6 +916,55 @@ local function maybeScanSubagents(out: { any }, terminal: any, force: boolean?)
             return
         end
     end
+end
+
+local BadNeedsCommand = "needs_command is not a list of 1 to 64 strings"
+
+-- Runs the command of needs_command again when its rows are old enough, or
+-- at once with force. It runs with no shell.
+local function maybeRunNeeds(out: { any }, force: boolean?)
+    if type(config.needs_command) ~= "table" or #config.needs_command == 0 then
+        setNeedRows({})
+        return
+    end
+    local argv = extMod.argv(config.needs_command)
+    if not argv then
+        setNeedRows({ extMod.errorRow(BadNeedsCommand) })
+        return
+    end
+    if jobRunning("needs") then
+        if force then
+            -- The run in flight can be from before the news: the tick after its result runs the command again.
+            lastNeedsRun = -999
+        end
+        return
+    end
+    if not force and (tick - lastNeedsRun) < config.needs_refresh_seconds then
+        return
+    end
+    local effect = afterglow.exec("needs-cmd", argv, { timeout_ms = extMod.TimeoutMs, max_bytes = extMod.MaxBytes })
+    if addBackground(out, effect) then
+        jobs.needs = tick
+        lastNeedsRun = tick
+    elseif force then
+        -- No room in the effect budget of this second: the next tick runs the command.
+        lastNeedsRun = -999
+    end
+end
+
+-- The pane that a row of the needs command names with its user variable.
+local function paneOfRow(row: extMod.Row?, terminal: any): any?
+    local link = row and row.pane_var
+    if not link then
+        return nil
+    end
+    for _, pane in ipairs(terminal.panes or {}) do
+        local meta = panesMeta[pane.id]
+        if meta and meta.vars[link.name] == link.value then
+            return pane
+        end
+    end
+    return nil
 end
 
 ------------------------------------------------------------------------------
@@ -1406,6 +1505,7 @@ function script.on_load(ev)
     end
     maybeStartGit(out, ev.terminal)
     maybeScanSubagents(out, ev.terminal, true)
+    maybeRunNeeds(out, true)
     return out
 end
 
@@ -1466,6 +1566,8 @@ function script.on_config_changed(ev)
         end
     end
     local out = {}
+    -- The command of needs_command can be another one now: run it again.
+    maybeRunNeeds(out, true)
     flush(out, ev.terminal)
     if overviewState.active then
         local anchor = overviewMod.anchor(overviewState, ev.terminal)
@@ -1522,6 +1624,8 @@ end
 
 function script.on_pane_closed(ev)
     local id = ev.pane.id
+    -- The runs of its requests end with no answer: the agent asks in its terminal.
+    reqMod.dropPane(requests, id, "the pane closed")
     panesMeta[id] = nil
     lastSignal[id] = nil
     jobs["subscan:" .. tostring(id)] = nil
@@ -1563,6 +1667,24 @@ function script.on_title(ev)
     return redraw({}, ev.terminal)
 end
 
+-- What a blocked pane shows when its program gave the kind of the wait and no text.
+local BlockKindText: { [string]: string } = {
+    permission = "Needs permission",
+    question = "Has a question",
+    auth = "Needs authentication",
+}
+
+-- The agent of a pane reported a state. A blocked report arms the requests
+-- of the pane. Another report ends the armed ones: the agent goes on, so its
+-- call has its answer from the terminal or from another place.
+local function agentReported(paneId: number, state: st.AgentState, subId: string?)
+    if state == "blocked" then
+        reqMod.arm(requests, paneId, subId)
+    else
+        reqMod.reported(requests, paneId, subId)
+    end
+end
+
 local function stateChanged(ev: any, changed: boolean, nextState: st.AgentState): { any }
     local out = {}
     if changed then
@@ -1576,7 +1698,12 @@ function script.on_status(ev)
     if not state then
         return nil
     end
-    local changed, nextState = st.setState(panesMeta, ev.pane.id, state, ev.text, tick, ev.pane.focused, "agent")
+    agentReported(ev.pane.id, state)
+    local text = ev.text
+    if state == "blocked" and (text == nil or text == "") then
+        text = BlockKindText[ev.kind or ""] or text
+    end
+    local changed, nextState = st.setState(panesMeta, ev.pane.id, state, text, tick, ev.pane.focused, "agent")
     if state == "done" and ev.pane and ev.pane.cwd then
         invalidateGit(ev.pane.cwd, false)
     end
@@ -1600,6 +1727,7 @@ function script.on_command_finished(ev)
         invalidateGit(ev.pane.cwd, touchPr)
     end
     if st.isInteractiveCommand(ev.command) then
+        reqMod.dropPane(requests, ev.pane.id, "the program ended")
         st.finishActiveSubagents(panesMeta, ev.pane.id, "idle", nil, tick)
         jobs["subscan:" .. tostring(ev.pane.id)] = nil
     end
@@ -1628,6 +1756,7 @@ end
 function script.on_user_var(ev)
     local entry = st.ensure(panesMeta, ev.pane.id, tick)
     local value = st.cleanText(ev.value)
+    st.setPaneVar(entry, ev.name, value)
     if ev.name == "agent_name" then
         entry.agent = st.cleanText(value, 64)
     elseif ev.name == "agent_pr" then
@@ -1639,6 +1768,10 @@ function script.on_user_var(ev)
         entry.port = string.match(value, "^%d%d?%d?%d?%d?$") or ""
     elseif ev.name == "agent_progress" then
         entry.progress = st.cleanText(value, 16)
+    elseif ev.name == "agent_step" then
+        entry.step = st.cleanText(value, 64)
+    elseif ev.name == "agent_context" then
+        entry.context = st.contextPercent(value)
     elseif ev.name == "agent_task" then
         entry.text = value
     elseif ev.name == "agent_state" then
@@ -1646,9 +1779,10 @@ function script.on_user_var(ev)
         if not state then
             return nil
         end
+        agentReported(ev.pane.id, state)
         local changed, nextState = st.setState(panesMeta, ev.pane.id, state, nil, tick, ev.pane.focused, "agent")
         return stateChanged(ev, changed, nextState)
-    else
+    elseif not string.match(ev.name, "^agent_") then
         return nil
     end
     return redraw({}, ev.terminal)
@@ -1715,6 +1849,7 @@ function script.on_timer(ev)
         maybeStartGh(out, ev.terminal)
         maybePollPorts(out)
         maybeScanSubagents(out, ev.terminal, false)
+        maybeRunNeeds(out, false)
         if dirty then
             armDraw(out)
         end
@@ -1790,6 +1925,20 @@ function script.on_result(ev)
     elseif id == "ports-ss" then
         jobEnded("ports", ev.ok, config.port_poll_seconds)
         applyDetectedPorts(ev.terminal, ev.ok and ev.data and ev.data.stdout or nil)
+    elseif id == "needs-cmd" then
+        jobs.needs = nil
+        if ev.ok and ev.data and type(ev.data.stdout) == "string" then
+            local rows, err = extMod.parseRows(ev.data.stdout)
+            setNeedRows(rows or { extMod.errorRow(err or "the output is refused") })
+        else
+            setNeedRows({ extMod.errorRow(extMod.failure(ev)) })
+        end
+    elseif id == "needs-act" then
+        if not ev.ok and ev.terminal.active_pane ~= 0 then
+            add(out, afterglow.notify("Agent Fleet", "The action failed: " .. extMod.failure(ev), ev.terminal.active_pane))
+        end
+        -- The action changed what the command tells: read it again at once.
+        maybeRunNeeds(out, true)
     elseif id == "state-save" then
         saveInFlightTick = nil
         if ev.ok and ev.data and type(ev.data.revision) == "number" then
@@ -2049,6 +2198,108 @@ local function inspectorFileContextMenu(
     end
 end
 
+-- A click in the "Needs you" tab. Returns nil for an item of another kind.
+-- An answer goes to the run of its request and to nothing else: no key is
+-- typed. A request that is gone takes no answer, and a notice says so.
+local function needsClick(ev: any, item: string): { any }?
+    local out = {}
+    local terminal = ev.terminal
+    local function focusPane(paneId: number?)
+        local pane = paneId and afterglow.panes(terminal, "pane", paneId)[1]
+        if pane then
+            add(out, afterglow.focus(pane))
+        end
+    end
+    local function gone(): { any }
+        local anchor = ev.pane and afterglow.panes(terminal, "pane", ev.pane)[1]
+        if anchor then
+            add(out, afterglow.notify("Agent Fleet", "The request is gone. Nothing was answered", anchor))
+        end
+        return redraw(out, terminal, true)
+    end
+
+    local action, handleText, rest = string.match(item, "^req_(%a+):(%d+)(.*)$")
+    if action then
+        local req = reqMod.byHandle(requests, tonumber(handleText))
+        if not req then
+            return gone()
+        end
+        local meta = panesMeta[req.pane_id]
+        if action == "focus" then
+            focusPane(req.pane_id)
+        elseif (action == "allow" or action == "deny") and req.kind == "permission" then
+            local allow = action == "allow"
+            reqMod.resolve(req, allow and "allow" or "deny", "answered in the Needs you tab")
+            if meta then
+                triageMod.markAnswered(meta, allow and "working" or "idle", allow and "Approved" or "Denied", req.sub_id)
+            end
+        elseif action == "opt" and req.kind == "question" then
+            local qi, oi = string.match(rest, "^:(%d+):(%d+)$")
+            reqMod.choose(req, tonumber(qi) or 0, tonumber(oi) or 0)
+        elseif action == "other" and req.kind == "question" and ev.pane then
+            local qi = tonumber(string.match(rest, "^:(%d+)$") or "") or 0
+            local q = req.questions[qi]
+            if q then
+                local title = st.truncate(q.header ~= "" and q.header or q.question, 120)
+                local answer, _, fresh = awaitFresh(afterglow.prompt(ev.pane, title, q.other), terminal)
+                -- The panes can change while the dialog is open, and the request can end.
+                terminal = fresh
+                if reqMod.byHandle(requests, req.handle) ~= req then
+                    return gone()
+                end
+                if answer and type(answer.text) == "string" then
+                    reqMod.setOther(req, qi, answer.text)
+                end
+            end
+        elseif action == "submit" and req.kind == "question" then
+            if reqMod.complete(req) then
+                reqMod.resolve(req, "allow", "answered in the Needs you tab")
+                if meta then
+                    triageMod.markAnswered(meta, "working", "Answered", req.sub_id)
+                end
+            end
+        elseif action == "pane" then
+            -- The run ends with no answer, and the agent asks in its terminal.
+            reqMod.resolve(req, "none", "answer in the pane")
+            focusPane(req.pane_id)
+        end
+        return redraw(out, terminal, true)
+    end
+
+    local focusId = string.match(item, "^need_focus:(%d+)")
+    if focusId then
+        focusPane(tonumber(focusId))
+        return out
+    end
+    local focusGen, rowIndex = string.match(item, "^ext_focus:(%d+):(%d+)$")
+    if rowIndex then
+        -- The rows changed after this item was drawn: draw the new rows, and focus nothing.
+        if tonumber(focusGen) ~= needGeneration then
+            return redraw(out, terminal, true)
+        end
+        local pane = paneOfRow(needRows[tonumber(rowIndex) or 0], terminal)
+        if pane then
+            add(out, afterglow.focus(pane))
+        end
+        return out
+    end
+    local actGen, actRow, actIndex = string.match(item, "^ext_act:(%d+):(%d+):(%d+)$")
+    if actRow then
+        -- The rows changed after this item was drawn: run nothing of the new rows.
+        if tonumber(actGen) ~= needGeneration then
+            return redraw(out, terminal, true)
+        end
+        local row = needRows[tonumber(actRow) or 0]
+        local act = row and row.actions[tonumber(actIndex) or 0]
+        if act then
+            -- Only the argument list that the command printed for this row, with no shell.
+            add(out, afterglow.exec("needs-act", act.argv, { timeout_ms = extMod.TimeoutMs, max_bytes = extMod.MaxBytes }))
+        end
+        return out
+    end
+    return nil
+end
+
 function script.on_dock_click(ev)
     local item = ev.item
     if not item then
@@ -2171,9 +2422,22 @@ function script.on_dock_click(ev)
         return redraw(out, freshTerm, true)
     end
 
+    if item == "open_needs" then
+        leaveModes()
+        windowInspectorTab[ev.window] = "needs"
+        inspectorScroll[ev.window] = 0
+        setDock("inspector", ev.terminal, ev.window, true)
+        saveToggles(out)
+        return redraw(out, ev.terminal, true)
+    end
+    local needsEffects = needsClick(ev, item)
+    if needsEffects then
+        return needsEffects
+    end
+
     -- Right inspector actions
     local inspTab = string.match(item, "^insp_tab:(%a+)$")
-    if inspTab and (inspTab == "changes" or inspTab == "pr" or inspTab == "worktrees") then
+    if inspTab and (inspTab == "changes" or inspTab == "pr" or inspTab == "worktrees" or inspTab == "needs") then
         windowInspectorTab[ev.window] = inspTab
         inspectorScroll[ev.window] = 0
         if inspTab == "pr" and ev.pane and ev.pane.cwd then
@@ -2562,7 +2826,7 @@ function script.on_key(ev)
         return overviewKey(ev)
     end
     if triage.active then
-        local effects, handled, followUp = triageMod.handleKey(triage, ev, panesMeta, config)
+        local effects, handled, followUp = triageMod.handleKey(triage, ev, panesMeta, config, requests)
         if not handled then
             return nil
         end
@@ -2656,6 +2920,7 @@ local function subagentCommand(ev: any, target: any): { any }
         local msg = #msgParts > 0 and table.concat(msgParts, " ") or nil
         local prev = subOf(subId)
         local prevState = prev and prev.state or ""
+        agentReported(target.id, state, subId)
         changed, nextEff = st.upsertSubagent(panesMeta, target.id, subId, name, state, msg, tick, target.focused)
         if not target.focused and (state == "blocked" or state == "error") and prevState ~= state then
             local cur = subOf(subId)
@@ -2671,6 +2936,7 @@ local function subagentCommand(ev: any, target: any): { any }
             return fail(ev, "usage: subagent stop ID [done|error|idle] [TEXT...]", 2)
         end
         local msg = argsFrom(ev.args, 4)
+        agentReported(target.id, state, subId)
         changed, nextEff = st.upsertSubagent(panesMeta, target.id, subId, nil, state, msg ~= "" and msg or nil, tick, target.focused)
         if not target.focused and state == "error" then
             local cur = subOf(subId)
@@ -2682,8 +2948,10 @@ local function subagentCommand(ev: any, target: any): { any }
             return fail(ev, "usage: subagent finish-all [done|error|idle] [TEXT...]", 2)
         end
         local msg = argsFrom(ev.args, 3)
+        reqMod.dropPane(requests, target.id, "the subagents ended", true)
         changed, nextEff = st.finishActiveSubagents(panesMeta, target.id, state, msg ~= "" and msg or nil, tick)
     elseif action == "clear" then
+        reqMod.dropPane(requests, target.id, "the subagents ended", true)
         changed, nextEff = st.clearSubagents(panesMeta, target.id, false)
     elseif action == "clear-finished" then
         changed, nextEff = st.clearSubagents(panesMeta, target.id, true)
@@ -2814,6 +3082,58 @@ local function renderPreview(ev: any, target: any?): { any }
             capture = "none",
         }),
     }
+end
+
+-- The `request` command: a hook of an agent asks for a permission or sends
+-- a question, as JSON on standard input, and waits for the answer. The run
+-- prints one line when the request waits, and one line with the decision at
+-- its end: allow, deny, or none when the agent must ask in its terminal.
+local function requestCommand(ev: any, target: any?): { any }
+    if ev.source ~= "shell" and ev.source ~= "remote" then
+        return fail(ev, "request: run it with aglow run, with the request on standard input", 2)
+    end
+    if not target then
+        return fail(ev, NoPane)
+    end
+    local fields, err = reqMod.parse(ev.stdin)
+    if not fields then
+        return fail(ev, "request: " .. (err or "the request is refused"), 2)
+    end
+    local host = (ev.source == "remote" and type(ev.remote) == "table" and ev.remote.host) or target.session_host or ""
+    local wait = config.request_wait_seconds
+    local req = reqMod.add(requests, target.id, fields, host, tick, wait)
+    if not req then
+        return { afterglow.output(ev, reqMod.decisionLine(nil, "none", "too many requests wait")) }
+    end
+
+    -- The client reports blocked only after this line, so the reports of the
+    -- pane from before the request never end it.
+    local _, outErr = afterglow.await(afterglow.output(ev, reqMod.waitingLine(wait)))
+    if outErr then
+        reqMod.resolve(req, "none", outErr.code == "cancelled" and "the client left" or "the script is busy")
+    end
+    dirty = true
+    local draw = {}
+    armDraw(draw)
+    for _, effect in ipairs(draw) do
+        local _, drawErr = afterglow.await(effect)
+        if drawErr then
+            -- The timer did not start: the next change or tick arms it again.
+            drawArmedTick = nil
+        end
+    end
+    while req.decision == nil and tick < req.deadline do
+        local _, sleepErr = afterglow.sleep(250)
+        if sleepErr then
+            reqMod.resolve(req, "none", sleepErr.code == "cancelled" and "the client left" or "the script is busy")
+        end
+    end
+    if req.decision == nil then
+        reqMod.resolve(req, "none", "no answer in " .. tostring(wait) .. " seconds")
+    end
+    reqMod.remove(requests, req)
+    local out = { afterglow.output(ev, reqMod.decisionLine(req, req.decision or "none", req.reason)) }
+    return redraw(out, nil)
 end
 
 function script.run_command(command, ev)
@@ -2968,12 +3288,15 @@ function script.run_command(command, ev)
             return fail(ev, NoPane)
         end
         local msg = argsFrom(ev.args, 2)
+        agentReported(target.id, state)
         local changed, nextState = st.setState(panesMeta, target.id, state, msg ~= "" and msg or nil, tick, target.focused, "agent")
         if changed then
             pulseFor(out, target, nextState)
         end
         add(out, afterglow.output(ev, nextState .. "\n"))
         return redraw(out, ev.terminal, true)
+    elseif command == "request" then
+        return requestCommand(ev, target)
     elseif command == "subagent" then
         if not target then
             return fail(ev, NoPane)

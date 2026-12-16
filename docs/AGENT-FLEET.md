@@ -80,14 +80,15 @@ Agent Fleet arranges each window around Git worktrees and active agent sessions.
 - **Left sidebar (`fleet_sidebar`):** Pins panes and detached mux sessions that need attention at the top. Below that,
   it groups active panes and linked worktrees by repository and branch, showing PR badges and diff stats. Click the mode
   button (`⎇` / `⊞`) or run `toggle-sidebar-mode` to switch between worktree grouping and flat window view.
-- **Right inspector (`fleet_inspector`):** Follows the focused pane with three tabs: **Chg** (changed files in Working
-  or Branch-vs-base scope, with quick Diff, Stage All, Commit and Push buttons), **PR** (GitHub pull request status,
-  CI checks via `gh`, and actions to send failing CI logs or unresolved PR comments to the agent), and **WT** (create,
-  switch, fan out or remove Git worktrees).
-- **Top bar (`fleet_topbar`):** Replaces the tab bar with agent status icons, attention counters, an overview button
-  (`⊞`) and an inspector toggle (`◫`).
-- **Pane headers (`fleet_pane`):** Show each pane's agent state, branch, diff stats, PR badge, active subagents, and a
-  `diff` button.
+- **Right inspector (`fleet_inspector`):** Has four tabs. Three follow the focused pane: **Chg** (changed files in
+  Working or Branch-vs-base scope, with quick Diff, Stage All, Commit and Push buttons), **PR** (GitHub pull request
+  status, CI checks via `gh`, and actions to send failing CI logs or unresolved PR comments to the agent), and **WT**
+  (create, switch, fan out or remove Git worktrees). The **▲** tab is "Needs you": it lists what waits for you in
+  all panes (see [Requests that wait for you](#requests-that-wait-for-you)).
+- **Top bar (`fleet_topbar`):** Replaces the tab bar with agent status icons, a pill that counts what needs you, an
+  overview button (`⊞`) and an inspector toggle (`◫`). A click on the pill shows the "Needs you" tab.
+- **Pane headers (`fleet_pane`):** Show each pane's agent state, the call that waits for you, branch, diff stats, PR
+  badge, progress, active subagents, a meter of the agent's context window, and a `diff` button.
 - **Footer (`fleet_footer`):** Shows bound fleet shortcuts, active key modes, and hover details for items in both the
   left sidebar and the right inspector.
 
@@ -204,13 +205,17 @@ Triage (`triage`) focuses each pane that needs attention in turn:
 | Key | Action |
 | --- | --- |
 | Enter or Space | Stay in the pane and end triage |
-| `y` | Type `approve_text` into the pane, then go to the next pane |
-| `n` | Type `deny_text` into the pane, and end triage |
+| `y` | Allow the request of the pane, then go to the next pane |
+| `n` | Deny the request of the pane, and end triage |
 | `v` or `d` | Open the interactive Git diff and review overlay |
 | Tab, `j` or Down | Go to the next pane |
 | Escape or `q` | End triage and go back to the pane where it started |
 
-`y` and `n` type only into the pane that triage shows, and only while its agent is blocked.
+`y` and `n` answer only the pane that triage shows, and only while its agent is blocked.
+When the pane has a [request](#requests-that-wait-for-you), the answer goes to that request, and triage types nothing.
+The answer goes to the first request of the pane, which its header shows.
+A question takes no `y` or `n`: answer it in the "Needs you" tab or in the pane.
+When the pane has no request, `y` types `approve_text` and `n` types `deny_text` into the pane.
 
 The fleet's overview (`overview`) has its own keys while it is open:
 
@@ -237,6 +242,8 @@ The fleet's overview (`overview`) has its own keys while it is open:
 | A detached session in the sidebar | Show the session in a window | End the session, after a confirmation | The session's menu |
 | A changed file in the inspector | Open the diff overlay on that file | | Stage, unstage, discard or copy path |
 | A CI check in the inspector | Send failing logs to the agent, or open the check URL | | Send logs or open in browser |
+| A row of the "Needs you" tab | Focus its pane | | |
+| The pill of the top bar | Show the "Needs you" tab. A pill that counts only errors focuses the pane | | |
 | A tab in the top bar | Focus the tab | Close the tab | The tab's menu |
 
 A right click opens a menu at the pointer, with the same look and keys as the context menu of the terminal.
@@ -255,7 +262,7 @@ A value of the wrong type takes the default, and a number goes into its range.
 | `sidebar_mode` | `"worktree"` | `"worktree"`, `"window"` | Groups panes by repository and worktree, or lists them by window |
 | `inspector` | `true` | | Shows the right inspector dock |
 | `inspector_width` | `32` | 20 to 80 | The columns of the right inspector |
-| `inspector_tab` | `"changes"` | `"changes"`, `"pr"`, `"worktrees"` | The initial tab of the right inspector |
+| `inspector_tab` | `"changes"` | `"changes"`, `"pr"`, `"worktrees"`, `"needs"` | The initial tab of the right inspector |
 | `topbar` | `true` | | Shows the top bar in place of the tab bar |
 | `footer` | `true` | | Shows the footer |
 | `pane_headers` | `true` | | Shows a header on each pane |
@@ -272,8 +279,11 @@ A value of the wrong type takes the default, and a number goes into its range.
 | `pulses` | `true` | | Plays a pulse on a pane when its agent becomes blocked, done or fails |
 | `leader_label` | `""` | 16 bytes | The text for `Keybinds.leader` in the footer, such as `SPC` |
 | `overview_hints` | `true` | | Shows the keys of the fleet's overview in its badge |
-| `approve_text` | `"1\n"` | 64 bytes | What `y` types in triage |
-| `deny_text` | `"3\n"` | 64 bytes | What `n` types in triage |
+| `approve_text` | `"1\n"` | 64 bytes | What `y` types in triage into a pane with no request |
+| `deny_text` | Escape (`"\u001b"`) | 64 bytes | What `n` types in triage into a pane with no request. Escape cancels the dialog of Claude Code. A number is not safe: the dialog can have three or four options, and the third is not always "No" |
+| `request_wait_seconds` | `300` | 5 to 540 | The seconds that a request waits for your answer in the "Needs you" tab. Keep it below `Scripts.commandTimeout` and below the `timeout` of the hook |
+| `needs_command` | `[]` | 1 to 64 arguments | A command, as a list of arguments, whose rows show in the "Needs you" tab (see [Rows of a command](#rows-of-a-command)) |
+| `needs_refresh_seconds` | `30` | 5 to 300 | The seconds between two runs of `needs_command` |
 | `signal_channel` | `6` | 0 to 7 | The signal channel of the agent states. Set the `channel` parameter of `agent-fleet.rim` to the same value |
 | `agent_sessions` | `false` | | Starts detached sessions as agent sessions (see [Agent sessions](#agent-sessions)) |
 | `default_agent` | `""` | 64 bytes | Agent preset ID pinned at the top of the spawn list |
@@ -296,8 +306,19 @@ ways:
 | The `report` command | `aglow run agent-fleet report blocked "Allow ctest"` |
 | The user variable `agent_state` | `afterglow ctl set-user-var agent_state=working` |
 
-Other user variables add details: `agent_name`, `agent_task`, `agent_progress` (such as `2/5`), `agent_pr` (such as
-`#42`) and `agent_port`.
+Other user variables add details:
+
+| Variable | Value | Where it shows |
+| --- | --- | --- |
+| `agent_name` | The name of the agent | The sidebar and the pane header |
+| `agent_task` | The task of the agent | The sidebar and the pane header |
+| `agent_progress` | Done and total steps, such as `2/5` | The sidebar and the pane header |
+| `agent_step` | The step that the agent works on | The pane header, after the progress |
+| `agent_context` | The used part of the agent's context window in percent, 0 to 100 | The meter of the pane header. Another value shows no meter |
+| `agent_limits` | The usage windows of the account: `5h:PERCENT:RESET` and `7d:PERCENT:RESET` with a comma between them. `RESET` is in seconds since the epoch | Agent Fleet does not show it. Other packages and programs read it |
+| `agent_pr` | A pull request, such as `#42` | The sidebar and the pane header |
+| `agent_port` | A TCP port | The pane header |
+
 `report` and `subagent` need the pane of the run: run them in a pane of Afterglow, or in a session of it.
 An unknown state exits with status 2.
 
@@ -320,6 +341,104 @@ without the focus is blocked. A state from the shell clears when you focus the p
 A blocked or failed subagent makes its pane need attention. A subagent that ended stays for 20 seconds, 45 after an
 error. The subagents of a pane end when its agent program exits.
 
+## Requests that wait for you
+
+The **▲** tab of the inspector is "Needs you". It lists what waits for you in all panes of Afterglow:
+
+| Entry | What it shows | What you can do |
+| --- | --- | --- |
+| A permission request | The pane, the tool and the whole call, on as many lines as it needs. ` ⏎ ` marks each line break of the call | **Allow once** or **Deny**. A click on the row focuses the pane |
+| A question | Each question with its options. A question with one answer has `( )` rows, and one with more answers has `[ ]` rows | Choose the options, or **Other…** for a text of your own, then **Submit**. **In the pane** ends the wait, so that you answer in the terminal |
+| A blocked pane with no request | The pane and its status text, and "Answer in the pane" | **Focus**. Agent Fleet cannot answer for this agent |
+| A row of `needs_command` | The title and the lines of the row | The actions of the row. A click on a row that names a pane focuses the pane |
+
+A request comes from the hook of an agent (see [Agent hooks](#agent-hooks)). The hook sends the request and waits
+for your answer. Your answer goes back through the hook, as the decision of that hook. Agent Fleet types no key for
+it, so an answer can never go to another dialog. The dialog of the agent's terminal shows at the same time, and the
+first answer counts.
+
+- A request stays in the memory of the package. It does not go to the saved state, to a user variable or to a log,
+  and `afterglow ctl` does not show it.
+- A request waits for `request_wait_seconds`. Then it leaves the tab, and you answer in the terminal.
+- A request also leaves the tab when its agent goes on, when the program of its pane ends, and when no window
+  shows its pane. An answer to a request that is gone does nothing, and a notice says so.
+- Claude Code tells no hook when you answer in its terminal. The request then stays in the tab until the agent
+  reports again. After an allow, that is at the end of the call. After a deny, it is at the next step of the agent.
+  An answer in the tab in that time changes nothing, because Claude Code has its answer already.
+- The hook withholds a call that matches a secret pattern: a token, a private key, a password option or an env
+  file. Such a call does not go to Afterglow. Its pane shows "withheld, answer in the terminal" and has **Focus** only.
+  The patterns do not find every secret. Do not rely on them for a call that you must keep private.
+- The tab shows a call whole or not at all, so that you never allow a part that you did not see. The hook sends no
+  call over 1,000 bytes. Its pane shows "too long to show, answer in the terminal" and has **Focus** only.
+  The hook sends each run of spaces and tabs of a call as one space, with no empty lines and no indentation.
+- A request of a subagent shows the name of the subagent after the pane.
+- A request from a [mux session of another host](MUX.md#script-commands-in-a-session-pane) shows the host. It needs
+  `Terminal.sshRemoteCommands`, as every remote command.
+- At most 8 requests wait at once. The agent of a ninth request asks in its terminal.
+- Antigravity has no event for a call that needs approval, so its panes are blocked panes with no request.
+
+### The request command
+
+`aglow run agent-fleet request` reads one request as JSON on standard input. The run prints
+`{"waiting":true,"wait_seconds":N}` when the request shows, and one line at its end:
+
+| Line | Cause |
+| --- | --- |
+| `{"decision":"allow"}` | You allowed the call. For a question, the line also has `"answers"`, with the text of each question and its answer. Several answers of one question have `, ` between them |
+| `{"decision":"deny"}` | You denied the call |
+| `{"decision":"none","reason":"..."}` | No answer: the time ended, the agent went on, the pane closed, or 8 requests wait already |
+
+| Field of the request | Value |
+| --- | --- |
+| `kind` | Required. `"permission"` or `"question"` |
+| `tool` | The name of the tool, at most 64 bytes |
+| `text` | The call, at most 1,024 bytes. A permission request needs `tool` or `text` |
+| `agent`, `agent_name` | The ID and the name of the subagent that asks |
+| `questions` | For a question: 1 to 4 objects with `question` (1 to 512 bytes on one line), `header`, `multi` and `options`. `options` has at most 8 objects with `label` (1 to 128 bytes on one line) and `description` |
+
+A request that breaks a rule ends the run with status 2. A run with no pane, or with no window that shows the pane,
+ends with status 1. A program that sends a request must report its pane blocked after the `waiting` line.
+When its agent goes on, the program must report another state. That report ends the request.
+
+### Rows of a command
+
+`needs_command` names a command of your own that tells what else waits for you, such as a pull request that is
+ready. Agent Fleet runs it with no shell, each `needs_refresh_seconds` and after each action. The command prints
+JSON, `{"rows": [...]}` or the list of rows itself:
+
+```json
+{
+  "rows": [
+    {
+      "title": "checks passed: 7/7",
+      "state": "done",
+      "lines": ["pull request 70"],
+      "pane_var": { "name": "agent_name", "value": "worker-1" },
+      "actions": [{ "title": "Show", "argv": ["xdg-open", "https://example.org/pull/70"] }]
+    }
+  ]
+}
+```
+
+| Field of a row | Value |
+| --- | --- |
+| `title` | Required. At most 128 bytes |
+| `state` | `working`, `blocked`, `done`, `error` or `idle`: the icon of the row |
+| `lines` | At most 4 lines of text |
+| `pane_var` | The `name` and the `value` of an `agent_` user variable. A click on the row focuses the pane that has it |
+| `actions` | At most 4 actions, each with a `title` (at most 24 bytes) and an `argv` list |
+
+An action runs only the `argv` list that the command printed for its row. Agent Fleet uses no shell, so a `;` or a
+`$` in an argument is text.
+A click on a row that the command has replaced since the tab drew it runs nothing. The tab then shows the new rows.
+One action runs at a time. A click while an action still runs gives a notice, and runs nothing.
+
+| Limit | Value | At the limit |
+| --- | --- | --- |
+| Rows | 32 | The tab shows one error row |
+| Output of the command | 64 KiB | The tab shows one error row |
+| Run time of the command or of an action | 5 seconds | Afterglow stops it. The tab shows one error row |
+
 ## Agent hooks
 
 The package has hooks that report the state of Claude Code and Antigravity (`agy`) for you. Afterglow installs them
@@ -329,7 +448,7 @@ hooks of the package that is installed with them, also before you turn the packa
 | Program | What it does |
 | --- | --- |
 | `aglow-session-start` | Gives the agent a short card about Afterglow at the start of a session. Outside Afterglow it gives nothing. |
-| `aglow-agent-hook` | Reports the state of the agent and of its subagents. It also sets `agent_pr` from `gh pr create` and `agent_port` from a server that starts to listen. |
+| `aglow-agent-hook` | Reports the state of the agent and of its subagents. It also sets `agent_pr` from `gh pr create` and `agent_port` from a server that starts to listen. With `--wait`, it sends the permission requests and the questions of Claude Code to the "Needs you" tab. With `--statusline`, it sets `agent_context` and `agent_limits`. |
 
 The hooks need `python3`. Without it, `aglow-agent-hook` reports only a STATE that you give, and the card is shorter.
 A copy of the package that you change (`afterglow pkg fork agent-fleet`) has the same hooks in its `hooks` directory,
@@ -348,14 +467,38 @@ Add the hooks to `~/.claude/settings.json`:
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook" }] }],
     "PreToolUse": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook" }] }],
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook" }] }],
-    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook" }] }],
+    "PostToolUseFailure": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook --wait", "timeout": 330 }] }],
+    "PermissionDenied": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook" }] }],
     "Notification": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook" }] }],
     "SubagentStart": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook" }] }],
     "SubagentStop": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook" }] }],
+    "TaskCreated": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook" }] }],
+    "TaskCompleted": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "aglow-agent-hook --hook" }] }]
-  }
+  },
+  "statusLine": { "type": "command", "command": "aglow-agent-hook --statusline" }
 }
 ```
+
+| Part | What it does |
+| --- | --- |
+| `--wait` on `PermissionRequest` | Sends each permission request and each question (`AskUserQuestion`) to the "Needs you" tab, and returns your answer there as the decision of the hook. Claude Code shows its own dialog at the same time, and the first answer counts. Without `--wait`, the hook only reports that the pane is blocked |
+| `"timeout": 330` | Stops the hook 30 seconds after `request_wait_seconds` (300 by default). Set it 30 seconds above that option |
+| `PostToolUseFailure` and `PermissionDenied` | Report that the agent goes on after a call that failed or that Claude Code denied. The request of that call then leaves the tab |
+| `TaskCreated` and `TaskCompleted` | Set `agent_progress` to the done and total tasks of the session, and `agent_step` to the subject of the oldest open task. When every task is done, the next task starts a new count |
+| `statusLine` | Sets `agent_context` and `agent_limits` from the status line data of Claude Code. A field that Claude Code does not give leaves its variable as it is |
+
+`aglow-agent-hook --statusline` prints nothing itself. To keep a status line of your own, give its command after
+`--`, such as `aglow-agent-hook --statusline -- ~/.claude/statusline.sh`. That command gets the same JSON on
+standard input, and Claude Code shows what it prints.
+
+Do not add `--wait` to `PreToolUse`: a hook that waits there holds the question dialog of Claude Code back for its
+whole wait. A plan (`ExitPlanMode`) and a call that the hook withholds stay in the terminal.
+With `--wait`, the hook runs `aglow run agent-fleet request`, which needs `AFTERGLOW_PANE_ID` and a window that
+shows the pane. In a session that no window shows, the hook does not wait, and Claude Code asks in its terminal.
+The hook keeps the tasks of each session in `$XDG_RUNTIME_DIR/afterglow-agent-fleet`, for 24 hours. Without
+`XDG_RUNTIME_DIR`, the hook sets no `agent_progress` and no `agent_step`.
 
 ### Antigravity
 
@@ -414,6 +557,9 @@ packs and scripts of your panes do not use.
 | Limit | Value | At the limit |
 | --- | --- | --- |
 | Subagents of a pane | 32 | A new one takes the place of the oldest that ended. While all 32 run, a new one is not shown. |
+| Requests that wait at once | 8 | The run of the next request ends at once with no decision, and its agent asks in its terminal. |
+| Call of a request | 1,000 bytes from the hook, 1,024 bytes for the `request` command | The hook sends no request, and the pane shows "too long to show, answer in the terminal". The command refuses the request with status 2. |
+| Tasks of a session that the hook counts | 256 | The hook drops the oldest task. |
 | Subagent rows under a pane in the sidebar | 8 | The last row counts the others. |
 | Length of a subagent ID | 128 bytes | The command fails with status 2. |
 | Changed files listed per scope in the inspector | 150 | Extra files still open in the interactive diff overlay. |
@@ -431,6 +577,9 @@ packs and scripts of your panes do not use.
 | No dock shows | The package is not in your scripts directory. Run `afterglow ctl scripts` and look for `agent-fleet`. |
 | PR tab says `gh CLI not installed` or unavailable | Install and authenticate `gh`, then click `↻` in the inspector or run `refresh`. |
 | A pane stays idle while its agent works | The agent reports no state. Add the [agent hooks](#agent-hooks), or report with `aglow run agent-fleet report`. |
+| A blocked pane of Claude Code shows "Answer in the pane" and no buttons | The `PermissionRequest` hook has no `--wait`, the hook withheld the call, no window showed the pane when the agent asked, or the request waited longer than `request_wait_seconds`. |
+| The "Needs you" tab shows "The command failed" | The command of `needs_command` broke a limit, ended with a status other than 0 or printed no JSON. The row tells which. |
+| The pane header shows no context meter | The status line of the agent does not run `aglow-agent-hook --statusline`, or the session has no context data yet. |
 | `report` fails with "no pane" | The run has no pane. Run it in a pane of Afterglow, where `AFTERGLOW_PANE_ID` is set. |
 | The rim shows the wrong color | Another pack or script uses the same signal channel. Change `signal_channel` and the `channel` parameter of `agent-fleet.rim`. |
 | A detached spawn fails with `Scripts.allowAgentSessions` | `agent_sessions` is on. Turn on `Scripts.allowAgentSessions`, or turn off `agent_sessions`. |
