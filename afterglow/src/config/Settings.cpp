@@ -154,7 +154,8 @@ const Choice<WindowSettings::TabBar> TabBarChoices[] = {{"auto", WindowSettings:
 const Choice<WindowSettings::Scrollbar> ScrollbarChoices[] = {{"auto", WindowSettings::Scrollbar::Auto},
                                                               {"always", WindowSettings::Scrollbar::Always},
                                                               {"never", WindowSettings::Scrollbar::Never}};
-const Choice<WindowSettings::ColorScheme> ColorSchemeChoices[] = {{"system", WindowSettings::ColorScheme::System},
+const Choice<WindowSettings::ColorScheme> ColorSchemeChoices[] = {{"theme", WindowSettings::ColorScheme::Theme},
+                                                                  {"system", WindowSettings::ColorScheme::System},
                                                                   {"auto", WindowSettings::ColorScheme::Auto},
                                                                   {"dark", WindowSettings::ColorScheme::Dark},
                                                                   {"light", WindowSettings::ColorScheme::Light}};
@@ -893,9 +894,11 @@ PhosphorConfig::Schema buildSchema()
                    "them.")),
         enumKey(QStringLiteral("colorScheme"), ColorSchemeChoices, d.window.colorScheme,
                 QStringLiteral(
-                    "Color scheme of the window chrome (tabs, menus, prompts and search). The system value follows the "
-                    "active Qt platform palette. The auto value picks the built-in dark or light palette after the "
-                    "desktop preference. The dark and light values pick one of those palettes directly.")),
+                    "Color scheme of the window chrome (tabs, menus, prompts and search). The theme value takes the "
+                    "colors of the terminal theme of each window, so that the chrome and the terminal look like one "
+                    "piece. The system value follows the active Qt platform palette. The auto value picks the built-in "
+                    "dark or light palette after the desktop preference. The dark and light values pick one of those "
+                    "palettes directly.")),
         stringKey(
             QStringLiteral("profile"), {},
             QStringLiteral(

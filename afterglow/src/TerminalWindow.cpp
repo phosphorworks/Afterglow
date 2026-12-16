@@ -30,7 +30,9 @@
 #include <PhosphorWayland/LayerSurface.h>
 
 #include <KWindowEffects>
+#include "chrome/ChromeEngine.h"
 #include "chrome/ChromeLayer.h"
+#include "config/ThemeRoles.h"
 #include "scripting/ScriptHost.h"
 #include "shaders/ShaderLibrary.h"
 #include "Pane.h"
@@ -122,6 +124,8 @@ constexpr int TabMenuNew = 40001;
 QString chromeSchemeName(Afterglow::WindowSettings::ColorScheme scheme)
 {
     switch (scheme) {
+    case Afterglow::WindowSettings::ColorScheme::Theme:
+        return QStringLiteral("theme");
     case Afterglow::WindowSettings::ColorScheme::System:
         return QStringLiteral("system");
     case Afterglow::WindowSettings::ColorScheme::Auto:
@@ -344,6 +348,10 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
 
     m_controller = new ChromeController(this);
     m_controller->setChromeScheme(chromeSchemeName(ws.colorScheme));
+    // Before the scene, so that its first frame has the theme's colors.
+    const AfterglowVt::TerminalOptions& terminal = settings().terminal;
+    m_themeRoles = ThemeRoles::derive(terminal.defaultForeground, terminal.defaultBackground, terminal.basePalette);
+    updateChromeTheme();
     connect(m_controller, &ChromeController::scriptDialogAnswered, this, &TerminalWindow::finishScriptDialog);
     m_keyModeClock.start();
     m_keyModeTimer.setSingleShot(true);
@@ -351,7 +359,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         KeyModes::expire(m_keyMode, m_keyModeClock.elapsed());
         updateKeyMode();
     });
-    m_chrome = std::make_unique<ChromeLayer>(device, this, services.chrome, m_controller);
+    m_chrome = std::make_unique<ChromeLayer>(device, this, services.chrome.take(), m_controller);
     connect(m_chrome.get(), &ChromeLayer::updateRequested, this, &TerminalWindow::scheduleRender);
     connect(m_controller, &ChromeController::activateTabRequested, this, &TerminalWindow::switchTab);
     connect(m_controller, &ChromeController::closeTabRequested, this, [this](int index) {
@@ -738,7 +746,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     });
     reportProblems(ProblemSource::Config, m_baseSettings.problems());
     connectSettings();
-    m_themeState = Themes::scriptColors(settings().terminal, settings().themeName);
+    m_themeState = Themes::scriptColors(settings().terminal, settings().themeName, m_themeRoles);
     // Shaders.params entries that apply nowhere, packs that do not draw.
     connect(&m_shaders, &ShaderLibrary::problemsChanged, this, [](const QStringList& problems) {
         reportProblems(ProblemSource::Shaders, problems);
@@ -6894,10 +6902,20 @@ void TerminalWindow::applySettings(const Settings& previous)
     updateChrome();
     updatePaletteActions(); // the bindings shown beside the actions
     scheduleRender();
-    if (QVariantMap theme = Themes::scriptColors(now.terminal, now.themeName); theme != m_themeState) {
+    const ThemeRoles::Roles roles =
+        ThemeRoles::derive(now.terminal.defaultForeground, now.terminal.defaultBackground, now.terminal.basePalette);
+    if (QVariantMap theme = Themes::scriptColors(now.terminal, now.themeName, roles); theme != m_themeState) {
         m_themeState = std::move(theme);
+        m_themeRoles = roles;
+        updateChromeTheme();
         Q_EMIT themeChanged(m_id, m_themeState);
     }
+}
+
+void TerminalWindow::updateChromeTheme()
+{
+    m_controller->setChromeTheme(m_themeRoles.dark, ThemeRoles::designPalette(m_themeRoles),
+                                 ThemeRoles::toQColor(m_themeRoles.violet));
 }
 
 void TerminalWindow::applyPaneSettings(Pane* pane)

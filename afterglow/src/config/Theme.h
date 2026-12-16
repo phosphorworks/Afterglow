@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "ThemeRoles.h"
+
 #include <AfterglowVt/Terminal.h>
 
 #include <QByteArray>
@@ -114,8 +116,12 @@ QString hexName(AfterglowVt::Rgb rgb);
 
 /// The colors of a window's theme as scripts get them (Window.theme, on_theme_changed):
 /// "name" (@p name, empty for none), "foreground" and "background" of @p options as
-/// hexName() writes them, and "palette", the 16 colors of its base palette from color 0.
+/// hexName() writes them, "palette", the 16 colors of its base palette from color 0, and
+/// "roles" and "states", the roles that ThemeRoles::derive() gives (ThemeRoles::scriptRoles).
 QVariantMap scriptColors(const AfterglowVt::TerminalOptions& options, const QString& name);
+/// scriptColors() with @p roles, which ThemeRoles::derive() gave for the colors of @p options.
+QVariantMap scriptColors(const AfterglowVt::TerminalOptions& options, const QString& name,
+                         const ThemeRoles::Roles& roles);
 
 /// Whether @p data is an Afterglow JSON theme rather than a Ghostty, kitty or
 /// Konsole one: parse() decides the format by the content, not the file name.

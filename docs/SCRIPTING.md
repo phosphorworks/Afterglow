@@ -359,6 +359,54 @@ When a program clears its last status, or the terminal resets, `ev.state` is `id
 | `foreground` | The default text color, `"#rrggbb"` in lowercase |
 | `background` | The default background color, `"#rrggbb"` in lowercase |
 | `palette` | The 16 theme colors, each `"#rrggbb"` in lowercase. `palette[1]` is color 0 and `palette[16]` is color 15. |
+| `roles` | The [theme roles](#theme-roles) that Afterglow derives from these colors, each `"#rrggbb"` in lowercase |
+| `states` | The colors of the states `working`, `blocked`, `done`, `error` and `idle`, each `{fg, bg, solid_fg, solid_bg, text}`: a tinted badge, a solid badge and a text |
+
+### Theme roles
+
+Afterglow derives the roles of `Window.theme` from the foreground, the background and the palette of the theme.
+Agent Fleet and other scripts color their docks with them. A ground is the surface or the row that a text sits on. A dark theme gives the bright colors of its palette
+(8-15), and a light theme gives the normal colors (0-7). A theme is dark when its background has less luminance than
+its foreground.
+
+| Role | Theme color |
+| --- | --- |
+| `text` | The foreground |
+| `text_strong` | The foreground, 15% farther from the background |
+| `text_muted` | 65% of the way from the background to the foreground |
+| `text_subtle` | 50% of the way from the background to the foreground, for hints and secondary text |
+| `sidebar_bg`, `bar_bg`, `header_bg`, `surface`, `surface_hi`, `hover_bg` | 3%, 4.5%, 7%, 11%, 17% and 22% of the way from the background to the foreground |
+| `border`, `rule` | 20% and 13% of the way from the background to the foreground |
+| `accent`, the `working` state | Blue (color 4 or 12) |
+| `accent_bg` | 16% of the way from the background to the blue, after the blue is readable on the grounds |
+| `accent_dim` | 35% of the way from the background to `accent` |
+| `accent_ink` | Text on a fill of `accent`: the background or the foreground, the one with more contrast |
+| `focused_bg` | `surface` with 12% of the blue |
+| `focus` | Cyan (color 6 or 14), for keyboard focus |
+| `violet`, `mux_fg` | Magenta (color 5 or 13) |
+| `mux_bg` | 16% of the way from the background to the magenta, after the magenta is readable on the grounds |
+| The `blocked`, `done` and `error` states | Yellow (color 3 or 11), green (color 2 or 10) and red (color 1 or 9) |
+| The `bg` of `working`, `blocked`, `done` and `error` | 16% of the way from the background to the color of the state |
+| The `solid_fg` of `working`, `blocked`, `done` and `error` | The background or the foreground, the one with more contrast on the color of the state |
+| The `idle` state | `fg` is `text_muted` on a `bg` of `surface`, `solid_fg` is `text` on a `solid_bg` of `surface_hi`, and `text` is `text_subtle` |
+| `danger_bg`, `danger_fg` | The `solid_bg` and the `solid_fg` of `error` |
+
+A text that has too little contrast moves until it has enough, after
+[WCAG 2](https://www.w3.org/TR/WCAG21/#contrast-minimum). A gray text moves toward the foreground, then past it. A
+colored text gets lighter on a dark theme and darker on a light one. At white or black, a color stops.
+
+| Text | Least contrast | On |
+| --- | --- | --- |
+| `text`, `text_strong`, `text_muted`, `accent`, `focus`, `violet` and the `text` of each state except `idle` | 4.5 to 1 | `sidebar_bg`, `bar_bg`, `header_bg`, `surface`, `surface_hi`, `hover_bg` and `focused_bg` |
+| `text_subtle` | 3 to 1 | The same grounds |
+| `accent`, `violet` | 4.5 to 1 | `accent_bg` and `mux_bg` |
+| The `fg` of a state | 4.5 to 1 | The `bg` of the state |
+| `accent_ink` | 4.5 to 1 | `accent` |
+| The `solid_fg` of a state | 4.5 to 1 | The `solid_bg` of the state |
+
+When `Window.colorScheme` is `theme`, the window chrome starts from the grounds, the texts, the accent, `focus` and
+the state texts of these roles. Its lists also mark the current row with the accent at 20% over the ground. So in the
+chrome, the accent moves until it is readable on these rows, and the texts move until they are readable on them too.
 
 A program in a pane can change the colors of its own pane with escape sequences (OSC 4, 10 and 11). `theme` does not change then.
 Use `theme` to compute colors that suit the window, such as a mix of the foreground and the background.
@@ -660,7 +708,7 @@ Escape, pane closure or window closure cancels a dialog.
 A second dialog in the same window returns `busy`.
 A dialog also returns `busy` while an [overlay](#overlays) has the focus, or when its pane has an overlay.
 A pane that closed before the dialog opened returns `no_pane`.
-Dialogs follow `Window.colorScheme`, as the rest of the window chrome does.
+Dialogs follow `Window.colorScheme`, as the rest of the window chrome does. By default they take the colors of the window's theme.
 
 `status(pane, text?, tab_title?)` replaces the status label and tab suffix.
 Empty strings clear these contributions.

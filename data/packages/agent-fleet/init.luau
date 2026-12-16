@@ -591,7 +591,8 @@ local function flush(out: { any }, terminal: any, limit: number?): number
         return a.id < b.id
     end)
     -- The colors of each window's docks come from its theme. A pane of a
-    -- window that the snapshot does not list gets the default colors.
+    -- window that the snapshot does not list has no colors, so it gets no
+    -- header.
     local themeOf: { [number]: theme.Colors } = {}
     for _, window in ipairs(windows) do
         liveWin[window.id] = true
@@ -714,8 +715,9 @@ local function flush(out: { any }, terminal: any, limit: number?): number
     for _, pane in ipairs(panes) do
         livePane[pane.id] = true
         local spec = nil
-        if headersOn(pane.window) then
-            st.useTheme(themeOf[pane.window] or theme.derive(nil))
+        local colors = themeOf[pane.window]
+        if colors and headersOn(pane.window) then
+            st.useTheme(colors)
             local g = pane.cwd and gitCache[pane.cwd] or nil
             local pr = lookupPr(g)
             local hKey = "pane:" .. tostring(pane.id) .. ":fleet_pane"

@@ -176,7 +176,6 @@ Application::Application(InstanceSocket& socket, const QString& configPath, cons
                          ScriptDirectories scriptDirectories)
     : m_settings(configPath.isEmpty() ? SettingsStore::defaultPath() : configPath, overrides)
     , m_device(m_settings.settings().font)
-    , m_chromeComponent(&m_engine)
     // Packs and presets beside the config file, as its scripts and themes are.
     , m_shaders(QFileInfo(m_settings.path()).absolutePath())
     , m_control(
@@ -200,7 +199,7 @@ Application::Application(InstanceSocket& socket, const QString& configPath, cons
           m_commandSocket.budget())
     , m_whatsNew(PhosphorPaths::appStateDir() + QStringLiteral("/whatsnew.json"), QStringLiteral(":/whatsnew.json"),
                  QStringLiteral(":/schemas/whatsnew.schema.json"), QStringLiteral(AFTERGLOW_VERSION))
-    , m_services{m_device, m_settings, m_chromeComponent, m_shaders, m_scripts, m_audio, m_whatsNew}
+    , m_services{m_device, m_settings, m_chromeEngines, m_shaders, m_scripts, m_audio, m_whatsNew}
     , m_launch(*this)
     , m_mailbox(std::make_shared<LaunchMailbox>())
 {
@@ -248,9 +247,6 @@ Application::Application(InstanceSocket& socket, const QString& configPath, cons
             return error;
         return newWindow(window) ? QString() : QStringLiteral("cannot show session '%1'").arg(session);
     });
-    // The chrome type, its imports and their plugins load on the QML loader
-    // thread from now on, with the style chosen, for every window to come.
-    m_chromeComponent.loadUrl(ChromeLayer::sceneUrl(), QQmlComponent::Asynchronous);
 
     m_controlSocket.setRemoteSockets(&m_remoteSockets);
     connect(&m_control, &Control::paneClosed, &m_remoteSockets, &RemoteSockets::paneClosed);

@@ -15,6 +15,7 @@
 #include "animation/PaneMotion.h"
 #include "app/Services.h"
 #include "config/Settings.h"
+#include "config/ThemeRoles.h"
 #include "control/Capture.h"
 #include "desktop/PathLinks.h"
 #include "shaders/ShaderControls.h"
@@ -1540,6 +1541,9 @@ private:
     /// Gives @p pane, which came from a window of another profile, the
     /// settings of this window that each pane takes.
     void applyPaneSettings(Pane* pane);
+    /// Gives the chrome m_themeRoles, the roles of the window's terminal
+    /// theme, for the "theme" color scheme.
+    void updateChromeTheme();
     /// New Window with Profile…: a chooser of the profiles, then a window
     /// with the chosen one.
     bool chooseProfileForNewWindow(Pane* pane);
@@ -1639,6 +1643,7 @@ private:
     std::shared_ptr<SettingsStore> m_profileSettings;
     SettingsStore* m_settings = nullptr;
     QVariantMap m_themeState; ///< themeState(), as the constructor or the last applySettings() set it
+    ThemeRoles::Roles m_themeRoles; ///< the roles of m_themeState, which the chrome takes
     ShaderLibrary& m_shaders;
     ShaderControls m_shaderControls;
     QVariantMap m_sceneSample;

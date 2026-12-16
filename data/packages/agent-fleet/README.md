@@ -20,7 +20,7 @@ detached mux sessions. Afterglow installs it, but it does not load until you tur
 | Triage | A key mode that goes through the agents that need attention and answers their prompts. |
 | Overview mode | Keys for the pane overview: directions, numbers and the fleet's actions. |
 | Spawn dialog | Starts an agent in a split, a tab or a detached mux session, also in a new Git worktree. |
-| Colors | `theme.luau` takes the colors of each dock from the theme of its window, and keeps each text readable. |
+| Colors | `theme.luau` takes the colors of each dock from the roles that Afterglow derives from the theme of its window (`Window.theme.roles`). The window chrome starts from the same roles. |
 | `shaders/rim` | `agent-fleet.rim`, a line at the edge of each pane in the color of its agent's state. |
 | `shaders/overview` | `agent-fleet.overview`, the flat overview with the number of each card at its bottom. |
 | `hooks/` | Hooks that report the state of Claude Code and Antigravity, send the requests of Claude Code and Antigravity, and give a card for the start of a session. Afterglow installs them as the programs `aglow-agent-hook` and `aglow-session-start`. |

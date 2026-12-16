@@ -6,6 +6,7 @@
 #include <QInputMethodEvent>
 
 #include "ChromeController.h"
+#include "ChromeEngine.h"
 
 #include <AfterglowRender/GpuDevice.h>
 
@@ -17,7 +18,6 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
-#include <QQmlIncubationController>
 #include <QQmlIncubator>
 #include <QQuickGraphicsDevice>
 #include <QQuickItem>
@@ -35,45 +35,6 @@
 Q_LOGGING_CATEGORY(lcChrome, "afterglow.chrome", QtInfoMsg)
 
 namespace Afterglow {
-
-namespace {
-
-/// The longest piece of a chrome scene that one event-loop turn makes: a
-/// quarter of a 60 Hz frame, so a scene made in the background never holds
-/// a frame back noticeably.
-constexpr int IncubationSliceMs = 4;
-
-/// Drives the engine's asynchronous incubators from the event loop, one
-/// slice for each turn while any are pending. Without a controller the
-/// engine makes every incubated scene synchronously. One for each engine:
-/// the engine detaches it when it is destroyed, and it is deleted after.
-class ChromeIncubation : public QObject, public QQmlIncubationController
-{
-public:
-    explicit ChromeIncubation(QQmlEngine& engine)
-    {
-        m_timer.setInterval(0);
-        connect(&m_timer, &QTimer::timeout, this, [this] {
-            incubateFor(IncubationSliceMs);
-        });
-        connect(&engine, &QObject::destroyed, this, &QObject::deleteLater);
-        engine.setIncubationController(this);
-    }
-
-protected:
-    void incubatingObjectCountChanged(int count) override
-    {
-        if (count > 0)
-            m_timer.start();
-        else
-            m_timer.stop();
-    }
-
-private:
-    QTimer m_timer;
-};
-
-} // namespace
 
 /// Reports the end of the scene's incubation to the layer.
 class ChromeIncubator : public QQmlIncubator
@@ -139,18 +100,17 @@ private:
     QWindow* m_host;
 };
 
-ChromeLayer::ChromeLayer(AfterglowRender::GpuDevice& device, QWindow* host, QQmlComponent& component,
+ChromeLayer::ChromeLayer(AfterglowRender::GpuDevice& device, QWindow* host, std::unique_ptr<ChromeEngine> engine,
                          ChromeController* controller)
     : QObject(host)
     , m_device(device)
     , m_host(host)
-    , m_component(component)
-    , m_engine(*component.engine())
+    , m_chromeEngine(std::move(engine))
+    , m_component(m_chromeEngine->component())
+    , m_engine(*m_component.engine())
     , m_controller(controller)
 {
-    if (!m_engine.incubationController())
-        new ChromeIncubation(m_engine);
-    // The application started loading the type; it may be ready already.
+    // The engine started loading the type; it may be ready already.
     connect(&m_component, &QQmlComponent::statusChanged, this, &ChromeLayer::componentStatusChanged);
     componentStatusChanged();
     // The scene is made before the compositor activates the host, and Qt

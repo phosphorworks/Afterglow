@@ -3,6 +3,7 @@
 
 #include "scripting/ScriptHost.h"
 #include "config/Keybinds.h"
+#include "config/Theme.h"
 #include "scripting/ScriptPermissions.h"
 #include "scripting/OverlaySpec.h"
 #include "scripting/ScriptTasks.h"
@@ -99,9 +100,18 @@ protected:
             QVariantList panes;
             for (const auto& p : std::as_const(paneState))
                 panes.append(p);
-            return QVariantMap{{QStringLiteral("panes"), panes},     {QStringLiteral("active_window"), 1},
-                               {QStringLiteral("active_tab"), 10},   {QStringLiteral("active_pane"), 7},
-                               {QStringLiteral("windows"), windows}, {QStringLiteral("tabs"), tabs}};
+            // A window that a test gives no theme has the default colors,
+            // as the host gives them to a window of the default config.
+            QVariantList themed;
+            for (const QVariant& window : std::as_const(windows)) {
+                QVariantMap map = window.toMap();
+                if (!map.contains(QStringLiteral("theme")))
+                    map.insert(QStringLiteral("theme"), Themes::scriptColors(AfterglowVt::TerminalOptions{}, {}));
+                themed.append(map);
+            }
+            return QVariantMap{{QStringLiteral("panes"), panes},    {QStringLiteral("active_window"), 1},
+                               {QStringLiteral("active_tab"), 10},  {QStringLiteral("active_pane"), 7},
+                               {QStringLiteral("windows"), themed}, {QStringLiteral("tabs"), tabs}};
         };
         c.structuralAction = [](const QString& name) {
             return name.startsWith(QLatin1String("split_")) || name.startsWith(QLatin1String("close_"))
@@ -12223,14 +12233,21 @@ QVariantMap bundledTheme(const QString& name)
     QVariantList palette;
     for (const QJsonValue& color : json.value(QStringLiteral("palette")).toArray())
         palette.append(color.toString().toLower());
-    const QString foreground = json.value(QStringLiteral("foreground")).toString().toLower();
-    const QString background = json.value(QStringLiteral("background")).toString().toLower();
-    if (palette.size() != 16 || foreground.isEmpty() || background.isEmpty())
+    const auto foreground = Themes::rgbFromName(json.value(QStringLiteral("foreground")).toString());
+    const auto background = Themes::rgbFromName(json.value(QStringLiteral("background")).toString());
+    if (palette.size() != 16 || !foreground || !background)
         return {};
-    return {{QStringLiteral("name"), name},
-            {QStringLiteral("foreground"), foreground},
-            {QStringLiteral("background"), background},
-            {QStringLiteral("palette"), palette}};
+    // The colors as the host gives them to a window with this theme.
+    AfterglowVt::TerminalOptions options;
+    options.defaultForeground = *foreground;
+    options.defaultBackground = *background;
+    for (qsizetype i = 0; i < 16; ++i) {
+        const auto color = Themes::rgbFromName(palette.at(i).toString());
+        if (!color)
+            return {};
+        options.basePalette[std::size_t(i)] = *color;
+    }
+    return Themes::scriptColors(options, name);
 }
 
 // The relative luminance of "#rrggbb" (WCAG 2).
@@ -12340,8 +12357,8 @@ TEST_F(ScriptHostTest, AgentFleetTakesItsColorsFromTheThemeOfEachWindow)
         return docks;
     };
     // Each dock of @p pane has a fill of @p theme's kind: dark or light. Each
-    // run with a letter or a digit is readable on its ground, as theme.luau
-    // keeps it: a contrast of at least 4.5, or 3 for the one color of hints.
+    // run with a letter or a digit is readable on its ground, as Afterglow
+    // keeps it (ThemeRoles::derive): a contrast of at least 4.5, or 3 for the one color of hints.
     const auto check = [&](const QMap<QPair<quint32, QString>, QVariantMap>& docks, quint32 pane,
                            const QVariantMap& theme, const std::string& what) {
         const bool darkTheme = luminanceOf(theme.value(QStringLiteral("background")).toString())
@@ -15258,7 +15275,7 @@ TEST_F(AgentFleetRequestTest, ThePaneHeaderShowsTheContextMeterAndTheStep)
 // The sections of the sidebar, the items of the top bar, the extra fields of
 // the pane header and the presets of a spawn: workspace#104 A5, A6 and A7.
 // The windows of these tests give no theme, so the colors that they expect
-// are those that theme.luau derives from Afterglow's default theme.
+// are those that Afterglow derives from its default theme.
 class AgentFleetSectionsTest : public AgentFleetRequestTest
 {
 protected:

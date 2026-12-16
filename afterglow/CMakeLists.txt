@@ -55,6 +55,8 @@ qt_add_library(afterglow_app STATIC
     src/KeyMapping.h
     src/chrome/ChromeController.cpp
     src/chrome/ChromeController.h
+    src/chrome/ChromeEngine.cpp
+    src/chrome/ChromeEngine.h
     src/chrome/ChromeLayer.cpp
     src/chrome/ChromeLayer.h
     src/animation/FrameClock.cpp
@@ -184,6 +186,8 @@ qt_add_library(afterglow_config STATIC
     src/config/Settings.h
     src/config/Theme.cpp
     src/config/Theme.h
+    src/config/ThemeRoles.cpp
+    src/config/ThemeRoles.h
     src/XkbKeyboard.cpp
     src/XkbKeyboard.h)
 # Settings.h bounds Terminal.uploadLimit by the input queue of a PTY.

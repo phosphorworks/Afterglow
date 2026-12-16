@@ -14,6 +14,11 @@ Item {
 
     required property QtObject controller
 
+    // The "theme" scheme of Window.colorScheme: the roles of the window's
+    // terminal theme. Each window has a QML engine of its own, so this Theme
+    // is this window's alone.
+    readonly property bool followsTheme: root.controller.chromeScheme === "theme"
+
     // Surfaces drawn inside the terminal window have no compositor blur behind
     // them, so they stay solid. The scheme follows Window.colorScheme.
     Binding {
@@ -25,7 +30,13 @@ Item {
     Binding {
         target: Theme
         property: "scheme"
-        value: root.controller.chromeScheme === "auto" ? (Qt.styleHints.colorScheme === Qt.ColorScheme.Light ? "light" : "dark") : root.controller.chromeScheme
+        value: root.followsTheme ? (root.controller.chromeThemeDark ? "dark" : "light") : root.controller.chromeScheme === "auto" ? (Qt.styleHints.colorScheme === Qt.ColorScheme.Light ? "light" : "dark") : root.controller.chromeScheme
+        restoreMode: Binding.RestoreNone
+    }
+    Binding {
+        target: Theme
+        property: "palette"
+        value: root.followsTheme ? root.controller.chromeThemePalette : ({})
         restoreMode: Binding.RestoreNone
     }
     // Feed token colors for chrome drawn by the terminal renderer (split
@@ -624,7 +635,7 @@ Item {
         visible: root.controller.tabDropActive
         color: "transparent"
         border.width: Metrics.focusWidth
-        border.color: Theme.purple
+        border.color: root.followsTheme ? root.controller.chromeThemeViolet : Theme.purple
         z: -1
         enabled: false
     }
