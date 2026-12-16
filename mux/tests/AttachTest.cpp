@@ -686,8 +686,12 @@ TEST(MuxAttach, TheDaemonWritesItsFrameCountsOnSigusr1)
         return w.pane != 0 && contains(w.screen(), "$ ");
     })) << w.screen();
     ASSERT_TRUE(w.type("echo \"[${AGLOW_MUX_STATS-unset}]\"\n"));
+    // The prompt after the answer: a line typed before it comes back as
+    // typeahead, and its output then stands after the prompt.
     ASSERT_TRUE(w.until([&] {
-        return contains(w.screen(), "\n[unset]");
+        const std::string screen = w.screen();
+        const size_t answer = screen.find("\n[unset]");
+        return answer != std::string::npos && screen.find("\n$ ", answer) != std::string::npos;
     })) << w.screen();
     ASSERT_EQ(::kill(daemon.pid(), SIGUSR1), 0);
     ASSERT_TRUE(w.until([&] {
