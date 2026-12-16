@@ -32,12 +32,29 @@ Item {
                     text: item.title || "",
                     detail: item.detail || "",
                     icon: item.icon || "",
-                    tone: item.tone || ""
+                    tone: dialog.paletteTone(item.tone || "")
                 },
                 score: score,
                 index: index
             };
         }).filter(entry => entry !== null).sort((a, b) => a.score - b.score || a.index - b.index).map(entry => entry.entry);
+    }
+
+    // The word of the Palette for the tone of a script, or no word.
+    function paletteTone(tone: string): string {
+        switch (tone) {
+        case "muted":
+            return "muted";
+        case "accent":
+            return "accent";
+        case "blocked":
+            return "warning";
+        case "error":
+            return "danger";
+        case "done":
+            return "success";
+        }
+        return "";
     }
 
     Component.onCompleted: {
@@ -115,6 +132,7 @@ Item {
             maximumLength: 4096
             placeholderText: qsTr("Enter text")
             Accessible.name: dialog.controller.scriptDialog.title || placeholderText
+            Accessible.description: dialog.note
             selectByMouse: true
             onAccepted: dialog.controller.answerScriptDialog(true, text)
             Keys.onEscapePressed: dialog.controller.answerScriptDialog(false, "")
