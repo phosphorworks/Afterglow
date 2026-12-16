@@ -339,6 +339,7 @@ Afterglow captures the snapshot before dispatch.
 A queued event can describe an earlier command than the snapshot.
 `ev.state` in `on_status` remains the program status string.
 When a program clears its last status, or the terminal resets, `ev.state` is `idle` and `ev.text` is empty.
+`ev.kind` in `on_status` tells why a blocked program waits: `permission`, `question` or `auth`. It is empty for another state, and when the program gave no kind.
 
 | Record | Fields |
 | --- | --- |

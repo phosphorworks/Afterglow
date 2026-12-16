@@ -137,7 +137,8 @@ export type CommandFinishedEvent = {
     duration_ms: number,
     terminal: State,
 }
-export type StatusEvent = { pane: Pane, state: string, text: string, terminal: State }
+-- kind tells why a blocked program waits: "permission", "question" or "auth". It is "" for another state, or when the program gave none.
+export type StatusEvent = { pane: Pane, state: string, text: string, kind: string, terminal: State }
 -- Keys in Qt's portable text form ("Ctrl+Space"), which the desktop's language does not change. A chord
 -- is keys with ", " between them ("Ctrl+Space, F"). A key table's chord starts with the keys that open it.
 export type KeybindsInfo = {
