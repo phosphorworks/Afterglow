@@ -224,6 +224,11 @@ if(Python3_Interpreter_FOUND)
         COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/agent_fleet_tools_test.py)
     set_tests_properties(afterglow_agent_fleet_tools PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
     phosphor_apply_command_test_isolation(afterglow_agent_fleet_tools)
+    # The guard of nested_desktop.py that keeps a harness with a mux daemon away from the user's.
+    add_test(NAME afterglow_nested_desktop_guard
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/nested_desktop_test.py)
+    set_tests_properties(afterglow_nested_desktop_guard PROPERTIES TIMEOUT 60)
+    phosphor_apply_command_test_isolation(afterglow_nested_desktop_guard)
     # afterglow mcp as an MCP client drives it, against a daemon of its own in
     # directories under /tmp. Bash is required. Zsh and gdb cases skip without them.
     add_test(NAME afterglow_mcp_session

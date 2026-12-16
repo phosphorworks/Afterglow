@@ -126,6 +126,7 @@ Keep the default unwinder for the leak run. The full unwinder (`fast_unwind_on_m
 ## Native test dependencies
 
 The native window suite, the native benchmark, the shader scene tests, the desktop tests and the project and navigator tests use a headless KWin.
+The test of tabs in the background uses it too.
 It is the virtual backend of KWin on a private session bus, with no window on your desktop.
 Input goes through the emulated input of KWin, and screenshots come from the screenshot interface of KWin (`ScreenShot2`) on that bus.
 They need this software:
@@ -607,6 +608,27 @@ It keeps its screenshots and log in a new temporary directory, or in the directo
 `project_smoke.py`, `navigator_smoke.py` and `navigator_ui_smoke.py` take `--timeout`, the time for the whole run in seconds. The default is 300.
 At the limit, the runner stops the test and exits with status 124.
 See [projects](PROJECTS.md) and the [project navigator](../examples/packages/project-navigator/README.md) for what the tests cover.
+
+## Tabs in the background
+
+Run the test of `afterglow ctl detach-tab background` and of the `hide-tab` command of Agent Fleet:
+
+```sh
+python3 afterglow/tests/hide_tab_smoke.py build/afterglow/afterglow
+```
+
+The test shows an agent session in a window of a headless KWin and hides four tabs. After each one, it checks that
+the program of the tab keeps its process ID. It also checks that `afterglow mux ls` lists the session of the tab, and
+that no window shows it.
+It needs the [native test dependencies](#native-test-dependencies), Bash, and the `aglow` and the `aglow-mux` of the
+build next to `afterglow`.
+
+The test starts a mux daemon of its own. Its runtime, state, configuration, data and home directories are in a
+temporary directory. `require_private_mux` in `nested_desktop.py` stops the run when one of them is not.
+`nested_desktop_test.py`, which CTest runs as `afterglow_nested_desktop_guard`, tests that guard.
+The test takes `--timeout`, the time for the whole run in seconds. The default is 300.
+At the limit, the runner stops the test and exits with status 124.
+See [move a tab to the background](MUX.md#move-a-tab-to-the-background) and [hide a tab](AGENT-FLEET.md#hide-a-tab).
 
 ## Native performance measurements
 

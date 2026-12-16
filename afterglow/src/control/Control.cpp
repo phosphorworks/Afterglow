@@ -148,7 +148,7 @@ void Control::attachWindow(TerminalWindow* window)
                         attachTab(pane, guard);
                 });
             });
-    connect(window, &TerminalWindow::transferRequested, this, [this](Pane* pane, bool tab) {
+    connect(window, &TerminalWindow::transferRequested, this, [this](Pane* pane, bool tab, bool background) {
         const QPointer<Pane> guard(pane);
         const quint32 id = pane->id();
         const PaneMoved moved = [this, guard, id](const QString& error, const QVariantMap&) {
@@ -159,7 +159,7 @@ void Control::attachWindow(TerminalWindow* window)
                                                           QStringLiteral("Move failed"), textPrefix(error, 2048));
         };
         if (tab)
-            detachTab(id, moved);
+            detachTab(id, background ? DetachToBackground : DetachToNewWindow, moved);
         else
             movePane(id, 0, QStringLiteral("new-window"), moved);
     });
@@ -1105,7 +1105,7 @@ void Control::movePane(quint32 id, quint32 target, const QString& placement, Pan
     // A session's panes run under its daemon: they leave in a session of
     // their own, which a window of its own shows.
     if (newWindow && source->showsSession())
-        return breakOut(source, pane, false, std::move(done));
+        return breakOut(source, pane, false, false, std::move(done));
     // Or they join the session of another window, whose daemon moves them.
     if (destination && destination != source && source->showsSession() && destination->showsSession())
         return joinSession(source, pane, destination, beside, placement, std::move(done));
@@ -1126,14 +1126,27 @@ void Control::movePane(quint32 id, quint32 target, const QString& placement, Pan
     done(error, result);
 }
 
-void Control::detachTab(quint32 id, PaneMoved done)
+QVariantMap Control::backgroundResult(const QString& session, const QString& host, quint32 sessionPane)
 {
+    return {{QStringLiteral("session"), session},
+            {QStringLiteral("session_host"), host},
+            {QStringLiteral("session_pane"), sessionPane}};
+}
+
+void Control::detachTab(quint32 id, const QString& placement, PaneMoved done)
+{
+    const bool background = placement == DetachToBackground;
+    if (!background && placement != DetachToNewWindow)
+        return done(QStringLiteral("placement must be new-window or background"), {});
     TerminalWindow* source = nullptr;
     auto* pane = find(id, &source);
     if (!pane)
         return done(noPane(id), {});
     if (source->showsSession())
-        return breakOut(source, pane, true, std::move(done));
+        return breakOut(source, pane, true, background, std::move(done));
+    // Only a mux daemon keeps programs that no window shows.
+    if (background)
+        return done(source->backgroundError(pane), {});
     auto* destination = m_newWindow ? m_newWindow({}, {}, true, source->profileForNewWindow()) : nullptr;
     if (!destination)
         return done(QStringLiteral("cannot open a window"), {});
@@ -1162,9 +1175,9 @@ void Control::attachTab(quint32 id, TerminalWindow* destination)
     }
 }
 
-void Control::breakOut(TerminalWindow* source, Pane* pane, bool tab, PaneMoved done)
+void Control::breakOut(TerminalWindow* source, Pane* pane, bool tab, bool background, PaneMoved done)
 {
-    if (!m_openSessionWindow)
+    if (!background && !m_openSessionWindow)
         return done(QStringLiteral("cannot open a window"), {});
     const std::uint32_t daemonPane = pane->sessionPaneId();
     // The new session is on the host of the one that the panes leave.
@@ -1172,13 +1185,16 @@ void Control::breakOut(TerminalWindow* source, Pane* pane, bool tab, PaneMoved d
     // The daemon's call and the new window's attach run off the GUI thread.
     // What answers later finds this object gone when Afterglow quits: the
     // caller then hears nothing (its script, or its client, ends too).
-    const auto showIt = [self = QPointer<Control>(this), daemonPane, host, tab,
+    const auto showIt = [self = QPointer<Control>(this), daemonPane, host, tab, background,
                          done](const QString& error, const QString& session,
                                std::shared_ptr<const TerminalWindow::BreakOut> kept) {
         if (!self)
             return;
         if (!error.isEmpty())
             return done(error, {});
+        // The daemon holds the tab now, and the window closed it.
+        if (background)
+            return done({}, backgroundResult(session, host, daemonPane));
         const auto unshown = [tab, session](const QString& why) {
             // The daemon moved them already: what is left is to show them.
             return (tab ? QStringLiteral("the tab went to session %1, but no window can show it (%2)")

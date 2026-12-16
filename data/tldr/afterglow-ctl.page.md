@@ -128,6 +128,10 @@
 
 `afterglow ctl detach-tab`
 
+- Move the tab of a mux session to a new session that no window shows, and print its name:
+
+`afterglow ctl detach-tab background`
+
 - Move the pane's tab to the first place in its window:
 
 `afterglow ctl move-tab {{0}}`

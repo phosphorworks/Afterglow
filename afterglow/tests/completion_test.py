@@ -936,6 +936,7 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow ctl run --timeout ', set()
     yield 'afterglow ctl send-text -- -', set()
     yield 'afterglow ctl move-pane 2 ', {'left', 'right', 'up', 'down', 'new-tab', 'new-window'}
+    yield 'afterglow ctl detach-tab ', {'new-window', 'background'}
     yield 'afterglow ctl new-window --cwd ', {'adir'}
     yield 'afterglow ctl new-tab --cwd adir ', ctl('new-tab') - {'--cwd'}
     yield 'afterglow ctl open-directory ', {'adir'}

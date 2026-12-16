@@ -479,15 +479,26 @@ void answerSessionCall(Control& control, const Settings& settings, TerminalWindo
                 return reply(failed(noPane(args, 1)));
             target = beside->id();
         }
-        const Control::PaneMoved moved =
-            [&control, reply, agent = window.showsAgentSession()](const QString& error, const QVariantMap& result) {
-                reply(error.isEmpty() ? MuxClient::ControlAnswer{daemonPaneMap(control, result, agent), {}}
-                                      : failed(error));
-            };
+        // A tab that goes to the background answers with its session, not
+        // with a pane of a window (Control::backgroundResult), as the
+        // daemon answers with no window: without the host, which the
+        // client of the daemon chose.
+        const bool background =
+            fn == QLatin1String("detachTab") && args.at(1).toString() == Control::DetachToBackground;
+        const Control::PaneMoved moved = [&control, reply, background, agent = window.showsAgentSession()](
+                                             const QString& error, const QVariantMap& result) {
+            if (!error.isEmpty())
+                return reply(failed(error));
+            if (!background)
+                return reply(MuxClient::ControlAnswer{daemonPaneMap(control, result, agent), {}});
+            QJsonObject session = QJsonObject::fromVariantMap(result);
+            session.remove(QLatin1String("session_host"));
+            reply(MuxClient::ControlAnswer{session, {}});
+        };
         if (fn == QLatin1String("movePane"))
             control.movePane(pane->id(), target, args.at(2).toString(), moved);
         else
-            control.detachTab(pane->id(), moved);
+            control.detachTab(pane->id(), args.at(1).toString(), moved);
         return;
     }
     if (fn != QLatin1String("openProject"))

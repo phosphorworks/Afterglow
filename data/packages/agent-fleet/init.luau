@@ -1818,6 +1818,12 @@ local function pruneGitAndPrCache(terminal: any)
     end
 end
 
+-- The windows whose last tab hide-tab hid, by window ID, with the name of
+-- their session: the timer HideCheck looks at them HideCheckMs later.
+local HideCheck = "hide-check"
+local HideCheckMs = 1500
+local hiding: { [number]: string } = {}
+
 function script.on_timer(ev)
     if ev.name == "draw" then
         local out = {}
@@ -1827,6 +1833,19 @@ function script.on_timer(ev)
         end
         drawArmedTick = tick
         flush(out, ev.terminal)
+        return out
+    end
+
+    if ev.name == HideCheck then
+        local out = {}
+        for _, window in ipairs(ev.terminal.windows) do
+            local session = hiding[window.id]
+            if session and window.session == session then
+                add(out, afterglow.notify("Agent Fleet", "Could not hide the last tab of session " .. session
+                    .. ". Its window still shows the session."))
+            end
+        end
+        hiding = {}
         return out
     end
 
@@ -3136,6 +3155,50 @@ local function requestCommand(ev: any, target: any?): { any }
     return redraw(out, nil)
 end
 
+-- hide-tab: the tab of the pane goes to a mux session that no window shows,
+-- and its programs run on. The output is the name of that session, which
+-- attach takes. The last tab of a session holds all its panes, and
+-- detach_tab refuses it: the session itself leaves its window then.
+local function hideTab(ev: any, target: any?): any
+    if not target then
+        return fail(ev, NoPane)
+    end
+    local session = target.session
+    if type(session) ~= "string" or session == "" then
+        return fail(ev, "hide-tab needs a tab of a mux session: no window keeps a hidden tab running")
+    end
+    local inTab, inWindow = 0, 0
+    for _, p in ipairs(ev.terminal.panes) do
+        if p.window == target.window then
+            inWindow += 1
+            if p.tab_id == target.tab_id then
+                inTab += 1
+            end
+        end
+    end
+    if inTab >= inWindow then
+        -- The window closes with the action, and with it the way to a
+        -- client in one of its panes. So the name and the end of the run go
+        -- first: a wait for the result of the action would lose the exit
+        -- status to the close. The timer tells the user when the window
+        -- still shows the session.
+        hiding[target.window] = session
+        return {
+            afterglow.output(ev, session .. "\n"),
+            afterglow.action(target, "detach_session"),
+            -- A timer that waits for an earlier hide would refuse this one,
+            -- and look at this window too early: one timer, after the last hide.
+            afterglow.cancel(HideCheck),
+            afterglow.timer(HideCheck, HideCheckMs),
+        }
+    end
+    local moved, err = afterglow.await(afterglow.detach_tab(target, "background"))
+    if err or not moved then
+        return fail(ev, (err and err.message) or "could not hide the tab")
+    end
+    return afterglow.output(ev, tostring(moved.session) .. "\n")
+end
+
 function script.run_command(command, ev)
     local target = commandPane(ev)
     local out = {}
@@ -3312,6 +3375,8 @@ function script.run_command(command, ev)
             return fail(ev, err.message or "could not attach the session")
         end
         return nil
+    elseif command == "hide-tab" then
+        return hideTab(ev, target)
     elseif command == "use-shaders" then
         if not target then
             return fail(ev, NoPane)

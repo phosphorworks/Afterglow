@@ -147,7 +147,8 @@ public:
     /// The end of openProject(): its error, or empty and its result.
     using ProjectOpened = std::function<void(const QString& error, const QVariantMap& result)>;
     /// The end of movePane() and detachTab(): the error, or the pane where
-    /// it went, as paneMap() describes it.
+    /// it went, as paneMap() describes it. For a tab that went to the
+    /// background, backgroundResult().
     using PaneMoved = std::function<void(const QString& error, const QVariantMap& result)>;
     /// The end of a split() or newTab() that can wait: the error, or the
     /// new pane.
@@ -307,8 +308,20 @@ public:
     /// its daemon, and the attach of the window that shows it, run off the
     /// GUI thread.
     void movePane(quint32 pane, quint32 target, const QString& placement, PaneMoved done);
-    /// Moves @p pane's tab to a new window, as movePane() does.
-    void detachTab(quint32 pane, PaneMoved done);
+    /// The placements of detachTab().
+    static constexpr QLatin1String DetachToNewWindow{"new-window"};
+    static constexpr QLatin1String DetachToBackground{"background"};
+    /// Moves @p pane's tab to a new window, as movePane() does. With the
+    /// placement "background", the tab of a mux session's window goes to a
+    /// new session that no window shows, and @p done gets
+    /// backgroundResult(): the tab of another window has no daemon that
+    /// could keep its programs, and is refused.
+    void detachTab(quint32 pane, const QString& placement, PaneMoved done);
+    /// What detachTab() gives for a tab in the background: the new session
+    /// ("session"), the ssh destination of its daemon ("session_host",
+    /// empty for this computer) and the pane's ID in the daemon
+    /// ("session_pane"), which stays. No pane of a window shows it.
+    static QVariantMap backgroundResult(const QString& session, const QString& host, quint32 sessionPane);
     /// Moves @p pane's tab into @p destination, as a tab of its own.
     void attachTab(quint32 pane, TerminalWindow* destination);
     QString sendText(quint32 pane, const QString& text);
@@ -856,8 +869,10 @@ private:
     /// that @p source shows, to a new session in a new window, which takes
     /// what @p source kept for the panes. @p done gets the pane in the new
     /// window, which has another ID, once: a refusal at once, else later.
-    /// An error when no window shows it.
-    void breakOut(TerminalWindow* source, Pane* pane, bool tab, PaneMoved done);
+    /// An error when no window shows it. With @p background no window
+    /// opens: what @p source kept for the panes is dropped, as no window
+    /// takes it, and @p done gets backgroundResult().
+    void breakOut(TerminalWindow* source, Pane* pane, bool tab, bool background, PaneMoved done);
     /// Moves @p pane of @p source, the window of a mux session, into
     /// @p destination, the window of another session: on @p placement of
     /// @p beside, a side or new-tab. The daemon moves its program

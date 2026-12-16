@@ -134,8 +134,10 @@ std::optional<std::size_t> arity(std::string_view fn)
 {
     if (fn == "listPanes" || fn == "focusedPane" || fn == "layout" || fn == "selectedSession")
         return 0;
-    if (fn == "focus" || fn == "detachTab")
+    if (fn == "focus")
         return 1;
+    if (fn == "detachTab")
+        return 2;
     return std::nullopt;
 }
 
@@ -951,7 +953,9 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
         const Layout& current = session.layout();
         const std::size_t tab = current.tabOf(id).value_or(0);
         // A pane that leaves for a new session keeps its title and command.
-        const auto movedOut = [&](Layout moved) -> std::string {
+        // With @p background the answer names the new session, as the
+        // answer of a window that shows it to no one.
+        const auto movedOut = [&](Layout moved, bool background = false) -> std::string {
             for (const std::uint32_t p : moved.panes()) {
                 if (const auto values = current.values.find(p); values != current.values.end())
                     moved.values.insert(*values);
@@ -960,13 +964,20 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
             const auto fresh = breakOutPanes(session, std::move(moved), &error);
             if (!fresh)
                 return failed(request, error);
+            if (background) {
+                return ipcReply(request.id.value_or(0),
+                                Json::Object{{"session", *fresh}, {"session_pane", std::int64_t(id)}});
+            }
             const auto now = find(*fresh);
             return ipcReply(request.id.value_or(0), paneMap(**now, *(*now)->pane(id), readText));
         };
         if (fn == "detachTab") {
+            const std::string placement = args[1].isString() ? args[1].toString() : std::string();
+            if (placement != "new-window" && placement != "background")
+                return failed(request, "placement must be new-window or background");
             Layout moved;
             moved.tabs.push_back(current.tabs.at(tab));
-            return movedOut(std::move(moved));
+            return movedOut(std::move(moved), placement == "background");
         }
         if (args.size() != 3 || !args[2].isString())
             return ipcError(request.id, IpcErrorCode::InvalidArg, "movePane takes (pane, target, placement)");

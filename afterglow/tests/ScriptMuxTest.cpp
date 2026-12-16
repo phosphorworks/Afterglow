@@ -255,6 +255,29 @@ TEST_F(ScriptMuxTest, AnAttachThatNoWindowShowsFailsAndEndsANewSession)
     }));
 }
 
+// detach_tab gives its placement to Control, which refuses one that is none
+// before it looks for the pane. With no window, no pane can go to the
+// background: the effect fails, and the daemon gets no new session.
+TEST_F(ScriptMuxTest, DetachTabGivesItsPlacementToControl)
+{
+    ASSERT_TRUE(m_daemon.start()) << m_daemon.errors();
+    const auto none = apply(effect(
+        "detach_tab", {{QStringLiteral("pane"), 7u}, {QStringLiteral("placement"), QStringLiteral("elsewhere")}}));
+    ASSERT_TRUE(none);
+    EXPECT_EQ(none->error, QStringLiteral("placement must be new-window or background"));
+    EXPECT_EQ(none->code, QStringLiteral("operation_failed"));
+    for (const char* placement : {"new-window", "background"}) {
+        const auto gone = apply(
+            effect("detach_tab",
+                   {{QStringLiteral("pane"), 7u}, {QStringLiteral("placement"), QString::fromLatin1(placement)}}));
+        ASSERT_TRUE(gone);
+        EXPECT_EQ(gone->error, QStringLiteral("no pane 7")) << placement;
+        EXPECT_TRUE(gone->data.isEmpty());
+    }
+    EXPECT_EQ(m_daemon.sessions().size(), 1u);
+    EXPECT_TRUE(listed("keep"));
+}
+
 // The watch of the list of sessions: on with no daemon, it connects when the
 // daemon starts and makes its socket, and it tells each change of the list.
 TEST_F(ScriptMuxTest, TheWatchFollowsADaemonThatStartsLater)

@@ -61,7 +61,8 @@ const QHash<QString, QString>& effectTable()
         {QStringLiteral("log"), {}},
         // Afterglow's own windows, panes, dialogs, docks, shaders and
         // projects, which the user sees. A launch with a command or an
-        // environment needs process (ofEffect).
+        // environment needs process, and a detach_tab to the background
+        // needs mux (ofEffect).
         {QStringLiteral("open_directory"), {}},
         {QStringLiteral("save_project"), {}},
         {QStringLiteral("open_project"), {}},
@@ -148,6 +149,7 @@ const QHash<QString, QStringList>& actionTable()
         {QStringLiteral("show_last_visited_output"), {TerminalRead}},
         {QStringLiteral("rename_session"), {Mux}},
         {QStringLiteral("detach_session"), {Mux}},
+        {QStringLiteral("detach_tab_background"), {Mux}},
         {QStringLiteral("switch_session"), {Mux}},
         {QStringLiteral("open_file_manager"), {OpenUrl}},
     };
@@ -362,6 +364,10 @@ QStringList ofEffect(const QVariantMap& effect)
         needed << Process;
     if (kind == QLatin1String("mux_new") && effect.value(QStringLiteral("agent")).toBool())
         needed << MuxAgent;
+    // The tab goes to a session that no window shows, as mux_detach leaves one.
+    if (kind == QLatin1String("detach_tab")
+        && effect.value(QStringLiteral("placement")).toString() == QLatin1String("background"))
+        needed << Mux;
     needed.removeDuplicates();
     return needed;
 }

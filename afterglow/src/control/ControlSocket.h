@@ -132,7 +132,8 @@ public:
     /// Answered once the pane moved: a pane of a mux session's window that
     /// goes to a new window waits for the daemon off the GUI thread.
     Q_INVOKABLE void movePane(double pane, double target, const QString& placement);
-    Q_INVOKABLE void detachTab(double pane);
+    /// @p placement is new-window or background (Control::detachTab).
+    Q_INVOKABLE void detachTab(double pane, const QString& placement);
     Q_INVOKABLE QVariantMap openDirectory(const QString& directory, const QString& layout);
     Q_INVOKABLE QStringList projects();
     /// The names of the profiles: profiles/NAME.json beside the config file.

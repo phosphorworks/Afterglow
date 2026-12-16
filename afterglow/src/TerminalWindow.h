@@ -612,6 +612,11 @@ public:
     /// titles, notify on finish, clipboard grants, the looks that scripts
     /// gave them, their pointer shapes and the keys held over them.
     void adoptBreakOut(const std::shared_ptr<const BreakOut>& kept);
+    /// Why the tab of @p pane cannot go to the background (Detach Tab to
+    /// Background, Control::detachTab): the window shows no session, whose
+    /// daemon alone keeps programs that no window shows, else why
+    /// breakOutOfSession refuses the tab. Empty when it may go.
+    QString backgroundError(const Pane* pane) const;
     /// Shows pane @p id of the session, which the daemon started for
     /// `afterglow ctl split` or `new-tab`, or for startSessionPane, or which
     /// moved in from another session: on @p side of @p beside, with
@@ -694,7 +699,10 @@ Q_SIGNALS:
     void paneCreated(Pane* pane);
     void paneClosing(quint32 pane, quint32 tab, quint32 window);
     void paneMoved(Pane* pane);
-    void transferRequested(Pane* pane, bool wholeTab);
+    /// @p pane, or its tab with @p wholeTab, leaves for a new window. With
+    /// @p background the tab of a mux session leaves for a new session that
+    /// no window shows.
+    void transferRequested(Pane* pane, bool wholeTab, bool background);
     /// A tab dragged onto this window, to attach as one of its tabs.
     void tabDropRequested(quint32 pane);
     void projectRequested(Pane* pane, bool save);
@@ -955,7 +963,9 @@ private:
     QString focusedDirectory() const;
     /// Moves the tab at @p from to @p to; the current tab stays current.
     void moveTab(int from, int to);
-    void detachTab(int index);
+    /// The tab at @p index leaves for a new window (transferRequested). With
+    /// @p background, for a new session that no window shows.
+    void detachTab(int index, bool background = false);
     /// Starts the system drag of tab @p index when it leaves the window; a
     /// drop on another window attaches it there, and one elsewhere opens a
     /// new window.

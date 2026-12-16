@@ -156,6 +156,40 @@ Add or override agent entries in `Scripts.config.agent-fleet.agents`:
 Set `prompt_flag` to the option before an initial prompt (`"-i"` for `agy`), to `""` for a positional prompt argument,
 or omit it when the command takes no initial prompt.
 
+## Hide a tab
+
+The `hide-tab` command takes the tab of a pane out of its window and keeps its programs running. It is for an agent
+that works on with nobody watching. The close button of a tab keeps its meaning: it closes the tab.
+
+```sh
+aglow run agent-fleet hide-tab            # in a pane: the tab of that pane
+aglow run --pane 12 agent-fleet hide-tab  # the tab of pane 12
+```
+
+The command is also in the command palette as "Hide the tab in the background", for the tab of the focused pane.
+
+| Tab | What `hide-tab` does | Output |
+| --- | --- | --- |
+| A tab of a mux session that has other tabs | Moves the tab to a new session that no window shows (`detach_tab` with the placement `background`). The window stays. | The name of the new session |
+| The last tab of a mux session | Detaches the session (`detach_session`). Its window closes, and the session keeps running. | The name of the session |
+| A tab of a window that shows no mux session | Nothing. The command fails with exit code 1, because no mux daemon keeps the programs of the tab. | None |
+
+`hide-tab` moves a tab, so it uses the limit of structural effects: 3 each 10 seconds for all of Agent Fleet. Over
+the limit, a tab that is not the last one stays, and the command fails with exit code 1. It fails in the same way
+when the window refuses the move.
+
+For a last tab, the command prints the name and ends with exit code 0 before the window closes. The close would
+otherwise take the exit status from a command that runs in that window. So exit code 0 means there that the command
+asked the window to detach. When the window still shows the session 1.5 seconds later, a notification says so. This
+occurs at the limit, while a prompt has the keyboard, and when the daemon refuses the detach. For a refusal of the
+daemon, the window also shows a notice with the reason.
+`afterglow mux ls --json` shows `attached` as `false` after the hide.
+
+The programs keep their process IDs. `afterglow mux ls` lists the session, and the sidebar shows it with the detached
+sessions. To see the tab again, run `aglow run agent-fleet attach NAME` with the name that `hide-tab` printed.
+`afterglow mux attach NAME` does the same. A tab of a session on another host goes to a session on that host. The sidebar and
+`attach` do not reach it: run `afterglow mux attach --ssh DESTINATION NAME`. See [move a tab to the background](MUX.md#move-a-tab-to-the-background).
+
 ## Keys
 
 The footer shows the keys that you bind to the package's commands, with `Keybinds.leader` as a short label.

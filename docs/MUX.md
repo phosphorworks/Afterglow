@@ -405,6 +405,30 @@ When no window can show the new session, the move fails with `the pane went to s
 For a tab, the message starts with `the tab`.
 The new session keeps running, and `afterglow mux attach NAME` shows it.
 
+#### Move a tab to the background
+
+A tab can also leave its session with no new window. These moves do it:
+
+- **Detach Tab to Background** in the command palette, and the `detach_tab_background` action
+- `afterglow ctl detach-tab background`
+- The script effect `detach_tab` with the placement `background`
+
+The programs of the tab go on in a new session, as for a move to a new window. No window shows that session.
+`afterglow ctl detach-tab background` prints the name of the new session, and the script effect gives it in its result.
+`afterglow mux ls` lists the session, and `afterglow mux attach NAME` shows it in a window again.
+
+| Item | With the placement `background` |
+| --- | --- |
+| The programs of the tab | Keep running, with the same process IDs |
+| The window of the first session | Stays, without the tab. No window opens. |
+| The pane IDs in the daemon and `AFTERGLOW_PANE_ID` | Stay |
+| The titles and the commands of the panes | Stay, in the daemon |
+| What only the window held for the panes: notifications for the next command, monitors, clipboard permissions, `override` and `status` of scripts | Go, with the other items that a move to a new session ends |
+| The last tab of a session | Not possible. The message of a window is `This tab holds all the panes of session NAME, and they stay in its window`. With no window, the daemon answers `these are all the panes of session 'NAME', and a new session would only give them another name`. Use Detach Session (`detach_session`). |
+| A tab of a window that shows no session | Not possible. The message is `Only a tab of a mux session can go to the background`. |
+
+A script needs the `mux` permission for the placement `background` and for the action.
+
 ### Move a pane to another session
 
 A pane of a session can join another session of the same daemon, as `tmux join-pane` does.
@@ -783,6 +807,7 @@ A window that answers a command follows its own settings too.
 | `focus` | The daemon keeps the focus for the next window | The window focuses the pane |
 | `focus --direction` | The daemon finds the pane beside the pane in the session's layout, and keeps the focus for the next window | The window finds the pane and focuses it |
 | `move-pane`, `detach-tab` | The daemon moves the pane in its layout. A move to a new window makes a new session, as in a window (see [move panes and tabs](#move-panes-and-tabs)). No window shows the new session. A move to a pane of another session joins that session (see [move a pane to another session](#move-a-pane-to-another-session)). | The window moves the pane, as a drag in the window does. A move to a pane of another session joins that session, as without a window. |
+| `detach-tab background` | The daemon moves the tab to a new session, and no window shows it. The command prints the name of the new session. | The window gives the tab to a new session and opens no window for it (see [move a tab to the background](#move-a-tab-to-the-background)). The command prints the name of the new session. |
 | `get-text --selection`, `get-text --last-visited-output` | Refused with `only a window that shows session 'NAME' has its SCOPE`: only a window has a selection and an output that a jump visited | The window answers |
 | `get-text --first-output-on-screen` | The daemon reads its own screen, which shows the newest rows | The window answers, from the rows that it shows |
 | `set-title`, `set-tab-title`, `set-window-title`, `move-tab`, `resize`, `scroll`, `set-font-size`, `set-opacity`, `set-profile`, `window`, `signal`, `notify`, `action`, `new-window`, `open-directory`, `projects`, `profiles`, `save-project`, `open-project`, `scripts` | Refused with `NOT_ATTACHED`: `no window shows session 'NAME', and only a window can do CALL` | The window answers |
@@ -834,7 +859,7 @@ It gets `textChanged` only with `--text-changes`, as for a window.
 | `shellChanged`, `textChanged` | As in a window, from the daemon's terminal of the pane, also while no window shows the session |
 | `contextChanged` | Never. The daemon knows no context of a pane, and `ls` gives it as empty. |
 
-A move to a new window (`afterglow ctl move-pane 0 new-window`) and `afterglow ctl detach-tab` end the pane for the watchers of the old session.
+A move to a new window (`afterglow ctl move-pane 0 new-window`) and `afterglow ctl detach-tab`, with each placement, end the pane for the watchers of the old session.
 They get `paneClosed`. The new session has events of its own.
 A move to another session ends the pane for them too, and they get `paneClosed`.
 The watchers of the other session get `paneCreated`. The pane ID in the daemon stays the same.

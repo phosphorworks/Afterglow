@@ -302,13 +302,16 @@ export type OperationData = {
     open: boolean?, highlighted: number?, cards: { number }?,
     -- Durable state results; revision must be supplied to the next state_write.
     value: {[string]: any}?, version: number?, revision: number?,
-    -- Project listing and launch/restore results. session: the mux session that a project opened into.
+    -- Project listing and launch/restore results. session: the mux session that a project opened into, or that
+    -- the tab of a detach_tab with the placement background went to.
     names: { string }?, cwd: string?, reused: boolean?, session: string?,
     pane_ids: {[string]: number}?, tab_ids: {[string]: number}?, warnings: { string }?,
     -- Local aglow-mux session listing (afterglow.mux_sessions).
     sessions: { MuxSession }?,
-    -- mux_new: the daemon's ID of the first pane of the new session.
-    session_pane: number?,
+    -- mux_new: the daemon's ID of the first pane of the new session. detach_tab with the placement background: the
+    -- daemon's ID of the pane that the effect named, and session_host, the ssh destination of the daemon of the new
+    -- session ("" for this computer).
+    session_pane: number?, session_host: string?,
 }
 export type ResultEvent = {
     request_id: string,
@@ -493,7 +496,9 @@ declare afterglow: {
     list_projects: () -> Effect,
     -- left, right, up and down need a target. new-tab goes to the window of its target, else to the pane's own. new-window takes none.
     move_pane: (pane: PaneRef, target: PaneRef?, placement: ("left" | "right" | "up" | "down" | "new-tab" | "new-window")?) -> Effect,
-    detach_tab: (pane: PaneRef) -> Effect,
+    -- new-window is the default. background is for a tab of a mux session: it goes to a new session that no window
+    -- shows, and the result has session, session_host and session_pane in place of a pane.
+    detach_tab: (pane: PaneRef, placement: ("new-window" | "background")?) -> Effect,
     timer: (name: string, delay_ms: number, repeat_ms: number?) -> Effect,
     cancel: (name: string) -> Effect,
     -- A command string is the program alone, with no arguments: it is not split and no shell runs it.

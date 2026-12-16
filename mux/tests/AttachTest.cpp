@@ -7140,7 +7140,7 @@ TEST(MuxControl, MovesWithoutAWindowKeepThePaneCommands)
             return w.got(Attach::EventType::Detached);
         }));
     }
-    ASSERT_TRUE(ctl.call("detachTab", Json::Array{std::int64_t(id)})) << ctl.error.message;
+    ASSERT_TRUE(ctl.call("detachTab", Json::Array{std::int64_t(id), "new-window"})) << ctl.error.message;
     const auto holder = daemon.call(Fn::PaneSession, Json::Array{std::int64_t(id)});
     ASSERT_TRUE(holder) << daemon.lastError();
     ASSERT_NE(holder->toString(), "s");
@@ -7151,6 +7151,60 @@ TEST(MuxControl, MovesWithoutAWindowKeepThePaneCommands)
     }));
     ASSERT_EQ(other.layouts.size(), 1u);
     EXPECT_EQ(valuesOf(other.layouts[0], id).value_or(PaneValues{}).command, command);
+}
+
+// `afterglow ctl detach-tab background` without a window: the tab goes to a
+// new session that no window shows, its program runs on with its pid, and
+// the answer names the session. A placement that is no placement moves
+// nothing, and the call takes its placement always.
+TEST(MuxControl, DetachTabToTheBackgroundNamesTheNewSession)
+{
+    TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+    ASSERT_TRUE(daemon.newSession(daemon.options(Waiting, "s"))) << daemon.lastError();
+    ControlClient ctl(daemon);
+    ASSERT_EQ(ctl.select("s"), "");
+    const std::uint32_t first = firstPane(ctl);
+    ASSERT_NE(first, 0u);
+    const std::string pidFile = daemon.dir() + "/pid";
+    Launch launch = launchOf({"/bin/sh", "-c", "echo $$ > '" + pidFile + "'; exec sleep 60"}, daemon);
+    const auto tab = ctl.call("newTab", Json::Array{std::int64_t(first), "", Json::Array{}, toJson(launch)});
+    ASSERT_TRUE(tab && tab->toInteger()) << ctl.error.message;
+    const std::int64_t id = *tab->toInteger();
+    ASSERT_TRUE(waitFor([&] {
+        return readFile(pidFile).find('\n') != std::string::npos;
+    }));
+    const pid_t program = pid_t(std::strtol(readFile(pidFile).c_str(), nullptr, 10));
+    ASSERT_GT(program, 0);
+
+    EXPECT_FALSE(ctl.call("detachTab", Json::Array{id, "elsewhere"}));
+    EXPECT_EQ(ctl.error.code, IpcErrorCode::CallFailed);
+    EXPECT_EQ(ctl.error.message, "placement must be new-window or background");
+    EXPECT_FALSE(ctl.call("detachTab", Json::Array{id}));
+    EXPECT_EQ(ctl.error.code, IpcErrorCode::InvalidArg);
+    EXPECT_EQ(sessionNamed(daemon, "s").value_or(SessionInfo{}).panes, 2);
+
+    const auto hidden = ctl.call("detachTab", Json::Array{id, "background"});
+    ASSERT_TRUE(hidden) << ctl.error.message;
+    const std::string name = (*hidden)["session"].toString();
+    EXPECT_FALSE(name.empty()) << Json::write(*hidden);
+    EXPECT_NE(name, "s");
+    EXPECT_EQ((*hidden)["session_pane"].toInteger(), id);
+    const auto holder = daemon.call(Fn::PaneSession, Json::Array{id});
+    ASSERT_TRUE(holder) << daemon.lastError();
+    EXPECT_EQ(holder->toString(), name);
+    // What `afterglow mux ls` shows: both sessions, and no window on the new one.
+    const SessionInfo made = sessionNamed(daemon, name).value_or(SessionInfo{});
+    EXPECT_EQ(made.panes, 1);
+    EXPECT_FALSE(made.attached);
+    EXPECT_EQ(sessionNamed(daemon, "s").value_or(SessionInfo{}).panes, 1);
+    EXPECT_EQ(::kill(program, 0), 0) << std::strerror(errno);
+
+    // The last tab of a session stays: a new session would only rename it.
+    EXPECT_FALSE(ctl.call("detachTab", Json::Array{std::int64_t(first), "background"}));
+    EXPECT_EQ(ctl.error.message,
+              "these are all the panes of session 's', and a new session would only give them another name");
+    ASSERT_TRUE(daemon.call(Fn::KillSession, Json::Array{name})) << daemon.lastError();
 }
 
 // A window that knows no command of its panes (a window of a session of
@@ -8334,7 +8388,7 @@ TEST(MuxControl, MovesWithoutAWindowPlaceThePaneOrRefuseAsAWindowDoes)
     EXPECT_NE(holder->toString(), "m");
     EXPECT_EQ(sessionNamed(daemon, "m").value_or(SessionInfo{}).panes, 2);
     // A tab that holds every pane of the session would only get a new name.
-    EXPECT_FALSE(ctl.call("detachTab", Json::Array{id(first)}));
+    EXPECT_FALSE(ctl.call("detachTab", Json::Array{id(first), "new-window"}));
     EXPECT_EQ(ctl.error.code, IpcErrorCode::CallFailed);
     EXPECT_EQ(ctl.error.message,
               "these are all the panes of session 'm', and a new session would only give them another name");
@@ -9198,7 +9252,7 @@ TEST(MuxControl, PanesThatLeaveAnAgentSessionKeepItsBindingsAndItsMark)
     ASSERT_NE(own, 0);
     const auto tab = user.call("newTab", Json::Array{own, "", Json::Array{}});
     ASSERT_TRUE(tab && tab->toInteger()) << user.error.message;
-    ASSERT_TRUE(user.call("detachTab", Json::Array{*tab})) << user.error.message;
+    ASSERT_TRUE(user.call("detachTab", Json::Array{*tab, "new-window"})) << user.error.message;
     const auto detached = daemon.call(Fn::PaneSession, Json::Array{*tab});
     ASSERT_TRUE(detached) << daemon.lastError();
     EXPECT_TRUE(sessionNamed(daemon, detached->toString()).value_or(SessionInfo{}).agent);

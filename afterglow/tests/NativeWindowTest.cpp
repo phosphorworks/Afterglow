@@ -1124,7 +1124,7 @@ TEST_P(NativeRenderer, SurvivesWindowTransferResizeAndSourceDestruction)
     }));
     QPointer<Pane> pane = source->focusedPane();
     ASSERT_TRUE(pane);
-    Q_EMIT source->transferRequested(pane, true);
+    Q_EMIT source->transferRequested(pane, true, false);
     ASSERT_TRUE(waitDeleted(source));
     ASSERT_TRUE(pane);
     auto* destination = qobject_cast<TerminalWindow*>(pane->parent());
@@ -14631,7 +14631,7 @@ TEST_F(NativeWindow, APanesDialogsFollowItToANewWindow)
         // runAction is blocked while an in-window prompt holds the keyboard;
         // a direct transfer (e.g. tab drag out) moves the pane with its prompts.
         EXPECT_FALSE(source->runAction(pane, action));
-        Q_EMIT source->transferRequested(pane, action == Action::DetachTab);
+        Q_EMIT source->transferRequested(pane, action == Action::DetachTab, false);
         ASSERT_TRUE(waitDeleting([&] {
             moved = pane ? qobject_cast<TerminalWindow*>(pane->parent()) : nullptr;
             return moved && moved != source && source.isNull();
@@ -22995,7 +22995,7 @@ TEST_F(NativeWindow, CtlForASessionReachesItsWindow)
     ASSERT_NE(shown->focusedPane(), nullptr);
     EXPECT_EQ(shown->focusedPane()->sessionPaneId(), tab->toInteger());
     // That tab leaves for a new session, in a new window of its own.
-    const auto detached = ctl.call("detachTab", MuxTest::Json::Array{tab->toInteger().value_or(0)});
+    const auto detached = ctl.call("detachTab", MuxTest::Json::Array{tab->toInteger().value_or(0), "new-window"});
     ASSERT_TRUE(detached) << ctl.failure().message;
     EXPECT_EQ((*detached)["id"].toInteger(), tab->toInteger());
     EXPECT_EQ((*detached)["window"].toInteger(), 0);
@@ -23439,10 +23439,10 @@ TEST_F(NativeWindow, ASecondBreakOutOfALeavingTabIsRefused)
     const auto first = std::make_shared<Moved>(), second = std::make_shared<Moved>();
     Control& control = application->control();
     const std::uint32_t leftId = left->sessionPaneId();
-    control.detachTab(left->id(), [first](const QString& e, const QVariantMap& r) {
+    control.detachTab(left->id(), Control::DetachToNewWindow, [first](const QString& e, const QVariantMap& r) {
         *first = {true, e, r};
     });
-    control.detachTab(left->id(), [second](const QString& e, const QVariantMap& r) {
+    control.detachTab(left->id(), Control::DetachToNewWindow, [second](const QString& e, const QVariantMap& r) {
         *second = {true, e, r};
     });
     EXPECT_FALSE(first->done);
@@ -23568,8 +23568,10 @@ TEST_F(NativeWindow, TheScriptEffectsOfASessionWindowAnswerLater)
     // it, a move of its pane beside another one fails at once.
     const int windows = int(TerminalWindow::windows().size());
     const auto detach = std::make_shared<Completions>();
-    const ScriptHost::EffectResult leaving =
-        apply({{QStringLiteral("kind"), QStringLiteral("detach_tab")}, {QStringLiteral("pane"), tabbed->id}}, detach);
+    const ScriptHost::EffectResult leaving = apply({{QStringLiteral("kind"), QStringLiteral("detach_tab")},
+                                                    {QStringLiteral("pane"), tabbed->id},
+                                                    {QStringLiteral("placement"), QStringLiteral("new-window")}},
+                                                   detach);
     const auto stay = std::make_shared<Completions>();
     const ScriptHost::EffectResult moved = apply({{QStringLiteral("kind"), QStringLiteral("move_pane")},
                                                   {QStringLiteral("pane"), tabbed->id},
@@ -23614,6 +23616,177 @@ TEST_F(NativeWindow, TheScriptEffectsOfASessionWindowAnswerLater)
     EXPECT_EQ(gone->count, 0);
     EXPECT_EQ(sessionPaneCount(daemon, "effects"), 2);
     destroyWindow(brokenWindow);
+    destroyWindow(shown);
+}
+
+// detach_tab with the placement background, in the window of a session:
+// the tab goes to a new session that no window shows, its program keeps its
+// pid, and the result names the session and the pane in the daemon. The
+// script effect, the call of `afterglow ctl --session` and the action Detach
+// Tab to Background do the same. The last tab of the session stays, and a
+// window that shows no session has no background.
+TEST_F(NativeWindow, ATabOfASessionWindowGoesToTheBackground)
+{
+    MuxTest::TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+    ASSERT_TRUE(shellSession(daemon, "front")) << daemon.lastError();
+    const DaemonLookup lookup(daemon);
+    QString error;
+    auto [shown, pane] = showSessionAtPrompt(*application, daemon, QStringLiteral("front"), &error);
+    ASSERT_NE(pane, nullptr) << error.toStdString();
+    Control& control = application->control();
+    const ScriptHost::Callbacks callbacks = scriptCallbacks(control);
+    struct Completions
+    {
+        int count = 0;
+        ScriptHost::EffectResult last;
+    };
+    // The result of @p effect, once it came.
+    const auto apply = [&](const QVariantMap& effect) -> std::optional<ScriptHost::EffectResult> {
+        const auto completions = std::make_shared<Completions>();
+        const ScriptHost::EffectResult now =
+            callbacks.applyOwned(QStringLiteral("test-owner"), effect, [completions](ScriptHost::EffectResult result) {
+                ++completions->count;
+                completions->last = std::move(result);
+            });
+        if (!now.deferred)
+            return now;
+        if (!waitFor(
+                [&] {
+                    return completions->count > 0;
+                },
+                15000))
+            return std::nullopt;
+        EXPECT_TRUE(settleQueued());
+        EXPECT_EQ(completions->count, 1);
+        return completions->last;
+    };
+    // A new tab whose program writes its pid to a file: the pane in the
+    // window, and the pid.
+    int made = 0;
+    const auto newTab = [&](Pane*& added, pid_t& program) {
+        const QString pidFile = QString::fromStdString(daemon.dir()) + QStringLiteral("/pid-%1").arg(++made);
+        const auto tab = apply({{QStringLiteral("kind"), QStringLiteral("new_tab")},
+                                {QStringLiteral("pane"), pane->id()},
+                                {QStringLiteral("command"),
+                                 QStringList{QStringLiteral("/bin/sh"), QStringLiteral("-c"),
+                                             QStringLiteral("echo $$ > '%1'; exec sleep 600").arg(pidFile)}}});
+        ASSERT_TRUE(tab);
+        ASSERT_EQ(tab->error, QString());
+        const quint32 id = tab->data.value(QStringLiteral("pane_id")).toUInt();
+        added = nullptr;
+        for (Pane* p : shown->panes()) {
+            if (p->id() == id)
+                added = p;
+        }
+        ASSERT_NE(added, nullptr);
+        ASSERT_TRUE(waitFor(
+            [&] {
+                QFile file(pidFile);
+                return file.open(QIODevice::ReadOnly) && file.readAll().endsWith('\n');
+            },
+            5000));
+        QFile file(pidFile);
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+        program = pid_t(file.readAll().trimmed().toLongLong());
+        ASSERT_GT(program, 0);
+    };
+    // Session @p name runs @p program in one pane, and no window shows it.
+    const auto inTheBackground = [&](const QString& name, pid_t program, int windows) {
+        EXPECT_FALSE(name.isEmpty());
+        EXPECT_NE(name, QStringLiteral("front"));
+        EXPECT_TRUE(sessionDetached(daemon, name.toStdString())) << name.toStdString();
+        EXPECT_EQ(sessionPaneCount(daemon, name.toStdString()), 1);
+        EXPECT_EQ(::kill(program, 0), 0) << std::strerror(errno);
+        EXPECT_TRUE(waitFor(
+            [&] {
+                return shown && shown->tabs().size() == 1;
+            },
+            5000));
+        EXPECT_TRUE(settleQueued());
+        EXPECT_EQ(int(TerminalWindow::windows().size()), windows);
+        EXPECT_EQ(sessionPaneCount(daemon, "front"), 1);
+    };
+    const int windows = int(TerminalWindow::windows().size());
+
+    // The script effect.
+    Pane* added = nullptr;
+    pid_t program = 0;
+    newTab(added, program);
+    if (HasFatalFailure())
+        return;
+    std::uint32_t daemonPane = added->sessionPaneId();
+    const auto hidden = apply({{QStringLiteral("kind"), QStringLiteral("detach_tab")},
+                               {QStringLiteral("pane"), added->id()},
+                               {QStringLiteral("placement"), QStringLiteral("background")}});
+    ASSERT_TRUE(hidden);
+    ASSERT_EQ(hidden->error, QString());
+    EXPECT_EQ(hidden->data.value(QStringLiteral("session_pane")).toUInt(), daemonPane);
+    // The daemon of this computer.
+    ASSERT_TRUE(hidden->data.contains(QStringLiteral("session_host")));
+    EXPECT_EQ(hidden->data.value(QStringLiteral("session_host")).toString(), QString());
+    EXPECT_FALSE(hidden->data.contains(QStringLiteral("pane_id")));
+    inTheBackground(hidden->data.value(QStringLiteral("session")).toString(), program, windows);
+
+    // The last tab holds all the panes of the session: it stays.
+    const auto last = apply({{QStringLiteral("kind"), QStringLiteral("detach_tab")},
+                             {QStringLiteral("pane"), pane->id()},
+                             {QStringLiteral("placement"), QStringLiteral("background")}});
+    ASSERT_TRUE(last);
+    EXPECT_EQ(last->error,
+              QStringLiteral("This tab holds all the panes of session front, and they stay in its window"));
+    EXPECT_EQ(last->code, QStringLiteral("operation_failed"));
+    EXPECT_FALSE(shown->runAction(pane, Action::DetachTabToBackground));
+    const auto other = apply({{QStringLiteral("kind"), QStringLiteral("detach_tab")},
+                              {QStringLiteral("pane"), pane->id()},
+                              {QStringLiteral("placement"), QStringLiteral("elsewhere")}});
+    ASSERT_TRUE(other);
+    EXPECT_EQ(other->error, QStringLiteral("placement must be new-window or background"));
+
+    // `afterglow ctl --session front detach-tab background`: the daemon
+    // passes the call to the window, and the answer is the same.
+    newTab(added, program);
+    if (HasFatalFailure())
+        return;
+    daemonPane = added->sessionPaneId();
+    {
+        SessionCtl ctl(daemon, "front");
+        ASSERT_TRUE(ctl.ready()) << ctl.failure().message;
+        const auto answer = ctl.call("detachTab", MuxTest::Json::Array{std::int64_t(daemonPane), "background"});
+        ASSERT_TRUE(answer) << ctl.failure().message;
+        EXPECT_EQ((*answer)["session_pane"].toInteger(), std::int64_t(daemonPane));
+        // As the daemon answers with no window: the client chose the daemon.
+        EXPECT_EQ((*answer).toObject().size(), 2u);
+        inTheBackground(QString::fromStdString((*answer)["session"].toString()), program, windows);
+    }
+
+    // The action Detach Tab to Background.
+    newTab(added, program);
+    if (HasFatalFailure())
+        return;
+    daemonPane = added->sessionPaneId();
+    ASSERT_TRUE(shown->runAction(added, Action::DetachTabToBackground));
+    ASSERT_TRUE(waitFor(
+        [&] {
+            const auto holder =
+                daemon.call(AfterglowMux::Fn::PaneSession, MuxTest::Json::Array{std::int64_t(daemonPane)});
+            return holder && holder->toString() != "front";
+        },
+        15000));
+    const auto holder = daemon.call(AfterglowMux::Fn::PaneSession, MuxTest::Json::Array{std::int64_t(daemonPane)});
+    ASSERT_TRUE(holder) << daemon.lastError();
+    inTheBackground(QString::fromStdString(holder->toString()), program, windows);
+
+    // A window that shows no session has no daemon to keep its programs.
+    ASSERT_NE(window->focusedPane(), nullptr);
+    std::optional<QString> plain;
+    control.detachTab(window->focusedPane()->id(), Control::DetachToBackground,
+                      [&plain](const QString& e, const QVariantMap&) {
+                          plain = e;
+                      });
+    ASSERT_TRUE(plain);
+    EXPECT_EQ(*plain, QStringLiteral("Only a tab of a mux session can go to the background"));
+    EXPECT_FALSE(window->runAction(window->focusedPane(), Action::DetachTabToBackground));
     destroyWindow(shown);
 }
 
@@ -26638,7 +26811,7 @@ TEST_F(NativeWindow, ProfileNewWindowsFromAWindowTakeItsProfile)
                 outcome = error;
             });
         else
-            control.detachTab(id, [&](const QString& error, const QVariantMap&) {
+            control.detachTab(id, Control::DetachToNewWindow, [&](const QString& error, const QVariantMap&) {
                 outcome = error;
             });
         ASSERT_TRUE(waitFor([&] {

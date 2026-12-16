@@ -309,13 +309,19 @@ ScriptHost::Callbacks scriptCallbacks(Control& control)
             // fails when no window shows it.
             return deferrable(
                 [&](Completion finish) {
-                    const Control::PaneMoved moved = [finish](const QString& error, const QVariantMap& result) {
-                        finish(laterResult(error, error.isEmpty() ? paneResult(result) : QVariantMap{}));
+                    const QString placement = e.value(QStringLiteral("placement")).toString();
+                    // A tab in the background has no pane in a window: the
+                    // result names its session (Control::backgroundResult).
+                    const bool background =
+                        kind == QLatin1String("detach_tab") && placement == Control::DetachToBackground;
+                    const Control::PaneMoved moved = [finish, background](const QString& error,
+                                                                          const QVariantMap& result) {
+                        finish(laterResult(error, background ? result : paneResult(result)));
                     };
                     if (kind == QLatin1String("move_pane")) {
-                        control.movePane(pane, target, e.value(QStringLiteral("placement")).toString(), moved);
+                        control.movePane(pane, target, placement, moved);
                     } else {
-                        control.detachTab(pane, moved);
+                        control.detachTab(pane, placement, moved);
                     }
                 },
                 std::move(complete));

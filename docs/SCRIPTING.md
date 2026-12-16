@@ -172,7 +172,7 @@ For a generic `action`, it does not confirm that a process or a dialog finished.
 A script ends its own key mode with `end_key_mode`.
 `action` fails while a prompt or a script dialog is open in the window.
 A generic `action` runs in the pane's tab, and shows that tab first.
-`close_tab`, `close_other_tabs`, `rename_tab`, `move_tab_left`, `move_tab_right` and `detach_tab` act on the pane's tab and do not show it, as the tab menu does.
+`close_tab`, `close_other_tabs`, `rename_tab`, `move_tab_left`, `move_tab_right`, `detach_tab` and `detach_tab_background` act on the pane's tab and do not show it, as the tab menu does.
 `close_tab`, `close_other_tabs` and `close_other_panes` ask first when a program runs in a pane that they close and `Terminal.confirmClose` is on.
 With `Mux.onClose` at `detach`, closing the last tab of a mux session asks nothing about the programs of the session (see [MUX.md](MUX.md#windows-of-a-session)).
 The same is true in a window that a project opened into its session, in the window of an [agent session](MUX.md#agent-sessions), and while Afterglow quits.
@@ -181,6 +181,7 @@ In these windows, `close` of the last pane and `close_tab` of the last tab leave
 `open_project` for a project that opens into a mux session delivers its result when the window of the session opens.
 In the window of a mux session, `split`, `new_tab` and `detach_tab` deliver their results when the pane shows (see [launch options](#launch-options)).
 This is also true for `move_pane` to `new-window`, and for `move_pane` into the window of another session.
+A `detach_tab` with the placement `background` shows no pane. It delivers its result when the daemon has moved the tab.
 Use direct creation helpers when you need a returned pane ID.
 
 `copy` fails when the text is longer than 4,194,304 UTF-16 units. Afterglow does not cut it.
@@ -1412,6 +1413,19 @@ The pane that it opens from can close in that time, or the split can lose its ro
 A beside placement without a target, or `new-window` with one, is refused with `invalid_effect`.
 `new-tab` into the pane's own window is refused with `operation_failed` for a pane that is alone in its tab. This is true with a target in that window too.
 In the window of a mux session, `new-window` and `detach_tab` move the pane or the tab to a new session.
+
+`detach_tab(pane, placement?)` moves the tab of a pane. The default placement is `new-window`.
+The placement `background` moves the tab of a mux session to a new session that no window shows (see [MUX.md](MUX.md#move-a-tab-to-the-background)).
+It needs the `mux` permission. Its result has no pane:
+
+| Field of the result | Value |
+| --- | --- |
+| `session` | The name of the new session. `mux_attach` shows it in a window when `session_host` is empty. |
+| `session_host` | The ssh destination of the daemon of the new session. It is empty for this computer. The `mux_*` effects do not reach a session of another host. `afterglow mux attach --ssh DESTINATION NAME` shows it. |
+| `session_pane` | The pane ID in the daemon of the pane that the effect named. It stays the same. |
+
+Another placement is refused with `invalid_effect`.
+`background` fails with `operation_failed` for the last tab of a session and for a tab of a window that shows no session.
 A pane of a mux session that moves into the window of another session of the same daemon joins that session.
 The pane then gets a new pane ID (see [MUX.md](MUX.md#move-panes-and-tabs)).
 The result comes when the window of the other session shows the pane.
@@ -1767,7 +1781,7 @@ The [typed declarations](../afterglow/src/scripting/afterglow.d.luau) give the s
 | `afterglow.open_project` | `(name: string, newInstance: boolean?) -> Effect` |
 | `afterglow.list_projects` | `() -> Effect` |
 | `afterglow.move_pane` | `(pane: PaneRef, target: PaneRef?, placement: ("left" \| "right" \| "up" \| "down" \| "new-tab" \| "new-window")?) -> Effect` |
-| `afterglow.detach_tab` | `(pane: PaneRef) -> Effect` |
+| `afterglow.detach_tab` | `(pane: PaneRef, placement: ("new-window" \| "background")?) -> Effect` |
 | `afterglow.timer` | `(name: string, delay_ms: number, repeat_ms: number?) -> Effect` |
 | `afterglow.cancel` | `(name: string) -> Effect` |
 | `afterglow.exec` | `(name: string, command: string \| { string }, options: { env: {[string]: string \| false}?, cwd: string?, timeout_ms: number?, max_bytes: number? }?) -> Effect` |

@@ -577,7 +577,7 @@ const EffectKind Kinds[] = {
     {"open_project", false, true, {"name"}, false},
     {"list_projects", false, false, {}, false},
     {"move_pane", true, true, {"placement"}, false, {"target"}},
-    {"detach_tab", true, true, {}, false},
+    {"detach_tab", true, true, {"placement"}, false},
     {"timer", false, false, {"name"}, false, {"delay_ms", "repeat_ms"}},
     {"sleep", false, false, {}, false, {"delay_ms"}},
     {"cancel", false, false, {"name"}, false},
@@ -4140,6 +4140,16 @@ void ScriptHost::applyEffect(const ScriptPtr& script, const QVariantMap& raw, qu
                 error = QStringLiteral("left, right, up and down need a target pane");
             else if (placement == QLatin1String("new-window") && target != 0)
                 error = QStringLiteral("new-window takes no target pane");
+        }
+        if (kind == QLatin1String("detach_tab")) {
+            // An effect without a placement is the one of the helper's default.
+            const QVariant given = raw.value(QStringLiteral("placement"));
+            const QString placement = str(effect, "placement");
+            if (!given.isValid() || given.isNull())
+                effect.insert(QStringLiteral("placement"), QStringLiteral("new-window"));
+            else if (given.typeId() != QMetaType::QString
+                     || (placement != QLatin1String("new-window") && placement != QLatin1String("background")))
+                error = QStringLiteral("placement must be new-window or background");
         }
         if (kind == QLatin1String("overlay")) {
             // The helper passes the options through whole: OverlaySpec, the

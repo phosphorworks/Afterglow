@@ -528,7 +528,7 @@ void ControlApi::movePane(double pane, double target, const QString& placement)
     m_control.movePane(*id, *to, placement, movedReply(reply));
 }
 
-void ControlApi::detachTab(double pane)
+void ControlApi::detachTab(double pane, const QString& placement)
 {
     const auto id = paneId(pane);
     if (!id)
@@ -536,7 +536,15 @@ void ControlApi::detachTab(double pane)
     const PendingReply reply = deferCall(QStringLiteral("moving a tab needs a client connection"));
     if (!reply)
         return;
-    m_control.detachTab(*id, movedReply(reply));
+    // The answer for the background is no pane map: it has no command to hide.
+    if (placement != Control::DetachToBackground)
+        return m_control.detachTab(*id, placement, movedReply(reply));
+    m_control.detachTab(*id, placement, [reply](const QString& error, const QVariantMap& result) {
+        if (!error.isEmpty())
+            reply->fail(error);
+        else
+            reply->finish(QJsonObject::fromVariantMap(result));
+    });
 }
 
 QVariantMap ControlApi::openDirectory(const QString& directory, const QString& layout)
