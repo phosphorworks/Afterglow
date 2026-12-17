@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -278,12 +279,104 @@ QRhiTexture* GpuDevice::imageTexture(const AfterglowVt::FramePtr& frame, QRhiRes
 {
     auto it = m_imageTextures.find(frame.get());
     // The address alone could belong to a freed frame: check it is the same one.
-    if (it != m_imageTextures.end() && it->second.frame.lock() == frame) {
+    if (it != m_imageTextures.end() && it->second.frame.lock() != frame) {
+        m_imageTextures.erase(it);
+        it = m_imageTextures.end();
+    }
+
+    if (frame->liveSource) {
+        const std::uint64_t liveGen = frame->liveSource->generation();
+        if (liveGen == 0) {
+            return nullptr;
+        }
+        if (it != m_imageTextures.end() && it->second.liveGeneration == liveGen) {
+            serial = it->second.serial;
+            return it->second.texture.get();
+        }
+        AfterglowVt::LiveImageSource::Snapshot snap = frame->liveSource->acquireLatest();
+        if (snap.generation == 0) {
+            if (snap.frameId != 0) {
+                frame->liveSource->onFrameConsumed(snap.frameId);
+            }
+            return nullptr;
+        }
+        if (!snap.rgba || snap.width == 0 || snap.height == 0
+            || std::uint64_t(snap.stride) < std::uint64_t(snap.width) * 4u
+            || snap.stride > std::uint32_t(std::numeric_limits<int>::max())) {
+            if (snap.frameId != 0) {
+                frame->liveSource->onFrameConsumed(snap.frameId);
+            }
+            if (it != m_imageTextures.end() && it->second.texture) {
+                serial = it->second.serial;
+                return it->second.texture.get();
+            }
+            return nullptr;
+        }
+        const int limit = m_rhi->resourceLimit(QRhi::TextureSizeMax);
+        if (limit <= 0 || snap.width > std::uint32_t(limit) || snap.height > std::uint32_t(limit)) {
+            if (snap.frameId != 0) {
+                frame->liveSource->onFrameConsumed(snap.frameId);
+            }
+            if (!std::exchange(m_imageLimitWarned, true)) {
+                qCWarning(lcGpu) << "A live video frame of" << snap.width << "x" << snap.height
+                                 << "does not fit on the GPU (limit" << limit << "pixels); it is not drawn";
+            }
+            return nullptr;
+        }
+        const QSize size(int(snap.width), int(snap.height));
+        struct LiveUploadCleanup
+        {
+            std::shared_ptr<AfterglowVt::LiveImageSource> source;
+            std::shared_ptr<const void> mappingKeepAlive;
+            std::uint64_t frameId = 0;
+        };
+        auto cleanupBox = std::make_unique<LiveUploadCleanup>(
+            LiveUploadCleanup{frame->liveSource, std::move(snap.mappingKeepAlive), snap.frameId});
+        QImage img(
+            snap.rgba, size.width(), size.height(), qsizetype(snap.stride), QImage::Format_RGBA8888,
+            [](void* info) {
+                std::unique_ptr<LiveUploadCleanup> box(static_cast<LiveUploadCleanup*>(info));
+                box->mappingKeepAlive.reset();
+                if (box->source && box->frameId != 0) {
+                    box->source->onFrameConsumed(box->frameId);
+                }
+            },
+            cleanupBox.get());
+        if (img.isNull()) {
+            cleanupBox->mappingKeepAlive.reset();
+            if (cleanupBox->source && cleanupBox->frameId != 0) {
+                cleanupBox->source->onFrameConsumed(cleanupBox->frameId);
+            }
+            if (it != m_imageTextures.end() && it->second.texture) {
+                serial = it->second.serial;
+                return it->second.texture.get();
+            }
+            return nullptr;
+        }
+        // Ownership transferred to img's cleanup callback.
+        cleanupBox.release();
+
+        if (it != m_imageTextures.end() && it->second.texture && it->second.texture->pixelSize() == size) {
+            updates->uploadTexture(it->second.texture.get(), img);
+            it->second.liveGeneration = snap.generation;
+            serial = it->second.serial;
+            return it->second.texture.get();
+        }
+        std::unique_ptr<QRhiTexture> created(m_rhi->newTexture(QRhiTexture::RGBA8, size));
+        if (!created || !created->create()) {
+            return nullptr;
+        }
+        QRhiTexture* tex = created.get();
+        updates->uploadTexture(tex, img);
+        ImageTexture entry{frame, std::move(created), ++m_textureSerial, snap.generation};
+        serial = entry.serial;
+        m_imageTextures.insert_or_assign(frame.get(), std::move(entry));
+        return tex;
+    }
+
+    if (it != m_imageTextures.end()) {
         serial = it->second.serial;
         return it->second.texture.get();
-    }
-    if (it != m_imageTextures.end()) {
-        m_imageTextures.erase(it);
     }
     // Only whole RGBA frames reach the GPU: the snapshot colors indexed ones.
     if (frame->indexed() || frame->width == 0 || frame->height == 0

@@ -142,6 +142,9 @@ public:
 
     /// Texture for an image frame, uploaded on first use and shared by every
     /// window. @p serial receives an id that changes if the texture is replaced.
+    /// For a frame backed by a LiveImageSource, reuses one texture across
+    /// generation updates while keeping @p serial stable unless the dimensions
+    /// change, and returns null before the first frame (generation 0).
     /// Null when the frame is larger than the GPU allows, the texture cannot
     /// be made, or the frame has no whole RGBA data (an indexed frame that the
     /// snapshot did not color): the image is not drawn.
@@ -262,6 +265,7 @@ private:
         std::weak_ptr<const AfterglowVt::ImageFrame> frame;
         std::unique_ptr<QRhiTexture> texture;
         std::uint64_t serial = 0;
+        std::uint64_t liveGeneration = 0;
     };
     std::unordered_map<const AfterglowVt::ImageFrame*, ImageTexture> m_imageTextures;
     bool m_imageLimitWarned = false;

@@ -52,6 +52,7 @@ void SidebandClient::close()
         ::close(m_fd);
         m_fd = -1;
     }
+    m_pendingEvents.clear();
 }
 
 bool SidebandClient::waitFd(short events, Clock::time_point deadline, std::string& error)
@@ -340,6 +341,300 @@ bool SidebandClient::uploadImage(Media::Codec codec, std::uint32_t widthPx, std:
             outImageId = imageId;
             return true;
         }
+    }
+}
+
+bool SidebandClient::openVideoStream(std::uint32_t widthPx, std::uint32_t heightPx, std::uint32_t& outStreamId,
+                                     std::uint32_t& outImageId, std::string& error)
+{
+    if (m_fd < 0) {
+        error = "sideband client is not connected";
+        return false;
+    }
+    const Clock::time_point deadline = Clock::now() + std::chrono::milliseconds(m_timeoutMs);
+    Media::Open openMsg;
+    openMsg.kind = Media::MediaKind::Video;
+    openMsg.codec = Media::Codec::Rgba8;
+    openMsg.flags = Media::OpenFlag::None;
+    openMsg.widthPx = widthPx;
+    openMsg.heightPx = heightPx;
+    const auto openFrame =
+        Media::encodeFrame(Media::MessageType::Open, Media::FrameFlag::None, 0, m_seq++, Media::encodeOpen(openMsg));
+    if (!writeAll(openFrame.data(), openFrame.size(), deadline, error)) {
+        close();
+        return false;
+    }
+    Media::Frame reply;
+    while (true) {
+        if (!readFrame(reply, deadline, error)) {
+            close();
+            return false;
+        }
+        if (reply.header.type == Media::MessageType::Control) {
+            StreamEvent ev;
+            if (!decodeEvent(reply, ev, error)) {
+                close();
+                return false;
+            }
+            if (ev.kind != StreamEvent::Kind::None) {
+                m_pendingEvents.push_back(std::move(ev));
+            }
+            continue;
+        }
+        if (reply.header.type == Media::MessageType::Error) {
+            error = formatServerError(reply);
+            return false;
+        }
+        if (reply.header.type != Media::MessageType::OpenOk) {
+            error = "unexpected reply to MEDIA_OPEN";
+            close();
+            return false;
+        }
+        const auto openOk = Media::decodeOpenOk(reply.payload.data(), reply.payload.size());
+        if (!openOk || openOk->streamId == 0 || openOk->imageId == 0) {
+            error = "invalid MEDIA_OPEN_OK payload";
+            close();
+            return false;
+        }
+        outStreamId = openOk->streamId;
+        outImageId = openOk->imageId;
+        return true;
+    }
+}
+
+bool SidebandClient::createPool(std::uint32_t poolId, int memfd, std::uint64_t sizeBytes, std::string& error)
+{
+    if (m_fd < 0) {
+        error = "sideband client is not connected";
+        return false;
+    }
+    if (memfd < 0 || poolId == 0 || sizeBytes == 0) {
+        error = "invalid pool arguments";
+        return false;
+    }
+    const Clock::time_point deadline = Clock::now() + std::chrono::milliseconds(m_timeoutMs);
+    const std::uint32_t reqSeq = m_seq++;
+    const auto payload = Media::encodePoolCreate(Media::PoolCreate{poolId, sizeBytes});
+    const auto frameBytes =
+        Media::encodeFrame(Media::MessageType::PoolCreate, Media::FrameFlag::HasFds, 0, reqSeq, payload);
+    if (!sendFrameWithFd(frameBytes, memfd, deadline, error)) {
+        close();
+        return false;
+    }
+    Media::Frame reply;
+    while (true) {
+        if (!readFrame(reply, deadline, error)) {
+            close();
+            return false;
+        }
+        if (reply.header.type == Media::MessageType::Error) {
+            error = formatServerError(reply);
+            return false;
+        }
+        if (reply.header.type == Media::MessageType::Ack && reply.header.streamId == 0 && reply.header.seq == reqSeq) {
+            const auto ack = Media::decodeAck(reply.payload.data(), reply.payload.size());
+            if (!ack || !ack->committed) {
+                error = "invalid MEDIA_ACK for MEDIA_POOL_CREATE";
+                close();
+                return false;
+            }
+            return true;
+        }
+        // Queue asynchronous stream ACKs, visibility updates, or close events while waiting.
+        StreamEvent ev;
+        if (!decodeEvent(reply, ev, error)) {
+            close();
+            return false;
+        }
+        if (ev.kind != StreamEvent::Kind::None) {
+            m_pendingEvents.push_back(std::move(ev));
+        }
+    }
+}
+
+bool SidebandClient::destroyPool(std::uint32_t poolId, std::string& error)
+{
+    if (m_fd < 0) {
+        error = "sideband client is not connected";
+        return false;
+    }
+    const Clock::time_point deadline = Clock::now() + std::chrono::milliseconds(m_timeoutMs);
+    const auto payload = Media::encodePoolDestroy(Media::PoolDestroy{poolId});
+    const auto frameBytes =
+        Media::encodeFrame(Media::MessageType::PoolDestroy, Media::FrameFlag::None, 0, m_seq++, payload);
+    if (!writeAll(frameBytes.data(), frameBytes.size(), deadline, error)) {
+        close();
+        return false;
+    }
+    return true;
+}
+
+bool SidebandClient::sendVideoFrame(std::uint32_t streamId, const Media::VideoFrame& frame, std::string& error)
+{
+    if (m_fd < 0) {
+        error = "sideband client is not connected";
+        return false;
+    }
+    const Clock::time_point deadline = Clock::now() + std::chrono::milliseconds(m_timeoutMs);
+    const auto payload = Media::encodeVideoFrame(frame);
+    const auto frameBytes =
+        Media::encodeFrame(Media::MessageType::Frame, Media::FrameFlag::None, streamId, m_seq++, payload);
+    if (!writeAll(frameBytes.data(), frameBytes.size(), deadline, error)) {
+        close();
+        return false;
+    }
+    return true;
+}
+
+bool SidebandClient::closeStream(std::uint32_t streamId, Media::CloseReason reason, std::string& error)
+{
+    if (m_fd < 0) {
+        return true;
+    }
+    const Clock::time_point deadline = Clock::now() + std::chrono::milliseconds(m_timeoutMs);
+    const auto payload = Media::encodeClose(Media::Close{reason});
+    const auto frameBytes =
+        Media::encodeFrame(Media::MessageType::Close, Media::FrameFlag::None, streamId, m_seq++, payload);
+    if (!writeAll(frameBytes.data(), frameBytes.size(), deadline, error)) {
+        close();
+        return false;
+    }
+    return true;
+}
+
+bool SidebandClient::decodeEvent(const Media::Frame& frame, StreamEvent& out, std::string& error)
+{
+    out = {};
+    out.streamId = frame.header.streamId;
+    switch (frame.header.type) {
+    case Media::MessageType::Ack: {
+        const auto ack = Media::decodeAck(frame.payload.data(), frame.payload.size());
+        if (!ack) {
+            error = "invalid MEDIA_ACK";
+            return false;
+        }
+        if (ack->releasedFrameId) {
+            out.kind = StreamEvent::Kind::FrameReleased;
+            out.releasedFrameId = *ack->releasedFrameId;
+        }
+        return true;
+    }
+    case Media::MessageType::Control: {
+        const auto ctrl = Media::decodeControl(frame.payload.data(), frame.payload.size());
+        if (!ctrl) {
+            error = "invalid MEDIA_CONTROL";
+            return false;
+        }
+        if (ctrl->kind == Media::ControlKind::Visibility) {
+            out.kind = StreamEvent::Kind::VisibilityChanged;
+            out.visible = (ctrl->value == std::uint32_t(Media::VisibilityState::Visible));
+        }
+        return true;
+    }
+    case Media::MessageType::Close:
+        out.kind = StreamEvent::Kind::StreamClosed;
+        return true;
+    case Media::MessageType::Error:
+        out.kind = StreamEvent::Kind::ServerError;
+        out.errorMessage = formatServerError(frame);
+        return true;
+    default:
+        return true;
+    }
+}
+
+bool SidebandClient::pollEvent(int timeoutMs, StreamEvent& out, std::string& error)
+{
+    out = {};
+    if (!m_pendingEvents.empty()) {
+        out = std::move(m_pendingEvents.front());
+        m_pendingEvents.pop_front();
+        return true;
+    }
+    if (m_fd < 0) {
+        error = "sideband client is not connected";
+        return false;
+    }
+
+    const Clock::time_point deadline = Clock::now() + std::chrono::milliseconds(std::max(0, timeoutMs));
+    Media::Frame frame;
+    while (true) {
+        const auto status = m_reader.next(frame);
+        if (status == Media::FrameReader::Status::FrameReady) {
+            if (!decodeEvent(frame, out, error)) {
+                close();
+                return false;
+            }
+            if (out.kind != StreamEvent::Kind::None) {
+                return true;
+            }
+            continue;
+        }
+        if (status == Media::FrameReader::Status::ProtocolError) {
+            error = "malformed frame from media server";
+            close();
+            return false;
+        }
+
+        if (m_stop && m_stop()) {
+            return true;
+        }
+        const auto now = Clock::now();
+        int waitMs = 0;
+        if (timeoutMs > 0) {
+            if (now >= deadline) {
+                return true;
+            }
+            const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+            const long long bounded = m_stop ? std::min<long long>(rem, 50) : rem;
+            waitMs = int(std::max<long long>(1, bounded));
+        }
+
+        struct pollfd pfd{};
+        pfd.fd = m_fd;
+        pfd.events = POLLIN;
+        const int rc = ::poll(&pfd, 1, waitMs);
+        if (rc < 0) {
+            if (errno == EINTR) {
+                if (timeoutMs <= 0) {
+                    return true;
+                }
+                continue;
+            }
+            error = std::string("poll failed: ") + std::strerror(errno);
+            close();
+            return false;
+        }
+        if (rc == 0) {
+            if (timeoutMs <= 0) {
+                return true;
+            }
+            continue;
+        }
+        if ((pfd.revents & POLLNVAL) != 0) {
+            error = "sideband media socket closed";
+            close();
+            return false;
+        }
+        std::array<std::uint8_t, 4096> buf{};
+        const ssize_t n = ::recv(m_fd, buf.data(), buf.size(), MSG_DONTWAIT);
+        if (n < 0) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
+                if (timeoutMs <= 0) {
+                    return true;
+                }
+                continue;
+            }
+            error = std::string("read from media socket failed: ") + std::strerror(errno);
+            close();
+            return false;
+        }
+        if (n == 0) {
+            out.kind = StreamEvent::Kind::StreamClosed;
+            close();
+            return true;
+        }
+        m_reader.feed(buf.data(), std::size_t(n));
     }
 }
 

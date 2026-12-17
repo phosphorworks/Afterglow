@@ -145,6 +145,7 @@ add_executable(aglow
     Icat.cpp
     Image.cpp
     Image.h
+    Media.cpp
     MediaClient.cpp
     MediaClient.h
     Mime.h

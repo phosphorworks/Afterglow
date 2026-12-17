@@ -122,8 +122,8 @@ void blendOver(std::uint8_t* dst, const std::uint8_t* src)
 /// height of 0 reaches the edge of @p src.
 void blit(ImageFrame& dst, const ImageFrame& src, int sx, int sy, int w, int h, int dx, int dy, bool overwrite)
 {
-    // frame() and compose() refuse indexed images: they have no RGBA to copy.
-    if (dst.indexed() || src.indexed()) {
+    // frame() and compose() refuse indexed and live video images: they have no static RGBA to copy.
+    if (dst.indexed() || src.indexed() || dst.isLive() || src.isLive()) {
         return;
     }
     const auto width = w > 0 ? std::int64_t(w) : std::int64_t(src.width) - sx;
@@ -1710,6 +1710,11 @@ void GraphicsStore::frame(const Command& cmdIn, std::string data, Context& ctx)
     const int base = cmd.c;
     cmd.r = edits ? cmd.r : int(std::min<std::size_t>(img->frames.size() + 1, INT_MAX));
 
+    if (img->frames.front()->isLive()) {
+        releaseMedium(cmd, data);
+        respond(cmd, ctx, "EINVAL:live video images have no editable frames", true);
+        return;
+    }
     // Indexed images have no animation in the protocol: their colors
     // come from the palette when drawn, which frame composition cannot use.
     if (img->frames.front()->indexed() || isIndexedFormat(cmd.format)) {
@@ -1843,6 +1848,10 @@ void GraphicsStore::compose(const Command& cmdIn, Context& ctx)
     }
     Command cmd = cmdIn;
     cmd.id = img->id;
+    if (img->frames.front()->isLive()) {
+        respond(cmd, ctx, "EINVAL:live video images have no editable frames", true);
+        return;
+    }
     if (img->frames.front()->indexed()) {
         respond(cmd, ctx, "EINVAL:indexed images have no frames", true);
         return;
@@ -2581,16 +2590,24 @@ bool GraphicsStore::installMediaImage(std::uint32_t id, ImageFrame frame, std::u
         || frame.width > AfterglowProto::GraphicsMaxSide || frame.height > AfterglowProto::GraphicsMaxSide) {
         return false;
     }
-    const std::size_t expectedBytes =
-        std::size_t(frame.width) * std::size_t(frame.height) * bytesPerPixel(frame.format);
-    if (frame.pixels().size() != expectedBytes || frame.byteSize() > m_quota) {
-        return false;
+    const bool isLive = frame.isLive();
+    if (isLive) {
+        if (frame.format != PixelFormat::Rgba || !frame.rgba.empty() || !frame.indices.empty()) {
+            return false;
+        }
+    } else {
+        const std::size_t expectedBytes =
+            std::size_t(frame.width) * std::size_t(frame.height) * bytesPerPixel(frame.format);
+        if (frame.pixels().size() != expectedBytes || frame.byteSize() > m_quota) {
+            return false;
+        }
     }
     if (m_images.size() >= MaxImages && !evictUnusedImage()) {
         return false;
     }
     Image img;
     img.id = id;
+    img.transient = isLive;
     img.width = frame.width;
     img.height = frame.height;
     img.sequence = ++m_sequence;
@@ -2656,6 +2673,24 @@ bool GraphicsStore::removeMedia(const AfterglowProto::Media::RemoveCommand& cmd,
     if (m_placements.size() == before) {
         return false;
     }
+    settle();
+    return true;
+}
+
+bool GraphicsStore::removeMediaImage(std::uint32_t id)
+{
+    if (id == 0) {
+        return false;
+    }
+    const auto it = m_images.find(id);
+    if (it == m_images.end() || it->second.isSixel || it->second.anonymous) {
+        return false;
+    }
+    std::erase_if(m_placements, [&](const Placement& p) {
+        return p.imageId == id;
+    });
+    m_graceUntilMs.erase(id);
+    m_images.erase(it);
     settle();
     return true;
 }

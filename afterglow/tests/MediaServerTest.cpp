@@ -25,6 +25,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTimer>
 
@@ -127,6 +128,8 @@ struct TestFixture
     quint32 paneId = 42;
     bool sshForwardAllowed = true;
     qint64 allowedPid = qint64(::getpid());
+    int mediaFrameReadyCount = 0;
+    std::function<void()> onMediaFrameReady;
 
     explicit TestFixture(const QJsonObject& configOverrides = {})
     {
@@ -153,6 +156,17 @@ struct TestFixture
         ops.installMediaImage = [this](quint32 p, std::uint32_t id, AfterglowVt::ImageFrame frame,
                                        std::uint64_t graceMs) -> bool {
             return p == paneId ? terminal->installMediaImage(id, std::move(frame), graceMs) : false;
+        };
+        ops.removeMediaImage = [this](quint32 p, std::uint32_t id) -> bool {
+            return p == paneId ? terminal->removeMediaImage(id) : false;
+        };
+        ops.notifyMediaFrameReady = [this](quint32 p) {
+            if (p == paneId) {
+                ++mediaFrameReadyCount;
+                if (onMediaFrameReady) {
+                    onMediaFrameReady();
+                }
+            }
         };
         ops.cellSizePx = [](quint32) {
             return std::pair<std::uint16_t, std::uint16_t>{10, 20};
@@ -1127,7 +1141,399 @@ TEST(MediaServer, AglowIcatSidebandEmitsZeroBase64AndPlacesImage)
     fx.terminal->feed(out);
     ASSERT_EQ(fx.terminal->graphics().placements().size(), 1u);
 }
+
+TEST(MediaServer, AglowMediaStreamEndToEndRawRgba)
+{
+    TestFixture fx;
+    constexpr std::uint32_t w = 16;
+    constexpr std::uint32_t h = 16;
+    constexpr std::size_t frameBytes = std::size_t(w) * h * 4u;
+    constexpr int frameCount = 10;
+
+    const QString rawPath = fx.dir.filePath(QStringLiteral("frames.rgba"));
+    {
+        QFile f(rawPath);
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        for (int i = 0; i < frameCount; ++i) {
+            std::vector<std::uint8_t> pixels(frameBytes, std::uint8_t(10 + i * 20));
+            f.write(reinterpret_cast<const char*>(pixels.data()), qsizetype(pixels.size()));
+        }
+        f.close();
+    }
+
+    int consumedFrames = 0;
+    fx.onMediaFrameReady = [&]() {
+        for (const auto& [_, img] : fx.terminal->graphics().images()) {
+            if (!img.frames.empty() && img.frames.front()->liveSource) {
+                auto snap = img.frames.front()->liveSource->acquireLatest();
+                if (snap.frameId != 0) {
+                    ++consumedFrames;
+                    img.frames.front()->liveSource->onFrameConsumed(snap.frameId);
+                }
+            }
+        }
+    };
+
+    const std::uint64_t textGenBefore = fx.terminal->textGeneration();
+
+    QProcess proc;
+    proc.setProgram(QStringLiteral(AFTERGLOW_AGLOW));
+    proc.setArguments({QStringLiteral("media"), QStringLiteral("stream"), QStringLiteral("--format"),
+                       QStringLiteral("rgba"), QStringLiteral("--width"), QString::number(w),
+                       QStringLiteral("--height"), QString::number(h), QStringLiteral("--fps"), QStringLiteral("240"),
+                       QStringLiteral("--slots"), QStringLiteral("3"), QStringLiteral("--cols"), QStringLiteral("4"),
+                       QStringLiteral("--rows"), QStringLiteral("2"), rawPath});
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    for (const char* var : {"TMUX", "TMUX_PANE", "AFTERGLOW_SOCKET", "AFTERGLOW_PANE_ID", "AFTERGLOW_SESSION",
+                            "AFTERGLOW_MEDIA_SOCKET", "AFTERGLOW_MEDIA_TOKEN"}) {
+        env.remove(QLatin1String(var));
+    }
+    env.insert(QStringLiteral("XDG_RUNTIME_DIR"), fx.runtimeDir);
+    env.insert(QStringLiteral("AFTERGLOW_MEDIA_SOCKET"), fx.server->localSocketPath());
+    env.insert(QStringLiteral("AFTERGLOW_MEDIA_TOKEN"), QString::fromStdString(Media::tokenToHex(fx.paneToken)));
+    proc.setProcessEnvironment(env);
+    proc.start();
+    ASSERT_TRUE(proc.waitForStarted(5000));
+    proc.closeWriteChannel();
+
+    QElapsedTimer timer;
+    timer.start();
+    while (proc.state() != QProcess::NotRunning) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        proc.waitForFinished(5);
+        if (timer.elapsed() > kEventLoopDeadlineMs) {
+            proc.terminate();
+            if (!proc.waitForFinished(2000)) {
+                proc.kill();
+                proc.waitForFinished(2000);
+            }
+            FAIL() << "aglow media stream timed out";
+        }
+    }
+    QElapsedTimer settleTimer;
+    settleTimer.start();
+    while ((fx.server->activePoolsTotal() != 0 || !fx.terminal->graphics().images().empty())
+           && settleTimer.elapsed() < 5000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+
+    const QByteArray stdoutBytes = proc.readAllStandardOutput();
+    const QByteArray stderrBytes = proc.readAllStandardError();
+    ASSERT_EQ(proc.exitCode(), 0) << stderrBytes.toStdString();
+
+    const std::string out = stdoutBytes.toStdString();
+    EXPECT_NE(out.find("\x1b]24569;a=place,m="), std::string::npos) << out;
+    EXPECT_NE(out.find("\x1b]24569;a=remove,m="), std::string::npos) << out;
+    EXPECT_EQ(out.find("\x1b_G"), std::string::npos) << out;
+    EXPECT_EQ(consumedFrames, frameCount);
+    EXPECT_EQ(fx.terminal->textGeneration(), textGenBefore);
+    EXPECT_EQ(fx.server->activePoolsTotal(), 0);
+    EXPECT_EQ(fx.server->activePoolBytesTotal(), 0u);
+    EXPECT_TRUE(fx.terminal->graphics().images().empty());
+}
 #endif
+
+TEST(MediaServer, VideoRingBufferRecyclesSlotsWithoutTextGenerationBump)
+{
+    TestFixture fx;
+    constexpr std::uint32_t w = 1920;
+    constexpr std::uint32_t h = 1080;
+    constexpr std::uint32_t stride = w * 4u;
+    constexpr std::size_t frameBytes = std::size_t(stride) * h;
+    constexpr std::size_t slots = 3;
+    constexpr std::size_t poolBytes = frameBytes * slots;
+
+    UniqueFd poolFd(Media::createReusablePoolMemfd("test-1080p-pool", poolBytes));
+    if (!poolFd.valid()) {
+        GTEST_SKIP() << "memfd_create / sealing unavailable on this kernel";
+    }
+    void* rw = ::mmap(nullptr, poolBytes, PROT_READ | PROT_WRITE, MAP_SHARED, poolFd.get(), 0);
+    ASSERT_NE(rw, MAP_FAILED);
+    auto unmapGuard = qScopeGuard([rw, poolBytes] {
+        ::munmap(rw, poolBytes);
+    });
+
+    const std::string sockPath = QFile::encodeName(fx.server->localSocketPath()).toStdString();
+    const Media::Token tok = fx.paneToken;
+    const std::uint64_t textGenBefore = fx.terminal->textGeneration();
+
+    std::uint8_t lastSeenFirstByte = 0;
+    int seenFrameCount = 0;
+    fx.onMediaFrameReady = [&]() {
+        for (const auto& [_, img] : fx.terminal->graphics().images()) {
+            if (!img.frames.empty() && img.frames.front()->liveSource) {
+                auto snap = img.frames.front()->liveSource->acquireLatest();
+                if (snap.rgba && snap.frameId != 0) {
+                    lastSeenFirstByte = snap.rgba[0];
+                    ++seenFrameCount;
+                    img.frames.front()->liveSource->onFrameConsumed(snap.frameId);
+                }
+            }
+        }
+    };
+
+    struct ClientOutcome
+    {
+        std::string error;
+        std::uint32_t openedImageId = 0;
+        std::vector<std::uint64_t> releasedIds;
+    };
+
+    const ClientOutcome outcome = fx.runClientAsync([&]() -> ClientOutcome {
+        ClientOutcome res;
+        Aglow::SidebandClient client;
+        if (!client.connect(sockPath, tok, kClientIoTimeoutMs, res.error)) {
+            return res;
+        }
+        if ((client.capabilities().transportFlags & Media::TransportFlag::Pool) == 0) {
+            res.error = "TransportFlag::Pool not advertised on local socket";
+            return res;
+        }
+        std::uint32_t streamId = 0;
+        if (!client.openVideoStream(w, h, streamId, res.openedImageId, res.error)) {
+            return res;
+        }
+        if (!client.createPool(1, poolFd.get(), poolBytes, res.error)) {
+            return res;
+        }
+        // Submit 6 frames cycling through the 3 slots (zero new memfd/mmap per frame).
+        for (std::uint64_t fid = 1; fid <= 6; ++fid) {
+            const std::size_t slot = std::size_t((fid - 1) % slots);
+            std::memset(static_cast<std::uint8_t*>(rw) + slot * frameBytes, int(fid * 31), 64);
+            Media::VideoFrame vf{1, slot * frameBytes, stride, std::uint32_t(frameBytes), fid, fid * 16666667ull};
+            if (!client.sendVideoFrame(streamId, vf, res.error)) {
+                return res;
+            }
+            Aglow::SidebandClient::StreamEvent ev;
+            if (!client.pollEvent(kClientIoTimeoutMs, ev, res.error)) {
+                return res;
+            }
+            if (ev.kind != Aglow::SidebandClient::StreamEvent::Kind::FrameReleased || ev.releasedFrameId != fid) {
+                res.error = "expected FrameReleased ACK for frame " + std::to_string(fid);
+                return res;
+            }
+            res.releasedIds.push_back(ev.releasedFrameId);
+        }
+        (void)client.closeStream(streamId, Media::CloseReason::Normal, res.error);
+        (void)client.destroyPool(1, res.error);
+        client.close();
+        return res;
+    });
+
+    QElapsedTimer settleTimer;
+    settleTimer.start();
+    while ((fx.server->activePoolsTotal() != 0 || fx.terminal->graphics().images().contains(outcome.openedImageId))
+           && settleTimer.elapsed() < 5000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+
+    ASSERT_TRUE(outcome.error.empty()) << outcome.error;
+    EXPECT_NE(outcome.openedImageId, 0u);
+    EXPECT_EQ(seenFrameCount, 6);
+    EXPECT_EQ(lastSeenFirstByte, std::uint8_t(6 * 31));
+    EXPECT_EQ(outcome.releasedIds, (std::vector<std::uint64_t>{1, 2, 3, 4, 5, 6}));
+    EXPECT_EQ(fx.terminal->textGeneration(), textGenBefore);
+    EXPECT_EQ(fx.server->activePoolsTotal(), 0);
+    EXPECT_EQ(fx.server->activePoolBytesTotal(), 0u);
+    EXPECT_FALSE(fx.terminal->graphics().images().contains(outcome.openedImageId));
+}
+
+TEST(MediaServer, VideoVisibilityHintsDeliverHiddenAndVisible)
+{
+    TestFixture fx;
+    const std::string sockPath = QFile::encodeName(fx.server->localSocketPath()).toStdString();
+    const Media::Token tok = fx.paneToken;
+
+    std::atomic<bool> streamOpened{false};
+    std::atomic<bool> gotHidden{false};
+    std::atomic<bool> gotVisible{false};
+    std::atomic<bool> done{false};
+    std::string clientError;
+
+    std::thread clientThread([&] {
+        Aglow::SidebandClient client;
+        if (!client.connect(sockPath, tok, kClientIoTimeoutMs, clientError)) {
+            done = true;
+            return;
+        }
+        std::uint32_t streamId = 0;
+        std::uint32_t imageId = 0;
+        if (!client.openVideoStream(64, 64, streamId, imageId, clientError)) {
+            done = true;
+            return;
+        }
+        streamOpened = true;
+
+        Aglow::SidebandClient::StreamEvent ev1;
+        if (!client.pollEvent(kClientIoTimeoutMs, ev1, clientError)
+            || ev1.kind != Aglow::SidebandClient::StreamEvent::Kind::VisibilityChanged || ev1.visible) {
+            clientError = "expected VisibilityChanged(hidden)";
+            done = true;
+            return;
+        }
+        gotHidden = true;
+
+        Aglow::SidebandClient::StreamEvent ev2;
+        if (!client.pollEvent(kClientIoTimeoutMs, ev2, clientError)
+            || ev2.kind != Aglow::SidebandClient::StreamEvent::Kind::VisibilityChanged || !ev2.visible) {
+            clientError = "expected VisibilityChanged(visible)";
+            done = true;
+            return;
+        }
+        gotVisible = true;
+        client.close();
+        done = true;
+    });
+    auto joinGuard = qScopeGuard([&] {
+        if (clientThread.joinable()) {
+            clientThread.join();
+        }
+    });
+
+    QElapsedTimer timer;
+    timer.start();
+    bool sentHide = false;
+    bool sentShow = false;
+    while (!done.load() && timer.elapsed() < kEventLoopDeadlineMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        if (streamOpened.load() && !sentHide) {
+            fx.server->setPaneVisible(fx.paneId, false);
+            sentHide = true;
+        }
+        if (gotHidden.load() && !sentShow) {
+            fx.server->setPaneVisible(fx.paneId, true);
+            sentShow = true;
+        }
+    }
+    EXPECT_TRUE(done.load());
+    clientThread.join();
+
+    ASSERT_TRUE(clientError.empty()) << clientError;
+    EXPECT_TRUE(gotHidden.load());
+    EXPECT_TRUE(gotVisible.load());
+}
+
+TEST(MediaServer, VideoRejectsUnsealedPoolQuotaBusyAndRemoteSocket)
+{
+    TestFixture fx;
+    const std::string sockPath = QFile::encodeName(fx.server->localSocketPath()).toStdString();
+    const Media::Token tok = fx.paneToken;
+
+#if defined(MFD_CLOEXEC) && defined(MFD_ALLOW_SEALING)
+    UniqueFd unsealedFd(::memfd_create("unsealed-pool", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+    ASSERT_TRUE(unsealedFd.valid());
+    ASSERT_EQ(::ftruncate(unsealedFd.get(), 4096), 0);
+
+    const std::string poolErr = fx.runClientAsync([&]() -> std::string {
+        Aglow::SidebandClient client;
+        std::string err;
+        if (!client.connect(sockPath, tok, kClientIoTimeoutMs, err)) {
+            return "connect failed: " + err;
+        }
+        std::string pErr;
+        (void)client.createPool(1, unsealedFd.get(), 4096, pErr);
+        client.close();
+        return pErr;
+    });
+    EXPECT_NE(poolErr.find("F_SEAL_SHRINK"), std::string::npos) << poolErr;
+    EXPECT_EQ(fx.server->activePoolsTotal(), 0);
+#endif
+
+    // Pool count quota (MaxPoolsPerConnection) returns ENOSPC, and destroying an
+    // active pool referenced by an unconsumed frame fails with EBUSY.
+    UniqueFd sealedFd(Media::createReusablePoolMemfd("quota-pool", 4096));
+    if (sealedFd.valid()) {
+        struct QuotaOutcome
+        {
+            std::string quotaErr;
+            std::string busyErr;
+        };
+        const QuotaOutcome qOut = fx.runClientAsync([&]() -> QuotaOutcome {
+            QuotaOutcome out;
+            Aglow::SidebandClient client;
+            std::string err;
+            if (!client.connect(sockPath, tok, kClientIoTimeoutMs, err)) {
+                out.quotaErr = "connect failed: " + err;
+                return out;
+            }
+            for (std::uint32_t pid = 1; pid <= std::uint32_t(MediaServer::MaxPoolsPerConnection); ++pid) {
+                if (!client.createPool(pid, sealedFd.get(), 4096, err)) {
+                    out.quotaErr = "unexpected createPool failure: " + err;
+                    return out;
+                }
+            }
+            (void)client.createPool(std::uint32_t(MediaServer::MaxPoolsPerConnection) + 1, sealedFd.get(), 4096,
+                                    out.quotaErr);
+            // Submit a frame referencing pool 1 without consuming it, then attempt MEDIA_POOL_DESTROY.
+            std::uint32_t sid = 0;
+            std::uint32_t iid = 0;
+            if (client.openVideoStream(4, 4, sid, iid, err)) {
+                Media::VideoFrame vf{1, 0, 16, 64, 1, 0};
+                if (client.sendVideoFrame(sid, vf, err) && client.destroyPool(1, err)) {
+                    Aglow::SidebandClient::StreamEvent ev;
+                    if (client.pollEvent(kClientIoTimeoutMs, ev, err)
+                        && ev.kind == Aglow::SidebandClient::StreamEvent::Kind::ServerError) {
+                        out.busyErr = ev.errorMessage;
+                    }
+                }
+            }
+            client.close();
+            return out;
+        });
+        EXPECT_NE(qOut.quotaErr.find("quota"), std::string::npos) << qOut.quotaErr;
+        EXPECT_NE(qOut.busyErr.find("active frames"), std::string::npos) << qOut.busyErr;
+    }
+
+    // Forwarded remote SSH socket must NOT advertise Pool and must reject both Video streams and MEDIA_POOL_CREATE.
+    MediaServer::RemoteOpened opened;
+    ASSERT_TRUE(fx.server
+                    ->openRemoteSession({fx.paneId,
+                                         fx.allowedPid,
+                                         fx.allowedPid,
+                                         QStringLiteral("remote"),
+                                         fx.dir.filePath(QStringLiteral("rem4")),
+                                         {},
+                                         QStringLiteral("remote"),
+                                         false},
+                                        opened)
+                    .isEmpty());
+    ASSERT_TRUE(fx.server->remoteForwarded(opened.sessionId, fx.allowedPid).isEmpty());
+    ASSERT_TRUE(fx.host.mediaAnswer.has_value());
+    const auto remoteTok = Media::tokenFromHex(fx.host.mediaAnswer->token);
+    ASSERT_TRUE(remoteTok.has_value());
+    const std::string remoteSock = QFile::encodeName(opened.socket).toStdString();
+
+    struct RemoteOutcome
+    {
+        std::uint32_t flags = 0;
+        std::string videoErr;
+        std::string poolErr;
+    };
+    const RemoteOutcome rOut = fx.runClientAsync([&]() -> RemoteOutcome {
+        RemoteOutcome out;
+        Aglow::SidebandClient client;
+        std::string err;
+        if (!client.connect(remoteSock, *remoteTok, kClientIoTimeoutMs, err)) {
+            out.videoErr = "connect failed: " + err;
+            return out;
+        }
+        out.flags = client.capabilities().transportFlags;
+        std::uint32_t sid = 0;
+        std::uint32_t iid = 0;
+        (void)client.openVideoStream(64, 64, sid, iid, out.videoErr);
+        if (sealedFd.valid()) {
+            (void)client.createPool(1, sealedFd.get(), 4096, out.poolErr);
+        }
+        client.close();
+        return out;
+    });
+
+    EXPECT_EQ(rOut.flags & Media::TransportFlag::Pool, 0u);
+    EXPECT_NE(rOut.videoErr.find("local sockets"), std::string::npos) << rOut.videoErr;
+    if (sealedFd.valid()) {
+        EXPECT_NE(rOut.poolErr.find("remote sockets"), std::string::npos) << rOut.poolErr;
+    }
+}
 
 int main(int argc, char** argv)
 {

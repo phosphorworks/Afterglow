@@ -89,6 +89,33 @@ constexpr std::size_t bytesPerPixel(PixelFormat format) noexcept
     return format == PixelFormat::Indexed ? 1 : format == PixelFormat::IndexedAlpha ? 2 : 4;
 }
 
+/// Dynamic pixel source for a live local video stream backed by a reusable
+/// shared-memory ring buffer. Swaps frames outside the caller's terminal mutex
+/// without bumping Terminal::textGeneration().
+class AFTERGLOWVT_EXPORT LiveImageSource
+{
+public:
+    struct Snapshot
+    {
+        const std::uint8_t* rgba = nullptr;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::uint32_t stride = 0;
+        std::uint64_t generation = 0;
+        std::uint64_t frameId = 0;
+        /// Keeps the underlying memfd mapping alive until the GPU finishes reading rgba.
+        std::shared_ptr<const void> mappingKeepAlive;
+    };
+
+    virtual ~LiveImageSource() = default;
+    /// Monotonic generation of the latest published frame (0 before first frame).
+    virtual std::uint64_t generation() const noexcept = 0;
+    /// Acquires the latest frame snapshot for GPU upload.
+    virtual Snapshot acquireLatest() const = 0;
+    /// Called once the renderer has released the staging image for @p frameId.
+    virtual void onFrameConsumed(std::uint64_t frameId) = 0;
+};
+
 /// One frame of an image, immutable once published so renderers can hold it
 /// without a lock.
 struct ImageFrame
@@ -100,10 +127,16 @@ struct ImageFrame
     /// Indexed and IndexedAlpha frames only: the index of each pixel, or for
     /// IndexedAlpha the index and then the alpha of each pixel.
     std::vector<std::uint8_t> indices;
+    /// Non-null for live local video streams backed by a reusable memfd ring buffer.
+    std::shared_ptr<LiveImageSource> liveSource;
 
     bool indexed() const noexcept
     {
         return format != PixelFormat::Rgba;
+    }
+    bool isLive() const noexcept
+    {
+        return liveSource != nullptr;
     }
     /// The bytes that the frame holds: rgba, or indices for an indexed frame.
     std::vector<std::uint8_t>& pixels() noexcept
@@ -116,9 +149,13 @@ struct ImageFrame
     }
     /// What the frame counts for in the image quota: its RGBA size. An
     /// indexed frame keeps fewer bytes, but it is drawn as RGBA, and the
-    /// quota bounds what the images of a screen cost when they show.
+    /// quota bounds what the images of a screen cost when they show. Live
+    /// video streams are bounded by the transport pool quota instead.
     std::size_t byteSize() const noexcept
     {
+        if (liveSource) {
+            return 0;
+        }
         return indexed() ? std::size_t(width) * height * 4 : rgba.size();
     }
 };
@@ -385,6 +422,10 @@ public:
     /// Removes placements of a sideband media image via OSC 24569
     /// (`a=remove,m=<id>[,p=<pid>]`). `p=0` removes all placements of `m=<id>`.
     bool removeMedia(const AfterglowProto::Media::RemoveCommand& cmd, Context& ctx);
+
+    /// Removes a sideband media image and all of its placements (for example
+    /// when a live local video stream closes).
+    bool removeMediaImage(std::uint32_t id);
 
     const std::map<std::uint32_t, Image>& images() const noexcept
     {

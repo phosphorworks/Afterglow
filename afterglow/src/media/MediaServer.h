@@ -62,6 +62,11 @@ public:
     static constexpr int MaxRemoteSessionsPerPane = 8;
     static constexpr int MaxRemoteSessionsTotal = 32;
     static constexpr int MaxLocalConnections = 128;
+    static constexpr int MaxPoolsPerConnection = 4;
+    static constexpr int MaxPoolsPerPane = 8;
+    static constexpr int MaxPoolsTotal = 64;
+    static constexpr std::size_t MaxPoolBytesPerPane = 256u * 1024u * 1024u;
+    static constexpr std::size_t MaxPoolBytesTotal = 1024u * 1024u * 1024u;
     static constexpr std::size_t MaxCompressedUploadBytes = 64u * 1024u * 1024u;
 
     /// Callback hooks decoupling MediaServer from Control/Pane in unit tests.
@@ -70,6 +75,8 @@ public:
         std::function<std::uint32_t(quint32 paneId, std::uint32_t candidate)> allocateMediaId;
         std::function<bool(quint32 paneId, std::uint32_t imageId, AfterglowVt::ImageFrame frame, std::uint64_t graceMs)>
             installMediaImage;
+        std::function<bool(quint32 paneId, std::uint32_t imageId)> removeMediaImage;
+        std::function<void(quint32 paneId)> notifyMediaFrameReady;
         std::function<std::pair<std::uint16_t, std::uint16_t>(quint32 paneId)> cellSizePx;
         std::function<std::size_t(quint32 paneId)> graphicsQuotaBytes;
         std::function<bool(quint32 paneId, const AfterglowProto::Media::DiscoveryAnswer& answer, bool remote)>
@@ -126,6 +133,8 @@ public:
     void registerPane(quint32 paneId, const AfterglowProto::Media::Token& token);
     /// Unregisters a pane, cancels active uploads, and closes its SSH sessions.
     void unregisterPane(quint32 paneId);
+    /// Updates pane visibility and sends MEDIA_CONTROL(VISIBILITY) to active video streams.
+    void setPaneVisible(quint32 paneId, bool visible);
 
     /// True when Media.enabled is on and at least one live config/profile allows Media.sshForward.
     bool sshForwardEnabled() const;
@@ -158,10 +167,20 @@ public:
     {
         return m_activeFdsTotal;
     }
+    int activePoolsTotal() const
+    {
+        return m_activePoolsTotal;
+    }
+    std::size_t activePoolBytesTotal() const
+    {
+        return m_activePoolBytesTotal;
+    }
 
 private:
     struct PaneEntry;
     struct DecodeJob;
+    struct MappedPool;
+    class LiveVideoSource;
     struct UploadStream;
     struct ClientConnection;
     struct RemoteSession;
@@ -177,7 +196,12 @@ private:
     void handleHello(ClientConnection& conn, const AfterglowProto::Media::Frame& frame);
     void handleOpen(ClientConnection& conn, const AfterglowProto::Media::Frame& frame);
     void handleData(ClientConnection& conn, const AfterglowProto::Media::Frame& frame, std::vector<int>& fds);
+    void handlePoolCreate(ClientConnection& conn, const AfterglowProto::Media::Frame& frame, std::vector<int>& fds);
+    void handlePoolDestroy(ClientConnection& conn, const AfterglowProto::Media::Frame& frame);
+    void handleVideoFrame(ClientConnection& conn, const AfterglowProto::Media::Frame& frame);
     void handleClose(ClientConnection& conn, const AfterglowProto::Media::Frame& frame);
+    void releaseVideoFrame(quint64 connId, std::uint32_t streamId, std::uint64_t frameId);
+    bool releasePool(ClientConnection& conn, std::uint32_t poolId);
     void commitUpload(ClientConnection& conn, std::uint32_t streamId, std::uint32_t seq,
                       std::vector<std::uint8_t> bytes, bool fromMemfd);
     void finishDecodedUpload(quint64 jobId, quint64 connId, std::uint32_t streamId, std::uint32_t seq,
@@ -219,6 +243,8 @@ private:
     quint64 m_remoteOrder = 0;
     int m_activeUploadsTotal = 0;
     int m_activeFdsTotal = 0;
+    int m_activePoolsTotal = 0;
+    std::size_t m_activePoolBytesTotal = 0;
     std::unique_ptr<QThreadPool> m_decodePool;
 };
 

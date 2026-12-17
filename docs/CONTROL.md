@@ -866,8 +866,8 @@ The shell completions for Bash, Zsh and Fish use `aglow run --complete`, for `ag
 The completions of `afterglow ctl action` get the `script:ID.COMMAND` actions from `aglow run --complete --all`.
 The completion of `afterglow` uses the `aglow` that `afterglow run` runs.
 `aglow` starts faster than `afterglow`, because it does not load Qt.
-The completion of `afterglow` uses the completion of `aglow` for `run`, `transfer`, `dnd`, `icat` and `clipboard`.
-In a build without `aglow`, the completions offer no script commands. For these five commands, they complete file names.
+The completion of `afterglow` uses the completion of `aglow` for `run`, `transfer`, `dnd`, `icat`, `media` and `clipboard`.
+In a build without `aglow`, the completions offer no script commands. For these six commands, they complete file names.
 The Fish completions need Fish 4 or later.
 [Install](BUILD.md#install) gives the paths of the completion files, and the Zsh directory for Debian and Ubuntu.
 
@@ -1192,6 +1192,7 @@ Then it exits with status 1.
 | Connections to the sideband media socket | 128 locally, 8 for each ssh media session | Afterglow closes the new connection without reading a frame. |
 | Sideband media uploads (`afterglow.media.v1`) | 8 active uploads for each pane, 16 for each ssh session, 128 in Afterglow | New uploads past the limit fail with `ENOSPC`. |
 | Imported `memfd` descriptors (`afterglow.media.v1`) | 8 for each pane, 256 in Afterglow | `MEDIA_DATA` with `HAS_FDS` past the limit fails with `ENOSPC`. Forwarded ssh media sockets reject file descriptors with `EPROTO`. |
+| Shared video pools (`afterglow.media.v1`) | 4 for each connection, 8 and 256 MiB for each pane, 64 and 1 GiB in Afterglow | `MEDIA_POOL_CREATE` past the limit fails with `ENOSPC`. Pools without `F_SEAL_SHRINK \| F_SEAL_SEAL` fail with `EPERM`, and forwarded ssh sockets reject pools with `EPROTO`. |
 | Sideband media compressed upload size | 64 MiB | Payloads past the limit fail with `EFBIG`. |
 | Sideband media inline credit over ssh | 512 KiB per upload stream | Inline chunks past the granted credit fail with `EPROTO`. |
 | Request line | 1 MiB | The socket closes the connection. `afterglow ctl send-text` sends long text in parts. |

@@ -18,6 +18,7 @@ namespace Aglow {
 int runTransfer(int argc, char** argv);
 int runDnd(int argc, char** argv);
 int runIcat(int argc, char** argv);
+int runMedia(int argc, char** argv);
 int runClipboard(int argc, char** argv);
 int runRun(int argc, char** argv);
 /// aglow remote-prune DIR: the probe of `afterglow ssh` runs it on a remote host.

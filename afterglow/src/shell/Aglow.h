@@ -17,11 +17,12 @@ struct Command
 };
 
 /// The commands that aglow runs: afterglow COMMAND runs aglow COMMAND.
-inline constexpr std::array<Command, 5> Commands{{
+inline constexpr std::array<Command, 6> Commands{{
     {"run", "Run a command of a script in a running Afterglow"},
     {"transfer", "Copy files to and from the computer of the terminal"},
     {"dnd", "Drag files and data out of the terminal, and drop them in"},
     {"icat", "Show images in the terminal"},
+    {"media", "Stream local video into Afterglow over the sideband socket"},
     {"clipboard", "Read and write the clipboard, with any MIME type"},
 }};
 /// Whether this build has aglow (AFTERGLOW_BUILD_AGLOW).

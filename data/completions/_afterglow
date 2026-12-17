@@ -631,6 +631,7 @@ _afterglow() {
         'transfer:copy files to and from the computer of the terminal'
         'dnd:drag files and data out of the terminal, and drop them in'
         'icat:show images in the terminal'
+        'media:stream local video into Afterglow over the sideband socket'
         'clipboard:read and write the clipboard, with any MIME type'
     )
     # A subcommand only comes first, and the word at the cursor is not one yet.
@@ -667,7 +668,7 @@ _afterglow() {
             _normal
             return
             ;;
-        run|transfer|dnd|icat|clipboard)
+        run|transfer|dnd|icat|media|clipboard)
             # These run aglow, whose completion reads its command at the same
             # position, and takes the aglow that afterglow runs from $aglow.
             # Without it, the arguments are files, most likely.

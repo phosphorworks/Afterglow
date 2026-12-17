@@ -215,6 +215,10 @@ public:
     /// A pane that nobody sees asks for no frames of its animated images.
     /// When it shows again, they move on from where their clocks are.
     void setSeen(bool seen);
+    bool isSeen() const noexcept
+    {
+        return m_seen;
+    }
     /// A window draws the pane (TerminalWindow::bindPane): the credit of
     /// each session frame that applies waits until the window drew it, or
     /// found that it does not draw it (sessionFramesDrawn()). So the daemon
@@ -737,6 +741,11 @@ public:
     /// pin and schedules a repaint. GUI thread.
     bool installMediaImage(std::uint32_t id, AfterglowVt::ImageFrame frame,
                            std::uint64_t graceMs = AfterglowVt::GraphicsStore::DefaultMediaGraceMs);
+    /// Removes a sideband media image and its placements from GraphicsStore. GUI thread.
+    bool removeMediaImage(std::uint32_t id);
+    /// Schedules a repaint after a live video frame swaps without touching m_mutex
+    /// or Terminal::textGeneration(). GUI thread.
+    void notifyMediaFrameReady();
     /// Current terminal cell size in pixels (for MEDIA_CAPABILITIES).
     std::pair<std::uint16_t, std::uint16_t> cellSizePx() const;
     /// Active Graphics.quota byte limit for this pane.
@@ -903,6 +912,10 @@ Q_SIGNALS:
     void contextUpdated();
     void userVarUpdated(const QString& name, const QString& value);
     void shaderSignalsChanged();
+    /// A live local video stream swapped its frame without changing terminal text.
+    void mediaFrameReady();
+    /// Whether the window draws the pane where the user can see it changed (setSeen()).
+    void seenChanged(bool seen);
     void bellRang();
     /// The pane had no new text for the time of setMonitorSilence().
     void silenceReached(int ms);

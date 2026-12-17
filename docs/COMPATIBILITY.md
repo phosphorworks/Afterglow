@@ -141,6 +141,12 @@ After `MEDIA_ACK` reports `committed=true`, clients place or remove images with 
 Use `--transfer-mode sideband` to require sideband transport.
 Retained images share `Graphics.quota` and survive scrollback, resize and `aglow-mux` state synchronization.
 
+Local clients can also stream raw RGBA8 video through reusable `memfd` ring buffers (`F_SEAL_SHRINK | F_SEAL_SEAL`).
+Clients open a `Video` stream, register a shared pool with `MEDIA_POOL_CREATE` and submit frames with `MEDIA_FRAME`.
+Afterglow swaps GPU textures outside `Pane::m_mutex` without increasing `Terminal::textGeneration()`, recycles slots with `MEDIA_ACK`, and sends `MEDIA_CONTROL` visibility hints when panes hide or show.
+`aglow media stream` streams raw RGBA8 frames or decodes local video files through system `ffmpeg` and `ffprobe` without bundled video codecs.
+Forwarded ssh sockets reject video streams and shared memory pools.
+
 ## Indexed images
 
 An indexed image (`f=8` or `f=16`) holds palette indices, so it follows the colors of the pane.
@@ -314,6 +320,7 @@ Its message formats come from `libs/afterglow-proto`, the same code that the ter
 | `aglow dnd` | Drag and drop (OSC 72): MIME data, copy and move, remote directory trees in both directions | Against Afterglow in a nested KWin (`NativeWindow.Aglow*`). As the target or source of a remote drag (`AglowDrop.*`, `AglowDrag.*`). With the question that lists the files before a drop replaces them (`AglowOverwrite.*`) |
 | `aglow icat` | Graphics (APC G). PNG as it is, other formats as pixels, GIF, WebP and APNG animation frames, Unicode placeholders and tmux passthrough. An ICC profile or a cICP color space converted to sRGB. | `aglow_icat_render` draws its output with the Afterglow renderer. `aglow_icat_decode` checks the pixels of crafted images, and the first frame of a GIF over the 320 MiB budget. `aglow_icat_external` checks the formats that go to ImageMagick and the downloads of URLs, with a fake `magick` and `curl`. `aglow_tmux_pty` runs it in a private tmux server, with `allow-passthrough` on and off. |
 | `aglow run` | The socket query of a remote host (OSC 24569), with the DA1 guard and tmux passthrough | Against a terminal and a socket that a test plays (`aglow_run_pty`). Also in a private tmux server (`aglow_tmux_pty`). Through sshd run as the user (`RemoteCommandsTest.*`) |
+| `aglow media` | Sideband local video ring buffers (`afterglow.media.v1`) and `OSC 24569 ; a=place` / `a=remove` | Against `MediaServer` end to end (`MediaServer.AglowMediaStreamEndToEndRawRgba`, `MediaServer.Video*`) and `Render.LiveVideoSource*` |
 | `aglow clipboard` | Clipboard (OSC 5522), and OSC 52 for plain text in a terminal without OSC 5522 | Against a terminal that a test plays (`aglow_clipboard_pty`, `aglow_clipboard_cases`), and the message formats in `libs/afterglow-proto/tests` |
 
 `aglow transfer`, `aglow dnd`, `aglow icat` and `aglow clipboard` take the options of the `kitten` command of the same name, with the differences below.

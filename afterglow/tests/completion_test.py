@@ -305,10 +305,18 @@ def aglow_options():
             for command in AGLOW_COMMANDS}
 
 
+def media_stream_value_options():
+    """The options of `aglow media stream` in tools/aglow/Media.cpp that take a value."""
+    text = (AGLOW / 'Media.cpp').read_text()
+    return set(re.findall(r'name == "(--[a-z-]+)"', text))
+
+
 def aglow_value_options():
     """COMMAND -> the options in its table that take a value: all but the flags."""
-    return {command: {n for names, kind in aglow_option_table(command) if kind != 'Flag' for n in names.split()}
-            for command in AGLOW_COMMANDS}
+    out = {command: {n for names, kind in aglow_option_table(command) if kind != 'Flag' for n in names.split()}
+           for command in AGLOW_COMMANDS}
+    out['media'] = media_stream_value_options()
+    return out
 
 
 def run_options():
@@ -327,11 +335,14 @@ def completion_value_options():
     bash = (COMPLETIONS / 'aglow.bash').read_text()
     zsh = (COMPLETIONS / '_aglow').read_text()
     fish = (COMPLETIONS / 'aglow.fish').read_text()
-    for command in AGLOW_COMMANDS:
+    for command in (*AGLOW_COMMANDS, 'media'):
         block = re.search(r'^    %s\)\n(.*?);;' % command, bash, re.M | re.S)
         entries = re.findall(r'"\*?([^ "]+)( [^"]*)?"', block.group(1)) if block else []
         found['bash'][command] = {n for names, value in entries if value for n in names.split('|')}
-        block = re.search(r'^        %s\)\n(.*?)&& ret=0 ;;' % command, zsh, re.M | re.S)
+        if command == 'media':
+            block = re.search(r'^                    stream\)\n(.*?)&& ret=0 ;;', zsh, re.M | re.S)
+        else:
+            block = re.search(r'^        %s\)\n(.*?)&& ret=0 ;;' % command, zsh, re.M | re.S)
         specs = set()
         for line in (block.group(1) if block else '').splitlines():
             head = re.sub(r"^\s*'\([^)]*\)'", '', line).split('[', 1)[0]
@@ -339,7 +350,7 @@ def completion_value_options():
         found['zsh'][command] = specs
         listed = re.search(r'^set -g __aglow_values_%s (.*?)(?<!\\)\n' % command, fish, re.M | re.S)
         found['fish lists'][command] = set(listed.group(1).replace('\\\n', ' ').split()) if listed else set()
-        variable = {'transfer': 't', 'dnd': 'd', 'icat': 'i', 'clipboard': 'c'}[command]
+        variable = {'transfer': 't', 'dnd': 'd', 'icat': 'i', 'clipboard': 'c', 'media': 'ms'}[command]
         declared = set()
         for line in fish.splitlines():
             if not line.startswith(f'complete -c aglow -n ${variable} '):
@@ -627,6 +638,16 @@ def command_cases(program, options):
     yield f'{program} transfer -d --mode ', {'normal', 'mirror'}
     yield f'{program} dnd --drop-dest --help ', set()
     yield f'{program} transfer -d --', has('--mode', '--confirm-paths')
+    # media subcommands, options, value choices, and help.
+    yield f'{program} media ', {'stream', 'help'}
+    yield f'{program} media -', {'-h', '--help'}
+    yield f'{program} media help ', {'stream'}
+    yield f'{program} media help -', set()
+    yield f'{program} media stream -', has('--format', '--width', '--height', '--fps', '--slots', '--loop', '--no-place', '--help')
+    yield f'{program} media stream --format ', {'auto', 'rgba'}
+    yield f'{program} media stream --width ', set()
+    yield f'{program} media stream ', FILES
+    yield f'{program} media stream -h ', set()
 
 
 def bash_cases(program):
@@ -663,9 +684,9 @@ def run_cases(program, options):
 
 
 def aglow_cases(options, run):
-    yield 'aglow ', {'transfer', 'dnd', 'icat', 'clipboard', 'run', 'help', 'version'}
+    yield 'aglow ', {'transfer', 'dnd', 'icat', 'media', 'clipboard', 'run', 'help', 'version'}
     yield 'aglow -', {'-h', '--help', '-v', '--version'}
-    yield 'aglow help ', {'transfer', 'dnd', 'icat', 'clipboard', 'run'}
+    yield 'aglow help ', {'transfer', 'dnd', 'icat', 'media', 'clipboard', 'run'}
     yield from run_cases('aglow', run)
     yield from command_cases('aglow', options)
 
@@ -803,7 +824,7 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     _, _, reads, window_only = ctl_launch(source)
     window_only |= reads if reads & window_only else set()
     scopes = {option[2:] for option in group('get-text')}
-    yield 'afterglow ', {'ctl', 'mux', 'mcp', 'pkg', 'profile', 'run', 'ssh', 'transfer', 'dnd', 'icat', 'clipboard'}
+    yield 'afterglow ', {'ctl', 'mux', 'mcp', 'pkg', 'profile', 'run', 'ssh', 'transfer', 'dnd', 'icat', 'media', 'clipboard'}
     # The word at the cursor is the subcommand itself.
     yield 'afterglow ss', {'ssh'}
     # A subcommand only comes first.

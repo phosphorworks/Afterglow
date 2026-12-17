@@ -164,6 +164,7 @@ const char* usageText =
     "  transfer   Copy files to and from the computer of the terminal\n"
     "  dnd        Drag files and data out of the terminal, and drop them in\n"
     "  icat       Show images in the terminal\n"
+    "  media      Stream local video into Afterglow over the sideband socket\n"
     "  clipboard  Read and write the clipboard, with any MIME type\n"
     "  run        Run a command of a script in a running Afterglow\n"
     "\n"
@@ -251,6 +252,9 @@ int run(int argc, char** argv)
     }
     if (command == "icat") {
         return Aglow::runIcat(argc - 2, argv + 2);
+    }
+    if (command == "media") {
+        return Aglow::runMedia(argc - 2, argv + 2);
     }
     if (command == "clipboard") {
         return Aglow::runClipboard(argc - 2, argv + 2);

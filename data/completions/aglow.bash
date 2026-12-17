@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Bash completion for aglow: its commands, their options and the values of the options.
 # Script IDs and their commands come from the running Afterglow (aglow run --complete).
-# afterglow run, transfer, dnd, icat and clipboard use it too (afterglow.bash).
+# afterglow run, transfer, dnd, icat, media and clipboard use it too (afterglow.bash).
 
 # The options of a command, one entry each: the names, separated by "|",
 # then what the value is. No value: a flag. "-": text to type. "@files",
@@ -31,6 +31,9 @@ _aglow_table()
     clipboard)
         table=("-g|--get-clipboard" "-p|--use-primary" "*-m|--mime -" "*-a|--alias -" "--wait-for-completion"
             "--password -" "--human-name -" "--detection-timeout -") ;;
+    media)
+        table=("--format auto rgba" "--width -" "--height -" "--fps -" "--cols -" "--rows -" "--slots -"
+            "--loop" "--no-place" "--timeout -") ;;
     *) return 1 ;;
     esac
     table+=("-h|--help")
@@ -207,15 +210,30 @@ _aglow()
         if [[ $cur == -* ]]; then
             _aglow_matching -h --help -v --version
         else
-            _aglow_matching transfer dnd icat clipboard run help version
+            _aglow_matching transfer dnd icat media clipboard run help version
         fi
         return
     fi
     local -a table
     case ${words[1]} in
     help)
-        ((cword == 2)) && _aglow_matching transfer dnd icat clipboard run
+        ((cword == 2)) && _aglow_matching transfer dnd icat media clipboard run
         return
+        ;;
+    media)
+        if ((cword == 2)); then
+            if [[ $cur == -* ]]; then
+                _aglow_matching -h --help
+            else
+                _aglow_matching stream help
+            fi
+            return
+        fi
+        if [[ ${words[2]} == help ]]; then
+            ((cword == 3)) && [[ $cur != -* ]] && _aglow_matching stream
+            return
+        fi
+        [[ ${words[2]} != stream ]] && return
         ;;
     run)
         _aglow_run
