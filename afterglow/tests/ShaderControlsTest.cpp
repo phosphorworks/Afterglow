@@ -1846,6 +1846,75 @@ TEST(ShaderLibraryPackages, TheAgentFleetPacksBuildByTheirPackageIds)
     library.setPackageShaders({});
 }
 
+// A profile that turns on the Agent Fleet package, which the config file
+// turns off, and names its packs: until the scan loads the package, its packs
+// wait. They neither draw nor show as a problem. A name that no package
+// supplies, and a pack of a package that the settings leave off, are
+// problems. A package that did not load makes its packs problems once the
+// host says so.
+TEST(ShaderLibraryPackages, APackOfAPackageThatTheSettingsTurnOnWaitsForTheLoad)
+{
+    ShaderLibrary library;
+    int changes = 0;
+    QObject::connect(&library, &ShaderLibrary::changed, [&changes] {
+        ++changes;
+    });
+    const QString fleet = QStringLiteral("agent-fleet");
+    const QMap<QString, QString> loaded{
+        {fleet, QStringLiteral(AFTERGLOW_SHADER_DATA_DIR "/packages/agent-fleet/shaders")}};
+    // No window waits for the package yet: nothing builds again.
+    library.setPackageShaders({}, {fleet});
+    EXPECT_EQ(changes, 0);
+    ShaderLibrary::Refs refs;
+    refs.pane = {QStringLiteral("agent-fleet.rim")};
+    refs.overview = QStringLiteral("agent-fleet.overview");
+    const QHash<QString, bool> on{{fleet, true}};
+    ShaderChains chains = library.build(refs, {}, on);
+    EXPECT_TRUE(chains.pane.empty());
+    EXPECT_TRUE(chains.overview.empty());
+    EXPECT_EQ(library.problems(), QStringList());
+    // Settings that leave the package off name packs that nothing supplies.
+    chains = library.build(refs, {}, {{fleet, false}});
+    EXPECT_EQ(library.problems(),
+              (QStringList{QStringLiteral("shader agent-fleet.overview: no shader pack named \"agent-fleet.overview\""),
+                           QStringLiteral("shader agent-fleet.rim: no shader pack named \"agent-fleet.rim\"")}));
+    // A package that no scan found supplies nothing either.
+    ShaderLibrary::Refs nowhere;
+    nowhere.pane = {QStringLiteral("nowhere.rim")};
+    library.build(nowhere, {}, {{QStringLiteral("nowhere"), true}});
+    EXPECT_EQ(library.problems(),
+              QStringList{QStringLiteral("shader nowhere.rim: no shader pack named \"nowhere.rim\"")});
+    // The scan loads the package: the windows build again, and the packs draw.
+    library.setPackageShaders(loaded, {});
+    EXPECT_EQ(changes, 1);
+    chains = library.build(refs, {}, on);
+    EXPECT_EQ(chains.pane.size(), 1u);
+    EXPECT_EQ(chains.overview.size(), 1u);
+    EXPECT_EQ(library.problems(), QStringList());
+    // A switch to settings with no packs of the package drops them, and the
+    // unload after it builds nothing that is gone.
+    chains = library.build({}, {}, {});
+    EXPECT_TRUE(chains.pane.empty());
+    EXPECT_TRUE(chains.overview.empty());
+    library.setPackageShaders({}, {fleet});
+    EXPECT_EQ(changes, 2);
+    EXPECT_TRUE(library.build({}, {}, {}).pane.empty());
+    EXPECT_EQ(library.problems(), QStringList());
+    // A scan that tried the package and did not load it: the host lists it
+    // as off no more, and the packs that waited are problems.
+    EXPECT_TRUE(library.build(refs, {}, on).pane.empty());
+    EXPECT_EQ(library.problems(), QStringList());
+    library.setPackageShaders({}, {});
+    EXPECT_EQ(changes, 3);
+    EXPECT_TRUE(library.build(refs, {}, on).pane.empty());
+    EXPECT_EQ(library.problems().size(), 2);
+    // A change of the off list that no build waits for rebuilds nothing,
+    // so the script overrides of the windows stay.
+    library.setPackageShaders({}, {QStringLiteral("other")});
+    library.setPackageShaders({}, {});
+    EXPECT_EQ(changes, 3);
+}
+
 // Shaders.overlayTransition fills its own chain, and only that one, with a
 // bundled pack or with a package's pack by its namespaced id.
 TEST(ShaderLibraryPackages, OverlayTransitionBuildsItsChainFromABundledOrPackagePack)

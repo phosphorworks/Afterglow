@@ -300,6 +300,7 @@ if(BUILD_TESTING)
     afterglow_test_runs(afterglow_native_tests AFTERGLOW_BINARY afterglow)
     target_compile_definitions(afterglow_native_tests PRIVATE AFTERGLOW_FAKE_SSH="${CMAKE_CURRENT_SOURCE_DIR}/tests/fake-ssh.sh"
         AFTERGLOW_EXAMPLE_SHADERS="${PROJECT_SOURCE_DIR}/examples/shaders"
+        AFTERGLOW_EXAMPLE_PACKAGES="${PROJECT_SOURCE_DIR}/examples/packages"
         AFTERGLOW_DATA_PACKAGES="${PROJECT_SOURCE_DIR}/data/packages")
     # The aglow dnd twins of the kitten dnd tests and the aglow run tests of
     # session panes run the aglow of this build.

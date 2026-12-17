@@ -28212,6 +28212,123 @@ TEST_F(NativeWindow, ProfileSwitchProfileChangesTheWindowAtOnce)
     EXPECT_EQ(themes, (QStringList{QStringLiteral("#102030"), QStringLiteral("#405060"), QStringLiteral("#a0b0c0")}));
 }
 
+// The packs that the pane chain of @p window runs, by reference.
+QStringList paneShaders(TerminalWindow* window)
+{
+    Pane* pane = window->focusedPane();
+    QVariantMap result;
+    if (!pane
+        || !window
+                ->scriptShader(QStringLiteral("test"), pane, {{QStringLiteral("kind"), QStringLiteral("shaders")}},
+                               result)
+                .isEmpty())
+        return {QStringLiteral("no answer")};
+    QStringList shaders;
+    for (const QVariant& entry : result.value(QStringLiteral("shaders")).toList())
+        if (entry.toMap().value(QStringLiteral("layer")) == QLatin1String("pane"))
+            shaders << entry.toMap().value(QStringLiteral("shader")).toString();
+    return shaders;
+}
+
+// A profile turns on a package that the config file turns off, and names a
+// shader pack of that package. A switch to the profile, a start with it and
+// a reload of such a config file all wait for the package to load. Then the
+// pack draws, with no notice of a problem. A switch back drops the pack with
+// no notice either. A pack that no package supplies still gets its notice.
+TEST_F(NativeWindow, AProfileThatTurnsOnAPackageDrawsItsShadersWithNoProblem)
+{
+    const QDir source(QStringLiteral(AFTERGLOW_EXAMPLE_PACKAGES "/scripted-overview"));
+    ASSERT_TRUE(source.exists());
+    const QString target = directory.filePath(QStringLiteral("scripts/scripted-overview"));
+    QDirIterator files(source.absolutePath(), QDir::Files, QDirIterator::Subdirectories);
+    while (files.hasNext()) {
+        const QString from = files.next();
+        const QString to = target + QLatin1Char('/') + source.relativeFilePath(from);
+        ASSERT_TRUE(QDir().mkpath(QFileInfo(to).absolutePath()));
+        ASSERT_TRUE(QFile::copy(from, to)) << to.toStdString();
+    }
+    ASSERT_TRUE(QDir(directory.path()).mkpath(QStringLiteral("profiles")));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/fleet.json")),
+                           R"({"Scripts": {"packages": {"scripted-overview": {"enabled": true}}},
+                               "Shaders": {"pane": ["scripted-overview.wall"]}})"));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/typo.json")),
+                           R"({"Shaders": {"pane": ["scripted-overview.nothing"]}})"));
+    const QByteArray off = R"({"Scripts": {"packages": {"scripted-overview": {"enabled": false}}}})";
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("fleet.conf")), off));
+    const QJsonObject scripts =
+        testSettings({{QStringLiteral("Scripts"), QJsonObject{{QStringLiteral("enabled"), true}}}});
+    RegisteredNotificationServer notices;
+    ASSERT_TRUE(notices.registered);
+    const QStringList wall{QStringLiteral("scripted-overview.wall")};
+
+    // A switch to the profile.
+    restartApplication(QStringLiteral("fleet.conf"), scripts, catWithoutEcho());
+    if (HasFatalFailure())
+        return;
+    EXPECT_EQ(paneShaders(window), QStringList());
+    ASSERT_EQ(application->control().setProfile(window->focusedPane()->id(), QStringLiteral("fleet")), QString());
+    EXPECT_TRUE(waitFor([&] {
+        return paneShaders(window) == wall;
+    })) << paneShaders(window).join(QLatin1Char(' ')).toStdString();
+    // The switch back drops the pack at once, and the queued calls bring it
+    // back in no way. The package unloads only after the unload delay of
+    // the profile.
+    ASSERT_EQ(application->control().setProfile(window->focusedPane()->id(), QString()), QString());
+    EXPECT_EQ(paneShaders(window), QStringList());
+    ASSERT_TRUE(settleQueued());
+    EXPECT_EQ(paneShaders(window), QStringList());
+
+    // A start with the profile.
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("start.conf")),
+                           R"({"Window": {"profile": "fleet"},
+                               "Scripts": {"packages": {"scripted-overview": {"enabled": false}}}})"));
+    restartApplication(QStringLiteral("start.conf"), scripts, catWithoutEcho());
+    if (HasFatalFailure())
+        return;
+    EXPECT_EQ(window->profile(), QStringLiteral("fleet"));
+    EXPECT_TRUE(waitFor([&] {
+        return paneShaders(window) == wall;
+    })) << paneShaders(window).join(QLatin1Char(' ')).toStdString();
+
+    // A reload of a config file that turns the package on and names its pack.
+    restartApplication(QStringLiteral("fleet.conf"), scripts, catWithoutEcho());
+    if (HasFatalFailure())
+        return;
+    EXPECT_EQ(paneShaders(window), QStringList());
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("fleet.conf")),
+                           R"({"Scripts": {"packages": {"scripted-overview": {"enabled": true}}},
+                               "Shaders": {"pane": ["scripted-overview.wall"]}})"));
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::ReloadConfig));
+    EXPECT_TRUE(waitFor([&] {
+        return paneShaders(window) == wall;
+    })) << paneShaders(window).join(QLatin1Char(' ')).toStdString();
+    // A reload of a config file that names no pack of the package drops the pack.
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("fleet.conf")), off));
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::ReloadConfig));
+    ASSERT_TRUE(settleQueued());
+    EXPECT_EQ(paneShaders(window), QStringList());
+
+    // A pack that no package supplies.
+    ASSERT_EQ(application->control().setProfile(window->focusedPane()->id(), QStringLiteral("typo")), QString());
+    EXPECT_EQ(paneShaders(window), QStringList());
+
+    // The notices arrive in the order sent: all of them are in once a
+    // marker sent after them is.
+    ASSERT_TRUE(settleQueued());
+    NotificationCenter::instance().showNotice(nullptr, QStringLiteral("Test"), QStringLiteral("last"));
+    ASSERT_TRUE(waitFor([&] {
+        return notices.server.bodies.contains(QStringLiteral("last"));
+    }));
+    QStringList problems;
+    for (qsizetype i = 0; i < notices.server.titles.size(); ++i)
+        if (notices.server.titles[i] == QLatin1String("Shader problems"))
+            problems << notices.server.bodies.value(i);
+    // The body is markup: its quotes are entities.
+    ASSERT_EQ(problems.size(), 1) << problems.join(QLatin1Char('\n')).toStdString();
+    EXPECT_TRUE(problems[0].startsWith(QLatin1String("shader scripted-overview.nothing: no shader pack named")))
+        << problems[0].toStdString();
+}
+
 // New Profile… asks for a name, makes the profile as a copy of the
 // profile of the window, or empty for a window without one, switches the
 // window to it and opens its file. A name that is taken or not valid makes
