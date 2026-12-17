@@ -11,6 +11,7 @@
 #include "desktop/FileTransfer.h"
 #include "desktop/DragDrop.h"
 #include "desktop/Accessibility.h"
+#include "desktop/PhosphorFocusHandoff.h"
 #include <QAccessible>
 #include <QDropEvent>
 #include <QDragEnterEvent>
@@ -4694,8 +4695,20 @@ bool TerminalWindow::performAction(Action action)
 {
     auto focus = [this](SplitTree::Neighbor dir) {
         // Laid out first: a pane that a split just made has its place from the next layout.
-        if (Pane* n = neighborOf(m_focused, dir))
+        if (Pane* n = neighborOf(m_focused, dir)) {
             setFocusedPane(n);
+            return true;
+        }
+        // At the outer split-tree boundary of a focused managed window, hand focus to Phosphor
+        // when PHOSPHOR_SOCKET is set. Never hijack compositor focus from unfocused, quick-overlay,
+        // closing, or modal-mode windows.
+        if (m_focused && m_splits && !m_closing && !m_quick && m_windowFocused && !keyboardModeActive()
+            && !m_controller->wantsKeyboard() && !m_scriptDialog) {
+            if (!m_phosphorFocus) {
+                m_phosphorFocus = std::make_unique<PhosphorFocusHandoff>();
+            }
+            (void)m_phosphorFocus->handoff(dir);
+        }
         return true;
     };
     // The pane's own terminal, or its overlay's while one runs over it.

@@ -85,6 +85,8 @@ qt_add_library(afterglow_app STATIC
     src/desktop/UploadArchive.h
     src/desktop/Download.cpp
     src/desktop/Download.h
+    src/desktop/PhosphorFocusHandoff.cpp
+    src/desktop/PhosphorFocusHandoff.h
     src/control/Capture.h
     src/control/ControlCapture.cpp
     src/control/ControlLaunch.cpp
