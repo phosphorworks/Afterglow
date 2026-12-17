@@ -2289,13 +2289,29 @@ void ScriptHost::announceCommands(const CommandsSnapshot& before)
 void ScriptHost::publishPackageShaders()
 {
     QMap<QString, QString> shaders;
+    QSet<QString> running;
     for (const ScriptPtr& s : m_scripts) {
+        running.insert(s->id);
         if (!s->shaderDirectory.isEmpty() && !s->disabled)
             shaders.insert(s->id, s->shaderDirectory);
     }
-    if (shaders != m_packageShaders) {
+    // The packages that a scope can still turn on: a scan loads them only
+    // after the window that turns one on has built its shaders. A copy of
+    // the library that is off does not count while another copy of the
+    // same ID runs.
+    QStringList off;
+    for (const QString& id : std::as_const(m_available))
+        if (!running.contains(id))
+            off << id;
+    for (auto it = m_turnedOff.cbegin(); it != m_turnedOff.cend(); ++it)
+        if (QFileInfo(it.key()).fileName() == QLatin1String("package.json") && !running.contains(it.value()))
+            off << it.value();
+    off.sort();
+    off.removeDuplicates();
+    if (shaders != m_packageShaders || off != m_offPackages) {
         m_packageShaders = shaders;
-        Q_EMIT packageShadersChanged(m_packageShaders);
+        m_offPackages = off;
+        Q_EMIT packageShadersChanged(m_packageShaders, m_offPackages);
     }
 }
 

@@ -65,11 +65,19 @@ public:
 
     using Refs = ShaderRefs;
     /// Compiles the configured chains. Shaders that fail are logged and skipped.
-    /// @p params maps a reference to its parameter overrides.
-    AfterglowRender::ShaderChains build(const Refs& refs, const QVariantMap& params);
+    /// @p params maps a reference to its parameter overrides. @p packages is
+    /// Scripts.packages of the settings that name the chains. A
+    /// "<package>.<pack>" waits when these settings turn its package on and
+    /// the package is in the offPackages of setPackageShaders(). A pack that
+    /// waits does not draw and is no problem. The next setPackageShaders()
+    /// says whether the package loaded.
+    AfterglowRender::ShaderChains build(const Refs& refs, const QVariantMap& params,
+                                        const QHash<QString, bool>& packages = {});
     /// Script packages' shader directories, by package ID. Their packs are
     /// referenced by "<package>.<pack>" only, while the package is loaded.
-    void setPackageShaders(const QMap<QString, QString>& directories);
+    /// @p offPackages are the packages that the script host found and left
+    /// off (ScriptHost::offPackages()).
+    void setPackageShaders(const QMap<QString, QString>& directories, const QStringList& offPackages = {});
 
     QStringList packIds() const;
     QVariantList presets(const QString& ref) const;
@@ -158,6 +166,14 @@ private:
     /// binary puts the checkout's packs above the system ones.
     QStringList m_baseDirectories;
     QMap<QString, QString> m_packageShaders; ///< script packages' pack directories, by package ID
+    QSet<QString> m_offPackages; ///< packages that the script host found and left off
+    /// The packages of m_offPackages whose packs a build waits for, since
+    /// the last changed().
+    QSet<QString> m_awaitedPackages;
+    /// True when @p ref names a pack of a package that @p packages turns on
+    /// and that the script host has not loaded yet. build() waits for it,
+    /// and m_awaitedPackages records the package.
+    bool awaited(const QString& ref, const QHash<QString, bool>& packages);
     /// A registry over the base directories and the packages' directories.
     void buildRegistry();
     std::unique_ptr<PackIndex> m_index; ///< references to packs, by priority

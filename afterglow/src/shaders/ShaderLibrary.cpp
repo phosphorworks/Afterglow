@@ -984,17 +984,31 @@ void ShaderLibrary::reindex()
     m_index = std::move(index);
 }
 
-void ShaderLibrary::setPackageShaders(const QMap<QString, QString>& directories)
+void ShaderLibrary::setPackageShaders(const QMap<QString, QString>& directories, const QStringList& offPackages)
 {
-    if (directories == m_packageShaders)
+    const QSet<QString> off(offPackages.cbegin(), offPackages.cend());
+    // When a package leaves the off list, it loaded or failed to load. The
+    // windows that wait for its packs build again, and draw the packs or
+    // report them. A change of the list that no window waits for rebuilds
+    // nothing: a rebuild retires every script override.
+    const bool waitEnded =
+        std::any_of(m_awaitedPackages.cbegin(), m_awaitedPackages.cend(), [&off](const QString& package) {
+            return !off.contains(package);
+        });
+    m_offPackages = off;
+    if (directories == m_packageShaders && !waitEnded)
         return;
-    m_packageShaders = directories;
-    buildRegistry();
-    m_compiled.clear();
-    m_cache.clear();
-    m_failed.clear();
-    m_valueProblems.clear();
-    m_overBudget.clear();
+    if (directories != m_packageShaders) {
+        m_packageShaders = directories;
+        buildRegistry();
+        m_compiled.clear();
+        m_cache.clear();
+        m_failed.clear();
+        m_valueProblems.clear();
+        m_overBudget.clear();
+    }
+    // The builds that the signal starts list again what still waits.
+    m_awaitedPackages.clear();
     Q_EMIT changed();
 }
 
@@ -1241,7 +1255,20 @@ QString ShaderLibrary::validateParameters(const QString& ref, const QVariantMap&
     return {};
 }
 
-AfterglowRender::ShaderChains ShaderLibrary::build(const Refs& refs, const QVariantMap& params)
+bool ShaderLibrary::awaited(const QString& ref, const QHash<QString, bool>& packages)
+{
+    const qsizetype dot = ref.indexOf(QLatin1Char('.'));
+    if (dot <= 0 || m_index->find(ref).isValid())
+        return false;
+    const QString package = ref.left(dot);
+    if (!packages.value(package) || !m_offPackages.contains(package))
+        return false;
+    m_awaitedPackages.insert(package);
+    return true;
+}
+
+AfterglowRender::ShaderChains ShaderLibrary::build(const Refs& refs, const QVariantMap& params,
+                                                   const QHash<QString, bool>& packages)
 {
     AfterglowRender::ShaderChains chains;
     QSet<QString> desired;
@@ -1254,8 +1281,10 @@ AfterglowRender::ShaderChains ShaderLibrary::build(const Refs& refs, const QVari
     for (const auto& chain : {refs.background, refs.text, refs.cursor, refs.pane, refs.window, overview, tabTransition,
                               paneEffects, overlayTransition})
         for (const auto& ref : chain) {
-            desired.insert(cacheKey(ref, params.value(ref).toMap()));
             named.insert(ref);
+            // Neither drawn nor a problem until the scan that loads its package.
+            if (!awaited(ref, packages))
+                desired.insert(cacheKey(ref, params.value(ref).toMap()));
         }
     // Each window builds the same chains: say what the config gets wrong once.
     if (const QString check = QString::fromUtf8(QJsonDocument::fromVariant(params).toJson(QJsonDocument::Compact))
@@ -1306,7 +1335,7 @@ AfterglowRender::ShaderChains ShaderLibrary::build(const Refs& refs, const QVari
         for (const QString& ref : from) {
             const QVariantMap overrides = params.value(ref).toMap();
             const QString key = cacheKey(ref, overrides);
-            if (m_overBudget.contains(key))
+            if (m_overBudget.contains(key) || !desired.contains(key))
                 continue;
             if (auto p = load(ref, overrides)) {
                 auto candidate = images;

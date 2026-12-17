@@ -6726,7 +6726,7 @@ bool TerminalWindow::routePointerToChrome(QEvent* e, const QPointF& pos, bool pr
 void TerminalWindow::applyShaders()
 {
     const Settings& s = settings();
-    auto chains = m_shaders.build(s.shaders, s.shaderParams);
+    auto chains = m_shaders.build(s.shaders, s.shaderParams, s.scriptPackages);
     m_shaderControls.rebuild(chains);
     const auto audio = [](const AfterglowRender::ShaderProgram& p) {
         return p.requiresAudio();

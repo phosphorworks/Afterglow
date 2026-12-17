@@ -7280,6 +7280,74 @@ return { on_bell = function(ev) return {afterglow.pulse(ev.pane, "ripple"), afte
     EXPECT_EQ(announced[1].keys(), QStringList({QStringLiteral("scripted-overview")}));
 }
 
+// The shader library learns which packages a scan found and left off, with
+// the shader directories of the loaded ones in the same call: a window that
+// turns one on waits for its packs, and a load replaces the wait at once.
+TEST_F(ScriptHostTest, PackageShadersTellThePackagesThatAreOff)
+{
+    ASSERT_NO_FATAL_FAILURE(installPackage(QStringLiteral("scripted-overview")));
+    WRITE(user, QStringLiteral("off.luau"), "return {}");
+    QList<std::pair<QStringList, QStringList>> announced;
+    QObject::connect(host.get(), &ScriptHost::packageShadersChanged, host.get(),
+                     [&](const QMap<QString, QString>& dirs, const QStringList& off) {
+                         announced.append({dirs.keys(), off});
+                     });
+    // A single-file script that is off is no package.
+    host->setPackageStates({{QStringLiteral("scripted-overview"), false}, {QStringLiteral("off"), false}});
+    host->setEnabled(true);
+    ASSERT_EQ(announced.size(), 1);
+    EXPECT_TRUE(announced[0].first.isEmpty());
+    EXPECT_EQ(announced[0].second, QStringList{QStringLiteral("scripted-overview")});
+    EXPECT_EQ(host->offPackages(), QStringList{QStringLiteral("scripted-overview")});
+    host->setPackageStates({{QStringLiteral("scripted-overview"), true}, {QStringLiteral("off"), false}});
+    ASSERT_EQ(announced.size(), 2);
+    EXPECT_EQ(announced[1].first, QStringList{QStringLiteral("scripted-overview")});
+    EXPECT_TRUE(announced[1].second.isEmpty());
+    // The package goes off again, and it is in the off list.
+    host->setPackageStates({{QStringLiteral("scripted-overview"), false}});
+    ASSERT_EQ(announced.size(), 3);
+    EXPECT_EQ(announced[2].second, QStringList{QStringLiteral("scripted-overview")});
+    // A window of a new profile that turns the package on: the scan runs at
+    // once, loads the package and takes it out of the off list.
+    host->setWindowProfiles({{1, QStringLiteral("work")}},
+                            {{QStringLiteral("work"), {{}, {{QStringLiteral("scripted-overview"), true}}, {}}}});
+    ASSERT_EQ(announced.size(), 4);
+    EXPECT_EQ(announced[3].first, QStringList{QStringLiteral("scripted-overview")});
+    EXPECT_TRUE(announced[3].second.isEmpty());
+    // With scripts off, no package loads and no package waits for a scan.
+    host->setEnabled(false);
+    ASSERT_EQ(announced.size(), 5);
+    EXPECT_TRUE(announced[4].first.isEmpty());
+    EXPECT_TRUE(announced[4].second.isEmpty());
+}
+
+// A package of the library is off until Scripts.packages turns it on: it is
+// in the off list. A copy of the same ID in a scripts directory runs, and
+// then the ID is not in the list.
+TEST_F(ScriptHostTest, PackageShadersTellTheLibraryPackagesThatAreOff)
+{
+    QTemporaryDir library;
+    ASSERT_TRUE(library.isValid());
+    for (const QString& id : {QStringLiteral("bundled"), QStringLiteral("twin")}) {
+        ASSERT_TRUE(QDir(library.path()).mkpath(id));
+        WRITE(library, id + QStringLiteral("/package.json"),
+              QStringLiteral(R"({"id": "%1", "version": "1.0.0", "api_version": 1, "entry": "main",
+                  "modules": {"main": "init.luau"}})")
+                  .arg(id)
+                  .toUtf8());
+        WRITE(library, id + QStringLiteral("/init.luau"), "return {}");
+    }
+    ASSERT_TRUE(QDir(user.path()).mkpath(QStringLiteral("twin")));
+    WRITE(user, QStringLiteral("twin/package.json"),
+          R"({"id": "twin", "version": "1.0.0", "api_version": 1, "entry": "main", "modules": {"main": "init.luau"}})");
+    WRITE(user, QStringLiteral("twin/init.luau"), "return {}");
+    host->setLibraryPaths({library.path()});
+    host->setEnabled(true);
+    EXPECT_EQ(host->offPackages(), QStringList{QStringLiteral("bundled")});
+    host->setPackageStates({{QStringLiteral("bundled"), true}});
+    EXPECT_EQ(host->offPackages(), QStringList());
+}
+
 TEST_F(ScriptHostTest, HostLookupsNeverRunTheModulesIndex)
 {
     // A "strict module" metatable would loop or raise outside any time limit.

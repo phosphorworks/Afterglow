@@ -502,6 +502,15 @@ public:
     {
         return m_packageShaders;
     }
+    /// The IDs of the packages that the last scan found and did not load,
+    /// sorted. Scripts.packages turns them off in the config file and in
+    /// every profile that a window uses or left recently. No ID of a script
+    /// that runs is in the list. A window that turns one on waits for
+    /// the next scan to load it.
+    QStringList offPackages() const
+    {
+        return m_offPackages;
+    }
     /// Shader settings loaded packages suggest: {package, key, ref}.
     QVariantList packageSuggestions() const;
 
@@ -526,8 +535,9 @@ public:
 
 Q_SIGNALS:
     void commandsChanged();
-    /// Loaded packages' shader directories changed (packageShaders()).
-    void packageShadersChanged(const QMap<QString, QString>& directories);
+    /// Loaded packages' shader directories changed (packageShaders()), or
+    /// the packages that the last scan found and left off (offPackages()).
+    void packageShadersChanged(const QMap<QString, QString>& directories, const QStringList& offPackages);
     /// After every effect, with the error if it was refused or failed. Tests
     /// observe effects through it.
     void effectApplied(const QString& script, const QVariantMap& effect, const QString& error);
@@ -790,6 +800,7 @@ private:
     bool m_scanning = false;
     std::vector<ScriptPtr> m_scripts;
     QMap<QString, QString> m_packageShaders;
+    QStringList m_offPackages; ///< offPackages(), as packageShadersChanged() last told it
     QElapsedTimer m_clock;
     std::optional<qint64> m_stoppedClock; ///< advanceClockForTest()
     CommandLimits m_limits;
