@@ -124,6 +124,7 @@ function __afterglow_window
             transfer\t'Copy files to and from the computer of the terminal' \
             dnd\t'Drag files and data out of the terminal, and drop them in' \
             icat\t'Show images in the terminal' \
+            media\t'Stream local video into Afterglow over the sideband socket' \
             clipboard\t'Read and write the clipboard, with any MIME type'
         return
     end
@@ -681,7 +682,7 @@ function __afterglow_complete
             __afterglow_pkg $words[2..]
         case profile
             __afterglow_profile $words[2..]
-        case run transfer dnd icat clipboard
+        case run transfer dnd icat media clipboard
             # These run aglow, which completes the same arguments. Fish loads
             # the completion of aglow only when aglow is on PATH, and afterglow
             # runs the one next to itself: load it here. aglow.fish can load

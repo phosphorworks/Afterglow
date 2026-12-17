@@ -42,6 +42,10 @@ enum class MessageType : std::uint8_t {
     Ack = 0x06,
     Close = 0x07,
     Error = 0x08,
+    PoolCreate = 0x09,
+    PoolDestroy = 0x0A,
+    Frame = 0x0B,
+    Control = 0x0C,
 };
 
 namespace FrameFlag {
@@ -53,7 +57,8 @@ inline constexpr std::uint8_t ValidMask = HasFds;
 namespace TransportFlag {
 inline constexpr std::uint32_t Inline = 0x01;
 inline constexpr std::uint32_t Memfd = 0x02;
-inline constexpr std::uint32_t ValidMask = Inline | Memfd;
+inline constexpr std::uint32_t Pool = 0x04;
+inline constexpr std::uint32_t ValidMask = Inline | Memfd | Pool;
 } // namespace TransportFlag
 
 namespace CodecBit {
@@ -66,6 +71,16 @@ inline constexpr std::uint32_t AllV1 = Rgba8 | Png | Jpeg | Webp;
 
 enum class MediaKind : std::uint8_t {
     Image = 1,
+    Video = 2,
+};
+
+enum class ControlKind : std::uint8_t {
+    Visibility = 1,
+};
+
+enum class VisibilityState : std::uint32_t {
+    Hidden = 0,
+    Visible = 1,
 };
 
 enum class Codec : std::uint8_t {
@@ -163,7 +178,44 @@ struct Ack
 {
     std::uint32_t byteCreditDelta = 0;
     bool committed = false;
+    std::optional<std::uint64_t> releasedFrameId;
     bool operator==(const Ack&) const = default;
+};
+
+/// Payload of MEDIA_POOL_CREATE (accompanies one reusable memfd sealed with
+/// F_SEAL_SHRINK | F_SEAL_SEAL via SCM_RIGHTS).
+struct PoolCreate
+{
+    std::uint32_t poolId = 0;
+    std::uint64_t sizeBytes = 0;
+    bool operator==(const PoolCreate&) const = default;
+};
+
+/// Payload of MEDIA_POOL_DESTROY.
+struct PoolDestroy
+{
+    std::uint32_t poolId = 0;
+    bool operator==(const PoolDestroy&) const = default;
+};
+
+/// Payload of MEDIA_FRAME: presents one raw RGBA8 frame inside a registered pool.
+struct VideoFrame
+{
+    std::uint32_t poolId = 0;
+    std::uint64_t offset = 0;
+    std::uint32_t stride = 0;
+    std::uint32_t size = 0;
+    std::uint64_t frameId = 0;
+    std::uint64_t ptsNs = 0;
+    bool operator==(const VideoFrame&) const = default;
+};
+
+/// Payload of MEDIA_CONTROL (server to client), such as pane visibility hints.
+struct ControlMessage
+{
+    ControlKind kind = ControlKind::Visibility;
+    std::uint32_t value = 0;
+    bool operator==(const ControlMessage&) const = default;
 };
 
 struct Close
@@ -211,6 +263,18 @@ std::optional<Close> decodeClose(const std::uint8_t* bytes, std::size_t size);
 /// Encodes an error payload and truncates message cleanly on a UTF-8 boundary to MaxErrorMessageBytes.
 std::vector<std::uint8_t> encodeError(const ErrorMessage& msg);
 std::optional<ErrorMessage> decodeError(const std::uint8_t* bytes, std::size_t size);
+
+std::vector<std::uint8_t> encodePoolCreate(const PoolCreate& msg);
+std::optional<PoolCreate> decodePoolCreate(const std::uint8_t* bytes, std::size_t size);
+
+std::vector<std::uint8_t> encodePoolDestroy(const PoolDestroy& msg);
+std::optional<PoolDestroy> decodePoolDestroy(const std::uint8_t* bytes, std::size_t size);
+
+std::vector<std::uint8_t> encodeVideoFrame(const VideoFrame& msg);
+std::optional<VideoFrame> decodeVideoFrame(const std::uint8_t* bytes, std::size_t size);
+
+std::vector<std::uint8_t> encodeControl(const ControlMessage& msg);
+std::optional<ControlMessage> decodeControl(const std::uint8_t* bytes, std::size_t size);
 
 /// Appends header + payload into one framed byte buffer.
 std::vector<std::uint8_t> encodeFrame(MessageType type, std::uint8_t flags, std::uint32_t streamId, std::uint32_t seq,
@@ -277,6 +341,15 @@ int createSealedMemfd(std::string_view name, const void* data, std::size_t size)
 /// F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL and returns its
 /// byte size via @p outSize.
 bool verifyImmutableSealedMemfd(int fd, std::uint64_t* outSize = nullptr);
+
+/// Creates a reusable anonymous memfd of @p size bytes sealed with
+/// F_SEAL_SHRINK | F_SEAL_SEAL so the server can map it PROT_READ safely while
+/// the client recycles slots via PROT_WRITE. Returns a valid fd or -1.
+int createReusablePoolMemfd(std::string_view name, std::size_t size);
+
+/// Verifies that @p fd is a non-empty regular file sealed with
+/// F_SEAL_SHRINK | F_SEAL_SEAL and returns its byte size via @p outSize.
+bool verifyReusablePoolMemfd(int fd, std::uint64_t* outSize = nullptr);
 
 // ── OSC 24569 media discovery & placement front-end ──────────────────────────
 

@@ -307,7 +307,9 @@ bool isCleanDirectory(std::string_view cwd)
 // are those of a 64-bit build with libstdc++, the build that runs the tests.
 // The startTrimmed and available of a SemanticRegion are not state: the
 // terminal computes them when it gives the regions (semanticRegions). The
-// frameShownAtMs of an Image is the replica's clock, not the writer's.
+// frameShownAtMs of an Image is the replica's clock, not the writer's. The
+// liveSource of an ImageFrame is a local raw-frame video ring buffer that
+// StateWriter skips rather than replicating.
 #if defined(__GLIBCXX__) && __SIZEOF_POINTER__ == 8
 static_assert(sizeof(SemanticRegion) == 64, "a field of SemanticRegion that the codec does not carry");
 static_assert(sizeof(StatusRecord) == 144, "a field of StatusRecord that the codec does not carry");
@@ -315,7 +317,7 @@ static_assert(sizeof(ShellContext) == 264, "a field of ShellContext that the cod
 static_assert(sizeof(RegionScroll) == 32, "a field of RegionScroll that the codec does not carry");
 static_assert(sizeof(Image) == 128, "a field of Image that the codec does not carry");
 static_assert(sizeof(Placement) == 88, "a field of Placement that the codec does not carry");
-static_assert(sizeof(ImageFrame) == 64, "a field of ImageFrame that the codec does not carry");
+static_assert(sizeof(ImageFrame) == 80, "a field of ImageFrame that the codec does not carry");
 #endif
 
 /// The bytes of @p v as a varint.
@@ -1646,7 +1648,7 @@ namespace {
 bool sendable(const Image& image)
 {
     return std::none_of(image.frames.begin(), image.frames.end(), [](const FramePtr& frame) {
-        return pixelsOf(*frame).empty();
+        return frame->isLive() || pixelsOf(*frame).empty();
     });
 }
 
@@ -1681,9 +1683,11 @@ bool StateWriter::prepareImages(std::string& out, const Terminal& t, bool first)
             m_drops.push_back(it->second.id);
         it = m_frames.erase(it);
     }
-    // The frames that are new get an id.
+    // The frames that are new get an id (skip non-sendable / live local video images).
     for (const GraphicsStore& store : t.m_graphics) {
         for (const auto& [id, image] : store.images()) {
+            if (!sendable(image))
+                continue;
             for (const FramePtr& frame : image.frames) {
                 auto [it, added] = m_frames.try_emplace(frame.get());
                 if (added)
@@ -1906,7 +1910,8 @@ void StateWriter::writeRecords(std::string& out, const Terminal& t, Budget& budg
         };
         std::vector<std::uint32_t> removed;
         for (const auto& [id, record] : sent) {
-            if (!store.images().contains(id))
+            const auto it = store.images().find(id);
+            if (it == store.images().end() || !sendable(it->second))
                 removed.push_back(id);
         }
         for (const std::uint32_t id : removed)

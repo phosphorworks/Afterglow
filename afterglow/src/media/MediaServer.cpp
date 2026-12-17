@@ -35,6 +35,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <mutex>
 #include <utility>
 
 #include <fcntl.h>
@@ -219,6 +220,15 @@ MediaServer::PaneOps makeControlOps(Control& control)
         Pane* pane = control.findPane(paneId);
         return pane ? pane->installMediaImage(imageId, std::move(frame), graceMs) : false;
     };
+    ops.removeMediaImage = [&control](quint32 paneId, std::uint32_t imageId) -> bool {
+        Pane* pane = control.findPane(paneId);
+        return pane ? pane->removeMediaImage(imageId) : false;
+    };
+    ops.notifyMediaFrameReady = [&control](quint32 paneId) {
+        if (Pane* pane = control.findPane(paneId)) {
+            pane->notifyMediaFrameReady();
+        }
+    };
     ops.cellSizePx = [&control](quint32 paneId) -> std::pair<std::uint16_t, std::uint16_t> {
         Pane* pane = control.findPane(paneId);
         return pane ? pane->cellSizePx() : std::pair<std::uint16_t, std::uint16_t>{0, 0};
@@ -253,6 +263,129 @@ struct MediaServer::PaneEntry
     Media::Token token{};
     std::string tokenHex;
     int activeFds = 0;
+    int activePools = 0;
+    std::size_t poolBytes = 0;
+    bool visible = true;
+};
+
+struct MediaServer::MappedPool
+{
+    void* addr = nullptr;
+    std::size_t sizeBytes = 0;
+
+    ~MappedPool()
+    {
+        if (addr && addr != MAP_FAILED && sizeBytes > 0) {
+            ::munmap(addr, sizeBytes);
+            addr = nullptr;
+        }
+    }
+};
+
+class MediaServer::LiveVideoSource final : public AfterglowVt::LiveImageSource
+{
+public:
+    LiveVideoSource(QPointer<MediaServer> server, quint64 connId, std::uint32_t streamId)
+        : m_server(std::move(server))
+        , m_connId(connId)
+        , m_streamId(streamId)
+    {
+    }
+
+    std::uint64_t publish(std::shared_ptr<const MappedPool> pool, std::uint64_t offset, std::uint32_t width,
+                          std::uint32_t height, std::uint32_t stride, std::uint64_t frameId)
+    {
+        std::uint64_t dropped = 0;
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_invalidated) {
+                return frameId;
+            }
+            if (!m_acquired && m_current.frameId != 0) {
+                dropped = m_current.frameId;
+            }
+            const std::uint64_t nextGen = m_generation.load(std::memory_order_relaxed) + 1;
+            m_current.rgba = static_cast<const std::uint8_t*>(pool->addr) + offset;
+            m_current.width = width;
+            m_current.height = height;
+            m_current.stride = stride;
+            m_current.generation = nextGen;
+            m_current.frameId = frameId;
+            m_current.mappingKeepAlive = std::move(pool);
+            m_acquired = false;
+            m_generation.store(nextGen, std::memory_order_release);
+        }
+        return dropped;
+    }
+
+    void invalidate()
+    {
+        std::lock_guard lock(m_mutex);
+        m_invalidated = true;
+        m_server.clear();
+        m_current = {};
+        m_acquired = true;
+        m_generation.store(0, std::memory_order_release);
+    }
+
+    std::uint64_t generation() const noexcept override
+    {
+        return m_generation.load(std::memory_order_acquire);
+    }
+
+    Snapshot acquireLatest() const override
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_invalidated || !m_current.rgba) {
+            return {};
+        }
+        Snapshot out = m_current;
+        if (m_acquired) {
+            out.frameId = 0;
+        } else {
+            m_acquired = true;
+        }
+        return out;
+    }
+
+    void onFrameConsumed(std::uint64_t frameId) override
+    {
+        if (frameId == 0) {
+            return;
+        }
+        std::lock_guard lock(m_mutex);
+        if (m_acquired && m_current.frameId == frameId) {
+            // Release mappingKeepAlive and drop the raw slot pointer now that the client
+            // will reclaim this ring slot; keep m_generation intact for cached textures.
+            m_current.rgba = nullptr;
+            m_current.frameId = 0;
+            m_current.mappingKeepAlive.reset();
+        }
+        if (m_invalidated || !m_server) {
+            return;
+        }
+        const QPointer<MediaServer> server = m_server;
+        const quint64 connId = m_connId;
+        const std::uint32_t streamId = m_streamId;
+        QMetaObject::invokeMethod(
+            server,
+            [server, connId, streamId, frameId] {
+                if (server) {
+                    server->releaseVideoFrame(connId, streamId, frameId);
+                }
+            },
+            Qt::QueuedConnection);
+    }
+
+private:
+    mutable std::mutex m_mutex;
+    QPointer<MediaServer> m_server;
+    quint64 m_connId = 0;
+    std::uint32_t m_streamId = 0;
+    std::atomic<std::uint64_t> m_generation{0};
+    Snapshot m_current;
+    mutable bool m_acquired = true;
+    bool m_invalidated = false;
 };
 
 struct MediaServer::DecodeJob
@@ -276,6 +409,7 @@ struct MediaServer::UploadStream
 {
     std::uint32_t streamId = 0;
     std::uint32_t imageId = 0;
+    Media::MediaKind kind = Media::MediaKind::Image;
     Media::Codec codec = Media::Codec::Png;
     std::uint16_t flags = 0;
     std::uint32_t widthPx = 0;
@@ -286,6 +420,7 @@ struct MediaServer::UploadStream
     bool decoding = false;
     bool finished = false;
     std::shared_ptr<DecodeJob> decodeJob;
+    std::shared_ptr<LiveVideoSource> liveSource;
 };
 
 struct MediaServer::ClientConnection
@@ -305,6 +440,7 @@ struct MediaServer::ClientConnection
     std::unique_ptr<QSocketNotifier> readNotifier;
     std::unique_ptr<QSocketNotifier> writeNotifier;
     QHash<std::uint32_t, UploadStream> streams;
+    QHash<std::uint32_t, std::shared_ptr<MappedPool>> pools;
 
     ~ClientConnection()
     {
@@ -381,6 +517,10 @@ MediaServer::MediaServer(Control& control, SettingsStore& settings, QObject* par
     connect(&control, &Control::paneCreated, this, [this, &control](quint32 id) {
         if (Pane* p = control.findPane(id); p && !p->isSessionPane() && p->hasMediaToken()) {
             registerPane(id, p->mediaToken());
+            setPaneVisible(id, p->isSeen());
+            connect(p, &Pane::seenChanged, this, [this, id](bool seen) {
+                setPaneVisible(id, seen);
+            });
         }
     });
     connect(&control, &Control::paneClosed, this, &MediaServer::unregisterPane);
@@ -417,9 +557,18 @@ MediaServer::~MediaServer()
     for (const QString& id : remoteIds) {
         closeRemoteSession(id, true);
     }
-    m_connections.clear();
+    std::vector<quint64> connIds;
+    connIds.reserve(m_connections.size());
+    for (const auto& [cid, _] : m_connections) {
+        connIds.push_back(cid);
+    }
+    for (quint64 cid : connIds) {
+        closeConnection(cid);
+    }
     m_activeUploadsTotal = 0;
     m_activeFdsTotal = 0;
+    m_activePoolsTotal = 0;
+    m_activePoolBytesTotal = 0;
     stopLocalListener();
 }
 
@@ -576,6 +725,40 @@ void MediaServer::unregisterPane(quint32 paneId)
         }
     }
     m_panes.remove(paneId);
+}
+
+void MediaServer::setPaneVisible(quint32 paneId, bool visible)
+{
+    auto pit = m_panes.find(paneId);
+    if (pit == m_panes.end() || pit->visible == visible) {
+        return;
+    }
+    pit->visible = visible;
+
+    const auto payload = Media::encodeControl(Media::ControlMessage{
+        Media::ControlKind::Visibility,
+        std::uint32_t(visible ? Media::VisibilityState::Visible : Media::VisibilityState::Hidden),
+    });
+    std::vector<std::pair<quint64, std::uint32_t>> targets;
+    for (const auto& [cid, conn] : m_connections) {
+        if (!conn->authenticated || conn->paneId != paneId) {
+            continue;
+        }
+        for (const auto& stream : std::as_const(conn->streams)) {
+            if (!stream.finished && stream.kind == Media::MediaKind::Video) {
+                targets.emplace_back(cid, stream.streamId);
+            }
+        }
+    }
+    for (const auto& [cid, sid] : targets) {
+        const auto cit = m_connections.find(cid);
+        if (cit != m_connections.end() && cit->second->streams.contains(sid)) {
+            sendFrame(*cit->second, Media::MessageType::Control, sid, 0, payload);
+        }
+    }
+    if (visible && !targets.empty() && m_ops.notifyMediaFrameReady) {
+        m_ops.notifyMediaFrameReady(paneId);
+    }
 }
 
 bool MediaServer::sshForwardEnabled() const
@@ -1098,10 +1281,11 @@ void MediaServer::onClientWritable(quint64 connId)
 
 void MediaServer::handleFrame(ClientConnection& conn, const Media::Frame& frame, std::vector<int>& fds)
 {
-    if ((frame.header.flags & Media::FrameFlag::HasFds) != 0 && frame.header.type != Media::MessageType::Data) {
+    if ((frame.header.flags & Media::FrameFlag::HasFds) != 0 && frame.header.type != Media::MessageType::Data
+        && frame.header.type != Media::MessageType::PoolCreate) {
         closeAllFds(fds);
         sendError(conn, frame.header.streamId, frame.header.seq, Media::ErrorCode::Eproto,
-                  "file descriptors are only valid on MEDIA_DATA");
+                  "file descriptors are only valid on MEDIA_DATA and MEDIA_POOL_CREATE");
         return;
     }
 
@@ -1114,6 +1298,15 @@ void MediaServer::handleFrame(ClientConnection& conn, const Media::Frame& frame,
         break;
     case Media::MessageType::Data:
         handleData(conn, frame, fds);
+        break;
+    case Media::MessageType::PoolCreate:
+        handlePoolCreate(conn, frame, fds);
+        break;
+    case Media::MessageType::PoolDestroy:
+        handlePoolDestroy(conn, frame);
+        break;
+    case Media::MessageType::Frame:
+        handleVideoFrame(conn, frame);
         break;
     case Media::MessageType::Close:
         handleClose(conn, frame);
@@ -1173,8 +1366,9 @@ void MediaServer::handleHello(ClientConnection& conn, const Media::Frame& frame)
     const auto cell = m_ops.cellSizePx ? m_ops.cellSizePx(conn.paneId) : std::pair<std::uint16_t, std::uint16_t>{0, 0};
     Media::Capabilities caps;
     caps.protocolVersion = Media::ProtocolVersion;
-    caps.transportFlags =
-        conn.isRemote ? Media::TransportFlag::Inline : (Media::TransportFlag::Inline | Media::TransportFlag::Memfd);
+    caps.transportFlags = conn.isRemote
+        ? Media::TransportFlag::Inline
+        : (Media::TransportFlag::Inline | Media::TransportFlag::Memfd | Media::TransportFlag::Pool);
     caps.maxInlineBytes = conn.isRemote ? std::uint32_t(Media::DefaultSshCreditWindowBytes)
                                         : std::uint32_t(Media::DefaultLocalMaxInlineBytes);
     caps.maxDimPx = MaxMediaDimPx;
@@ -1237,6 +1431,86 @@ void MediaServer::handleOpen(ClientConnection& conn, const Media::Frame& frame)
     }
     if (open->widthPx > MaxMediaDimPx || open->heightPx > MaxMediaDimPx) {
         sendError(conn, 0, frame.header.seq, Media::ErrorCode::Efbig, "image dimensions exceed maximum");
+        return;
+    }
+    if (open->kind == Media::MediaKind::Video) {
+        if (conn.isRemote) {
+            sendError(conn, 0, frame.header.seq, Media::ErrorCode::Eunsup,
+                      "video streaming is only supported on local sockets");
+            return;
+        }
+        if (open->codec != Media::Codec::Rgba8) {
+            sendError(conn, 0, frame.header.seq, Media::ErrorCode::Eunsup, "video streams require RGBA8 codec");
+            return;
+        }
+        if ((open->flags & Media::OpenFlag::PersistOnClose) != 0) {
+            sendError(conn, 0, frame.header.seq, Media::ErrorCode::Einval,
+                      "PERSIST_ON_CLOSE is not supported for video streams");
+            return;
+        }
+        if (open->widthPx == 0 || open->heightPx == 0) {
+            sendError(conn, 0, frame.header.seq, Media::ErrorCode::Einval, "video streams require non-zero dimensions");
+            return;
+        }
+        std::uint64_t frameBytes = 0;
+        if (!Media::checkedBufferBounds(MaxPoolBytesPerPane, 0, std::uint64_t(open->widthPx) * 4u, open->heightPx,
+                                        &frameBytes)) {
+            sendError(conn, 0, frame.header.seq, Media::ErrorCode::Efbig, "video frame exceeds maximum pool size");
+            return;
+        }
+        if (m_activeUploadsTotal >= MaxUploadsTotal || activeUploadsForPane(conn.paneId) >= MaxUploadsPerPane) {
+            sendError(conn, 0, frame.header.seq, Media::ErrorCode::Enospc, "active stream quota exceeded");
+            return;
+        }
+        std::uint32_t candidate = 0;
+        (void)AfterglowProto::randomBytes(&candidate, sizeof(candidate));
+        if (candidate == 0) {
+            candidate = 1;
+        }
+        const std::uint32_t imageId = m_ops.allocateMediaId ? m_ops.allocateMediaId(conn.paneId, candidate) : 0;
+        if (imageId == 0) {
+            sendError(conn, 0, frame.header.seq, Media::ErrorCode::Enoent, "pane is no longer available");
+            return;
+        }
+        const std::uint32_t streamId = conn.nextStreamId++;
+        auto source = std::make_shared<LiveVideoSource>(QPointer<MediaServer>(this), conn.id, streamId);
+        AfterglowVt::ImageFrame img;
+        img.width = open->widthPx;
+        img.height = open->heightPx;
+        img.liveSource = source;
+        const bool installed = m_ops.installMediaImage
+            && m_ops.installMediaImage(conn.paneId, imageId, std::move(img),
+                                       AfterglowVt::GraphicsStore::DefaultMediaGraceMs);
+        if (!installed) {
+            source->invalidate();
+            sendError(conn, 0, frame.header.seq, Media::ErrorCode::Enospc, "cannot install live video image");
+            return;
+        }
+        UploadStream stream;
+        stream.streamId = streamId;
+        stream.imageId = imageId;
+        stream.kind = Media::MediaKind::Video;
+        stream.codec = open->codec;
+        stream.flags = open->flags;
+        stream.widthPx = open->widthPx;
+        stream.heightPx = open->heightPx;
+        stream.expectedRgbaBytes = std::size_t(frameBytes);
+        stream.liveSource = std::move(source);
+        conn.streams.insert(streamId, std::move(stream));
+        ++m_activeUploadsTotal;
+
+        const quint64 connId = conn.id;
+        const quint32 paneId = conn.paneId;
+        Media::OpenOk ok{streamId, imageId, 0};
+        sendFrame(conn, Media::MessageType::OpenOk, streamId, frame.header.seq, Media::encodeOpenOk(ok));
+        if (const auto cit = m_connections.find(connId); cit != m_connections.end()) {
+            const auto pit = m_panes.constFind(paneId);
+            if (pit != m_panes.cend() && !pit->visible) {
+                const auto ctrl = Media::encodeControl(Media::ControlMessage{
+                    Media::ControlKind::Visibility, std::uint32_t(Media::VisibilityState::Hidden)});
+                sendFrame(*cit->second, Media::MessageType::Control, streamId, 0, ctrl);
+            }
+        }
         return;
     }
     std::size_t expectedRgba = 0;
@@ -1307,6 +1581,12 @@ void MediaServer::handleData(ClientConnection& conn, const Media::Frame& frame, 
     if (it == conn.streams.end() || it->finished || it->decoding) {
         closeAllFds(fds);
         sendError(conn, frame.header.streamId, frame.header.seq, Media::ErrorCode::Enoent, "unknown or closed stream");
+        return;
+    }
+    if (it->kind == Media::MediaKind::Video) {
+        closeAllFds(fds);
+        sendError(conn, frame.header.streamId, frame.header.seq, Media::ErrorCode::Eproto,
+                  "use MEDIA_FRAME for video streams");
         return;
     }
 
@@ -1446,7 +1726,7 @@ void MediaServer::handleData(ClientConnection& conn, const Media::Frame& frame, 
             const std::uint32_t replenish = std::uint32_t(chunkLen);
             it->remainingCredit += replenish;
             sendFrame(conn, Media::MessageType::Ack, frame.header.streamId, frame.header.seq,
-                      Media::encodeAck(Media::Ack{replenish, false}));
+                      Media::encodeAck(Media::Ack{replenish, false, std::nullopt}));
             return;
         }
         std::vector<std::uint8_t> bytes = std::move(it->accumulated);
@@ -1460,7 +1740,7 @@ void MediaServer::handleData(ClientConnection& conn, const Media::Frame& frame, 
         const std::uint32_t replenish = std::uint32_t(chunkLen);
         it->remainingCredit += replenish;
         sendFrame(conn, Media::MessageType::Ack, frame.header.streamId, frame.header.seq,
-                  Media::encodeAck(Media::Ack{replenish, false}));
+                  Media::encodeAck(Media::Ack{replenish, false, std::nullopt}));
         return;
     }
 
@@ -1495,7 +1775,7 @@ void MediaServer::commitUpload(ClientConnection& conn, std::uint32_t streamId, s
             sendError(conn, streamId, seq, Media::ErrorCode::Enospc, "pane graphics quota exceeded");
             return;
         }
-        sendFrame(conn, Media::MessageType::Ack, streamId, seq, Media::encodeAck(Media::Ack{0, true}));
+        sendFrame(conn, Media::MessageType::Ack, streamId, seq, Media::encodeAck(Media::Ack{0, true, std::nullopt}));
         return;
     }
 
@@ -1613,7 +1893,217 @@ void MediaServer::finishDecodedUpload(quint64 jobId, quint64 connId, std::uint32
         sendError(conn, streamId, seq, Media::ErrorCode::Enospc, "pane graphics quota exceeded");
         return;
     }
-    sendFrame(conn, Media::MessageType::Ack, streamId, seq, Media::encodeAck(Media::Ack{0, true}));
+    sendFrame(conn, Media::MessageType::Ack, streamId, seq, Media::encodeAck(Media::Ack{0, true, std::nullopt}));
+}
+
+void MediaServer::handlePoolCreate(ClientConnection& conn, const Media::Frame& frame, std::vector<int>& fds)
+{
+    if (!conn.authenticated) {
+        closeAllFds(fds);
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Eperm, "MEDIA_HELLO required before MEDIA_POOL_CREATE",
+                  true);
+        return;
+    }
+    if (conn.isRemote) {
+        closeAllFds(fds);
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Eproto,
+                  "memfd pools are not permitted on remote sockets");
+        return;
+    }
+    if ((frame.header.flags & Media::FrameFlag::HasFds) == 0 || fds.size() != 1) {
+        closeAllFds(fds);
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Eproto,
+                  "MEDIA_POOL_CREATE requires HAS_FDS and exactly one file descriptor");
+        return;
+    }
+    const int fd = fds[0];
+    fds.clear();
+    auto closeFd = qScopeGuard([fd] {
+        ::close(fd);
+    });
+
+    const auto pc = Media::decodePoolCreate(frame.payload.data(), frame.payload.size());
+    if (!pc) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Einval, "invalid MEDIA_POOL_CREATE payload");
+        return;
+    }
+    if (conn.pools.contains(pc->poolId)) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Einval, "pool ID already exists");
+        return;
+    }
+    auto paneIt = m_panes.find(conn.paneId);
+    if (paneIt == m_panes.end()) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Enoent, "pane closed");
+        return;
+    }
+    if (conn.pools.size() >= MaxPoolsPerConnection || paneIt->activePools >= MaxPoolsPerPane
+        || m_activePoolsTotal >= MaxPoolsTotal) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Enospc, "shared memory pool count quota exceeded");
+        return;
+    }
+
+    std::uint64_t fileSize = 0;
+    if (!Media::verifyReusablePoolMemfd(fd, &fileSize)) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Eperm,
+                  "pool memfd must be sealed with F_SEAL_SHRINK | F_SEAL_SEAL");
+        return;
+    }
+    if (pc->sizeBytes > fileSize || pc->sizeBytes > std::numeric_limits<std::size_t>::max()) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Efbig, "pool size exceeds memfd size");
+        return;
+    }
+    const std::size_t mapSize = std::size_t(pc->sizeBytes);
+    if (mapSize > MaxPoolBytesPerPane - paneIt->poolBytes || mapSize > MaxPoolBytesTotal - m_activePoolBytesTotal) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Enospc, "shared memory pool byte quota exceeded");
+        return;
+    }
+
+    void* mapped = ::mmap(nullptr, mapSize, PROT_READ, MAP_SHARED, fd, 0);
+    if (mapped == MAP_FAILED) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Einval, "failed to map pool memfd");
+        return;
+    }
+    auto pool = std::make_shared<MappedPool>();
+    pool->addr = mapped;
+    pool->sizeBytes = mapSize;
+    conn.pools.insert(pc->poolId, std::move(pool));
+    ++paneIt->activePools;
+    ++m_activePoolsTotal;
+    paneIt->poolBytes += mapSize;
+    m_activePoolBytesTotal += mapSize;
+
+    sendFrame(conn, Media::MessageType::Ack, 0, frame.header.seq, Media::encodeAck(Media::Ack{0, true, std::nullopt}));
+}
+
+void MediaServer::handlePoolDestroy(ClientConnection& conn, const Media::Frame& frame)
+{
+    if (!conn.authenticated) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Eperm, "not authenticated", true);
+        return;
+    }
+    if (conn.isRemote) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Eproto,
+                  "memfd pools are not permitted on remote sockets");
+        return;
+    }
+    const auto pd = Media::decodePoolDestroy(frame.payload.data(), frame.payload.size());
+    if (!pd) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Einval, "invalid MEDIA_POOL_DESTROY payload");
+        return;
+    }
+    const auto pit = conn.pools.constFind(pd->poolId);
+    if (pit == conn.pools.cend()) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Enoent, "unknown pool ID");
+        return;
+    }
+    if (pit.value() && pit.value().use_count() > 1) {
+        sendError(conn, 0, frame.header.seq, Media::ErrorCode::Ebusy, "pool still referenced by active frames");
+        return;
+    }
+    releasePool(conn, pd->poolId);
+    sendFrame(conn, Media::MessageType::Ack, 0, frame.header.seq, Media::encodeAck(Media::Ack{0, true, std::nullopt}));
+}
+
+void MediaServer::handleVideoFrame(ClientConnection& conn, const Media::Frame& frame)
+{
+    if (!conn.authenticated) {
+        sendError(conn, frame.header.streamId, frame.header.seq, Media::ErrorCode::Eperm, "not authenticated", true);
+        return;
+    }
+    if (conn.isRemote) {
+        sendError(conn, frame.header.streamId, frame.header.seq, Media::ErrorCode::Eproto,
+                  "MEDIA_FRAME is not permitted on remote sockets");
+        return;
+    }
+    auto sit = conn.streams.find(frame.header.streamId);
+    if (sit == conn.streams.end() || sit->finished || sit->kind != Media::MediaKind::Video || !sit->liveSource) {
+        sendError(conn, frame.header.streamId, frame.header.seq, Media::ErrorCode::Enoent,
+                  "unknown or non-video stream");
+        return;
+    }
+    const auto vf = Media::decodeVideoFrame(frame.payload.data(), frame.payload.size());
+    if (!vf) {
+        sendError(conn, frame.header.streamId, frame.header.seq, Media::ErrorCode::Einval,
+                  "invalid MEDIA_FRAME payload");
+        return;
+    }
+    const auto pit = conn.pools.constFind(vf->poolId);
+    if (pit == conn.pools.cend() || !pit.value()) {
+        sendError(conn, frame.header.streamId, frame.header.seq, Media::ErrorCode::Enoent, "unknown pool ID");
+        return;
+    }
+    const std::shared_ptr<MappedPool>& pool = pit.value();
+    const std::uint64_t rowBytes = std::uint64_t(sit->widthPx) * 4u;
+    if (vf->stride < rowBytes || vf->stride > std::uint32_t(std::numeric_limits<int>::max())) {
+        sendError(conn, frame.header.streamId, frame.header.seq, Media::ErrorCode::Einval,
+                  "video frame stride is out of range");
+        return;
+    }
+    std::uint64_t requiredEnd = 0;
+    if (!Media::checkedBufferBounds(pool->sizeBytes, vf->offset, vf->stride, sit->heightPx, &requiredEnd)) {
+        sendError(conn, frame.header.streamId, frame.header.seq, Media::ErrorCode::Efbig,
+                  "video frame exceeds pool bounds");
+        return;
+    }
+    const std::uint64_t requiredBytes = requiredEnd - vf->offset;
+    if (vf->size < requiredBytes || !Media::checkedBufferBounds(pool->sizeBytes, vf->offset, vf->size, 1)) {
+        sendError(conn, frame.header.streamId, frame.header.seq, Media::ErrorCode::Efbig,
+                  "video frame size is invalid or exceeds pool bounds");
+        return;
+    }
+
+    const std::uint64_t droppedFrameId =
+        sit->liveSource->publish(pool, vf->offset, sit->widthPx, sit->heightPx, vf->stride, vf->frameId);
+    const quint32 paneId = conn.paneId;
+    const quint64 connId = conn.id;
+    const std::uint32_t streamId = frame.header.streamId;
+    if (droppedFrameId != 0) {
+        sendFrame(conn, Media::MessageType::Ack, streamId, 0, Media::encodeAck(Media::Ack{0, false, droppedFrameId}));
+        if (!m_connections.contains(connId)) {
+            return;
+        }
+    }
+    if (m_ops.notifyMediaFrameReady) {
+        m_ops.notifyMediaFrameReady(paneId);
+    }
+}
+
+void MediaServer::releaseVideoFrame(quint64 connId, std::uint32_t streamId, std::uint64_t frameId)
+{
+    if (frameId == 0) {
+        return;
+    }
+    const auto cit = m_connections.find(connId);
+    if (cit == m_connections.end()) {
+        return;
+    }
+    ClientConnection& conn = *cit->second;
+    const auto sit = conn.streams.constFind(streamId);
+    if (sit == conn.streams.cend() || sit->finished || sit->kind != Media::MediaKind::Video) {
+        return;
+    }
+    sendFrame(conn, Media::MessageType::Ack, streamId, 0, Media::encodeAck(Media::Ack{0, false, frameId}));
+}
+
+bool MediaServer::releasePool(ClientConnection& conn, std::uint32_t poolId)
+{
+    const auto it = conn.pools.find(poolId);
+    if (it == conn.pools.end()) {
+        return false;
+    }
+    const std::size_t sizeBytes = it.value() ? it.value()->sizeBytes : 0;
+    conn.pools.erase(it);
+    if (auto pit = m_panes.find(conn.paneId); pit != m_panes.end()) {
+        if (pit->activePools > 0) {
+            --pit->activePools;
+        }
+        pit->poolBytes = pit->poolBytes >= sizeBytes ? (pit->poolBytes - sizeBytes) : 0;
+    }
+    if (m_activePoolsTotal > 0) {
+        --m_activePoolsTotal;
+    }
+    m_activePoolBytesTotal = m_activePoolBytesTotal >= sizeBytes ? (m_activePoolBytesTotal - sizeBytes) : 0;
+    return true;
 }
 
 void MediaServer::handleClose(ClientConnection& conn, const Media::Frame& frame)
@@ -1639,6 +2129,12 @@ void MediaServer::releaseStream(ClientConnection& conn, std::uint32_t streamId)
     if (it == conn.streams.end()) {
         return;
     }
+    const bool isVideo = it->kind == Media::MediaKind::Video;
+    const std::uint32_t imageId = it->imageId;
+    if (it->liveSource) {
+        it->liveSource->invalidate();
+        it->liveSource.reset();
+    }
     if (!it->finished) {
         it->finished = true;
         if (it->decoding && it->decodeJob) {
@@ -1650,6 +2146,9 @@ void MediaServer::releaseStream(ClientConnection& conn, std::uint32_t streamId)
         }
     }
     conn.streams.erase(it);
+    if (isVideo && imageId != 0 && m_ops.removeMediaImage) {
+        m_ops.removeMediaImage(conn.paneId, imageId);
+    }
 }
 
 void MediaServer::markCloseAfterWrite(ClientConnection& conn)
@@ -1690,7 +2189,16 @@ void MediaServer::closeConnection(quint64 connId)
         return;
     }
     ClientConnection& conn = *it->second;
+    const quint32 paneId = conn.paneId;
+    std::vector<std::uint32_t> videoImageIds;
     for (auto& s : conn.streams) {
+        if (s.kind == Media::MediaKind::Video && s.imageId != 0) {
+            videoImageIds.push_back(s.imageId);
+        }
+        if (s.liveSource) {
+            s.liveSource->invalidate();
+            s.liveSource.reset();
+        }
         if (!s.finished) {
             if (s.decoding && s.decodeJob) {
                 s.decodeJob->cancel();
@@ -1700,7 +2208,16 @@ void MediaServer::closeConnection(quint64 connId)
             }
         }
     }
+    const QList<std::uint32_t> poolIds = conn.pools.keys();
+    for (std::uint32_t pid : poolIds) {
+        releasePool(conn, pid);
+    }
     m_connections.erase(it);
+    if (m_ops.removeMediaImage) {
+        for (std::uint32_t imageId : videoImageIds) {
+            m_ops.removeMediaImage(paneId, imageId);
+        }
+    }
 }
 
 // ── MediaSocketApi ───────────────────────────────────────────────────────────

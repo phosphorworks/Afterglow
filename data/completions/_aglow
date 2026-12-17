@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Zsh completion for aglow: its commands, their options and the values of the options.
 # Script IDs and their commands come from the running Afterglow (aglow run --complete).
-# afterglow run, transfer, dnd, icat and clipboard use it too (_afterglow).
+# afterglow run, transfer, dnd, icat, media and clipboard use it too (_afterglow).
 
 # The password of -p: a file only when the word starts with ., / or ~, as aglow
 # reads it. Any other word is the password itself.
@@ -168,6 +168,7 @@ _aglow() {
         'transfer:copy files to and from the computer of the terminal'
         'dnd:drag files and data out of the terminal, and drop them in'
         'icat:show images in the terminal'
+        'media:stream local video into Afterglow over the sideband socket'
         'clipboard:read and write the clipboard, with any MIME type'
         'run:run a command of a script in a running Afterglow'
         'help:show the help, or the help of a command'
@@ -191,7 +192,7 @@ _aglow() {
     help=('(- *)'{-h,--help}'[show the help]')
     case $command in
         help)
-            commands=(${commands[1,5]})
+            commands=(${commands[1,6]})
             (( CURRENT == 2 )) && _describe -t commands 'aglow command' commands && ret=0 ;;
         transfer)
             _aglow_arguments \
@@ -245,6 +246,43 @@ _aglow() {
                 $help \
                 '*:image:_files' && ret=0 ;;
         run) _aglow_run && ret=0 ;;
+        media)
+            if (( CURRENT == 2 )); then
+                if [[ $PREFIX == -* ]]; then
+                    _arguments '(- :)'{-h,--help}'[show the help]' && ret=0
+                else
+                    local -a subcmds=(
+                        'stream:stream local video into Afterglow'
+                        'help:show the help'
+                    )
+                    _describe -t subcommands 'media subcommand' subcmds && ret=0
+                fi
+            else
+                local sub=$words[2]
+                shift words
+                (( CURRENT-- ))
+                case $sub in
+                    help)
+                        if (( CURRENT == 2 )) && [[ $PREFIX != -* ]]; then
+                            local -a subcmds=('stream:stream local video into Afterglow')
+                            _describe -t subcommands 'media subcommand' subcmds && ret=0
+                        fi ;;
+                    stream)
+                        _aglow_arguments \
+                            '--format=[input format]:format:(auto rgba)' \
+                            '--width=[frame width in pixels]:pixels:' \
+                            '--height=[frame height in pixels]:pixels:' \
+                            '--fps=[target frame rate]:fps:' \
+                            '--cols=[placement width in cells]:cols:' \
+                            '--rows=[placement height in cells]:rows:' \
+                            '--slots=[ring buffer slot count]:slots:' \
+                            '--loop[loop playback until interrupted]' \
+                            '--no-place[do not write OSC 24569 placement]' \
+                            '--timeout=[socket I/O timeout in milliseconds]:ms:' \
+                            '(- :)'{-h,--help}'[show the help]' \
+                            '1:input:_files' && ret=0 ;;
+                esac
+            fi ;;
         clipboard)
             _aglow_arguments \
                 '(-g --get-clipboard)'{-g,--get-clipboard}'[write the clipboard out]' \

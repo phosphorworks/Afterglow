@@ -69,12 +69,17 @@ std::uint64_t readU64Le(const std::uint8_t* src) noexcept
 
 bool validMessageType(std::uint8_t raw) noexcept
 {
-    return raw >= std::uint8_t(MessageType::Hello) && raw <= std::uint8_t(MessageType::Error);
+    return raw >= std::uint8_t(MessageType::Hello) && raw <= std::uint8_t(MessageType::Control);
 }
 
 bool validMediaKind(std::uint8_t raw) noexcept
 {
-    return raw == std::uint8_t(MediaKind::Image);
+    return raw == std::uint8_t(MediaKind::Image) || raw == std::uint8_t(MediaKind::Video);
+}
+
+bool validControlKind(std::uint8_t raw) noexcept
+{
+    return raw == std::uint8_t(ControlKind::Visibility);
 }
 
 bool validCodec(std::uint8_t raw) noexcept
@@ -273,21 +278,39 @@ std::optional<MemfdSlice> decodeMemfdSlice(const std::uint8_t* bytes, std::size_
 
 std::vector<std::uint8_t> encodeAck(const Ack& msg)
 {
-    std::vector<std::uint8_t> out(8, 0);
+    const bool hasReleased = msg.releasedFrameId.has_value();
+    std::vector<std::uint8_t> out(hasReleased ? 16 : 8, 0);
     writeU32Le(out.data() + 0, msg.byteCreditDelta);
     out[4] = msg.committed ? 1u : 0u;
+    if (hasReleased) {
+        out[5] = 1u;
+        writeU64Le(out.data() + 8, *msg.releasedFrameId);
+    }
     return out;
 }
 
 std::optional<Ack> decodeAck(const std::uint8_t* bytes, std::size_t size)
 {
-    if (!bytes || size != 8) {
+    if (!bytes || (size != 8 && size != 16)) {
         return std::nullopt;
     }
-    if (bytes[4] > 1u || bytes[5] != 0u || bytes[6] != 0u || bytes[7] != 0u) {
+    if (bytes[4] > 1u || bytes[6] != 0u || bytes[7] != 0u) {
         return std::nullopt;
     }
-    return Ack{readU32Le(bytes + 0), bytes[4] == 1u};
+    if (size == 8) {
+        if (bytes[5] != 0u) {
+            return std::nullopt;
+        }
+        return Ack{readU32Le(bytes + 0), bytes[4] == 1u, std::nullopt};
+    }
+    if (bytes[5] != 1u) {
+        return std::nullopt;
+    }
+    const std::uint64_t releasedFrameId = readU64Le(bytes + 8);
+    if (releasedFrameId == 0) {
+        return std::nullopt;
+    }
+    return Ack{readU32Le(bytes + 0), bytes[4] == 1u, releasedFrameId};
 }
 
 std::vector<std::uint8_t> encodeClose(const Close& msg)
@@ -343,6 +366,101 @@ std::optional<ErrorMessage> decodeError(const std::uint8_t* bytes, std::size_t s
         return std::nullopt;
     }
     return ErrorMessage{refSeq, ErrorCode(rawCode), std::move(text)};
+}
+
+std::vector<std::uint8_t> encodePoolCreate(const PoolCreate& msg)
+{
+    std::vector<std::uint8_t> out(12);
+    writeU32Le(out.data() + 0, msg.poolId);
+    writeU64Le(out.data() + 4, msg.sizeBytes);
+    return out;
+}
+
+std::optional<PoolCreate> decodePoolCreate(const std::uint8_t* bytes, std::size_t size)
+{
+    if (!bytes || size != 12) {
+        return std::nullopt;
+    }
+    PoolCreate out;
+    out.poolId = readU32Le(bytes + 0);
+    out.sizeBytes = readU64Le(bytes + 4);
+    if (out.poolId == 0 || out.sizeBytes == 0) {
+        return std::nullopt;
+    }
+    return out;
+}
+
+std::vector<std::uint8_t> encodePoolDestroy(const PoolDestroy& msg)
+{
+    std::vector<std::uint8_t> out(4);
+    writeU32Le(out.data() + 0, msg.poolId);
+    return out;
+}
+
+std::optional<PoolDestroy> decodePoolDestroy(const std::uint8_t* bytes, std::size_t size)
+{
+    if (!bytes || size != 4) {
+        return std::nullopt;
+    }
+    const std::uint32_t poolId = readU32Le(bytes + 0);
+    if (poolId == 0) {
+        return std::nullopt;
+    }
+    return PoolDestroy{poolId};
+}
+
+std::vector<std::uint8_t> encodeVideoFrame(const VideoFrame& msg)
+{
+    std::vector<std::uint8_t> out(36);
+    writeU32Le(out.data() + 0, msg.poolId);
+    writeU64Le(out.data() + 4, msg.offset);
+    writeU32Le(out.data() + 12, msg.stride);
+    writeU32Le(out.data() + 16, msg.size);
+    writeU64Le(out.data() + 20, msg.frameId);
+    writeU64Le(out.data() + 28, msg.ptsNs);
+    return out;
+}
+
+std::optional<VideoFrame> decodeVideoFrame(const std::uint8_t* bytes, std::size_t size)
+{
+    if (!bytes || size != 36) {
+        return std::nullopt;
+    }
+    VideoFrame out;
+    out.poolId = readU32Le(bytes + 0);
+    out.offset = readU64Le(bytes + 4);
+    out.stride = readU32Le(bytes + 12);
+    out.size = readU32Le(bytes + 16);
+    out.frameId = readU64Le(bytes + 20);
+    out.ptsNs = readU64Le(bytes + 28);
+    if (out.poolId == 0 || out.stride == 0 || out.size == 0 || out.frameId == 0) {
+        return std::nullopt;
+    }
+    return out;
+}
+
+std::vector<std::uint8_t> encodeControl(const ControlMessage& msg)
+{
+    std::vector<std::uint8_t> out(8, 0);
+    out[0] = std::uint8_t(msg.kind);
+    writeU32Le(out.data() + 4, msg.value);
+    return out;
+}
+
+std::optional<ControlMessage> decodeControl(const std::uint8_t* bytes, std::size_t size)
+{
+    if (!bytes || size != 8) {
+        return std::nullopt;
+    }
+    if (!validControlKind(bytes[0]) || bytes[1] != 0u || bytes[2] != 0u || bytes[3] != 0u) {
+        return std::nullopt;
+    }
+    const auto kind = ControlKind(bytes[0]);
+    const std::uint32_t value = readU32Le(bytes + 4);
+    if (kind == ControlKind::Visibility && value > std::uint32_t(VisibilityState::Visible)) {
+        return std::nullopt;
+    }
+    return ControlMessage{kind, value};
 }
 
 std::vector<std::uint8_t> encodeFrame(MessageType type, std::uint8_t flags, std::uint32_t streamId, std::uint32_t seq,
@@ -553,6 +671,63 @@ bool verifyImmutableSealedMemfd(int fd, std::uint64_t* outSize)
     }
     struct stat st{};
     if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0) {
+        return false;
+    }
+    if (outSize) {
+        *outSize = std::uint64_t(st.st_size);
+    }
+    return true;
+#else
+    (void)fd;
+    (void)outSize;
+    return false;
+#endif
+}
+
+int createReusablePoolMemfd(std::string_view name, std::size_t size)
+{
+#if defined(MFD_CLOEXEC) && defined(MFD_ALLOW_SEALING) && defined(F_ADD_SEALS)
+    if (size == 0 || size > std::uint64_t(std::numeric_limits<off_t>::max())) {
+        return -1;
+    }
+    std::string label(name.empty() ? "afterglow-media-pool" : name);
+    const int fd = ::memfd_create(label.c_str(), MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    if (fd < 0) {
+        return -1;
+    }
+    while (::ftruncate(fd, off_t(size)) != 0) {
+        if (errno == EINTR) {
+            continue;
+        }
+        ::close(fd);
+        return -1;
+    }
+    const int seals = F_SEAL_SHRINK | F_SEAL_SEAL;
+    if (::fcntl(fd, F_ADD_SEALS, seals) != 0) {
+        ::close(fd);
+        return -1;
+    }
+    return fd;
+#else
+    (void)name;
+    (void)size;
+    return -1;
+#endif
+}
+
+bool verifyReusablePoolMemfd(int fd, std::uint64_t* outSize)
+{
+#if defined(F_GET_SEALS) && defined(F_SEAL_SHRINK) && defined(F_SEAL_SEAL)
+    if (fd < 0) {
+        return false;
+    }
+    const int required = F_SEAL_SHRINK | F_SEAL_SEAL;
+    const int seals = ::fcntl(fd, F_GET_SEALS);
+    if (seals < 0 || (seals & required) != required) {
+        return false;
+    }
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) {
         return false;
     }
     if (outSize) {

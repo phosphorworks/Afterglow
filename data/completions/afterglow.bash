@@ -6,7 +6,7 @@
 # --complete). It works best with the bash-completion package, which
 # completes the commands of -e, ssh, ctl ... -- CMD and mux new -- CMD, and
 # the hosts of mux --ssh. afterglow run,
-# transfer, dnd, icat and clipboard complete as aglow does: bash-completion
+# transfer, dnd, icat, media and clipboard complete as aglow does: bash-completion
 # loads the completion of aglow when it is first needed. Without
 # bash-completion, source aglow.bash as well.
 
@@ -647,7 +647,7 @@ _afterglow()
             _afterglow_profile
             return
             ;;
-        run | transfer | dnd | icat | clipboard)
+        run | transfer | dnd | icat | media | clipboard)
             # These run aglow, whose completion reads its command at the same
             # position. Its completion is found by the path of that aglow too,
             # as share/bash-completion/completions/aglow beside the bin
@@ -710,7 +710,7 @@ _afterglow()
         ;;
     esac
     if ((cword == 1)) && [[ $cur != -* ]]; then
-        _afterglow_matching ctl mux mcp pkg profile run ssh transfer dnd icat clipboard
+        _afterglow_matching ctl mux mcp pkg profile run ssh transfer dnd icat media clipboard
         return
     fi
     local start=1

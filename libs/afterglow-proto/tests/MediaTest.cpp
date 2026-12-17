@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <string>
 #include <vector>
@@ -100,7 +101,7 @@ TEST(Media, MessagePayloadsRoundTrip)
     ASSERT_TRUE(sliceDec.has_value());
     EXPECT_EQ(*sliceDec, slice);
 
-    const Ack ack{32768, true};
+    const Ack ack{32768, true, std::nullopt};
     const auto ackBuf = encodeAck(ack);
     const auto ackDec = decodeAck(ackBuf.data(), ackBuf.size());
     ASSERT_TRUE(ackDec.has_value());
@@ -300,4 +301,113 @@ TEST(Media, OscDiscoveryAndActionCommands)
     EXPECT_FALSE(parseCommand("a=place,m=1,m=2,c=10,r=5").has_value());
     EXPECT_FALSE(parseCommand("a=place,m=1,c=10,r=5,x=1").has_value());
     EXPECT_FALSE(parseCommand("a=remove,m=1,c=10").has_value());
+}
+
+TEST(Media, VideoPoolMessagesAndAckReleasedFrameRoundTrip)
+{
+    const Capabilities caps{ProtocolVersion,
+                            TransportFlag::Inline | TransportFlag::Memfd | TransportFlag::Pool,
+                            DefaultLocalMaxInlineBytes,
+                            DefaultMaxDimPx,
+                            CodecBit::AllV1,
+                            10,
+                            20};
+    const auto capsBuf = encodeCapabilities(caps);
+    const auto capsDec = decodeCapabilities(capsBuf.data(), capsBuf.size());
+    ASSERT_TRUE(capsDec.has_value());
+    EXPECT_EQ(*capsDec, caps);
+
+    const Open openVideo{MediaKind::Video, Codec::Rgba8, OpenFlag::None, 1920, 1080};
+    const auto openBuf = encodeOpen(openVideo);
+    const auto openDec = decodeOpen(openBuf.data(), openBuf.size());
+    ASSERT_TRUE(openDec.has_value());
+    EXPECT_EQ(*openDec, openVideo);
+
+    const PoolCreate pc{7, 1920ull * 1080ull * 4ull * 3ull};
+    const auto pcBuf = encodePoolCreate(pc);
+    const auto pcDec = decodePoolCreate(pcBuf.data(), pcBuf.size());
+    ASSERT_TRUE(pcDec.has_value());
+    EXPECT_EQ(*pcDec, pc);
+    EXPECT_FALSE(decodePoolCreate(encodePoolCreate(PoolCreate{0, 4096}).data(), 12).has_value());
+    EXPECT_FALSE(decodePoolCreate(encodePoolCreate(PoolCreate{1, 0}).data(), 12).has_value());
+
+    const PoolDestroy pd{7};
+    const auto pdBuf = encodePoolDestroy(pd);
+    const auto pdDec = decodePoolDestroy(pdBuf.data(), pdBuf.size());
+    ASSERT_TRUE(pdDec.has_value());
+    EXPECT_EQ(*pdDec, pd);
+    EXPECT_FALSE(decodePoolDestroy(encodePoolDestroy(PoolDestroy{0}).data(), 4).has_value());
+
+    const VideoFrame vf{7, 8294400ull, 7680u, 8294400u, 99ull, 16666667ull};
+    const auto vfBuf = encodeVideoFrame(vf);
+    const auto vfDec = decodeVideoFrame(vfBuf.data(), vfBuf.size());
+    ASSERT_TRUE(vfDec.has_value());
+    EXPECT_EQ(*vfDec, vf);
+    EXPECT_FALSE(decodeVideoFrame(encodeVideoFrame(VideoFrame{0, 0, 4, 4, 1, 0}).data(), 36).has_value());
+    EXPECT_FALSE(decodeVideoFrame(encodeVideoFrame(VideoFrame{1, 0, 0, 4, 1, 0}).data(), 36).has_value());
+    EXPECT_FALSE(decodeVideoFrame(encodeVideoFrame(VideoFrame{1, 0, 4, 0, 1, 0}).data(), 36).has_value());
+    EXPECT_FALSE(decodeVideoFrame(encodeVideoFrame(VideoFrame{1, 0, 4, 4, 0, 0}).data(), 36).has_value());
+
+    const Ack ackReleased{0, false, 99ull};
+    const auto ackBuf = encodeAck(ackReleased);
+    EXPECT_EQ(ackBuf.size(), 16u);
+    const auto ackDec = decodeAck(ackBuf.data(), ackBuf.size());
+    ASSERT_TRUE(ackDec.has_value());
+    EXPECT_EQ(*ackDec, ackReleased);
+    auto badAck = ackBuf;
+    badAck[5] = 0; // flag must be 1 for 16-byte ACK
+    EXPECT_FALSE(decodeAck(badAck.data(), badAck.size()).has_value());
+    const auto zeroReleasedAck = encodeAck(Ack{0, false, 0ull});
+    EXPECT_FALSE(decodeAck(zeroReleasedAck.data(), zeroReleasedAck.size()).has_value());
+
+    const ControlMessage ctrl{ControlKind::Visibility, std::uint32_t(VisibilityState::Hidden)};
+    const auto ctrlBuf = encodeControl(ctrl);
+    const auto ctrlDec = decodeControl(ctrlBuf.data(), ctrlBuf.size());
+    ASSERT_TRUE(ctrlDec.has_value());
+    EXPECT_EQ(*ctrlDec, ctrl);
+    auto badCtrl = ctrlBuf;
+    badCtrl[4] = 2; // invalid visibility state
+    EXPECT_FALSE(decodeControl(badCtrl.data(), badCtrl.size()).has_value());
+    badCtrl = ctrlBuf;
+    badCtrl[1] = 1; // non-zero reserved byte
+    EXPECT_FALSE(decodeControl(badCtrl.data(), badCtrl.size()).has_value());
+}
+
+TEST(Media, ReusablePoolMemfdCreateAndVerify)
+{
+    EXPECT_LT(createReusablePoolMemfd("unit-empty", 0), 0);
+
+    const std::size_t poolSize = 4096u * 4u;
+    const int fd = createReusablePoolMemfd("unit-pool", poolSize);
+    if (fd < 0) {
+        GTEST_SKIP() << "memfd_create / sealing unavailable on this kernel";
+    }
+    std::uint64_t size = 0;
+    EXPECT_TRUE(verifyReusablePoolMemfd(fd, &size));
+    EXPECT_EQ(size, poolSize);
+    // Reusable pools do NOT set F_SEAL_WRITE, so they fail immutable verification and remain writable.
+    EXPECT_FALSE(verifyImmutableSealedMemfd(fd));
+
+    void* rw = ::mmap(nullptr, poolSize, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    ASSERT_NE(rw, MAP_FAILED);
+    void* ro = ::mmap(nullptr, poolSize, PROT_READ, MAP_SHARED, fd, 0);
+    ASSERT_NE(ro, MAP_FAILED);
+    std::memset(rw, 0x5A, 64);
+    EXPECT_EQ(static_cast<const std::uint8_t*>(ro)[0], 0x5Au);
+    EXPECT_EQ(static_cast<const std::uint8_t*>(ro)[63], 0x5Au);
+    // Truncation must fail with EPERM because F_SEAL_SHRINK is set.
+    EXPECT_EQ(::ftruncate(fd, 128), -1);
+    ::munmap(ro, poolSize);
+    ::munmap(rw, poolSize);
+    ::close(fd);
+
+#if defined(MFD_CLOEXEC) && defined(MFD_ALLOW_SEALING) && defined(F_ADD_SEALS)
+    const int unsealed = ::memfd_create("unit-unsealed-pool", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    ASSERT_GE(unsealed, 0);
+    ASSERT_EQ(::ftruncate(unsealed, 4096), 0);
+    EXPECT_FALSE(verifyReusablePoolMemfd(unsealed));
+    ASSERT_EQ(::fcntl(unsealed, F_ADD_SEALS, F_SEAL_SHRINK), 0);
+    EXPECT_FALSE(verifyReusablePoolMemfd(unsealed)); // missing F_SEAL_SEAL
+    ::close(unsealed);
+#endif
 }

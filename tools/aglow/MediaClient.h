@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <string>
 #include <vector>
@@ -52,6 +53,39 @@ public:
     bool uploadImage(AfterglowProto::Media::Codec codec, std::uint32_t widthPx, std::uint32_t heightPx,
                      const std::uint8_t* data, std::size_t size, std::uint32_t& outImageId, std::string& error);
 
+    struct StreamEvent
+    {
+        enum class Kind {
+            None,
+            FrameReleased,
+            VisibilityChanged,
+            StreamClosed,
+            ServerError,
+        };
+        Kind kind = Kind::None;
+        std::uint32_t streamId = 0;
+        std::uint64_t releasedFrameId = 0;
+        bool visible = true;
+        std::string errorMessage;
+    };
+
+    /// Opens a live local RGBA8 video stream and returns server-allocated
+    /// @p outStreamId and @p outImageId.
+    bool openVideoStream(std::uint32_t widthPx, std::uint32_t heightPx, std::uint32_t& outStreamId,
+                         std::uint32_t& outImageId, std::string& error);
+    /// Registers a reusable memfd pool (sealed F_SEAL_SHRINK | F_SEAL_SEAL) and
+    /// waits for MEDIA_ACK(committed=true).
+    bool createPool(std::uint32_t poolId, int memfd, std::uint64_t sizeBytes, std::string& error);
+    /// Destroys a previously registered pool.
+    bool destroyPool(std::uint32_t poolId, std::string& error);
+    /// Presents one raw frame inside a registered pool on @p streamId.
+    bool sendVideoFrame(std::uint32_t streamId, const AfterglowProto::Media::VideoFrame& frame, std::string& error);
+    /// Closes @p streamId.
+    bool closeStream(std::uint32_t streamId, AfterglowProto::Media::CloseReason reason, std::string& error);
+    /// Polls for the next server event (frame release ACK, visibility change,
+    /// stream close, or server error) for up to @p timeoutMs (0 = non-blocking).
+    bool pollEvent(int timeoutMs, StreamEvent& out, std::string& error);
+
 private:
     using Clock = std::chrono::steady_clock;
 
@@ -60,6 +94,7 @@ private:
     bool sendFrameWithFd(const std::vector<std::uint8_t>& frameBytes, int fd, Clock::time_point deadline,
                          std::string& error);
     bool readFrame(AfterglowProto::Media::Frame& out, Clock::time_point deadline, std::string& error);
+    bool decodeEvent(const AfterglowProto::Media::Frame& frame, StreamEvent& out, std::string& error);
 
     int m_fd = -1;
     int m_timeoutMs = 10000;
@@ -67,6 +102,7 @@ private:
     std::function<bool()> m_stop;
     AfterglowProto::Media::Capabilities m_caps;
     AfterglowProto::Media::FrameReader m_reader{false, AfterglowProto::Media::DefaultLocalMaxInlineBytes};
+    std::deque<StreamEvent> m_pendingEvents;
 };
 
 } // namespace Aglow

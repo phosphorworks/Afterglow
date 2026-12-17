@@ -724,6 +724,42 @@ void media(std::string_view input)
                     }
                 }
                 break;
+            case MessageType::PoolCreate:
+                if (const auto m = decodePoolCreate(p, n)) {
+                    const auto enc = encodePoolCreate(*m);
+                    const auto back = decodePoolCreate(enc.data(), enc.size());
+                    if (!back || *back != *m) {
+                        __builtin_trap();
+                    }
+                }
+                break;
+            case MessageType::PoolDestroy:
+                if (const auto m = decodePoolDestroy(p, n)) {
+                    const auto enc = encodePoolDestroy(*m);
+                    const auto back = decodePoolDestroy(enc.data(), enc.size());
+                    if (!back || *back != *m) {
+                        __builtin_trap();
+                    }
+                }
+                break;
+            case MessageType::Frame:
+                if (const auto m = decodeVideoFrame(p, n)) {
+                    const auto enc = encodeVideoFrame(*m);
+                    const auto back = decodeVideoFrame(enc.data(), enc.size());
+                    if (!back || *back != *m) {
+                        __builtin_trap();
+                    }
+                }
+                break;
+            case MessageType::Control:
+                if (const auto m = decodeControl(p, n)) {
+                    const auto enc = encodeControl(*m);
+                    const auto back = decodeControl(enc.data(), enc.size());
+                    if (!back || *back != *m) {
+                        __builtin_trap();
+                    }
+                }
+                break;
             }
         }
     }

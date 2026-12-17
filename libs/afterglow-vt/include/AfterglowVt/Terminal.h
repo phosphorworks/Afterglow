@@ -805,10 +805,23 @@ public:
     {
         return m_graphics[alternate ? 1 : 0];
     }
-    /// Allocates a free non-zero sideband media image id in the active screen.
+    /// Allocates a free non-zero sideband media image id unused on both primary
+    /// and alternate screens so removeMediaImage() cannot collide across screens.
     std::uint32_t allocateMediaId(std::uint32_t candidate = 0) const
     {
-        return m_graphics[m_modes.altScreen ? 1 : 0].allocateMediaId(candidate);
+        const auto freeInBoth = [this](std::uint32_t id) {
+            return id != 0 && !m_graphics[0].images().contains(id) && !m_graphics[1].images().contains(id);
+        };
+        if (freeInBoth(candidate)) {
+            return candidate;
+        }
+        for (int attempt = 0; attempt < 64; ++attempt) {
+            const std::uint32_t id = m_graphics[m_modes.altScreen ? 1 : 0].allocateMediaId(0);
+            if (freeInBoth(id)) {
+                return id;
+            }
+        }
+        return 0;
     }
     /// Installs a server-decoded sideband media image in the active screen and
     /// bumps the terminal generation so snapshots and replicas update.
@@ -816,6 +829,18 @@ public:
                            std::uint64_t graceMs = GraphicsStore::DefaultMediaGraceMs)
     {
         if (!m_graphics[m_modes.altScreen ? 1 : 0].installMediaImage(id, std::move(frame), graceMs)) {
+            return false;
+        }
+        touchImages();
+        return true;
+    }
+    /// Removes a sideband media image and its placements from whichever screen
+    /// holds it (primary or alternate).
+    bool removeMediaImage(std::uint32_t id)
+    {
+        const bool removedPrimary = m_graphics[0].removeMediaImage(id);
+        const bool removedAlt = m_graphics[1].removeMediaImage(id);
+        if (!removedPrimary && !removedAlt) {
             return false;
         }
         touchImages();

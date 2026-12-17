@@ -2573,6 +2573,24 @@ bool Pane::installMediaImage(std::uint32_t id, AfterglowVt::ImageFrame frame, st
     return installed;
 }
 
+bool Pane::removeMediaImage(std::uint32_t id)
+{
+    bool removed = false;
+    {
+        const auto lock = lockTerminal();
+        removed = m_terminal.removeMediaImage(id);
+    }
+    if (removed) {
+        Q_EMIT contentChanged();
+    }
+    return removed;
+}
+
+void Pane::notifyMediaFrameReady()
+{
+    Q_EMIT mediaFrameReady();
+}
+
 std::pair<std::uint16_t, std::uint16_t> Pane::cellSizePx() const
 {
     std::lock_guard lock(m_mutex);
@@ -2906,6 +2924,7 @@ void Pane::setSeen(bool seen)
         // need not wait for one.
         sessionFramesDrawn();
     }
+    Q_EMIT seenChanged(seen);
 }
 
 void Pane::sessionFramesDrawn()

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Fish completion for aglow, for Fish 4 or later: its commands, their options and the values of the options.
 # Script IDs and their commands come from the running Afterglow (aglow run --complete).
-# afterglow run, transfer, dnd, icat and clipboard use it too (afterglow.fish).
+# afterglow run, transfer, dnd, icat, media and clipboard use it too (afterglow.fish).
 
 # afterglow.fish sources this file, and fish can load it again when aglow is on PATH: the completions of the second
 # load replace those of the first, or each would run, and list the scripts, once more.
@@ -16,6 +16,7 @@ set -g __aglow_values_dnd --drag --drop --drop-dest --copy-mode --confirm-drop-t
 set -g __aglow_values_icat --align --place --fit --background --mirror --transfer-mode --detection-timeout \
     --use-window-size --stdin -z --z-index -l --loop --passthrough --image-id --engine
 set -g __aglow_values_clipboard -m --mime -a --alias --password --human-name --detection-timeout
+set -g __aglow_values_media --format --width --height --fps --cols --rows --slots --timeout
 
 # Whether the command of the line is $argv[1], or with no argument whether
 # the line has no command yet. The command is the first word after aglow
@@ -161,17 +162,32 @@ function __aglow_is_run
     test (count $words) -ge 2; and test "$words[2]" = run
 end
 
+# Whether the command of the line is `media stream`.
+function __aglow_media_stream
+    __aglow_command media; or return
+    set -l words (commandline -xpc)
+    test (count $words) -ge 3; and test "$words[3]" = stream
+end
+
+# Whether the command of the line is `media help` waiting for its topic.
+function __aglow_media_help
+    __aglow_command media; or return
+    set -l words (commandline -xpc)
+    test (count $words) -eq 3; and test "$words[3]" = help
+end
+
 complete -c aglow -f
 complete -c aglow -n '__aglow_command' -a transfer -d 'Copy files to and from the computer of the terminal'
 complete -c aglow -n '__aglow_command' -a dnd -d 'Drag files and data out of the terminal, and drop them in'
 complete -c aglow -n '__aglow_command' -a icat -d 'Show images in the terminal'
+complete -c aglow -n '__aglow_command' -a media -d 'Stream local video into Afterglow over the sideband socket'
 complete -c aglow -n '__aglow_command' -a clipboard -d 'Read and write the clipboard, with any MIME type'
 complete -c aglow -n '__aglow_command' -a run -d 'Run a command of a script in a running Afterglow'
 complete -c aglow -n '__aglow_command' -a help -d 'Show the help, or the help of a command'
 complete -c aglow -n '__aglow_command' -a version -d 'Show the version'
 complete -c aglow -n '__aglow_command' -s v -l version -d 'Show the version'
 complete -c aglow -n '__aglow_command' -s h -l help -d 'Show the help'
-complete -c aglow -n '__aglow_command help; and test (count (commandline -xpc)) -eq 2' -a 'transfer dnd icat clipboard run'
+complete -c aglow -n '__aglow_command help; and test (count (commandline -xpc)) -eq 2' -a 'transfer dnd icat media clipboard run'
 complete -c aglow -n __aglow_is_run -a '(__aglow_run)'
 for command in transfer dnd icat clipboard
     complete -c aglow -n "__aglow_command $command" -s h -l help -d 'Show the help'
@@ -235,3 +251,22 @@ complete -c aglow -n $c -l wait-for-completion -d 'Wait until the terminal has t
 complete -c aglow -n $c -l password -x -d 'Password for the clipboard'
 complete -c aglow -n $c -l human-name -x -d 'Name shown with the permission prompt'
 complete -c aglow -n $c -l detection-timeout -x -d 'Seconds to wait'
+
+set -l m '__aglow_command media'
+complete -c aglow -n "$m; and test (count (commandline -xpc)) -eq 2" -s h -l help -d 'Show the help'
+complete -c aglow -n "$m; and test (count (commandline -xpc)) -eq 2" -a stream -d 'Stream local video into Afterglow'
+complete -c aglow -n "$m; and test (count (commandline -xpc)) -eq 2" -a help -d 'Show the help'
+complete -c aglow -n '__aglow_media_help' -a stream -d 'Stream local video into Afterglow'
+set -l ms '__aglow_media_stream'
+complete -c aglow -n $ms -s h -l help -d 'Show the help'
+complete -c aglow -n "$ms; and __aglow_operand" -F
+complete -c aglow -n $ms -l format -x -a 'auto rgba' -d 'Input format'
+complete -c aglow -n $ms -l width -x -d 'Frame width in pixels'
+complete -c aglow -n $ms -l height -x -d 'Frame height in pixels'
+complete -c aglow -n $ms -l fps -x -d 'Target frame rate'
+complete -c aglow -n $ms -l cols -x -d 'Placement width in terminal cells'
+complete -c aglow -n $ms -l rows -x -d 'Placement height in terminal cells'
+complete -c aglow -n $ms -l slots -x -d 'Ring buffer slot count'
+complete -c aglow -n $ms -l loop -d 'Loop playback until interrupted'
+complete -c aglow -n $ms -l no-place -d 'Do not write OSC 24569 placement'
+complete -c aglow -n $ms -l timeout -x -d 'Socket I/O timeout in milliseconds'

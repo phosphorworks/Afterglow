@@ -5928,6 +5928,104 @@ TEST_F(Render, FramesWithoutWholeRgbaAreNotUploaded)
     updates->release();
 }
 
+TEST_F(Render, LiveVideoSourceReusesTextureAndSignalsConsumedWithoutTextBump)
+{
+    struct TestLiveSource final : AfterglowVt::LiveImageSource
+    {
+        mutable std::mutex mutex;
+        std::atomic<std::uint64_t> gen{0};
+        std::vector<std::uint8_t> pixels;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::uint64_t currentFrameId = 0;
+        std::vector<std::uint64_t> consumedIds;
+
+        void pushSolid(std::uint32_t w, std::uint32_t h, std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                       std::uint64_t frameId)
+        {
+            std::lock_guard lock(mutex);
+            width = w;
+            height = h;
+            pixels.resize(std::size_t(w) * h * 4u);
+            for (std::size_t i = 0; i < pixels.size(); i += 4) {
+                pixels[i + 0] = r;
+                pixels[i + 1] = g;
+                pixels[i + 2] = b;
+                pixels[i + 3] = 255;
+            }
+            currentFrameId = frameId;
+            gen.fetch_add(1, std::memory_order_release);
+        }
+
+        std::uint64_t generation() const noexcept override
+        {
+            return gen.load(std::memory_order_acquire);
+        }
+
+        Snapshot acquireLatest() const override
+        {
+            std::lock_guard lock(mutex);
+            Snapshot s;
+            auto copy = std::make_shared<std::vector<std::uint8_t>>(pixels);
+            s.rgba = copy->data();
+            s.width = width;
+            s.height = height;
+            s.stride = width * 4u;
+            s.generation = gen.load(std::memory_order_acquire);
+            s.frameId = currentFrameId;
+            s.mappingKeepAlive = std::move(copy);
+            return s;
+        }
+
+        void onFrameConsumed(std::uint64_t frameId) override
+        {
+            std::lock_guard lock(mutex);
+            consumedIds.push_back(frameId);
+        }
+    };
+
+    auto source = std::make_shared<TestLiveSource>();
+    const std::uint32_t id = terminal->allocateMediaId(0x31415926u);
+    AfterglowVt::ImageFrame frame;
+    frame.width = 4;
+    frame.height = 4;
+    frame.liveSource = source;
+    ASSERT_TRUE(terminal->installMediaImage(id, std::move(frame)));
+    terminal->feed("\x1b[?25l\x1b[1;1H\x1b]24569;a=place,m=" + std::to_string(id) + ",c=4,r=2\x1b\\");
+    snapshot.capture(*terminal);
+    const std::uint64_t textGenBefore = terminal->textGeneration();
+
+    // Frame 1 (pure red) renders without touching terminal or re-capturing snapshot.
+    source->pushSolid(4, 4, 255, 0, 0, 101);
+    const QImage img1 = draw();
+    EXPECT_PIXEL_NEAR(img1, cellCenter(1, 0), qRgb(255, 0, 0), 25);
+
+    // Frame 2 (pure blue) swaps texture in place without bumping textGeneration().
+    source->pushSolid(4, 4, 0, 0, 255, 102);
+    const QImage img2 = draw();
+    EXPECT_PIXEL_NEAR(img2, cellCenter(1, 0), qRgb(0, 0, 255), 25);
+    EXPECT_EQ(terminal->textGeneration(), textGenBefore);
+
+    // Verify texture handle and serial were reused across frames and both frameIds were consumed.
+    ASSERT_FALSE(snapshot.images.empty());
+    QRhiResourceUpdateBatch* updates = s_device->rhi()->nextResourceUpdateBatch();
+    std::uint64_t serial1 = 0;
+    std::uint64_t serial2 = 0;
+    QRhiTexture* tex1 = s_device->imageTexture(snapshot.images.front().frame, updates, serial1);
+    source->pushSolid(4, 4, 0, 255, 0, 103);
+    QRhiTexture* tex2 = s_device->imageTexture(snapshot.images.front().frame, updates, serial2);
+    EXPECT_NE(tex1, nullptr);
+    EXPECT_EQ(tex1, tex2);
+    EXPECT_EQ(serial1, serial2);
+    updates->release();
+
+    std::lock_guard lock(source->mutex);
+    ASSERT_GE(source->consumedIds.size(), 3u);
+    EXPECT_EQ(source->consumedIds[0], 101u);
+    EXPECT_EQ(source->consumedIds[1], 102u);
+    EXPECT_EQ(source->consumedIds[2], 103u);
+}
+
 TEST_F(Render, KittyImagesFarBelowGoUnderCellBackgrounds)
 {
     // A red pixel over two cells, a square centered in them, at z below

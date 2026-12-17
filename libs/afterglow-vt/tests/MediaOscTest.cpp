@@ -205,3 +205,65 @@ TEST(MediaOsc, PlacementReplicatesAcrossStateSync)
     EXPECT_EQ(dst.graphics().placements()[0].cols, 4);
     EXPECT_EQ(dst.graphics().placements()[0].rows, 2);
 }
+
+TEST(MediaOsc, LiveVideoFrameSkipsStateSyncAndRemovesCleanly)
+{
+    struct DummyLiveSource final : LiveImageSource
+    {
+        std::uint64_t generation() const noexcept override
+        {
+            return 1;
+        }
+        Snapshot acquireLatest() const override
+        {
+            return {};
+        }
+        void onFrameConsumed(std::uint64_t) override
+        {
+        }
+    };
+
+    MediaHost host;
+    Terminal src(80, 24, host);
+    src.resize(80, 24, 10, 20);
+    const std::uint32_t id = src.allocateMediaId(0x24681357u);
+    ImageFrame liveFrame;
+    liveFrame.width = 64;
+    liveFrame.height = 36;
+    liveFrame.liveSource = std::make_shared<DummyLiveSource>();
+    EXPECT_EQ(liveFrame.byteSize(), 0u);
+    ASSERT_TRUE(src.installMediaImage(id, std::move(liveFrame)));
+    src.feed("\x1b]24569;a=place,m=" + std::to_string(id) + ",c=8,r=4\x1b\\");
+    ASSERT_EQ(src.graphics().placements().size(), 1u);
+
+    // StateSync must skip live local video streams so aglow-mux never serializes them.
+    StateWriter writer;
+    MediaHost dstHost;
+    Terminal dst(80, 24, dstHost);
+    dst.resize(80, 24, 10, 20);
+    StateReader reader;
+    std::string why;
+    for (int guard = 0; guard < 100; ++guard) {
+        const std::string frame = writer.update(src, 1u << 20);
+        if (frame.empty() && !writer.pending()) {
+            break;
+        }
+        ASSERT_TRUE(reader.apply(dst, frame, &why)) << why;
+    }
+    EXPECT_FALSE(dst.graphics().images().contains(id));
+    EXPECT_TRUE(dst.graphics().placements().empty());
+
+    // Kitty a=f and a=c must reject live video images cleanly with EINVAL (no crash).
+    host.written.clear();
+    src.feed("\x1b_Ga=f,i=" + std::to_string(id) + ",r=1,s=1,v=1;/wAA/w==\x1b\\");
+    EXPECT_NE(host.written.find("EINVAL:live video images have no editable frames"), std::string::npos) << host.written;
+    host.written.clear();
+    src.feed("\x1b_Ga=c,i=" + std::to_string(id) + ",r=1,c=1\x1b\\");
+    EXPECT_NE(host.written.find("EINVAL:live video images have no editable frames"), std::string::npos) << host.written;
+
+    // removeMediaImage cleans up both the image and its placements.
+    EXPECT_TRUE(src.removeMediaImage(id));
+    EXPECT_FALSE(src.graphics().images().contains(id));
+    EXPECT_TRUE(src.graphics().placements().empty());
+    EXPECT_FALSE(src.removeMediaImage(id));
+}

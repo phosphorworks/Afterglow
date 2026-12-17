@@ -937,6 +937,10 @@ void TerminalWindow::bindPane(Pane* pane)
         if (paneDrawn(pane))
             scheduleRender();
     });
+    connect(pane, &Pane::mediaFrameReady, this, [this, pane] {
+        if (paneDrawn(pane))
+            scheduleRender();
+    });
     connect(pane, &Pane::contextUpdated, this, [this, pane] {
         if (pane == m_focused) {
             updateTitle();
