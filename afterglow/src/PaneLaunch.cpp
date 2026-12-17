@@ -41,7 +41,7 @@ namespace {
 /// is not in (tmux passthrough for an image) or tell it a stale value. A
 /// window started from tmux and a mux session started from a pane lose them
 /// alike.
-constexpr std::array<std::string_view, 22> ForeignVariables{
+constexpr std::array<std::string_view, 24> ForeignVariables{
     "TMUX",
     "TMUX_PANE",
     "STY",
@@ -62,6 +62,8 @@ constexpr std::array<std::string_view, 22> ForeignVariables{
     "XDG_ACTIVATION_TOKEN",
     "DESKTOP_STARTUP_ID",
     "AFTERGLOW_RESULT",
+    "AFTERGLOW_MEDIA_SOCKET",
+    "AFTERGLOW_MEDIA_TOKEN",
     "OLDPWD",
     "SHLVL",
 };

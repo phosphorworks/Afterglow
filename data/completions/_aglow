@@ -227,7 +227,7 @@ _aglow() {
                 '--mirror=[mirror the image]:mirror:(none horizontal vertical both)' \
                 '--clear[remove the images on the screen]' \
                 '--clear-all[remove every image]' \
-                '--transfer-mode=[how images reach the terminal]:mode:(detect file stream memory)' \
+                '--transfer-mode=[how images reach the terminal]:mode:(detect sideband file stream memory)' \
                 '--detect-support[ask the terminal whether it shows images]' \
                 '--detection-timeout=[seconds to wait]:seconds:' \
                 '--use-window-size=[window size]:COLUMNS,ROWS,WIDTH,HEIGHT:' \

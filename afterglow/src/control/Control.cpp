@@ -281,6 +281,15 @@ bool Control::setRemoteSocket(quint32 pane, const AfterglowProto::Remote::Answer
     return true;
 }
 
+bool Control::setMediaSocket(quint32 pane, const AfterglowProto::Media::DiscoveryAnswer& answer, bool remote)
+{
+    Pane* target = find(pane);
+    if (!target)
+        return false;
+    target->setMediaSocket(answer, remote);
+    return true;
+}
+
 Pane* Control::find(quint32 id, TerminalWindow** window) const
 {
     for (const QPointer<TerminalWindow>& w : m_windows) {

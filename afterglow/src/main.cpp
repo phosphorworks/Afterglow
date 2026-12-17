@@ -358,6 +358,8 @@ int main(int argc, char** argv)
     // identity to its scripts' programs. Its own panes get their own, and
     // are in no session and no overlay.
     qunsetenv("AFTERGLOW_SOCKET");
+    qunsetenv("AFTERGLOW_MEDIA_SOCKET");
+    qunsetenv("AFTERGLOW_MEDIA_TOKEN");
     qunsetenv("AFTERGLOW_PANE_ID");
     qunsetenv("AFTERGLOW_SESSION");
     qunsetenv("AFTERGLOW_OVERLAY");

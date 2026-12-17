@@ -712,21 +712,37 @@ RemoteResult forwardRemote(const QByteArrayList& args, const Arguments& parsed, 
     if (!ipc.connect(socket.toStdString(), &error, CallTimeoutMs))
         return skip("Afterglow does not answer");
     const int left = int(std::max<qint64>(1, CallTimeoutMs - clock.elapsed()));
-    const auto enabled = ipc.call("control", "remoteCommandsEnabled", {}, left, &error);
-    // An error that the socket's server answered says why. The mux daemon
-    // answers these calls for its session panes from the session's options.
-    // The router of Afterglow has no control target while Control.enabled
-    // is off, and its message for that names only the target.
-    if (!enabled && error.code == AfterglowProto::IpcErrorCode::NoSuchTarget) {
-        return skip("Afterglow has no control target: Control.enabled is off");
+    bool wantCommands = false;
+    bool wantMedia = false;
+    std::string skipReason;
+
+    const auto cmdEnabled = ipc.call("control", "remoteCommandsEnabled", {}, left, &error);
+    if (cmdEnabled) {
+        wantCommands = cmdEnabled->toBool();
+        if (!wantCommands) {
+            skipReason = "remote commands are off in Afterglow";
+        }
+    } else if (error.code == AfterglowProto::IpcErrorCode::NoSuchTarget) {
+        skipReason = "Afterglow has no control target: Control.enabled is off";
+    } else if (!error.code.empty() && !error.message.empty()) {
+        skipReason = AfterglowProto::printable(error.message);
+    } else {
+        skipReason = "Afterglow does not answer";
     }
-    if (!enabled && !error.code.empty() && !error.message.empty()) {
-        return skip(AfterglowProto::printable(error.message).c_str());
+
+    const bool inOverlay = qgetenv("AFTERGLOW_OVERLAY") == "1";
+    const int leftMedia = int(std::max<qint64>(1, CallTimeoutMs - clock.elapsed()));
+    AfterglowProto::IpcConnection::Error mediaError;
+    const auto mediaEnabled =
+        ipc.call("media", "sshForwardEnabledForPane", {std::int64_t(pane), inOverlay}, leftMedia, &mediaError);
+    if (mediaEnabled && mediaEnabled->toBool()) {
+        wantMedia = true;
     }
-    if (!enabled)
-        return skip("Afterglow does not answer");
-    if (!enabled->toBool())
-        return skip("remote commands are off in Afterglow");
+
+    if (!wantCommands && !wantMedia) {
+        return skip(skipReason.empty() ? "remote commands and media forwarding are off in Afterglow"
+                                       : skipReason.c_str());
+    }
 
     // A shared connection: the helper's own, else the user's ControlPath.
     const QByteArray ownPath = helperControlPath();
@@ -812,7 +828,7 @@ RemoteResult forwardRemote(const QByteArrayList& args, const Arguments& parsed, 
         return {SshFailed};
     if (!shared && found.ran)
         options << shares;
-    if (!found.aglow)
+    if (!found.aglow && !wantMedia)
         return skip("no aglow on the PATH of the remote login shell");
     if (found.directory.isEmpty())
         return skip("the remote directory could not be made");
@@ -827,49 +843,97 @@ RemoteResult forwardRemote(const QByteArrayList& args, const Arguments& parsed, 
         return skip("no master runs on the ControlPath");
 
     const QString host = config.host.isEmpty() ? config.hostname : config.host;
-    Json::Array words;
-    for (const QByteArray& word : control.mid(1))
-        words.emplace_back(word.toStdString());
-    const auto opened = ipc.call("control", "openRemoteSocket",
-                                 {std::int64_t(pane), std::int64_t(getpid()), host.toStdString(),
-                                  found.directory.toStdString(), std::int64_t(found.protocol), std::move(words),
-                                  destination.toStdString(), qgetenv("AFTERGLOW_OVERLAY") == "1"},
-                                 CallTimeoutMs, &error);
-    if (!opened)
-        return skip("Afterglow refused the socket");
-    const std::string token = (*opened)["token"].toString();
-    if ((*opened)["error"].toString() == "version") {
-        reportVersion(config, found);
-        return {};
+    const auto buildControlWords = [&control] {
+        Json::Array words;
+        for (const QByteArray& word : control.mid(1))
+            words.emplace_back(word.toStdString());
+        return words;
+    };
+
+    if (wantCommands && found.aglow) {
+        const auto opened =
+            ipc.call("control", "openRemoteSocket",
+                     {std::int64_t(pane), std::int64_t(getpid()), host.toStdString(), found.directory.toStdString(),
+                      std::int64_t(found.protocol), buildControlWords(), destination.toStdString(), inOverlay},
+                     CallTimeoutMs, &error);
+        if (!opened) {
+            skip("Afterglow refused the remote command socket");
+        } else {
+            const std::string token = (*opened)["token"].toString();
+            const std::string errKind = (*opened)["error"].toString();
+            if (errKind == "version") {
+                reportVersion(config, found);
+            } else if (errKind == "length") {
+                skip("the remote socket path would be over 103 bytes");
+            } else {
+                const std::string local = (*opened)["socket"].toString();
+                const std::string remote = (*opened)["path"].toString();
+                if (!forwardPair(local, remote, token, found.directory.toStdString())) {
+                    skip("Afterglow answered with another socket");
+                } else {
+                    const QByteArray spec = QByteArray::fromStdString(remote) + ':' + QByteArray::fromStdString(local);
+                    const auto forward = capture(
+                        control + QByteArrayList{"-O", "forward", "-R", spec, "--", destination}, signals, {}, true);
+                    if (forward && WIFSIGNALED(forward->status)) {
+                        return {finish(forward->status, &signals)};
+                    }
+                    if (!forward || forward->status != 0) {
+                        ipc.call("control", "remoteSocketFailed", {token, "forward"}, CallTimeoutMs, &error);
+                        skip("ssh -O forward failed: the ssh server can refuse it (AllowStreamLocalForwarding)");
+                    } else if (!ipc.call("control", "remoteSocketForwarded", {token}, CallTimeoutMs, &error)) {
+                        capture(control + QByteArrayList{"-O", "cancel", "-R", spec, "--", destination}, signals, {},
+                                true);
+                        const bool late = error.timedOut;
+                        if (late)
+                            ipc.send("control", "remoteSocketFailed", {token, "forward"}, &error);
+                        skip(late ? "Afterglow did not answer, and the forward is canceled"
+                                  : "the socket closed before its forward came");
+                    }
+                }
+            }
+        }
     }
-    if ((*opened)["error"].toString() == "length")
-        return skip("the remote socket path would be over 103 bytes");
-    const std::string local = (*opened)["socket"].toString();
-    const std::string remote = (*opened)["path"].toString();
-    if (!forwardPair(local, remote, token, found.directory.toStdString()))
-        return skip("Afterglow answered with another socket");
-    const QByteArray spec = QByteArray::fromStdString(remote) + ':' + QByteArray::fromStdString(local);
-    const auto forward =
-        capture(control + QByteArrayList{"-O", "forward", "-R", spec, "--", destination}, signals, {}, true);
-    if (forward && WIFSIGNALED(forward->status)) {
-        // The forward can be there: the socket closes with this process, and Afterglow cancels it.
-        return {finish(forward->status, &signals)};
-    }
-    if (!forward || forward->status != 0) {
-        ipc.call("control", "remoteSocketFailed", {token, "forward"}, CallTimeoutMs, &error);
-        return skip("ssh -O forward failed: the ssh server can refuse it (AllowStreamLocalForwarding)");
-    }
-    // The session can have ended meanwhile, which canceled nothing: the
-    // forward came after. Then it goes now, or it would last as long as the master.
-    if (!ipc.call("control", "remoteSocketForwarded", {token}, CallTimeoutMs, &error)) {
-        capture(control + QByteArrayList{"-O", "cancel", "-R", spec, "--", destination}, signals, {}, true);
-        // A busy Afterglow can still take the call late, and answer with a
-        // path that no forward serves now. It takes this after it, in order.
-        const bool late = error.timedOut;
-        if (late)
-            ipc.send("control", "remoteSocketFailed", {token, "forward"}, &error);
-        return skip(late ? "Afterglow did not answer, and the forward is canceled"
-                         : "the socket closed before its forward came");
+
+    if (wantMedia) {
+        AfterglowProto::IpcConnection::Error mErr;
+        const auto opened =
+            ipc.call("media", "openRemoteMediaSocket",
+                     {std::int64_t(pane), std::int64_t(getpid()), host.toStdString(), found.directory.toStdString(),
+                      buildControlWords(), destination.toStdString(), inOverlay},
+                     CallTimeoutMs, &mErr);
+        if (opened) {
+            const std::string token = (*opened)["token"].toString();
+            const std::string errKind = (*opened)["error"].toString();
+            if (errKind.empty()) {
+                const std::string local = (*opened)["socket"].toString();
+                const std::string remote = (*opened)["path"].toString();
+                if (forwardMediaPair(local, remote, token, found.directory.toStdString())) {
+                    const QByteArray spec = QByteArray::fromStdString(remote) + ':' + QByteArray::fromStdString(local);
+                    const auto forward = capture(
+                        control + QByteArrayList{"-O", "forward", "-R", spec, "--", destination}, signals, {}, true);
+                    if (forward && WIFSIGNALED(forward->status)) {
+                        return {finish(forward->status, &signals)};
+                    }
+                    if (!forward || forward->status != 0) {
+                        ipc.call("media", "remoteMediaSocketFailed", {token, "forward"}, CallTimeoutMs, &mErr);
+                        if (debug) {
+                            std::fprintf(stderr, "afterglow ssh: media socket forward failed\n");
+                        }
+                    } else if (!ipc.call("media", "remoteMediaSocketForwarded", {token}, CallTimeoutMs, &mErr)) {
+                        capture(control + QByteArrayList{"-O", "cancel", "-R", spec, "--", destination}, signals, {},
+                                true);
+                        if (mErr.timedOut) {
+                            ipc.send("media", "remoteMediaSocketFailed", {token, "forward"}, &mErr);
+                        }
+                    }
+                }
+            } else if (debug) {
+                std::fprintf(stderr, "afterglow ssh: no remote media socket: %s\n", errKind.c_str());
+            }
+        } else if (debug && !mErr.message.empty()) {
+            std::fprintf(stderr, "afterglow ssh: no remote media socket: %s\n",
+                         AfterglowProto::printable(mErr.message).c_str());
+        }
     }
     return {};
 }
@@ -891,6 +955,25 @@ bool forwardPair(const std::string& local, const std::string& remote, const std:
         && name.size() > std::string_view("remote-").size() + end.size() && name.ends_with(end);
     return (window || session) && AfterglowProto::Remote::validPath(remote)
         && remote == AfterglowProto::Remote::socketPath(directory, token);
+}
+
+bool forwardMediaPair(const std::string& local, const std::string& remote, const std::string& token,
+                      const std::string& directory)
+{
+    if (token.empty() || !local.starts_with('/') || local.find_first_of(":\\") != std::string::npos
+        || !AfterglowProto::isCleanText(local)) {
+        return false;
+    }
+    const std::string_view name = std::string_view(local).substr(local.rfind('/') + 1);
+    if (name != "afterglow-media-ssh-" + token + ".sock") {
+        return false;
+    }
+    std::string dir = directory;
+    while (dir.size() > 1 && dir.back() == '/') {
+        dir.pop_back();
+    }
+    const std::string expectedRemote = dir + "/afterglow-media-" + token + ".sock";
+    return AfterglowProto::Remote::validPath(remote) && remote == expectedRemote;
 }
 
 Arguments parseArguments(const QStringList& args)
@@ -1122,19 +1205,21 @@ QByteArray probeScript()
     // One line for sh -c: the remote login shell (sh, bash, zsh, fish) reads
     // it first, so it holds no single quote and no backslash. The first line
     // tells that the script ran, whatever the status of the commands after
-    // it. The directory is made only where aglow is, and the prune clears
-    // the sockets of sessions that ended, which sshd leaves. Without a
+    // it. The directory is made whenever $XDG_RUNTIME_DIR or $HOME is an
+    // absolute path so media forwarding works without aglow on the remote host,
+    // and when aglow is present the probe reports its version and runs
+    // `aglow remote-prune` to clear sockets of ended sessions. Without a
     // runtime directory, the home can be on NFS and shared by many hosts: a
     // socket there is live only on its own host, so each host has its own
     // directory.
     return "sh -c '"
            "r=; case \"$XDG_RUNTIME_DIR\" in /*) r=$XDG_RUNTIME_DIR;; esac; "
            "echo \"runtime=$r\"; "
-           "if v=$(aglow --version 2>/dev/null); then echo \"aglow=$v\"; "
            "d=; if [ -n \"$r\" ]; then d=$r/afterglow; "
            "else case \"$HOME\" in /*) d=$HOME/.local/state/afterglow/run/$(uname -n);; esac; fi; "
-           "if [ -n \"$d\" ] && (umask 077 && mkdir -p \"$d\") && chmod 700 \"$d\"; then echo \"dir=$d\"; "
-           "aglow remote-prune \"$d\" >/dev/null 2>&1; fi; fi; exit 0'";
+           "if [ -n \"$d\" ] && (umask 077 && mkdir -p \"$d\") && chmod 700 \"$d\"; then echo \"dir=$d\"; fi; "
+           "if v=$(aglow --version 2>/dev/null); then echo \"aglow=$v\"; "
+           "if [ -n \"$d\" ]; then aglow remote-prune \"$d\" >/dev/null 2>&1; fi; fi; exit 0'";
 }
 
 Probe parseProbe(const QByteArray& output)

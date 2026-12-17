@@ -21,12 +21,13 @@ afterglow ctl --help
 
 Each Afterglow process listens on a Unix socket that only your user can open.
 It uses the [phosphor-ipc](#protocol) protocol, with one JSON object on each line.
-The socket has three targets:
+The socket has four targets:
 
 | Target | Use |
 | --- | --- |
 | `control` | The calls and events of external control, while `Control.enabled` is on |
 | `commands` | The [commands of scripts](#script-commands), while `Control.enabled` and `Scripts.enabled` are on |
+| `media` | Sideband media forwarding for `afterglow ssh`, while `Media.enabled` is on |
 | `launch` | A later launch of Afterglow hands its window to the main process |
 
 Afterglow uses D-Bus only as a client of desktop services, such as notifications, taskbar progress and global shortcuts.
@@ -161,6 +162,7 @@ The `run` calls that wait fail.
 The overlays that control clients opened close, and their `overlay` calls fail with the code `cancelled`.
 The sockets of the ssh sessions for [remote commands](#remote-commands) close, and their runs fail.
 The socket stays open with the `launch` target, because later launches of Afterglow use it.
+When `Media.enabled` is on, the socket also keeps the `media` target for `afterglow ssh` sideband media forwarding (`Media.sshForward`), independent of `Control.enabled`, `Scripts.enabled` and `Terminal.sshRemoteCommands`.
 Any program of the same user can call `launch.newWindow`, and that window can run a command or show a mux session.
 With `sessionHost`, the call also runs ssh to that destination, with your keys and your SSH configuration.
 
@@ -213,7 +215,7 @@ The events of a run arrive before the reply of the run.
 | `CALL_ABANDONED` | The target could not answer a call that it answers later. |
 | `NO_SUCH_COMMAND` | `run` names a script or a command that does not exist. |
 | `INPUT_TOO_LARGE` | `input` takes the standard input of a run over `Scripts.commandStdinLimit`. |
-| `NO_SUCH_TARGET` | The target is not there: `control` while `Control.enabled` is off, or `commands` while `Control.enabled` or `Scripts.enabled` is off. Also ends a subscription, with the subscription's `id`. |
+| `NO_SUCH_TARGET` | The target is not there: `control` while `Control.enabled` is off, `commands` while `Control.enabled` or `Scripts.enabled` is off, or `media` while `Media.enabled` is off. Also ends a subscription, with the subscription's `id`. |
 | `NO_SUCH_FN` | No call has that name. |
 | `NO_SUCH_SIGNAL` | No event has that name. |
 | `NO_SUCH_SUBSCRIPTION` | `unsubscribe` names no subscription of this connection. |
@@ -953,9 +955,9 @@ The file holds only hashes, at most 512. To see the line again, delete the file.
 Before the session starts, `afterglow ssh` runs one probe over the shared connection:
 
 1. The probe reports that it runs on the remote host.
-2. The probe runs `aglow --version`.
-3. When `aglow` is there, the probe makes the remote directory with mode 0700.
-4. The probe runs `aglow remote-prune` in that directory.
+2. When `$XDG_RUNTIME_DIR` or `$HOME` is an absolute path, the probe makes the remote directory with mode 0700.
+3. The probe runs `aglow --version`.
+4. When `aglow` and the remote directory are there, the probe runs `aglow remote-prune` in that directory.
 
 The probe runs in the login shell of the ssh server, so `aglow` must be on the `PATH` that the shell gets without a terminal.
 A probe that ran is not a failure of ssh, whatever the exit status of `aglow remote-prune`.
@@ -1186,6 +1188,12 @@ Then it exits with status 1.
 | Socket path of an ssh session on this computer | 107 bytes. The name `/afterglow-remote-TOKEN.sock` adds 39 bytes, so `XDG_RUNTIME_DIR` can have at most 68 | `openRemoteSocket` fails, and `afterglow ssh` forwards no socket. |
 | Sessions of remote commands | 16 for each pane, 256 in Afterglow | `openRemoteSocket` fails, and `afterglow ssh` forwards no socket. |
 | Connections to the socket of one ssh session | 64 at the same time | Afterglow closes the new connection before it reads a request, and logs a warning once until a connection closes. `aglow run` fails with exit status 1. |
+| Sideband media sessions (`afterglow.media.v1`) | 8 for each pane, 32 in Afterglow | `openRemoteMediaSocket` fails, and `afterglow ssh` forwards no media socket. |
+| Connections to the sideband media socket | 128 locally, 8 for each ssh media session | Afterglow closes the new connection without reading a frame. |
+| Sideband media uploads (`afterglow.media.v1`) | 8 active uploads for each pane, 16 for each ssh session, 128 in Afterglow | New uploads past the limit fail with `ENOSPC`. |
+| Imported `memfd` descriptors (`afterglow.media.v1`) | 8 for each pane, 256 in Afterglow | `MEDIA_DATA` with `HAS_FDS` past the limit fails with `ENOSPC`. Forwarded ssh media sockets reject file descriptors with `EPROTO`. |
+| Sideband media compressed upload size | 64 MiB | Payloads past the limit fail with `EFBIG`. |
+| Sideband media inline credit over ssh | 512 KiB per upload stream | Inline chunks past the granted credit fail with `EPROTO`. |
 | Request line | 1 MiB | The socket closes the connection. `afterglow ctl send-text` sends long text in parts. |
 | `getText` text | 1 MiB of UTF-8, with the escape sequences of `ansi` and `cursor` | The text is cut, and `truncated` is true. `last-output` and `since` keep the end of the text, from the start of a row. The other scopes keep its start, up to the last whole character or escape sequence that fits. `afterglow ctl get-text` writes the text, and a note on stderr. |
 | Shell regions | 1024 for each pane | The oldest region goes when a new one begins. |

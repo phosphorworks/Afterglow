@@ -103,6 +103,8 @@ bool Session::addPane(std::uint32_t id, const Launch& launch, const PaneSize& si
     AfterglowPty::setVariable(spawn, "AFTERGLOW_PANE_ID", std::to_string(id));
     AfterglowPty::setVariable(spawn, "AFTERGLOW_SESSION", m_name);
     AfterglowPty::unsetVariable(spawn, "AFTERGLOW_OVERLAY");
+    AfterglowPty::unsetVariable(spawn, "AFTERGLOW_MEDIA_SOCKET");
+    AfterglowPty::unsetVariable(spawn, "AFTERGLOW_MEDIA_TOKEN");
     auto pane = std::make_unique<MuxPane>(id, m_options.terminal, size, m_options.notificationCapabilities, m_images,
                                           std::move(wake));
     pane->setTemporaryDirectory(temporaryDirectory);

@@ -119,6 +119,28 @@ The delete commands `d=f` and `d=F` delete one frame of an animation for each co
 The `r` key selects the frame (the first frame is 1). Without `r`, the command deletes the first frame.
 On an image with one frame, `d=F` deletes the image, and `d=f` keeps it.
 
+## Sideband media transport
+
+Afterglow supports the `afterglow.media.v1` sideband media transport for zero-Base64 image display locally and over `afterglow ssh`.
+Each pane exposes a random 128-bit capability token (`AFTERGLOW_MEDIA_TOKEN`) and the socket path (`AFTERGLOW_MEDIA_SOCKET`).
+Clients can also discover the socket and token with `OSC 24569 ; q=media ST`.
+Afterglow answers with `OSC 24569 ; media=PATH,tok=TOKEN ST`, or `OSC 24569 ; merror=REASON ST` when sideband media is unavailable (`off`, `forward` or `length`).
+
+Clients upload raw RGBA8 or compressed PNG, JPEG and WebP payloads over the sideband socket.
+Local clients send immutable sealed `memfd` descriptors (`F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL`) through `SCM_RIGHTS`.
+Remote clients over `afterglow ssh` stream binary chunks inside a 512 KiB credit window.
+Remote forwarded sockets reject file descriptors with `EPROTO`.
+Afterglow decodes compressed payloads in sandboxed `aglow-mux --decode-images` worker processes and allocates a random 32-bit `image_id` in `GraphicsStore`.
+
+After `MEDIA_ACK` reports `committed=true`, clients place or remove images with one `OSC 24569` sequence:
+
+- `OSC 24569 ; a=place,m=<id>,c=<cols>,r=<rows>[,p=<pid>,z=<z>,cur=0|1] ST` places the uploaded image in `GraphicsStore`. Afterglow ignores unknown IDs and does not move the cursor.
+- `OSC 24569 ; a=remove,m=<id>[,p=<pid>] ST` removes one placement, or all placements of `<id>` when you omit `p` or set `p=0`.
+
+`aglow icat --transfer-mode detect` queries `OSC 24569 ; q=media ST` first and uses sideband when available.
+Use `--transfer-mode sideband` to require sideband transport.
+Retained images share `Graphics.quota` and survive scrollback, resize and `aglow-mux` state synchronization.
+
 ## Indexed images
 
 An indexed image (`f=8` or `f=16`) holds palette indices, so it follows the colors of the pane.
@@ -352,7 +374,7 @@ The number spells AGLOW on a phone keypad. No other terminal is known to use it.
 `PATH` is an absolute path of at most 103 bytes, with no control characters.
 A reply ends with BEL when the query ended with BEL, else with ST.
 The pane answers at once, before the replies to what follows the query.
-Afterglow ignores every other OSC 24569, such as a reply that a program echoes.
+Besides the [sideband media transport](#sideband-media-transport) sequences, Afterglow ignores every other OSC 24569, such as a reply that a program echoes.
 
 `aglow run` sends DA1 (`CSI c`) after the query, and every terminal answers DA1.
 When the DA1 answer comes with no OSC 24569 reply, the terminal is not Afterglow.

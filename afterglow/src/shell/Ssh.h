@@ -70,9 +70,9 @@ struct Probe
     /// Empty when there is none, or it is not UTF-8 text.
     QString directory;
 };
-/// The probe: one sh script that reports that it ran and
-/// `aglow --version`, and with aglow there makes the remote directory and
-/// runs `aglow remote-prune` in it. It exits with 0 once it ran.
+/// The probe: one sh script that makes the remote directory whenever
+/// $XDG_RUNTIME_DIR or $HOME is an absolute path, and runs `aglow --version`
+/// and `aglow remote-prune` when aglow is present. It exits with 0 once it ran.
 QByteArray probeScript();
 Probe parseProbe(const QByteArray& output);
 
@@ -84,6 +84,11 @@ Probe parseProbe(const QByteArray& output);
 /// DIRECTORY/TOKEN.sock in the @p directory of the probe.
 bool forwardPair(const std::string& local, const std::string& remote, const std::string& token,
                  const std::string& directory);
+/// Same pair check for a forwarded sideband media socket (`Media.sshForward`):
+/// @p local is `afterglow-media-ssh-TOKEN.sock` and @p remote is
+/// `DIRECTORY/afterglow-media-TOKEN.sock`.
+bool forwardMediaPair(const std::string& local, const std::string& remote, const std::string& token,
+                      const std::string& directory);
 
 /// What `ssh -G -- DESTINATION` says of @p destination, or nothing with
 /// @p error. It runs with posix_spawn and a plain wait, as the window's

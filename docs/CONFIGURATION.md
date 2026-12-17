@@ -117,7 +117,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 
 | Key | Default | Range or choices | Scope | Meaning |
 | --- | --- | --- | --- | --- |
-| `quota` | `320` | 16–4096 | window | Mebibytes of images (Kitty graphics, sixel and iTerm2) that each screen of a pane keeps, at 4 bytes for each pixel. A pane has a main and an alternate screen. When a screen is full, images without a placement go first: those sent with the transient hint (N=1), then the oldest. An iTerm2 image decodes at its own size within the larger of this quota and 320 MiB. Once it is scaled to its cells, it keeps at most this quota. |
+| `quota` | `320` | 16–4096 | window | Mebibytes of images (Kitty graphics, sixel, iTerm2 and sideband media) that each screen of a pane keeps, at 4 bytes for each pixel. A pane has a main and an alternate screen. When a screen is full, images without a placement go first: those sent with the transient hint (N=1), then the oldest. An iTerm2 image decodes at its own size within the larger of this quota and 320 MiB. Once it is scaled to its cells, it keeps at most this quota. |
 
 ## Hints
 
@@ -160,6 +160,13 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `screenshotMaxSize` | `2048` | 64–16384 | app | The longest side in pixels of a screenshot that the screenshot tool of afterglow mcp returns. Afterglow scales a larger image down. The server reads this from the default config file when it starts, and the -o option of Afterglow does not change it. |
 | `tailLines` | `200` | 1–1000000 | app | The number of lines at the end of the output that the run and wait tools of afterglow mcp return. A call can give another number in tail_lines. The server reads this from the default config file when it starts, and the -o option of Afterglow does not change it. |
 | `waitTimeout` | `120000` | 1000–86400000 | app | Milliseconds that the run, wait and run_script_command tools of afterglow mcp wait when the call gives no timeout. A value above Mcp.maxWaitTimeout uses Mcp.maxWaitTimeout. The server reads this from the default config file when it starts, and the -o option of Afterglow does not change it. |
+
+## Media
+
+| Key | Default | Range or choices | Scope | Meaning |
+| --- | --- | --- | --- | --- |
+| `enabled` | `true` |  | app | Accept images over the sideband media socket (afterglow.media.v1). Programs use this socket to show images without Base64 escape sequences. A change to off closes active media uploads and sockets. |
+| `sshForward` | `true` |  | window | Forward a sideband media socket over afterglow ssh. Remote programs can show images without Terminal.sshRemoteCommands, Control.enabled or Scripts.enabled. It needs Media.enabled. A change to on applies to the ssh sessions that start after it. A change to off closes the forwarded media sockets. |
 
 ## Mouse
 

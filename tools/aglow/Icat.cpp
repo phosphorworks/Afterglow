@@ -13,6 +13,7 @@
 #include "Commands.h"
 #include "External.h"
 #include "Image.h"
+#include "MediaClient.h"
 #include "Tty.h"
 
 #include <AfterglowImage/Decode.h>
@@ -21,6 +22,7 @@
 #include <AfterglowProto/DndUri.h>
 #include <AfterglowProto/Fd.h>
 #include <AfterglowProto/Graphics.h>
+#include <AfterglowProto/Media.h>
 #include <AfterglowProto/Placeholder.h>
 #include <AfterglowProto/Random.h>
 #include <AfterglowProto/Socket.h>
@@ -117,18 +119,17 @@ const Cli::Command command{
         {"--transfer-mode",
          Cli::Option::Kind::Choice,
          "detect",
-         {"detect", "file", "stream", "memory"},
-         "How images reach the terminal: a temporary file, shared memory, or the data in escape codes. detect "
-         "asks the terminal, and uses a file or shared memory only when the terminal can read them, that is "
-         "when it runs on this computer and standard output is the terminal. With standard output elsewhere, "
-         "aglow removes its files and shared memory when it exits. Inside tmux, images always go in escape codes."},
+         {"detect", "sideband", "file", "stream", "memory"},
+         "How images reach the terminal: sideband media socket, shared memory, a temporary file, or escape codes. "
+         "detect asks the terminal and prefers sideband when available, then shared memory, file, or stream. "
+         "Inside tmux, images always go in escape codes."},
         {"--detect-support",
          Cli::Option::Kind::Flag,
          "",
          {},
          "Ask the terminal whether it shows images. Exits with 1 when it does not, else prints the transfer mode "
-         "(memory, file or stream) on standard error and exits with 0. Inside tmux, which answers in place of "
-         "the terminal, it cannot ask and exits with 1."},
+         "(sideband, memory, file or stream) on standard error and exits with 0. Inside tmux, which answers in place "
+         "of the terminal, it cannot ask and exits with 1."},
         {"--detection-timeout",
          Cli::Option::Kind::Float,
          "10",
@@ -234,7 +235,8 @@ struct Screen
 enum class Medium {
     Stream,
     File,
-    Memory
+    Memory,
+    Sideband
 };
 
 struct Settings
@@ -252,6 +254,7 @@ struct Settings
     bool tmux = false;
     bool noNewline = false;
     Medium medium = Medium::Stream;
+    Medium fallbackMedium = Medium::Stream;
     std::string engine = "auto";
 };
 
@@ -563,11 +566,13 @@ void lastChunk(std::string_view commands, bool& open, bool& frame)
 class Icat
 {
 public:
-    Icat(const Settings& settings, const Screen& screen, int out, std::function<bool()> stop)
+    Icat(const Settings& settings, const Screen& screen, int out, std::function<bool()> stop,
+         SidebandClient* sideband = nullptr)
         : m_s(settings)
         , m_screen(screen)
         , m_out(out)
         , m_stop(std::move(stop))
+        , m_sideband(sideband)
     {
     }
 
@@ -603,10 +608,56 @@ private:
     const Screen& m_screen;
     int m_out;
     std::function<bool()> m_stop;
+    SidebandClient* m_sideband = nullptr;
     bool m_interrupted = false;
     bool m_cutOff = false;
     std::vector<std::string> m_temporaries;
 };
+
+// Detects whether raw PNG/JPEG/WebP bytes are static and upright (EXIF 1)
+// so animated or EXIF-rotated files decode through aglow before upload.
+std::optional<AfterglowProto::Media::Codec> staticSidebandCodec(std::string_view bytes)
+{
+    if (exifOrientation(bytes) != 1) {
+        return std::nullopt;
+    }
+    const auto fmt = AfterglowImage::format(bytes);
+    if (fmt == AfterglowImage::Format::Jpeg) {
+        return AfterglowProto::Media::Codec::Jpeg;
+    }
+    if (fmt == AfterglowImage::Format::Png) {
+        if (!isPng(bytes)) {
+            return std::nullopt;
+        }
+        // Scan PNG chunks before IDAT for an acTL chunk (APNG).
+        std::size_t off = 8;
+        while (off + 12 <= bytes.size()) {
+            const auto len = (std::uint32_t(std::uint8_t(bytes[off])) << 24)
+                | (std::uint32_t(std::uint8_t(bytes[off + 1])) << 16)
+                | (std::uint32_t(std::uint8_t(bytes[off + 2])) << 8) | std::uint32_t(std::uint8_t(bytes[off + 3]));
+            const std::string_view type = bytes.substr(off + 4, 4);
+            if (type == "acTL") {
+                return std::nullopt;
+            }
+            if (type == "IDAT" || type == "IEND") {
+                break;
+            }
+            if (len > bytes.size() - off - 12) {
+                break;
+            }
+            off += 12 + std::size_t(len);
+        }
+        return AfterglowProto::Media::Codec::Png;
+    }
+    if (fmt == AfterglowImage::Format::WebP) {
+        // Extended WebP with VP8X flag bit 1 (0x02) indicates animation.
+        if (bytes.size() >= 21 && bytes.substr(12, 4) == "VP8X" && (std::uint8_t(bytes[20]) & 0x02u) != 0) {
+            return std::nullopt;
+        }
+        return AfterglowProto::Media::Codec::Webp;
+    }
+    return std::nullopt;
+}
 
 bool Icat::emit(std::string_view bytes, std::string& error)
 {
@@ -650,23 +701,24 @@ bool Icat::emitGraphics(const std::string& commands, std::string& error)
 
 bool Icat::transmit(GraphicsCommand command, std::string_view data, std::string& error)
 {
+    const Medium kittyMedium = m_s.medium == Medium::Sideband ? m_s.fallbackMedium : m_s.medium;
     std::string_view payload = data;
     std::string name;
-    if (m_s.medium != Medium::Stream) {
+    if (kittyMedium != Medium::Stream) {
         std::string reason;
-        name = m_s.medium == Medium::Memory ? sharedMemory(data, reason) : temporaryFile(data, reason);
+        name = kittyMedium == Medium::Memory ? sharedMemory(data, reason) : temporaryFile(data, reason);
         if (name.empty()) {
             error = "cannot write the image data for the terminal: " + reason;
             return false;
         }
-        command.medium = m_s.medium == Medium::Memory ? 's' : 't';
+        command.medium = kittyMedium == Medium::Memory ? 's' : 't';
         command.size = std::uint32_t(data.size());
         payload = name;
     }
     if (!emitGraphics(AfterglowProto::writeGraphics(command, payload), error)) {
         // The terminal never got the name, so it cannot delete the data.
         if (!name.empty()) {
-            removeTemporary(m_s.medium, name);
+            removeTemporary(kittyMedium, name);
         }
         return false;
     }
@@ -754,6 +806,60 @@ std::string Icat::show(std::string bytes, std::string_view name, std::uint32_t i
         return "the image is too large for Unicode placeholders, which allow "
             + std::to_string(AfterglowProto::PlaceholderDiacriticCount) + " cells at most";
     }
+    // Sideband media fast path: upload raw static PNG/JPEG/WebP directly (no local decode,
+    // no Base64) and place with one OSC 24569 ; a=place line.
+    const bool useSideband = m_s.medium == Medium::Sideband && m_sideband && m_sideband->isOpen() && !m_s.placeholder;
+    const auto rawSidebandCodec = (useSideband && !scaled && !m_s.mirrorH && !m_s.mirrorV && !m_s.background)
+        ? staticSidebandCodec(bytes)
+        : std::nullopt;
+    if (rawSidebandCodec) {
+        std::uint32_t serverImageId = 0;
+        if (!m_sideband->uploadImage(*rawSidebandCodec, std::uint32_t(width), std::uint32_t(height),
+                                     reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size(), serverImageId,
+                                     error)) {
+            return "sideband upload failed: " + error;
+        }
+        int moveBy = 0;
+        int moveX = 0;
+        int moveY = 0;
+        if (!m_s.place) {
+            if (m_s.align == "center") {
+                moveBy = (m_screen.columns - widthCells) / 2;
+            } else if (m_s.align == "right") {
+                moveBy = m_screen.columns - widthCells;
+            }
+        } else {
+            moveX = m_s.place->left + 1;
+            moveY = m_s.place->top + 1;
+            if (m_s.align == "center") {
+                moveX += (m_s.place->width - widthCells) / 2;
+            } else if (m_s.align == "right") {
+                moveX += m_s.place->width - widthCells;
+            }
+        }
+        std::string seq = "\r";
+        if (moveBy > 0) {
+            seq += "\x1b[" + std::to_string(moveBy) + "C";
+        }
+        if (moveX > 0) {
+            seq += "\x1b[" + std::to_string(moveY) + ";" + std::to_string(moveX) + "H";
+        }
+        AfterglowProto::Media::PlaceCommand placeCmd;
+        placeCmd.imageId = serverImageId;
+        placeCmd.cols = widthCells;
+        placeCmd.rows = heightCells;
+        placeCmd.zIndex = m_s.z;
+        placeCmd.moveCursor = !m_s.place;
+        seq += AfterglowProto::Media::formatPlace(placeCmd);
+        if (moveX == 0 && !m_s.noNewline) {
+            seq += "\n";
+        }
+        if (!emit(seq, error)) {
+            return error;
+        }
+        return {};
+    }
+
     std::optional<Image> image;
     // A PNG that needs no change goes as it is: the terminal decodes it.
     if (!isPng(bytes) || scaled || m_s.mirrorH || m_s.mirrorV || m_s.background) {
@@ -822,6 +928,36 @@ std::string Icat::show(std::string bytes, std::string_view name, std::uint32_t i
         }
     }
     const bool animated = frames > 1;
+    if (useSideband && !animated && image) {
+        const std::string rgba = prepare(0);
+        std::uint32_t serverImageId = 0;
+        if (!m_sideband->uploadImage(AfterglowProto::Media::Codec::Rgba8, std::uint32_t(outWidth),
+                                     std::uint32_t(outHeight), reinterpret_cast<const std::uint8_t*>(rgba.data()),
+                                     rgba.size(), serverImageId, error)) {
+            return "sideband upload failed: " + error;
+        }
+        std::string seq = "\r";
+        if (moveBy > 0) {
+            seq += "\x1b[" + std::to_string(moveBy) + "C";
+        }
+        if (moveX > 0) {
+            seq += "\x1b[" + std::to_string(moveY) + ";" + std::to_string(moveX) + "H";
+        }
+        AfterglowProto::Media::PlaceCommand placeCmd;
+        placeCmd.imageId = serverImageId;
+        placeCmd.cols = widthCells;
+        placeCmd.rows = heightCells;
+        placeCmd.zIndex = m_s.z;
+        placeCmd.moveCursor = !m_s.place;
+        seq += AfterglowProto::Media::formatPlace(placeCmd);
+        if (moveX == 0 && !m_s.noNewline) {
+            seq += "\n";
+        }
+        if (!emit(seq, error)) {
+            return error;
+        }
+        return {};
+    }
     std::uint32_t number = 0;
     if (id == 0 && m_s.placeholder) {
         id = randomId(true);
@@ -916,7 +1052,8 @@ std::string Icat::show(std::string bytes, std::string_view name, std::uint32_t i
             command.format = opaque ? 24 : 32;
             command.s = std::uint32_t(outWidth);
             command.v = std::uint32_t(outHeight);
-            if (m_s.medium == Medium::Stream) {
+            const Medium kittyMedium = m_s.medium == Medium::Sideband ? m_s.fallbackMedium : m_s.medium;
+            if (kittyMedium == Medium::Stream) {
                 // Over the stream, zlib saves most of the bytes of raw pixels.
                 data = AfterglowProto::zlibCompress(data);
                 if (data.empty()) {
@@ -1013,11 +1150,14 @@ enum class Detection {
     Closed
 };
 
-// Asks the terminal which media it reads: a=q with a pixel through each, then
-// DA1. A terminal answers in order, so DA1 first means no graphics at all.
-Detection detect(Tty& tty, long long timeoutMs, bool& direct, bool& file, bool& memory)
+// Asks the terminal which media it reads: OSC 24569 ; q=media ST, Kitty a=q
+// with a pixel through each, then DA1. A terminal answers in order, so DA1
+// first means no graphics at all.
+Detection detect(Tty& tty, long long timeoutMs, bool& direct, bool& file, bool& memory,
+                 std::optional<AfterglowProto::Media::DiscoveryAnswer>& media)
 {
     direct = file = memory = false;
+    media.reset();
     const std::string pixel("\0\0\0", 3);
     GraphicsCommand query;
     query.action = 'q';
@@ -1027,7 +1167,8 @@ Detection detect(Tty& tty, long long timeoutMs, bool& direct, bool& file, bool& 
     query.v = 1;
     query.id = 31;
     query.hasId = true;
-    std::string out = AfterglowProto::writeGraphics(query, pixel);
+    std::string out = AfterglowProto::Media::query();
+    out += AfterglowProto::writeGraphics(query, pixel);
     std::string ignored;
     const auto fileName = temporaryFile(pixel, ignored);
     if (!fileName.empty()) {
@@ -1053,7 +1194,12 @@ Detection detect(Tty& tty, long long timeoutMs, bool& direct, bool& file, bool& 
             break;
         }
         for (const auto& input : inputs) {
-            if (input.type == Input::Type::Apc && input.data.starts_with('G')) {
+            if (input.type == Input::Type::Osc && input.data.starts_with("24569;")) {
+                if (const auto reply = AfterglowProto::Media::parseReply(std::string_view(input.data).substr(6));
+                    reply && !reply->path.empty() && !reply->token.empty()) {
+                    media = *reply;
+                }
+            } else if (input.type == Input::Type::Apc && input.data.starts_with('G')) {
                 const auto reply = AfterglowProto::GraphicsReply::parse(std::string_view(input.data).substr(1));
                 if (reply && reply->ok()) {
                     direct |= reply->id == 31;
@@ -1373,8 +1519,58 @@ int runIcat(int argc, char** argv)
         return 1;
     }
     Tty tty;
-    settings.medium = mode == "file" ? Medium::File : mode == "memory" ? Medium::Memory : Medium::Stream;
-    if (!settings.tmux && (mode == "detect" || detecting)) {
+    SidebandClient sidebandClient;
+    std::optional<AfterglowProto::Media::DiscoveryAnswer> discoveredMedia;
+    settings.medium = mode == "sideband" ? Medium::Sideband
+        : mode == "file"                 ? Medium::File
+        : mode == "memory"               ? Medium::Memory
+                                         : Medium::Stream;
+    settings.fallbackMedium = Medium::Stream;
+    if (!settings.tmux && mode == "sideband") {
+        bool direct = false;
+        bool file = false;
+        bool memory = false;
+        if ((::isatty(STDOUT_FILENO) || detecting) && tty.open(error)) {
+            const auto detection = detect(tty, timeoutMs, direct, file, memory, discoveredMedia);
+            const bool restored = tty.restore();
+            if (detection == Detection::Interrupted) {
+                report("icat", "interrupted");
+                return 130;
+            }
+            if (detection == Detection::Closed) {
+                report("icat", "The terminal closed");
+                return 1;
+            }
+            if (!restored) {
+                report("icat", "Could not restore the terminal after asking it about media");
+                return 1;
+            }
+            if (::isatty(STDOUT_FILENO)) {
+                settings.fallbackMedium = memory ? Medium::Memory : file ? Medium::File : Medium::Stream;
+            }
+        }
+        if (!discoveredMedia || discoveredMedia->path.empty() || discoveredMedia->token.empty()) {
+            const char* envPath = std::getenv("AFTERGLOW_MEDIA_SOCKET");
+            const char* envTok = std::getenv("AFTERGLOW_MEDIA_TOKEN");
+            if (envPath && *envPath && envTok && AfterglowProto::Media::validTokenHex(envTok)) {
+                discoveredMedia =
+                    AfterglowProto::Media::DiscoveryAnswer{envPath, envTok, AfterglowProto::Media::DiscoveryError::Off};
+            }
+        }
+        if (!discoveredMedia || discoveredMedia->path.empty() || discoveredMedia->token.empty()) {
+            report("icat", "Sideband media transport is not available in this terminal.");
+            return 1;
+        }
+        const auto tok = AfterglowProto::Media::tokenFromHex(discoveredMedia->token);
+        if (!tok || !sidebandClient.connect(discoveredMedia->path, *tok, int(timeoutMs), error)) {
+            report("icat", "Could not connect to sideband media socket: " + error);
+            return 1;
+        }
+        if (detecting) {
+            std::fprintf(stderr, "sideband\n");
+            return 0;
+        }
+    } else if (!settings.tmux && (mode == "detect" || detecting)) {
         if (!tty.open(error)) {
             report("icat", error);
             return 1;
@@ -1382,7 +1578,7 @@ int runIcat(int argc, char** argv)
         bool direct = false;
         bool file = false;
         bool memory = false;
-        const auto detection = detect(tty, timeoutMs, direct, file, memory);
+        const auto detection = detect(tty, timeoutMs, direct, file, memory, discoveredMedia);
         const bool restored = tty.restore();
         if (detection == Detection::Interrupted) {
             report("icat", "interrupted");
@@ -1396,7 +1592,8 @@ int runIcat(int argc, char** argv)
             report("icat", "Could not restore the terminal after asking it about images");
             return 1;
         }
-        if (!direct) {
+        const bool hasSideband = discoveredMedia && !discoveredMedia->path.empty() && !discoveredMedia->token.empty();
+        if (!direct && !hasSideband) {
             report("icat",
                    detection == Detection::Silent
                        ? "The terminal did not answer in time. A terminal multiplexer such as tmux or screen may be in "
@@ -1406,14 +1603,23 @@ int runIcat(int argc, char** argv)
             return 1;
         }
         if (detecting) {
-            std::fprintf(stderr, "%s\n", memory ? "memory" : file ? "file" : "stream");
+            std::fprintf(stderr, "%s\n", hasSideband ? "sideband" : memory ? "memory" : file ? "file" : "stream");
             return 0;
         }
-        // The terminal reads files and shared memory only through the names
-        // that reach it: with standard output elsewhere they would wait in
-        // a file or a pipe, and nobody would delete them.
+        // The terminal reads files, shared memory and sideband placements only when
+        // standard output goes directly to the terminal.
         if (::isatty(STDOUT_FILENO)) {
-            settings.medium = memory ? Medium::Memory : file ? Medium::File : Medium::Stream;
+            settings.fallbackMedium = memory ? Medium::Memory : file ? Medium::File : Medium::Stream;
+            if (hasSideband && !settings.placeholder) {
+                std::string sidebandErr;
+                const auto tok = AfterglowProto::Media::tokenFromHex(discoveredMedia->token);
+                if (tok && sidebandClient.connect(discoveredMedia->path, *tok, int(timeoutMs), sidebandErr)) {
+                    settings.medium = Medium::Sideband;
+                }
+            }
+            if (settings.medium != Medium::Sideband) {
+                settings.medium = settings.fallbackMedium;
+            }
         }
     }
     if (settings.tmux) {
@@ -1421,6 +1627,7 @@ int runIcat(int argc, char** argv)
             report("icat", "Inside tmux, images go in escape codes, not through --transfer-mode=" + mode);
         }
         settings.medium = Medium::Stream;
+        settings.fallbackMedium = Medium::Stream;
         if (!allowTmuxPassthrough(nowMs() + timeoutMs)) {
             report("icat", "Could not turn on tmux passthrough (tmux set -p allow-passthrough on)");
         }
@@ -1432,7 +1639,8 @@ int runIcat(int argc, char** argv)
     auto stop = [&] {
         return interrupted = interrupted || tty.takeSignal() != 0;
     };
-    Icat icat(settings, screen, out, stop);
+    sidebandClient.setStopCheck(stop);
+    Icat icat(settings, screen, out, stop, sidebandClient.isOpen() ? &sidebandClient : nullptr);
     // The files and shared memory objects that the terminal did not read go
     // however this function ends, also by an exception (no memory for an
     // image). On the way out they go at once, before --hold.
@@ -1459,8 +1667,9 @@ int runIcat(int argc, char** argv)
     private:
         std::function<void()> m_remove;
     } leftOver([&] {
-        if (settings.medium != Medium::Stream) {
-            removeUnread(tty, timeoutMs, settings.medium, icat.temporaries());
+        const Medium kittyMedium = settings.medium == Medium::Sideband ? settings.fallbackMedium : settings.medium;
+        if (kittyMedium == Medium::File || kittyMedium == Medium::Memory) {
+            removeUnread(tty, timeoutMs, kittyMedium, icat.temporaries());
         }
     });
     auto id = std::uint32_t(parsed->integer("image-id"));

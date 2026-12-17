@@ -426,6 +426,14 @@ inline constexpr qsizetype MaxHintCommandArguments = 32;
 /// cap on waiting stdin from it.
 inline constexpr int MaxScriptCommandStdinLimitKiB = 4096;
 
+/// Sideband media transport settings (`Media.*`).
+struct MediaSettings
+{
+    bool enabled = true; ///< local and forwarded sideband media sockets (`afterglow.media.v1`)
+    bool sshForward = true; ///< `afterglow ssh` forwards a media socket independently of Control and Scripts
+    bool operator==(const MediaSettings&) const = default;
+};
+
 /// Everything afterglow reads from its config file.
 struct Settings
 {
@@ -630,6 +638,8 @@ struct Settings
     bool shaderCompute = true;
     /// Shaders.graphMemory: MiB of GPU memory of the script graphs of the process (GraphMemory).
     int shaderGraphMemory = 256;
+    /// Sideband media transport settings (`afterglow.media.v1`).
+    MediaSettings media;
     bool operator==(const Settings&) const = default;
 };
 

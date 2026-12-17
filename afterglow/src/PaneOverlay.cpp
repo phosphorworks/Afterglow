@@ -62,7 +62,8 @@ PaneOverlay* PaneOverlay::start(Pane& host, const OverlaySpec& spec, const Launc
     overlay->m_pane = pane;
     pane->setOverlayHost(&host);
     // An ssh session that the program runs answers as the host's would
-    // (Pane::setRemoteSocket keeps it current).
+    // (Pane::setRemoteSocket keeps it current). Overlay panes have their own
+    // GraphicsStore and do not share the host's sideband media socket.
     pane->setRemoteSocket(host.remoteSocketAnswer());
     pane->setOutputLimit(std::size_t(OverlaySpec::MaxOutput) + 1);
     pane->setLaunch(QString::fromStdString(options.workingDirectory), spec.argv);

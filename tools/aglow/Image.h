@@ -59,6 +59,8 @@ private:
 bool imageSize(std::string_view bytes, int& width, int& height);
 /// The same, with @p error set to the reason when it is false.
 bool imageSize(std::string_view bytes, int& width, int& height, std::string& error);
+/// The EXIF orientation of an image: 1 is upright, 5 to 8 swap its sides.
+int exifOrientation(std::string_view bytes);
 /// Whether @p bytes are a PNG file that a terminal can decode and show
 /// itself: a valid IHDR first (not Apple's CgBI variant), image data, IEND,
 /// every chunk whole with its checksum, and no EXIF orientation that turns it.

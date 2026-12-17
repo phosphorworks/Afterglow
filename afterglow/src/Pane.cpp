@@ -25,7 +25,10 @@
 #include "app/InstanceSocket.h"
 #include "app/NotificationCenter.h"
 #include "config/Theme.h"
+#include "media/MediaServer.h"
 
+#include <AfterglowProto/Random.h>
+#include <AfterglowProto/Remote.h>
 #include <AfterglowVt/Unicode.h>
 #include <PhosphorShaders/BaseUniforms.h>
 
@@ -85,6 +88,10 @@ Pane::Pane(const AfterglowVt::TerminalOptions& options, QObject* parent)
 {
     qRegisterMetaType<AfterglowVt::NotificationRequest>();
     qRegisterMetaType<AfterglowVt::ClipboardRequest>();
+    if (AfterglowProto::randomBytes(m_mediaToken.data(), m_mediaToken.size())) {
+        m_mediaTokenHex = AfterglowProto::Media::tokenToHex(m_mediaToken);
+        m_hasMediaToken = true;
+    }
     m_animationTimer.setSingleShot(true);
     m_animationTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_animationTimer, &QTimer::timeout, this, &Pane::tickAnimations);
@@ -181,6 +188,25 @@ bool Pane::start(AfterglowPty::SpawnOptions opts, const QString& term, int cols,
         AfterglowPty::setVariable(opts, "AFTERGLOW_SOCKET", QFile::encodeName(socket).toStdString());
     } else {
         AfterglowPty::unsetVariable(opts, "AFTERGLOW_SOCKET");
+    }
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_mediaSocket.path.empty() && !m_overlayHost && m_hasMediaToken) {
+            if (const QString mediaSock = MediaServer::processPath(); !mediaSock.isEmpty()) {
+                const std::string encoded = QFile::encodeName(mediaSock).toStdString();
+                if (encoded.size() <= AfterglowProto::Remote::MaxPathBytes) {
+                    m_mediaSocket.path = encoded;
+                    m_mediaSocket.token = m_mediaTokenHex;
+                }
+            }
+        }
+        if (!m_overlayHost && !m_mediaSocket.path.empty() && !m_mediaSocket.token.empty()) {
+            AfterglowPty::setVariable(opts, "AFTERGLOW_MEDIA_SOCKET", m_mediaSocket.path);
+            AfterglowPty::setVariable(opts, "AFTERGLOW_MEDIA_TOKEN", m_mediaSocket.token);
+        } else {
+            AfterglowPty::unsetVariable(opts, "AFTERGLOW_MEDIA_SOCKET");
+            AfterglowPty::unsetVariable(opts, "AFTERGLOW_MEDIA_TOKEN");
+        }
     }
     opts.cols = cols;
     opts.rows = rows;
@@ -2513,6 +2539,53 @@ AfterglowProto::Remote::Answer Pane::remoteSocketAnswer() const
 {
     std::lock_guard lock(m_mutex);
     return m_remoteSocket;
+}
+
+void Pane::setMediaSocket(const AfterglowProto::Media::DiscoveryAnswer& answer, bool remote)
+{
+    std::lock_guard lock(m_mutex);
+    m_mediaSocket = answer;
+    m_mediaSocketRemote = remote;
+}
+
+AfterglowProto::Media::DiscoveryAnswer Pane::mediaSocketAnswer() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_mediaSocket;
+}
+
+std::uint32_t Pane::allocateMediaId(std::uint32_t candidate) const
+{
+    const auto lock = lockTerminal();
+    return m_terminal.allocateMediaId(candidate);
+}
+
+bool Pane::installMediaImage(std::uint32_t id, AfterglowVt::ImageFrame frame, std::uint64_t graceMs)
+{
+    bool installed = false;
+    {
+        const auto lock = lockTerminal();
+        installed = m_terminal.installMediaImage(id, std::move(frame), graceMs);
+    }
+    if (installed) {
+        Q_EMIT contentChanged();
+    }
+    return installed;
+}
+
+std::pair<std::uint16_t, std::uint16_t> Pane::cellSizePx() const
+{
+    std::lock_guard lock(m_mutex);
+    const auto clampU16 = [](int v) -> std::uint16_t {
+        return v <= 0 ? 0 : (v > 65535 ? 65535 : std::uint16_t(v));
+    };
+    return {clampU16(m_terminal.cellWidth()), clampU16(m_terminal.cellHeight())};
+}
+
+std::size_t Pane::graphicsQuotaBytes() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_terminal.options().graphicsQuota;
 }
 
 void Pane::bell()

@@ -171,7 +171,7 @@ int webpOrientation(std::string_view bytes)
 // The EXIF orientation of an image: 1 is upright, 5 to 8 swap its sides. As
 // kitten icat, aglow reads it in a JPEG, a PNG and a WebP, and the
 // Orientation tag of a TIFF, which is the same tag in the file's first IFD.
-int exifOrientation(std::string_view bytes)
+int exifOrientationImpl(std::string_view bytes)
 {
     switch (AfterglowImage::format(bytes)) {
     case AfterglowImage::Format::Jpeg:
@@ -432,6 +432,11 @@ std::string childFailure(int status)
 }
 
 } // namespace
+
+int exifOrientation(std::string_view bytes)
+{
+    return exifOrientationImpl(bytes);
+}
 
 bool imageSize(std::string_view bytes, int& width, int& height, std::string& error)
 {
