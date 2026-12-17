@@ -1249,7 +1249,7 @@ TEST(MediaServer, VideoRingBufferRecyclesSlotsWithoutTextGenerationBump)
     }
     void* rw = ::mmap(nullptr, poolBytes, PROT_READ | PROT_WRITE, MAP_SHARED, poolFd.get(), 0);
     ASSERT_NE(rw, MAP_FAILED);
-    auto unmapGuard = qScopeGuard([rw, poolBytes] {
+    auto unmapGuard = qScopeGuard([rw] {
         ::munmap(rw, poolBytes);
     });
 
