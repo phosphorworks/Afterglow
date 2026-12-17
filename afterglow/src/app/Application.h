@@ -13,6 +13,7 @@
 #include "../control/RemoteSockets.h"
 #include "../control/ControlSocket.h"
 #include "../config/Settings.h"
+#include "../media/MediaServer.h"
 #include "../scripting/ScriptHost.h"
 #include "../shaders/ShaderLibrary.h"
 #include "Services.h"
@@ -211,6 +212,9 @@ private:
     CommandSocket m_commandSocket;
     // After the scripts and the control target, which calls it.
     RemoteSockets m_remoteSockets;
+    // Sideband media server and its independent `"media"` IPC target.
+    MediaServer m_mediaServer;
+    MediaSocketApi m_mediaSocketApi;
     AudioController m_audio;
     WhatsNewStore m_whatsNew;
     Services m_services;

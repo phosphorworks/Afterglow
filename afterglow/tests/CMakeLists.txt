@@ -115,6 +115,18 @@ if(AFTERGLOW_BUILD_AGLOW)
 endif()
 phosphor_gtest_discover_tests(afterglow_remote_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
+# Sideband media server (`afterglow.media.v1`): sealed memfd uploads, sandboxed
+# decoding via aglow-mux, capability-token auth, quotas, Media.sshForward
+# decoupling, and end-to-end `aglow icat --transfer-mode sideband`.
+qt_add_executable(afterglow_media_tests MediaServerTest.cpp ../../tools/aglow/MediaClient.cpp ../../tools/aglow/MediaClient.h)
+target_include_directories(afterglow_media_tests PRIVATE ../src ../../tools/aglow)
+target_link_libraries(afterglow_media_tests PRIVATE afterglow_app Afterglow::Proto GTest::gtest)
+afterglow_test_runs(afterglow_media_tests AFTERGLOW_MUX aglow-mux)
+if(AFTERGLOW_BUILD_AGLOW)
+    afterglow_test_runs(afterglow_media_tests AFTERGLOW_AGLOW aglow)
+endif()
+phosphor_gtest_discover_tests(afterglow_media_tests PROPERTIES TIMEOUT 120)
+
 # afterglow mux, afterglow ctl on sessions, and afterglow mux --ssh through
 # a fake ssh, against daemons of their own, in directories of the test.
 # afterglow_config: a test checks that the protocol takes every value of the

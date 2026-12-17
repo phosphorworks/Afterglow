@@ -24,7 +24,7 @@ _aglow_table()
     icat)
         table=("--align center left right" "--place -" "--scale-up" "--fit width height both none" "--background -"
             "--mirror none horizontal vertical both" "--clear" "--clear-all"
-            "--transfer-mode detect file stream memory" "--detect-support" "--detection-timeout -"
+            "--transfer-mode detect sideband file stream memory" "--detect-support" "--detection-timeout -"
             "--use-window-size -" "--print-window-size" "--stdin detect yes no" "-z|--z-index -" "-l|--loop -"
             "--hold" "--unicode-placeholder" "--passthrough detect tmux none" "--image-id -"
             "--engine auto builtin magick" "--silent" "-n|--no-trailing-newline") ;;

@@ -109,6 +109,8 @@ qt_add_library(afterglow_app STATIC
     src/control/SessionControl.h
     src/control/SessionLaunch.cpp
     src/control/SessionLaunch.h
+    src/media/MediaServer.cpp
+    src/media/MediaServer.h
     # Here, not with Mcp.cpp: the tests check the tool definitions.
     src/mcp/DaemonLink.cpp
     src/mcp/DaemonLink.h
@@ -345,8 +347,8 @@ target_link_libraries(afterglow_app PUBLIC afterglow_shell afterglow_config afte
     # its headers: a pane can show a pane of a mux session. MuxClient.h also
     # includes the stream of phosphor-channel, which carries that pane.
     afterglow_mux_protocol PhosphorChannel::PhosphorChannel)
-# The client of the image decoder of aglow-mux, which the panes use. Only
-# Pane.cpp and ProgramImages.cpp include its header.
+# The client of the image decoder of aglow-mux, which the panes and MediaServer
+# use. Only Pane.cpp, ProgramImages.cpp and MediaServer.cpp include its header.
 target_link_libraries(afterglow_app PRIVATE afterglow_mux_image)
 
 install(TARGETS afterglow RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

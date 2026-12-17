@@ -6,6 +6,7 @@
 #include "desktop/TerminalText.h"
 
 #include <AfterglowProto/Fd.h>
+#include <AfterglowProto/Media.h>
 #include <AfterglowPty/Pty.h>
 #include <AfterglowRender/GridRenderer.h>
 #include <AfterglowRender/Snapshot.h>
@@ -717,6 +718,30 @@ public:
                          const std::optional<AfterglowProto::Remote::Answer>& overlay = std::nullopt);
     AfterglowProto::Remote::Answer remoteSocketAnswer() const;
 
+    /// Sideband media socket answer (OSC 24569 ; q=media) and per-pane 128-bit
+    /// capability token. MediaServer updates it on startup, settings change,
+    /// and `afterglow ssh` media forwarding. GUI thread.
+    void setMediaSocket(const AfterglowProto::Media::DiscoveryAnswer& answer, bool remote = false);
+    AfterglowProto::Media::DiscoveryAnswer mediaSocketAnswer() const;
+    bool hasMediaToken() const noexcept
+    {
+        return m_hasMediaToken;
+    }
+    const AfterglowProto::Media::Token& mediaToken() const noexcept
+    {
+        return m_mediaToken;
+    }
+    /// Allocates a free GraphicsStore image ID for sideband media. GUI thread.
+    std::uint32_t allocateMediaId(std::uint32_t candidate = 0) const;
+    /// Installs a decoded sideband media image into GraphicsStore with a grace
+    /// pin and schedules a repaint. GUI thread.
+    bool installMediaImage(std::uint32_t id, AfterglowVt::ImageFrame frame,
+                           std::uint64_t graceMs = AfterglowVt::GraphicsStore::DefaultMediaGraceMs);
+    /// Current terminal cell size in pixels (for MEDIA_CAPABILITIES).
+    std::pair<std::uint16_t, std::uint16_t> cellSizePx() const;
+    /// Active Graphics.quota byte limit for this pane.
+    std::size_t graphicsQuotaBytes() const;
+
     /// Where the pane's shell runs when that is not here as you (OSC 3008,
     /// iTerm2 RemoteHost): "root", "deploy@prod-1", a container's name.
     /// Empty for a local shell as the local user.
@@ -1145,6 +1170,18 @@ private:
     {
         return m_remoteSocket;
     }
+    std::optional<AfterglowProto::Media::DiscoveryAnswer> mediaSocket() override
+    {
+        if (m_overlayHost != nullptr) {
+            return AfterglowProto::Media::DiscoveryAnswer{{}, {}, AfterglowProto::Media::DiscoveryError::Off};
+        }
+        if (!m_mediaSocketRemote
+            && (m_contextKind == QLatin1String("remote") || m_contextKind == QLatin1String("container")
+                || m_directoryElsewhere)) {
+            return AfterglowProto::Media::DiscoveryAnswer{{}, {}, AfterglowProto::Media::DiscoveryError::Off};
+        }
+        return m_mediaSocket;
+    }
     bool clipboardRequest(const AfterglowVt::ClipboardRequest& request) override;
     bool decodePng(std::string_view png, std::uint32_t& width, std::uint32_t& height,
                    std::vector<std::uint8_t>& rgba) override;
@@ -1246,6 +1283,11 @@ private:
     };
     CommandStart m_commandStartEvent = CommandStart::None;
     AfterglowProto::Remote::Answer m_remoteSocket; ///< guarded by m_mutex
+    AfterglowProto::Media::DiscoveryAnswer m_mediaSocket; ///< guarded by m_mutex
+    bool m_mediaSocketRemote = false; ///< true when m_mediaSocket is a forwarded ssh session; guarded by m_mutex
+    AfterglowProto::Media::Token m_mediaToken{};
+    std::string m_mediaTokenHex;
+    bool m_hasMediaToken = false;
     std::chrono::steady_clock::time_point m_commandStart;
     AfterglowVt::Terminal m_terminal;
     /// Readable once the pane closes: an image decode that runs ends at once.

@@ -95,6 +95,7 @@ const QString ScriptsGroup = QStringLiteral("Scripts");
 const QString MouseGroup = QStringLiteral("Mouse");
 const QString LinksGroup = QStringLiteral("Links");
 const QString GraphicsGroup = QStringLiteral("Graphics");
+const QString MediaGroup = QStringLiteral("Media");
 const QString NotificationsGroup = QStringLiteral("Notifications");
 const QString HintsGroup = QStringLiteral("Hints");
 
@@ -390,6 +391,8 @@ const QHash<QString, QString>& reservedVariables()
         {QStringLiteral("AFTERGLOW_SSH_TERMINFO"), QStringLiteral("Use Terminal.sshTerminfo")},
         {QStringLiteral("AFTERGLOW_PANE_ID"), QStringLiteral("Afterglow sets it for each pane")},
         {QStringLiteral("AFTERGLOW_SOCKET"), QStringLiteral("Afterglow sets it for each pane")},
+        {QStringLiteral("AFTERGLOW_MEDIA_SOCKET"), QStringLiteral("Afterglow sets it for each pane")},
+        {QStringLiteral("AFTERGLOW_MEDIA_TOKEN"), QStringLiteral("Afterglow sets it for each pane")},
         {QStringLiteral("AFTERGLOW_OVERLAY"),
          QStringLiteral("Afterglow sets it for the program of an overlay and removes it for other panes")},
         {QStringLiteral("AFTERGLOW_SESSION"), QStringLiteral("Afterglow sets it for each pane of a mux session")},
@@ -1381,12 +1384,24 @@ PhosphorConfig::Schema buildSchema()
         intKey(QStringLiteral("quota"), int(term.graphicsQuota >> 20), 16,
                int(AfterglowVt::GraphicsStore::MaxQuota >> 20),
                QStringLiteral(
-                   "Mebibytes of images (Kitty graphics, sixel and iTerm2) that each screen of a pane keeps, at 4 "
+                   "Mebibytes of images (Kitty graphics, sixel, iTerm2 and sideband media) that each screen of a pane "
+                   "keeps, at 4 "
                    "bytes for each pixel. A pane has a main and an alternate screen. When a screen is full, images "
                    "without a placement go first: those sent with the transient hint (N=1), then the oldest. An iTerm2 "
                    "image decodes at its own size within the larger of this quota and %1 MiB. Once it is scaled to "
                    "its cells, it keeps at most this quota.")
                    .arg(int(AfterglowVt::GraphicsStore::DefaultQuota >> 20))),
+    };
+    schema.groups[MediaGroup] = {
+        {QStringLiteral("enabled"), d.media.enabled, QMetaType::Bool,
+         QStringLiteral(
+             "Accept images over the sideband media socket (afterglow.media.v1). Programs use this socket to show "
+             "images without Base64 escape sequences. A change to off closes active media uploads and sockets.")},
+        {QStringLiteral("sshForward"), d.media.sshForward, QMetaType::Bool,
+         QStringLiteral(
+             "Forward a sideband media socket over afterglow ssh. Remote programs can show images without "
+             "Terminal.sshRemoteCommands, Control.enabled or Scripts.enabled. It needs Media.enabled. A change to on "
+             "applies to the ssh sessions that start after it. A change to off closes the forwarded media sockets.")},
     };
     schema.groups[NotificationsGroup] = {
         {QStringLiteral("enabled"), d.notifications, QMetaType::Bool,
@@ -2760,6 +2775,10 @@ Settings SettingsStore::read()
     // Graphics
     t.graphicsQuota = std::size_t(st.read<int>(GraphicsGroup, QStringLiteral("quota"))) << 20;
 
+    // Media
+    s.media.enabled = st.read<bool>(MediaGroup, QStringLiteral("enabled"));
+    s.media.sshForward = st.read<bool>(MediaGroup, QStringLiteral("sshForward"));
+
     // Notifications
     s.notifications = st.read<bool>(NotificationsGroup, QStringLiteral("enabled"));
     s.notificationRateLimit = st.read<int>(NotificationsGroup, QStringLiteral("rateLimit"));
@@ -3292,6 +3311,7 @@ const QStringList& SettingsStore::windowScopeKeys()
         QStringLiteral("Links.*"),
         QStringLiteral("Hints.*"),
         QStringLiteral("Graphics.*"),
+        QStringLiteral("Media.sshForward"),
         QStringLiteral("Keybinds.*"),
         QStringLiteral("Window.backgroundOpacity"),
         QStringLiteral("Window.balancePadding"),
@@ -3378,6 +3398,7 @@ const QStringList& SettingsStore::appScopeKeys()
 {
     static const QStringList Keys = {
         QStringLiteral("Control.*"),
+        QStringLiteral("Media.enabled"),
         QStringLiteral("Mcp.*"),
         QStringLiteral("Notifications.*"),
         QStringLiteral("Audio.*"),
