@@ -17,6 +17,7 @@ add_executable(afterglow_proto_tests
     IpcServerTest.cpp
     IpcTest.cpp
     JsonTest.cpp
+    MediaTest.cpp
     RemoteTest.cpp
     RunTest.cpp
     SocketTest.cpp

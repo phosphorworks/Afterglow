@@ -13,6 +13,7 @@ add_executable(afterglow_vt_tests
     HistoryPackingTest.cpp
     InputTest.cpp
     KeyNamesTest.cpp
+    MediaOscTest.cpp
     NotificationTest.cpp
     ParserTest.cpp
     PenTest.cpp

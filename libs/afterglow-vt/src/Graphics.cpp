@@ -6,6 +6,7 @@
 #include <AfterglowProto/Base64.h>
 #include <AfterglowProto/Graphics.h>
 #include <AfterglowProto/Placeholder.h>
+#include <AfterglowProto/Random.h>
 #include <AfterglowVt/Screen.h>
 #include <AfterglowVt/Terminal.h>
 
@@ -15,6 +16,7 @@
 #include <climits>
 #include <cmath>
 #include <filesystem>
+#include <limits>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -1219,6 +1221,7 @@ void GraphicsStore::transmit(const Command& cmdIn, std::string data, Context& ct
     img.gaps.push_back(0); // the root frame has no gap until a=a gives it one
     img.sequence = ++m_sequence;
     img.order = order ? order : img.sequence;
+    m_graceUntilMs.erase(id);
     m_images[id] = std::move(img);
     enforceQuota(id);
 
@@ -1274,12 +1277,12 @@ void eraseFlagged(std::vector<Placement>& placements, const std::vector<char>& d
 
 } // namespace
 
-void GraphicsStore::place(const Command& cmdIn, Context& ctx, Image* image)
+bool GraphicsStore::place(const Command& cmdIn, Context& ctx, Image* image)
 {
     Image* img = image ? image : findImage(cmdIn);
     if (!img) {
         respond(cmdIn, ctx, "ENOENT:no such image", true);
-        return;
+        return false;
     }
     Command cmd = cmdIn;
     cmd.id = img->id; // a command that gave only I= learns the id
@@ -1295,13 +1298,13 @@ void GraphicsStore::place(const Command& cmdIn, Context& ctx, Image* image)
     if (cmd.P || cmd.Q) {
         if (cmd.U) {
             respond(cmd, ctx, "EINVAL:virtual placement cannot be relative", true);
-            return;
+            return false;
         }
         const Origins links(*this, scr, Origins::Rows::Active);
         const auto parent = links.parentOf(pl);
         if (!parent) {
             respond(cmd, ctx, "ENOPARENT:no such parent placement", true);
-            return;
+            return false;
         }
         pl.parentPlacement = m_placements[*parent].placementId; // Resolve an omitted Q once.
         int depth = 0;
@@ -1309,11 +1312,11 @@ void GraphicsStore::place(const Command& cmdIn, Context& ctx, Image* image)
             const Placement& ancestor = m_placements[*up];
             if (ancestor.imageId == pl.imageId && ancestor.placementId == pl.placementId) {
                 respond(cmd, ctx, "ECYCLE:relative placement cycle", true);
-                return;
+                return false;
             }
             if (++depth > MaxDepth) {
                 respond(cmd, ctx, "ETOODEEP:relative placement depth exceeds " + std::to_string(MaxDepth), true);
-                return;
+                return false;
             }
         }
         // Reparenting also lengthens existing descendant chains: walk them
@@ -1328,7 +1331,7 @@ void GraphicsStore::place(const Command& cmdIn, Context& ctx, Image* image)
         for (int below = 0; !level.empty(); ++below) {
             if (depth + below > MaxDepth) {
                 respond(cmd, ctx, "ETOODEEP:descendant depth exceeds " + std::to_string(MaxDepth), true);
-                return;
+                return false;
             }
             std::vector<std::uint64_t> next;
             for (const auto k : level) {
@@ -1345,7 +1348,7 @@ void GraphicsStore::place(const Command& cmdIn, Context& ctx, Image* image)
     });
     if (replaced == m_placements.end() && m_placements.size() >= MaxPlacements) {
         respond(cmd, ctx, "ENOSPC:too many placements", true);
-        return;
+        return false;
     }
     pl.row = scr.rowsDropped() + scr.historySize() + std::size_t(scr.cursor.y);
     pl.col = scr.cursor.x;
@@ -1383,6 +1386,7 @@ void GraphicsStore::place(const Command& cmdIn, Context& ctx, Image* image)
         scr.cursor.x = wraps ? 0 : int(targetX);
     }
     respond(cmd, ctx, "OK", false);
+    return true;
 }
 
 std::uint32_t GraphicsStore::allocatePlacementId(std::uint32_t imageId)
@@ -1659,6 +1663,7 @@ void GraphicsStore::deleteFrame(const Command& cmd, bool freeImage)
                 return p.imageId == id;
             });
             m_images.erase(id);
+            m_graceUntilMs.erase(id);
             pruneOrphans();
         }
         return;
@@ -1683,6 +1688,7 @@ void GraphicsStore::dropUnusedImage(std::uint32_t id)
     });
     if (!used) {
         m_images.erase(id);
+        m_graceUntilMs.erase(id);
     }
 }
 
@@ -2436,6 +2442,7 @@ void GraphicsStore::clear()
     m_images.clear();
     m_placements.clear();
     m_virtual.clear();
+    m_graceUntilMs.clear();
     m_pending = Pending{};
 }
 
@@ -2465,9 +2472,12 @@ void GraphicsStore::enforceQuota(std::uint32_t keep)
     if (total <= m_quota && m_images.size() <= MaxImages && frames <= MaxStoreFrames) {
         return;
     }
-    // One pass: rank every image once, unused before used, transient before
-    // the rest among the unused, older before newer, and take victims from
-    // the front until the limits hold.
+    const auto nowMs = std::uint64_t(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+    // One pass: rank every image once, unused before used (or grace-pinned),
+    // transient before the rest among the unused, older before newer, and take
+    // victims from the front until the limits hold.
     std::unordered_set<std::uint32_t> used;
     for (const Placement& p : m_placements) {
         used.insert(p.imageId);
@@ -2484,8 +2494,11 @@ void GraphicsStore::enforceQuota(std::uint32_t keep)
     std::vector<Candidate> order;
     order.reserve(m_images.size());
     for (const auto& [id, img] : m_images) {
-        if (id != keep)
-            order.push_back({used.contains(id), img.transient, img.sequence, id, img.byteSize(), img.frames.size()});
+        if (id != keep) {
+            const auto git = m_graceUntilMs.find(id);
+            const bool pinned = used.contains(id) || (git != m_graceUntilMs.end() && nowMs < git->second);
+            order.push_back({pinned, img.transient, img.sequence, id, img.byteSize(), img.frames.size()});
+        }
     }
     std::sort(order.begin(), order.end(), [](const Candidate& a, const Candidate& b) {
         if (a.used != b.used)
@@ -2512,19 +2525,24 @@ void GraphicsStore::enforceQuota(std::uint32_t keep)
     });
     for (const std::uint32_t id : evicted) {
         m_images.erase(id);
+        m_graceUntilMs.erase(id);
     }
     pruneOrphans();
 }
 
 bool GraphicsStore::evictUnusedImage()
 {
+    const auto nowMs = std::uint64_t(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count());
     std::unordered_set<std::uint32_t> used;
     for (const Placement& p : m_placements) {
         used.insert(p.imageId);
     }
     auto victim = m_images.end();
     for (auto it = m_images.begin(); it != m_images.end(); ++it) {
-        if (used.contains(it->first)) {
+        const auto git = m_graceUntilMs.find(it->first);
+        if (used.contains(it->first) || (git != m_graceUntilMs.end() && nowMs < git->second)) {
             continue;
         }
         if (victim == m_images.end() || it->second.transient > victim->second.transient
@@ -2535,7 +2553,110 @@ bool GraphicsStore::evictUnusedImage()
     if (victim == m_images.end()) {
         return false;
     }
+    m_graceUntilMs.erase(victim->first);
     m_images.erase(victim);
+    return true;
+}
+
+std::uint32_t GraphicsStore::allocateMediaId(std::uint32_t candidate) const
+{
+    if (candidate != 0 && !m_images.contains(candidate)) {
+        return candidate;
+    }
+    for (int attempt = 0; attempt < 64; ++attempt) {
+        std::uint32_t id = 0;
+        if (!AfterglowProto::randomBytes(&id, sizeof(id))) {
+            return 0;
+        }
+        if (id != 0 && !m_images.contains(id)) {
+            return id;
+        }
+    }
+    return 0;
+}
+
+bool GraphicsStore::installMediaImage(std::uint32_t id, ImageFrame frame, std::uint64_t graceMs)
+{
+    if (id == 0 || m_images.contains(id) || frame.width == 0 || frame.height == 0
+        || frame.width > AfterglowProto::GraphicsMaxSide || frame.height > AfterglowProto::GraphicsMaxSide) {
+        return false;
+    }
+    const std::size_t expectedBytes =
+        std::size_t(frame.width) * std::size_t(frame.height) * bytesPerPixel(frame.format);
+    if (frame.pixels().size() != expectedBytes || frame.byteSize() > m_quota) {
+        return false;
+    }
+    if (m_images.size() >= MaxImages && !evictUnusedImage()) {
+        return false;
+    }
+    Image img;
+    img.id = id;
+    img.width = frame.width;
+    img.height = frame.height;
+    img.sequence = ++m_sequence;
+    img.order = img.sequence;
+    img.frames.push_back(std::make_shared<const ImageFrame>(std::move(frame)));
+    img.gaps.push_back(0);
+    m_images.emplace(id, std::move(img));
+    if (graceMs > 0) {
+        const auto nowMs = std::uint64_t(
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+                .count());
+        const std::uint64_t limit = std::numeric_limits<std::uint64_t>::max();
+        m_graceUntilMs[id] = graceMs > limit - nowMs ? limit : nowMs + graceMs;
+    }
+    enforceQuota(id);
+    settle();
+    return true;
+}
+
+bool GraphicsStore::placeMedia(const AfterglowProto::Media::PlaceCommand& cmd, Context& ctx)
+{
+    if (cmd.imageId == 0 || cmd.cols <= 0 || cmd.rows <= 0) {
+        return false;
+    }
+    const auto it = m_images.find(cmd.imageId);
+    if (it == m_images.end() || it->second.isSixel || it->second.anonymous) {
+        return false;
+    }
+    Command gcmd;
+    gcmd.action = 'p';
+    gcmd.id = cmd.imageId;
+    gcmd.placement = cmd.placementId;
+    gcmd.c = cmd.cols;
+    gcmd.r = cmd.rows;
+    gcmd.z = cmd.zIndex;
+    gcmd.C = cmd.moveCursor ? 0 : 1;
+    gcmd.quiet = 2; // OSC 24569 emits no Kitty APC G reply
+    if (!place(gcmd, ctx, &it->second)) {
+        return false;
+    }
+    m_graceUntilMs.erase(cmd.imageId);
+    settle();
+    return true;
+}
+
+bool GraphicsStore::removeMedia(const AfterglowProto::Media::RemoveCommand& cmd, Context& ctx)
+{
+    (void)ctx;
+    if (cmd.imageId == 0) {
+        return false;
+    }
+    const auto it = m_images.find(cmd.imageId);
+    if (it == m_images.end() || it->second.isSixel || it->second.anonymous) {
+        return false;
+    }
+    const std::size_t before = m_placements.size();
+    std::erase_if(m_placements, [&](const Placement& p) {
+        if (p.imageId != cmd.imageId) {
+            return false;
+        }
+        return cmd.placementId == 0 || p.placementId == cmd.placementId;
+    });
+    if (m_placements.size() == before) {
+        return false;
+    }
+    settle();
     return true;
 }
 
