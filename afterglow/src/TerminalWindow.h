@@ -58,6 +58,7 @@ class QDropEvent;
 namespace Afterglow {
 
 class MuxClient;
+class PhosphorFocusHandoff;
 
 struct WindowOptions
 {
@@ -2298,6 +2299,7 @@ private:
     /// The mux session that the window shows, else null (WindowOptions::session).
     std::shared_ptr<MuxClient> m_session;
     QTimer m_sessionLayoutTimer;
+    std::unique_ptr<PhosphorFocusHandoff> m_phosphorFocus;
     /// The session panes that moved since the last layout went (paneMoved),
     /// each once.
     std::vector<std::uint32_t> m_movedSessionPanes;

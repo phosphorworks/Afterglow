@@ -333,6 +333,17 @@ if(AFTERGLOW_BUILD_AGLOW)
 endif()
 phosphor_gtest_discover_tests(afterglow_dnd_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+qt_add_executable(afterglow_phosphor_focus_tests
+    PhosphorFocusHandoffTest.cpp
+    ../src/SplitTree.cpp
+    ../src/desktop/PhosphorFocusHandoff.cpp
+    ../src/desktop/PhosphorFocusHandoff.h
+)
+target_include_directories(afterglow_phosphor_focus_tests PRIVATE ../src)
+target_link_libraries(afterglow_phosphor_focus_tests PRIVATE Qt6::Core PhosphorIpc::PhosphorIpc GTest::gtest)
+set_target_properties(afterglow_phosphor_focus_tests PROPERTIES AUTOMOC ON)
+phosphor_gtest_discover_tests(afterglow_phosphor_focus_tests PROPERTIES ENVIRONMENT "PHOSPHOR_SOCKET=" TIMEOUT 60)
+
 # Every test executable here names Afterglow's folder before main(), as
 # afterglow does (AppDirectory.cpp): PhosphorPaths aborts on a path read before
 # the folder has a name, and the tests read their paths as the application does.
