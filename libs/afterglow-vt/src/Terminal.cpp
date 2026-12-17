@@ -5324,8 +5324,32 @@ void Terminal::oscCommand(std::string_view payload, bool bel)
         break;
     case AfterglowProto::Remote::Osc:
         if (AfterglowProto::Remote::isQuery(rest)) {
-            if (const auto answer = m_host.remoteSocket())
+            if (const auto answer = m_host.remoteSocket()) {
                 reply(AfterglowProto::Remote::reply(*answer, bel));
+            }
+        } else if (AfterglowProto::Media::isQuery(rest)) {
+            if (const auto answer = m_host.mediaSocket()) {
+                reply(AfterglowProto::Media::reply(*answer, bel));
+            }
+        } else if (const auto cmd = AfterglowProto::Media::parseCommand(rest)) {
+            GraphicsStore::Context ctx{
+                *m_active,
+                m_host,
+                m_cellWidth,
+                m_cellHeight,
+                [this](std::string_view bytes) {
+                    reply(bytes);
+                },
+                [this] {
+                    index();
+                },
+            };
+            auto& store = m_graphics[m_modes.altScreen ? 1 : 0];
+            if (const auto* placeCmd = std::get_if<AfterglowProto::Media::PlaceCommand>(&*cmd)) {
+                store.placeMedia(*placeCmd, ctx);
+            } else if (const auto* removeCmd = std::get_if<AfterglowProto::Media::RemoveCommand>(&*cmd)) {
+                store.removeMedia(*removeCmd, ctx);
+            }
         }
         break;
     case 66:

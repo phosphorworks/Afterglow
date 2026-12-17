@@ -7,6 +7,7 @@
 #include <AfterglowVt/afterglowvt_export.h>
 
 #include <AfterglowProto/Graphics.h>
+#include <AfterglowProto/Media.h>
 #include <AfterglowProto/Placeholder.h>
 
 #include <cstdint>
@@ -361,6 +362,30 @@ public:
                           int row, int col, int cellWidth, int cellHeight, std::uint32_t displayWidth = 0,
                           std::uint32_t displayHeight = 0);
 
+    /// Default grace pin (ms) protecting a freshly uploaded sideband media
+    /// image from unplaced eviction while the PTY drains its OSC 24569 line.
+    static constexpr std::uint64_t DefaultMediaGraceMs = 5000;
+
+    /// Allocates an unguessable, free, non-zero 32-bit image id in this store.
+    /// Uses @p candidate directly when it is non-zero and free, or draws a
+    /// random id from the kernel CSPRNG. Returns 0 if allocation fails.
+    std::uint32_t allocateMediaId(std::uint32_t candidate = 0) const;
+
+    /// Installs a server-decoded sideband media image under server-allocated
+    /// @p id with an optional grace pin deadline (@p graceMs from now, 0 for
+    /// none). Returns false if @p id is 0, already occupied, invalid, or
+    /// exceeds the store quota.
+    bool installMediaImage(std::uint32_t id, ImageFrame frame, std::uint64_t graceMs = DefaultMediaGraceMs);
+
+    /// Places a previously installed sideband media image via OSC 24569
+    /// (`a=place,m=<id>,c=W,r=H`). Unknown, internal, or anonymous IDs are
+    /// rejected silently without advancing the cursor.
+    bool placeMedia(const AfterglowProto::Media::PlaceCommand& cmd, Context& ctx);
+
+    /// Removes placements of a sideband media image via OSC 24569
+    /// (`a=remove,m=<id>[,p=<pid>]`). `p=0` removes all placements of `m=<id>`.
+    bool removeMedia(const AfterglowProto::Media::RemoveCommand& cmd, Context& ctx);
+
     const std::map<std::uint32_t, Image>& images() const noexcept
     {
         return m_images;
@@ -413,7 +438,8 @@ private:
     bool decodePixels(const Command& cmd, std::string data, Context& ctx, ImageFrame& out, std::string& error);
     void transmit(const Command& cmd, std::string data, Context& ctx);
     /// Places @p image, or the image the command names when it is null.
-    void place(const Command& cmd, Context& ctx, Image* image = nullptr);
+    /// Returns true when the placement is stored or replaced.
+    bool place(const Command& cmd, Context& ctx, Image* image = nullptr);
     void remove(const Command& cmd, Context& ctx);
     void frame(const Command& cmd, std::string data, Context& ctx);
     void animate(const Command& cmd, Context& ctx);
@@ -460,6 +486,10 @@ private:
 
     std::map<std::uint32_t, Image> m_images;
     std::vector<Placement> m_placements;
+    /// Steady-clock deadlines (ms) protecting freshly uploaded sideband media
+    /// images against unplaced eviction while their OSC 24569 placement drains.
+    /// Kept outside Image so StateSync's Image layout stays unchanged.
+    std::unordered_map<std::uint32_t, std::uint64_t> m_graceUntilMs;
     /// Virtual placements by (image, placement), and by (image, 0) for the
     /// first of an image: placeholder cells look them up once each.
     std::unordered_map<std::uint64_t, std::size_t> m_virtual;

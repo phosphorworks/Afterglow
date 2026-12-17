@@ -14,6 +14,7 @@
 #include <AfterglowVt/Unicode.h>
 #include <AfterglowVt/afterglowvt_export.h>
 
+#include <AfterglowProto/Media.h>
 #include <AfterglowProto/RemoteOsc.h>
 
 #include <array>
@@ -275,6 +276,13 @@ public:
     /// answer, the default, sends no reply: a host without remote commands
     /// does not speak the protocol, and the query's guard ends the wait.
     virtual std::optional<AfterglowProto::Remote::Answer> remoteSocket()
+    {
+        return std::nullopt;
+    }
+    /// The answer to OSC 24569 ; q=media ST: the sideband media socket path
+    /// and 128-bit per-pane capability token, else why media transport is
+    /// unavailable. Called on the reader thread.
+    virtual std::optional<AfterglowProto::Media::DiscoveryAnswer> mediaSocket()
     {
         return std::nullopt;
     }
@@ -787,7 +795,7 @@ public:
     /// of their own change the width of the first character.
     int clusterWidth(std::u32string_view cluster) const noexcept;
 
-    /// Image state (kitty, sixel, iTerm2) of the active screen.
+    /// Image state (kitty, sixel, iTerm2, sideband media) of the active screen.
     const GraphicsStore& graphics() const noexcept
     {
         return m_graphics[m_modes.altScreen ? 1 : 0];
@@ -796,6 +804,22 @@ public:
     const GraphicsStore& graphics(bool alternate) const noexcept
     {
         return m_graphics[alternate ? 1 : 0];
+    }
+    /// Allocates a free non-zero sideband media image id in the active screen.
+    std::uint32_t allocateMediaId(std::uint32_t candidate = 0) const
+    {
+        return m_graphics[m_modes.altScreen ? 1 : 0].allocateMediaId(candidate);
+    }
+    /// Installs a server-decoded sideband media image in the active screen and
+    /// bumps the terminal generation so snapshots and replicas update.
+    bool installMediaImage(std::uint32_t id, ImageFrame frame,
+                           std::uint64_t graceMs = GraphicsStore::DefaultMediaGraceMs)
+    {
+        if (!m_graphics[m_modes.altScreen ? 1 : 0].installMediaImage(id, std::move(frame), graceMs)) {
+            return false;
+        }
+        touchImages();
+        return true;
     }
 
     /// What programs report doing (OSC 7501). Records belong to the terminal,

@@ -74,6 +74,7 @@ add_library(AfterglowProto STATIC
     src/IpcServer.cpp
     src/Json.cpp
     src/Lock.cpp
+    src/Media.cpp
     src/Random.cpp
     src/Remote.cpp
     src/Run.cpp

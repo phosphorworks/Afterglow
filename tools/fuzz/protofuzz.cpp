@@ -27,6 +27,8 @@
 //  12 phosphor-ipc lines of a server, as a client reads them
 //     (IpcConnection on an adopted socket, as over `aglow-mux proxy`) in
 //     parts, and the release of the connection to the next protocol
+//  13 sideband media frames (Media::FrameReader, header and message decoders)
+//     and OSC 24569 media discovery / placement / removal commands
 
 #include <AfterglowProto/Base64.h>
 #include <AfterglowProto/Clipboard.h>
@@ -37,6 +39,7 @@
 #include <AfterglowProto/Ipc.h>
 #include <AfterglowProto/IpcServer.h>
 #include <AfterglowProto/Json.h>
+#include <AfterglowProto/Media.h>
 #include <AfterglowProto/Remote.h>
 #include <AfterglowProto/Run.h>
 #include <AfterglowProto/Text.h>
@@ -612,6 +615,170 @@ void ipcClient(std::string_view input)
     ::close(pair[1]);
 }
 
+void media(std::string_view input)
+{
+    using namespace AfterglowProto::Media;
+    if (input.empty()) {
+        return;
+    }
+    const bool expectPreface = (static_cast<unsigned char>(input[0]) & 1u) != 0;
+    const std::string_view stream = input.substr(1);
+    // Exercise binary frame stream parsing across arbitrary chunk boundaries.
+    FrameReader reader(expectPreface, 65536);
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(stream.data());
+    std::size_t off = 0;
+    Frame frame;
+    bool broken = false;
+    while (off < stream.size() && !broken) {
+        const std::size_t step = std::min<std::size_t>(1 + (bytes[off] & 31u), stream.size() - off);
+        reader.feed(bytes + off, step);
+        off += step;
+        for (;;) {
+            const auto st = reader.next(frame);
+            if (st == FrameReader::Status::ProtocolError) {
+                broken = true;
+                break;
+            }
+            if (st != FrameReader::Status::FrameReady) {
+                break;
+            }
+            const auto hdrBytes = encodeHeader(frame.header);
+            const auto hdrBack = decodeHeader(hdrBytes.data(), hdrBytes.size(), 65536);
+            if (!hdrBack || *hdrBack != frame.header) {
+                __builtin_trap();
+            }
+            const auto* p = frame.payload.data();
+            const std::size_t n = frame.payload.size();
+            switch (frame.header.type) {
+            case MessageType::Hello:
+                if (const auto m = decodeHello(p, n)) {
+                    const auto enc = encodeHello(*m);
+                    const auto back = decodeHello(enc.data(), enc.size());
+                    if (!back || *back != *m) {
+                        __builtin_trap();
+                    }
+                }
+                break;
+            case MessageType::Capabilities:
+                if (const auto m = decodeCapabilities(p, n)) {
+                    const auto enc = encodeCapabilities(*m);
+                    const auto back = decodeCapabilities(enc.data(), enc.size());
+                    if (!back || *back != *m) {
+                        __builtin_trap();
+                    }
+                }
+                break;
+            case MessageType::Open:
+                if (const auto m = decodeOpen(p, n)) {
+                    const auto enc = encodeOpen(*m);
+                    const auto back = decodeOpen(enc.data(), enc.size());
+                    if (!back || *back != *m) {
+                        __builtin_trap();
+                    }
+                }
+                break;
+            case MessageType::OpenOk:
+                if (const auto m = decodeOpenOk(p, n)) {
+                    const auto enc = encodeOpenOk(*m);
+                    const auto back = decodeOpenOk(enc.data(), enc.size());
+                    if (!back || *back != *m) {
+                        __builtin_trap();
+                    }
+                }
+                break;
+            case MessageType::Data:
+                if (frame.header.flags & FrameFlag::HasFds) {
+                    if (const auto m = decodeMemfdSlice(p, n)) {
+                        const auto enc = encodeMemfdSlice(*m);
+                        const auto back = decodeMemfdSlice(enc.data(), enc.size());
+                        if (!back || *back != *m) {
+                            __builtin_trap();
+                        }
+                    }
+                }
+                break;
+            case MessageType::Ack:
+                if (const auto m = decodeAck(p, n)) {
+                    const auto enc = encodeAck(*m);
+                    const auto back = decodeAck(enc.data(), enc.size());
+                    if (!back || *back != *m) {
+                        __builtin_trap();
+                    }
+                }
+                break;
+            case MessageType::Close:
+                if (const auto m = decodeClose(p, n)) {
+                    const auto enc = encodeClose(*m);
+                    const auto back = decodeClose(enc.data(), enc.size());
+                    if (!back || *back != *m) {
+                        __builtin_trap();
+                    }
+                }
+                break;
+            case MessageType::Error:
+                if (const auto m = decodeError(p, n)) {
+                    const auto enc = encodeError(*m);
+                    const auto back = decodeError(enc.data(), enc.size());
+                    if (!back || *back != *m) {
+                        __builtin_trap();
+                    }
+                }
+                break;
+            }
+        }
+    }
+    // Exercise OSC 24569 media query, reply, placement, and removal parsers with round-trip checks.
+    const auto stripOsc = [](std::string_view osc, bool bel) -> std::string_view {
+        constexpr std::string_view prefix = "\x1b]24569;";
+        const std::size_t suffixLen = bel ? 1u : 2u;
+        if (osc.size() < prefix.size() + suffixLen || !osc.starts_with(prefix)) {
+            __builtin_trap();
+        }
+        return osc.substr(prefix.size(), osc.size() - prefix.size() - suffixLen);
+    };
+    for (const auto msg : messages(input)) {
+        (void)isQuery(msg);
+        if (const auto ans = parseReply(msg)) {
+            const std::string outSt = reply(*ans, false);
+            const auto backSt = parseReply(stripOsc(outSt, false));
+            if (!backSt || *backSt != *ans) {
+                __builtin_trap();
+            }
+            const std::string outBel = reply(*ans, true);
+            const auto backBel = parseReply(stripOsc(outBel, true));
+            if (!backBel || *backBel != *ans) {
+                __builtin_trap();
+            }
+        }
+        // Arbitrary untrusted strings passed to reply() must always produce a valid OSC reply.
+        const std::string rawRep =
+            reply(DiscoveryAnswer{std::string(msg), std::string(msg), DiscoveryError::Off}, false);
+        if (!parseReply(stripOsc(rawRep, false))) {
+            __builtin_trap();
+        }
+        if (const auto cmd = parseCommand(msg)) {
+            if (const auto* place = std::get_if<PlaceCommand>(&*cmd)) {
+                const std::string out = formatPlace(*place, false);
+                const auto back = parseCommand(stripOsc(out, false));
+                if (!back || !std::holds_alternative<PlaceCommand>(*back) || std::get<PlaceCommand>(*back) != *place) {
+                    __builtin_trap();
+                }
+            } else if (const auto* rem = std::get_if<RemoveCommand>(&*cmd)) {
+                const std::string out = formatRemove(*rem, true);
+                const auto back = parseCommand(stripOsc(out, true));
+                if (!back || !std::holds_alternative<RemoveCommand>(*back) || std::get<RemoveCommand>(*back) != *rem) {
+                    __builtin_trap();
+                }
+            }
+        }
+        if (const auto tok = tokenFromHex(msg)) {
+            if (tokenToHex(*tok) != msg) {
+                __builtin_trap();
+            }
+        }
+    }
+}
+
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
@@ -620,7 +787,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         return 0;
     }
     const std::string_view input(reinterpret_cast<const char*>(data + 1), size - 1);
-    switch (data[0] % 13) {
+    switch (data[0] % 14) {
     case 0:
         transfer(input);
         break;
@@ -659,6 +826,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         break;
     case 12:
         ipcClient(input);
+        break;
+    case 13:
+        media(input);
         break;
     }
     return 0;
