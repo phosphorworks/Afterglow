@@ -928,13 +928,15 @@ function M.build(
     diffScope: string,
     size: number,
     layoutCols: number?,
+    layoutRows: number?,
     hoveredItem: string?,
     scrollOffset: number,
     needs: Needs
 ): (any, number, InspectorRefs, { [any]: number }?)
     local w = math.max(20, math.min(80, size))
     local innerW = math.max(19, math.min(w, layoutCols or w)) - 1
-    local visibleRows = math.max(2, math.min(256, math.floor(tonumber(window.rows) or 45)))
+    local rawRows = if layoutRows and layoutRows > 0 then layoutRows else tonumber(window.rows) or 45
+    local visibleRows = math.max(2, math.min(256, math.floor(rawRows)))
     local lines = {}
     local refs: InspectorRefs = { files = {}, checks = {}, worktrees = {} }
 
@@ -1048,7 +1050,7 @@ function M.build(
         buildWorktreesTab(pushBody, terminal, activePane, panesMeta, gitCache, gitInfo, innerW, hoveredItem, refs)
     end
 
-    local bodyRows = visibleRows - #lines
+    local bodyRows = math.max(0, visibleRows - #lines)
     local maxScroll = math.max(0, #body - bodyRows)
     local offset = math.max(0, math.min(maxScroll, math.floor(scrollOffset or 0)))
     -- The row of the dock, not of the body: the scroll and the size of the dock move the buttons too.

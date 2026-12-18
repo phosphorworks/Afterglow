@@ -748,6 +748,7 @@ function M.build(
     gitCache: { [string]: gitMod.GitInfo },
     size: number,
     layoutCols: number?,
+    layoutRows: number?,
     hoveredItem: string?,
     scrollOffset: number,
     tick: number,
@@ -758,7 +759,8 @@ function M.build(
 ): (any, number, SidebarRefs)
     local w = math.max(18, math.min(80, size))
     local innerW = math.max(17, math.min(w, layoutCols or w)) - 1
-    local visibleRows = math.max(2, math.min(256, math.floor(tonumber(window.rows) or 45)))
+    local rawRows = if layoutRows and layoutRows > 0 then layoutRows else tonumber(window.rows) or 45
+    local visibleRows = math.max(2, math.min(256, math.floor(rawRows)))
     local lines = {}
     local refs: SidebarRefs = { worktrees = {}, repos = {} }
     local mode = sidebarMode == "window" and "window" or "worktree"
