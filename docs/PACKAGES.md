@@ -552,10 +552,10 @@ A vendored dependency cannot name a library: name it in the manifest of the pack
 A package in a scripts directory can require an installed library, but `afterglow pkg remove` removes each library that no installed package requires.
 At load, a package tree holds at most 16 packages, the libraries included, although `add` accepts up to 64 packages in all.
 
-## Bundled packages
+## Package library and bundled packages
 
-Afterglow installs the bundled packages from `data/packages/` into `<datadir>/phosphor-works/afterglow/packages/`.
-That directory is part of the package library.
+System packages in `<datadir>/phosphor-works/afterglow/packages/` and user packages in
+`~/.local/share/phosphor-works/afterglow/packages/` form the package library.
 A package of the library does not load until you turn it on in `Scripts.packages` of `config.json`, or of a profile (see [packages of a profile](PROFILES.md#packages)):
 
 ```json
@@ -564,7 +564,7 @@ A package of the library does not load until you turn it on in `Scripts.packages
     "packages": {
       "agent-fleet": {
         "enabled": true,
-        "permissions": ["terminal.read", "terminal.input", "process", "open_url", "mux", "mux.agent", "remote"]
+        "permissions": ["terminal.read", "terminal.input", "process", "files.read", "open_url", "mux", "mux.agent", "remote"]
       }
     }
   }
@@ -624,11 +624,11 @@ With Home Manager, `programs.afterglow.packages.<id>.enable` and `permissions` s
 Each command takes `--config FILE`, the config file to read and write. The scripts directory is beside that file.
 `afterglow pkg list` reads the manifests only. `afterglow ctl scripts` shows what a running Afterglow loaded, and the errors of a load.
 
-### The bundled packages
+### Standalone packages
 
 | Package | Function |
 | --- | --- |
-| [Agent Fleet](AGENT-FLEET.md) | Shows the agents that run in panes and mux sessions: a sidebar, a top bar, a footer and a header on each pane. It has key modes to triage the agents, starts agents in Git worktrees, and has a rim shader and an overview shader. [Turn on Agent Fleet](AGENT-FLEET.md#turn-on-agent-fleet) tells the steps. |
+| [Agent Fleet](AGENT-FLEET.md) | Standalone Mission Control package for coding agents across Git worktrees, bot fleets and mux sessions. See [Agent Fleet](AGENT-FLEET.md) to install and enable it. |
 
 ## Example packages
 

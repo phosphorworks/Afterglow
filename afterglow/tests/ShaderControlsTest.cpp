@@ -1825,18 +1825,48 @@ TEST(ShaderLibraryPackages, PackagePacksAnswerOnlyToTheirNamespacedId)
     EXPECT_EQ(build(QStringLiteral("scripted-overview.wall")), 0u);
 }
 
-// The bundled Agent Fleet package: its rim builds as a pane pack and its
-// overview as the overview pack, each by its namespaced id. The overview
-// draws the flat overview, so it defines the card test that the pointer
-// uses to find a card.
-TEST(ShaderLibraryPackages, TheAgentFleetPacksBuildByTheirPackageIds)
+namespace {
+
+QString writePackageShaderFixtures(QTemporaryDir& dir)
 {
+    const QString root = dir.filePath(QStringLiteral("shaders"));
+    const QString rimDir = root + QStringLiteral("/rim");
+    const QString ovDir = root + QStringLiteral("/overview");
+    QDir().mkpath(rimDir);
+    QDir().mkpath(ovDir);
+    auto write = [](const QString& path, const QByteArray& bytes) {
+        QFile f(path);
+        EXPECT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write(bytes);
+    };
+    write(
+        rimDir + QStringLiteral("/metadata.json"),
+        R"({"id":"sample.rim","name":"Sample Rim","category":"Status","description":"Test pane pack","author":"test","version":"1.0","fragmentShader":"effect.frag","parameters":[]})");
+    write(rimDir + QStringLiteral("/effect.frag"), "vec4 pTerminal(vec2 uv) { return terminalTexel(uv); }\n");
+    write(
+        ovDir + QStringLiteral("/metadata.json"),
+        R"({"id":"sample.overview","name":"Sample Overview","category":"Overview","description":"Test overview pack","author":"test","version":"1.0","fragmentShader":"effect.frag","overviewNavigation":"direction","parameters":[{"id":"margin","name":"Margin","group":"Layout","type":"float","default":0.05,"min":0.0,"max":0.3},{"id":"tabGap","name":"Tab gap","group":"Layout","type":"float","default":0.06,"min":0.0,"max":0.4},{"id":"gap","name":"Gap","group":"Layout","type":"float","default":14.0,"min":0.0,"max":32.0},{"id":"corner","name":"Corner","group":"Layout","type":"float","default":8.0,"min":0.0,"max":32.0},{"id":"lift","name":"Lift","group":"Layout","type":"float","default":0.025,"min":0.0,"max":0.2},{"id":"otherBrightness","name":"Other","group":"Panes","type":"float","default":0.74,"min":0.2,"max":1.0},{"id":"outline","name":"Outline","group":"Panes","type":"float","default":0.22,"min":0.0,"max":1.0},{"id":"numbers","name":"Numbers","group":"Panes","type":"bool","default":true},{"id":"backdropDim","name":"Dim","group":"Panes","type":"float","default":0.82,"min":0.0,"max":1.0},{"id":"rim","name":"Rim","group":"Rim","type":"float","default":1.0,"min":0.0,"max":1.0},{"id":"rimWidth","name":"Width","group":"Rim","type":"float","default":2.0,"min":0.5,"max":8.0}]})");
+    write(ovDir + QStringLiteral("/effect.frag"),
+          "#define OVERVIEW_TINT(t) vec3(1.0)\n#include <flat_overview.glsl>\nvec4 pTerminal(vec2 uv) { return "
+          "flatOverview(uv); }\n");
+    return root;
+}
+
+} // namespace
+
+// A package supplies pane and overview shader packs by their namespaced ids.
+// An overview pack built on flat_overview.glsl defines the card hit test.
+TEST(ShaderLibraryPackages, PackagePacksBuildByTheirPackageIds)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString shaderRoot = writePackageShaderFixtures(dir);
+
     ShaderLibrary library;
-    library.setPackageShaders(
-        {{QStringLiteral("agent-fleet"), QStringLiteral(AFTERGLOW_SHADER_DATA_DIR "/packages/agent-fleet/shaders")}});
+    library.setPackageShaders({{QStringLiteral("sample"), shaderRoot}});
     ShaderLibrary::Refs refs;
-    refs.pane = {QStringLiteral("agent-fleet.rim")};
-    refs.overview = QStringLiteral("agent-fleet.overview");
+    refs.pane = {QStringLiteral("sample.rim")};
+    refs.overview = QStringLiteral("sample.overview");
     const ShaderChains chains = library.build(refs, {});
     ASSERT_EQ(chains.pane.size(), 1u);
     EXPECT_TRUE(chains.pane.front()->shader().isValid());
@@ -1846,38 +1876,40 @@ TEST(ShaderLibraryPackages, TheAgentFleetPacksBuildByTheirPackageIds)
     library.setPackageShaders({});
 }
 
-// A profile that turns on the Agent Fleet package, which the config file
-// turns off, and names its packs: until the scan loads the package, its packs
-// wait. They neither draw nor show as a problem. A name that no package
-// supplies, and a pack of a package that the settings leave off, are
-// problems. A package that did not load makes its packs problems once the
-// host says so.
+// A profile that turns on a package, which the config file turns off, and
+// names its packs: until the scan loads the package, its packs wait. They
+// neither draw nor show as a problem. A name that no package supplies, and a
+// pack of a package that the settings leave off, are problems. A package that
+// did not load makes its packs problems once the host says so.
 TEST(ShaderLibraryPackages, APackOfAPackageThatTheSettingsTurnOnWaitsForTheLoad)
 {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString shaderRoot = writePackageShaderFixtures(dir);
+
     ShaderLibrary library;
     int changes = 0;
     QObject::connect(&library, &ShaderLibrary::changed, [&changes] {
         ++changes;
     });
-    const QString fleet = QStringLiteral("agent-fleet");
-    const QMap<QString, QString> loaded{
-        {fleet, QStringLiteral(AFTERGLOW_SHADER_DATA_DIR "/packages/agent-fleet/shaders")}};
+    const QString pkg = QStringLiteral("sample");
+    const QMap<QString, QString> loaded{{pkg, shaderRoot}};
     // No window waits for the package yet: nothing builds again.
-    library.setPackageShaders({}, {fleet});
+    library.setPackageShaders({}, {pkg});
     EXPECT_EQ(changes, 0);
     ShaderLibrary::Refs refs;
-    refs.pane = {QStringLiteral("agent-fleet.rim")};
-    refs.overview = QStringLiteral("agent-fleet.overview");
-    const QHash<QString, bool> on{{fleet, true}};
+    refs.pane = {QStringLiteral("sample.rim")};
+    refs.overview = QStringLiteral("sample.overview");
+    const QHash<QString, bool> on{{pkg, true}};
     ShaderChains chains = library.build(refs, {}, on);
     EXPECT_TRUE(chains.pane.empty());
     EXPECT_TRUE(chains.overview.empty());
     EXPECT_EQ(library.problems(), QStringList());
     // Settings that leave the package off name packs that nothing supplies.
-    chains = library.build(refs, {}, {{fleet, false}});
+    chains = library.build(refs, {}, {{pkg, false}});
     EXPECT_EQ(library.problems(),
-              (QStringList{QStringLiteral("shader agent-fleet.overview: no shader pack named \"agent-fleet.overview\""),
-                           QStringLiteral("shader agent-fleet.rim: no shader pack named \"agent-fleet.rim\"")}));
+              (QStringList{QStringLiteral("shader sample.overview: no shader pack named \"sample.overview\""),
+                           QStringLiteral("shader sample.rim: no shader pack named \"sample.rim\"")}));
     // A package that no scan found supplies nothing either.
     ShaderLibrary::Refs nowhere;
     nowhere.pane = {QStringLiteral("nowhere.rim")};
@@ -1896,7 +1928,7 @@ TEST(ShaderLibraryPackages, APackOfAPackageThatTheSettingsTurnOnWaitsForTheLoad)
     chains = library.build({}, {}, {});
     EXPECT_TRUE(chains.pane.empty());
     EXPECT_TRUE(chains.overview.empty());
-    library.setPackageShaders({}, {fleet});
+    library.setPackageShaders({}, {pkg});
     EXPECT_EQ(changes, 2);
     EXPECT_TRUE(library.build({}, {}, {}).pane.empty());
     EXPECT_EQ(library.problems(), QStringList());

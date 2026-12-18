@@ -11,7 +11,7 @@ task. The [release notes](../CHANGELOG.md) tell what Afterglow supports.
 
 | Page | Description |
 | --- | --- |
-| [Agent Fleet](AGENT-FLEET.md) | Tells how to turn on the bundled Agent Fleet package, which shows the coding agents that run in Afterglow, and how agents report their state to it. |
+| [Agent Fleet](AGENT-FLEET.md) | Points to the standalone Agent Fleet package repository and gives the shortest install steps. |
 | [Appearance](APPEARANCE.md) | Sets fonts, colors and themes, and describes the [configuration file](APPEARANCE.md#configuration-file) `~/.config/phosphor-works/afterglow/config.json`, which Afterglow reloads when it changes. |
 | [Architecture and source map](ARCHITECTURE.md) | Lists the main source files of each library, application area, daemon and tool. |
 | [Bidirectional text](BIDI.md) | Tells how Afterglow shows bidirectional text. |
