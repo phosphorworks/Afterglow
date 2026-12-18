@@ -239,7 +239,9 @@ local windowTopbar: { [number]: boolean } = {}
 local windowFooter: { [number]: boolean } = {}
 local windowHeaders: { [number]: boolean } = {}
 local sidebarWidths: { [number]: number } = {}
+local sidebarHeights: { [number]: number } = {}
 local inspectorWidths: { [number]: number } = {}
+local inspectorHeights: { [number]: number } = {}
 local topbarWidths: { [number]: number } = {}
 local footerWidths: { [number]: number } = {}
 local sidebarScroll: { [number]: number } = {}
@@ -618,6 +620,7 @@ local function flush(out: { any }, terminal: any, limit: number?): number
                     gitCache,
                     config.sidebar_width,
                     sidebarWidths[window.id],
+                    sidebarHeights[window.id],
                     hovered[sbHoverKey],
                     sidebarScroll[window.id] or 0,
                     tick,
@@ -655,6 +658,7 @@ local function flush(out: { any }, terminal: any, limit: number?): number
                     inspectorScopeFor(window.id),
                     config.inspector_width,
                     inspectorWidths[window.id],
+                    inspectorHeights[window.id],
                     hovered[inspHoverKey],
                     inspectorScroll[window.id] or 0,
                     needs
@@ -775,7 +779,9 @@ local function flush(out: { any }, terminal: any, limit: number?): number
     end
     for _, map in ipairs({
         sidebarWidths,
+        sidebarHeights,
         inspectorWidths,
+        inspectorHeights,
         topbarWidths,
         footerWidths,
         sidebarScroll,
@@ -2248,17 +2254,37 @@ function script.on_result(ev)
 end
 
 function script.on_dock_layout(ev)
-    if ev.scope == "window" and ev.shown and ev.cols > 0 then
-        if ev.dock == "fleet_sidebar" and sidebarWidths[ev.window] ~= ev.cols then
-            sidebarWidths[ev.window] = ev.cols
-            return redraw({}, ev.terminal, true)
-        elseif ev.dock == "fleet_inspector" and inspectorWidths[ev.window] ~= ev.cols then
-            inspectorWidths[ev.window] = ev.cols
-            return redraw({}, ev.terminal, true)
-        elseif ev.dock == "fleet_topbar" and topbarWidths[ev.window] ~= ev.cols then
+    if ev.scope == "window" and ev.shown then
+        if ev.dock == "fleet_sidebar" then
+            local changed = false
+            if ev.cols and ev.cols > 0 and sidebarWidths[ev.window] ~= ev.cols then
+                sidebarWidths[ev.window] = ev.cols
+                changed = true
+            end
+            if ev.rows and ev.rows > 0 and sidebarHeights[ev.window] ~= ev.rows then
+                sidebarHeights[ev.window] = ev.rows
+                changed = true
+            end
+            if changed then
+                return redraw({}, ev.terminal, true)
+            end
+        elseif ev.dock == "fleet_inspector" then
+            local changed = false
+            if ev.cols and ev.cols > 0 and inspectorWidths[ev.window] ~= ev.cols then
+                inspectorWidths[ev.window] = ev.cols
+                changed = true
+            end
+            if ev.rows and ev.rows > 0 and inspectorHeights[ev.window] ~= ev.rows then
+                inspectorHeights[ev.window] = ev.rows
+                changed = true
+            end
+            if changed then
+                return redraw({}, ev.terminal, true)
+            end
+        elseif ev.dock == "fleet_topbar" and ev.cols and ev.cols > 0 and topbarWidths[ev.window] ~= ev.cols then
             topbarWidths[ev.window] = ev.cols
             return redraw({}, ev.terminal, true)
-        elseif ev.dock == "fleet_footer" and footerWidths[ev.window] ~= ev.cols then
+        elseif ev.dock == "fleet_footer" and ev.cols and ev.cols > 0 and footerWidths[ev.window] ~= ev.cols then
             footerWidths[ev.window] = ev.cols
             return redraw({}, ev.terminal, true)
         end

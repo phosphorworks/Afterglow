@@ -15605,6 +15605,63 @@ JSON)SH"));
     expectNoScriptErrors();
 }
 
+// When top or bottom docks shrink the left sidebar below window.rows,
+// on_dock_layout reports the real dock height in rows. Bottom sections must
+// fit inside those rows instead of padding down to window.rows and clipping.
+TEST_F(AgentFleetSectionsTest, ABottomSectionFitsTheReportedDockHeight)
+{
+    const QString bottom = script(QStringLiteral("bottom.sh"), QByteArray(R"SH(echo '[{"title":"pinned task"}]')SH"));
+    ASSERT_NO_FATAL_FAILURE(
+        load(QStringLiteral(R"({"sections":[{"id":"tasks","title":"Tasks","command":["%1"],"place":"bottom"}]})")
+                 .arg(bottom)
+                 .toUtf8()));
+    ASSERT_TRUE(dockShows(QStringLiteral("fleet_sidebar"), QStringLiteral("pinned task")))
+        << dockText(QStringLiteral("fleet_sidebar")).toStdString();
+
+    const auto sendLayout = [&](const QString& dock, bool shown, int cols, int rows) {
+        host->dispatch(QStringLiteral("on_dock_layout"), 7,
+                       {{QStringLiteral("dock"), dock},
+                        {QStringLiteral("scope"), QStringLiteral("window")},
+                        {QStringLiteral("window"), 1},
+                        {QStringLiteral("shown"), shown},
+                        {QStringLiteral("cols"), cols},
+                        {QStringLiteral("rows"), rows}});
+        pump();
+    };
+
+    sendLayout(QStringLiteral("fleet_sidebar"), true, 30, 22);
+    ASSERT_TRUE(await([&] {
+        return dockLines(QStringLiteral("fleet_sidebar")).size() - 1 == 22;
+    }));
+    QStringList lines = dockLines(QStringLiteral("fleet_sidebar"));
+    qsizetype pinned = lineOf(lines, QStringLiteral("pinned task"));
+    EXPECT_GE(pinned, 0);
+    EXPECT_LT(pinned, 22);
+
+    // A height-only shrink (same cols, fewer rows, such as opening a bottom dock)
+    // still triggers a redraw and keeps the bottom section inside the dock.
+    sendLayout(QStringLiteral("fleet_sidebar"), true, 30, 14);
+    ASSERT_TRUE(await([&] {
+        return dockLines(QStringLiteral("fleet_sidebar")).size() - 1 == 14;
+    }));
+    lines = dockLines(QStringLiteral("fleet_sidebar"));
+    pinned = lineOf(lines, QStringLiteral("pinned task"));
+    EXPECT_GE(pinned, 0);
+    EXPECT_LT(pinned, 14);
+
+    // Hidden or zero-height layout events preserve the last reported height.
+    sendLayout(QStringLiteral("fleet_sidebar"), false, 0, 0);
+    sendLayout(QStringLiteral("fleet_sidebar"), true, 30, 0);
+    EXPECT_EQ(dockLines(QStringLiteral("fleet_sidebar")).size() - 1, 14);
+
+    // The inspector uses its reported dock height as well.
+    sendLayout(QStringLiteral("fleet_inspector"), true, 36, 18);
+    ASSERT_TRUE(await([&] {
+        return dockLines(QStringLiteral("fleet_inspector")).size() - 1 == 18;
+    }));
+    expectNoScriptErrors();
+}
+
 // A text with more than 16 parts, or with a part that has no text, is not a
 // text: the output is refused, and the section shows why.
 TEST_F(AgentFleetSectionsTest, ATitleOfTooManyPartsRefusesTheOutput)
