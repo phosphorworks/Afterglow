@@ -2,11 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The Afterglow package: afterglow, aglow and aglow-mux, the shader packs,
-# themes, shell integration, terminfo and desktop files, the bundled Agent
-# Fleet package in share/phosphor-works/afterglow/packages (it loads only
-# when a user turns it on, docs/AGENT-FLEET.md) with its hooks as the
-# programs aglow-agent-hook and aglow-session-start. It links the Phosphor
-# libraries of the phosphor-libs commit that cmake/AfterglowDependencies.cmake
+# themes, shell integration, terminfo and desktop files. Standalone packages
+# such as Agent Fleet (docs/AGENT-FLEET.md) install separately. It links the
+# Phosphor libraries of the phosphor-libs commit that
+# cmake/AfterglowDependencies.cmake
 # pins, which nix/phosphor-libs.nix builds as a derivation of their own
 # (passthru.phosphorLibs). The package builds and runs the test suite in the
 # sandbox, and the flake's `checks.<system>.tests` is the same derivation.

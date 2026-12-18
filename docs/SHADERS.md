@@ -245,7 +245,7 @@ Read them with `signalValue(channel)`, `signalAge(channel)` and `signalSeed(chan
 The seed is a random value from 0 up to 1, new for each set. See [event seeds](SHADER-API.md#event-seeds).
 A channel that was never set has an age of 1,000,000 seconds.
 The packs and scripts of a pane share its eight channels: give each script its own channels.
-The Glasshouse and Phosphor examples use channels 0 to 4, and [Agent Fleet](AGENT-FLEET.md#signals) uses channel 6.
+The Glasshouse and Phosphor examples use channels 0 to 4, and [Agent Fleet](AGENT-FLEET.md) uses channel 6.
 Set a channel with `afterglow.signal`, `afterglow ctl signal` or the control socket.
 
 `afterglow.signals(pane, values, scope)` changes 1 to 8 distinct channels in one effect.

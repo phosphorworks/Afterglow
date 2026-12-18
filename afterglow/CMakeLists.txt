@@ -304,8 +304,7 @@ if(BUILD_TESTING)
     afterglow_test_runs(afterglow_native_tests AFTERGLOW_BINARY afterglow)
     target_compile_definitions(afterglow_native_tests PRIVATE AFTERGLOW_FAKE_SSH="${CMAKE_CURRENT_SOURCE_DIR}/tests/fake-ssh.sh"
         AFTERGLOW_EXAMPLE_SHADERS="${PROJECT_SOURCE_DIR}/examples/shaders"
-        AFTERGLOW_EXAMPLE_PACKAGES="${PROJECT_SOURCE_DIR}/examples/packages"
-        AFTERGLOW_DATA_PACKAGES="${PROJECT_SOURCE_DIR}/data/packages")
+        AFTERGLOW_EXAMPLE_PACKAGES="${PROJECT_SOURCE_DIR}/examples/packages")
     # The aglow dnd twins of the kitten dnd tests and the aglow run tests of
     # session panes run the aglow of this build.
     if(AFTERGLOW_BUILD_AGLOW)
@@ -380,27 +379,6 @@ afterglow_install_bundled_notices(${AFTERGLOW_LICENSEDIR})
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/data/shaders/ DESTINATION ${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_SHADER_SUBDIR})
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/data/themes/ DESTINATION ${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_DATA_SUBDIR}/themes)
 install(FILES ${PROJECT_SOURCE_DIR}/data/whatsnew.json DESTINATION ${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_DATA_SUBDIR})
-# The bundled packages go beside the scripts directory, not in it, so that
-# they do not load for every user. docs/PACKAGES.md tells how to turn one on.
-# Their files are not executable, except the hooks, which agents run.
-install(DIRECTORY ${PROJECT_SOURCE_DIR}/data/packages/
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_DATA_SUBDIR}/packages
-        FILE_PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ
-        REGEX "/hooks/[^/]+\\.sh$"
-        PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-# The hooks of Agent Fleet as programs in the bindir (workspace#121, D14): the
-# hook commands of an agent name them, wherever the package is. Each runs the
-# hook of the installed package by a path relative to itself. The tests run
-# the ones of the build tree in a prefix of their own (AgentFleetHookTest).
-file(RELATIVE_PATH AFTERGLOW_BIN_TO_DATA "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_DATADIR}")
-set(AFTERGLOW_BIN_TO_HOOKS "${AFTERGLOW_BIN_TO_DATA}/${AFTERGLOW_DATA_SUBDIR}/packages/agent-fleet/hooks")
-foreach(AFTERGLOW_HOOK_PROGRAM aglow-agent-hook aglow-session-start)
-    set(AFTERGLOW_HOOK_SCRIPT "${AFTERGLOW_BIN_TO_HOOKS}/${AFTERGLOW_HOOK_PROGRAM}.sh")
-    configure_file(${PROJECT_SOURCE_DIR}/cmake/agent-fleet-program.sh.in
-                   ${CMAKE_CURRENT_BINARY_DIR}/hook-programs/${AFTERGLOW_HOOK_PROGRAM} @ONLY)
-    install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/hook-programs/${AFTERGLOW_HOOK_PROGRAM}
-            DESTINATION ${CMAKE_INSTALL_BINDIR})
-endforeach()
 # tldr pages for the three installed programs and their subcommands. tldr
 # clients read a per-user pages directory, so the README tells users to point
 # that directory here, or to link these files into it.

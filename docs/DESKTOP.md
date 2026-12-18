@@ -82,7 +82,7 @@ Adjacent runs on one row with the same `item` are one button.
 | Action | `Press` sends `on_dock_click` with `button` set to `left`, as a left click does, and with `source` set to `accessibility`. A click of the user has `source` set to `pointer`. |
 
 `Press` does nothing when a prompt, a menu or another part of the window controls covers the button, as for a click.
-A script can refuse a `Press` where only the user must decide. Agent Fleet answers no request of an agent for a `Press` (see [Agent Fleet](AGENT-FLEET.md#assistive-technology)).
+A script can refuse a `Press` where only the user must decide. Agent Fleet answers no request of an agent for a `Press` (see [Agent Fleet](AGENT-FLEET.md)).
 Each press counts toward the handler call limit of the script.
 A mouse click does not count.
 

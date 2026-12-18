@@ -17,15 +17,9 @@ qt_add_executable(afterglow_app_tests
     ShownTextTest.cpp
     RestoreStoreTest.cpp
     ../src/app/RestoreStore.cpp
-    AgentFleetHookTest.cpp
 )
 # TestUtil.h of the terminal core: its host for the terminals of the tests.
 target_include_directories(afterglow_app_tests PRIVATE ../src ${PROJECT_SOURCE_DIR}/libs/afterglow-vt/tests)
-# The hook of the bundled Agent Fleet package, which AgentFleetHookTest runs.
-# The hooks as installed programs, and where they find the package.
-target_compile_definitions(afterglow_app_tests PRIVATE AFTERGLOW_DATA_PACKAGES="${PROJECT_SOURCE_DIR}/data/packages"
-    AFTERGLOW_HOOK_PROGRAMS="${CMAKE_CURRENT_BINARY_DIR}/../hook-programs"
-    AFTERGLOW_BIN_TO_HOOKS="${AFTERGLOW_BIN_TO_HOOKS}")
 target_link_libraries(afterglow_app_tests PRIVATE Qt6::Core Afterglow::Vt Afterglow::Proto Afterglow::Render
                                                   GTest::gtest_main)
 set_target_properties(afterglow_app_tests PROPERTIES AUTOMOC OFF)
@@ -59,7 +53,7 @@ qt_add_executable(afterglow_scripting_tests ScriptHostTest.cpp ScriptPackageTest
 target_link_libraries(afterglow_scripting_tests PRIVATE afterglow_scripting afterglow_config Afterglow::Proto GTest::gtest)
 target_compile_definitions(afterglow_scripting_tests PRIVATE
     AFTERGLOW_SCRIPT_DECLARATIONS="${PROJECT_SOURCE_DIR}/afterglow/src/scripting/afterglow.d.luau"
-    AFTERGLOW_DATA_PACKAGES="${PROJECT_SOURCE_DIR}/data/packages"
+    AFTERGLOW_DATA_DIR="${PROJECT_SOURCE_DIR}/data"
     AFTERGLOW_EXAMPLE_PACKAGES="${PROJECT_SOURCE_DIR}/examples/packages"
     AFTERGLOW_EXAMPLE_SCRIPTS="${PROJECT_SOURCE_DIR}/examples/scripts"
     AFTERGLOW_PHOSPHOR_SCRIPTS="${PROJECT_SOURCE_DIR}/examples/phosphor/scripts"
@@ -231,11 +225,6 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME afterglow_shell_completion COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/completion_test.py)
     set_tests_properties(afterglow_shell_completion PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
     phosphor_apply_command_test_isolation(afterglow_shell_completion)
-    # Unit, integration and PTY tests for the bundled Agent Fleet Python helpers.
-    add_test(NAME afterglow_agent_fleet_tools
-        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/agent_fleet_tools_test.py)
-    set_tests_properties(afterglow_agent_fleet_tools PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
-    phosphor_apply_command_test_isolation(afterglow_agent_fleet_tools)
     # The guard of nested_desktop.py that keeps a harness with a mux daemon away from the user's.
     add_test(NAME afterglow_nested_desktop_guard
         COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/nested_desktop_test.py)
