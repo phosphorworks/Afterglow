@@ -63,21 +63,21 @@ let
   # the Phosphor libraries below, and the test of aglow and aglow-mux alone
   # builds phosphor-channel from it.
   phosphorLibsArchive = {
-    name = "phosphor-libs-370f246e152d4d762fa2a91ff604c0f2f3169379.tar.gz";
+    name = "phosphor-libs-d62738df59e285dd6c5efc84fbb8213d47791ec7.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphorworks/phosphor-libs/archive/370f246e152d4d762fa2a91ff604c0f2f3169379.tar.gz";
-      # sha256 a33cc8844eec9d995b032fa45cb2caab48c512a081ea82b2d7592f68e871ff8b
-      hash = "sha256-ozzIhE7snZlbAy+kXLLKq0jFEqCB6oKy11kvaOhx/4s=";
+      url = "https://github.com/phosphorworks/phosphor-libs/archive/d62738df59e285dd6c5efc84fbb8213d47791ec7.tar.gz";
+      # sha256 98efb299f8844429a95a9ee4dbade8be423b1cfa4368d0ab82828ee7a70214f8
+      hash = "sha256-mO+ymfiERCmpWp7k263ovkI7HPpDaNCrgoKO56cCFPg=";
     };
   };
   depsArchives = linkFarm "afterglow-deps-archives" [
     phosphorLibsArchive
     {
-      name = "phosphor-components-644a482cbd60bdeddf265174ccf9c7eb089eba1c.tar.gz";
+      name = "phosphor-components-55e5c8385f3309356b9970d698e2a920a0cfd120.tar.gz";
       path = fetchurl {
-        url = "https://github.com/phosphorworks/phosphor-components/archive/644a482cbd60bdeddf265174ccf9c7eb089eba1c.tar.gz";
-        # sha256 14bc3f42695f5e6f23d8bb8e3efa72d9ef77643c78c3b1e9b23fc508ecc50708
-        hash = "sha256-FLw/QmlfXm8j2LuOPvpy2e93ZDx4w7Hpsj/FCOzFBwg=";
+        url = "https://github.com/phosphorworks/phosphor-components/archive/55e5c8385f3309356b9970d698e2a920a0cfd120.tar.gz";
+        # sha256 1a26a9a36dabfe7434641383d5e503f87897fcff40fb2c9ba9220bd00e2cd2cf
+        hash = "sha256-Giapo22r/nQ0ZBOD1eUD+HiX/P9A+yybqSIL0A4s0s8=";
       };
     }
     {
