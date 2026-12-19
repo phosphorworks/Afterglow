@@ -15,7 +15,6 @@ To build `aglow` and `aglow-mux` alone, without Qt, see [build aglow and aglow-m
 - Qt CorePrivate, GuiPrivate, ShaderToolsPrivate, WaylandClientPrivate and QuickPrivate headers.
 - FreeType, HarfBuzz, FriBidi and fontconfig.
 - xkbcommon, wayland-client, `wayland-scanner` and the 32-bit PCRE2 library.
-- KF6 WindowSystem.
 - libarchive 3.6 or later. `afterglow pkg add` unpacks the archives of packages with it.
 - GTest, unless you configure with `-DBUILD_TESTING=OFF`.
 - The static C and C++ runtime libraries (`libc.a` and `libstdc++.a`), for `aglow`.

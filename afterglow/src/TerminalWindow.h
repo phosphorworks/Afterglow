@@ -1436,6 +1436,7 @@ private:
     void applySearchColors(Pane* pane);
     void applyShaders();
     void applyWindowEffects();
+    void updateBlurRegion();
     void setUpQuickTerminal();
     /// Moves the quick terminal @p offset pixels out from its screen edge: 0
     /// shows all of it, and a negative offset puts that many pixel rows of it
@@ -1727,7 +1728,8 @@ private:
 
     std::unique_ptr<FrameClock> m_clock;
     bool m_quick = false;
-    bool m_effectsApplied = false;
+    bool m_blurBehind = false; ///< the compositor blurs what shows through the window
+    bool m_blurRegionSet = false; ///< BackgroundEffect holds a blur region for the window
     bool m_quickShown = false;
     int m_quickHeight = 0;
     /// The dialogs of the quick terminal's panes that are open (keepDialogOverPane),

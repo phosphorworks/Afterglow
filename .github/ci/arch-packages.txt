@@ -23,7 +23,6 @@ qt6-svg
 qt6-wayland
 # QRhi declares its Vulkan backend only with the Vulkan headers present.
 vulkan-headers
-kwindowsystem
 wayland
 libxkbcommon
 freetype2

@@ -28,9 +28,9 @@
 #include "chrome/ChromeController.h"
 
 #include <PhosphorShaders/BaseUniforms.h>
+#include <PhosphorWayland/BackgroundEffect.h>
 #include <PhosphorWayland/LayerSurface.h>
 
-#include <KWindowEffects>
 #include "chrome/ChromeEngine.h"
 #include "chrome/ChromeLayer.h"
 #include "config/ThemeRoles.h"
@@ -4379,10 +4379,6 @@ void TerminalWindow::exposeEvent(QExposeEvent*)
         QAccessible::updateAccessibility(&accessibleEvent);
     }
     updateAudioCapture();
-    if (isExposed() && !m_effectsApplied) {
-        m_effectsApplied = true;
-        applyWindowEffects();
-    }
     // Before the frame: it draws the panes that show now, with the screens
     // that the daemon held asked for.
     updatePaneVisibility();
@@ -4456,6 +4452,8 @@ void TerminalWindow::resizeEvent(QResizeEvent*)
 {
     if (m_overview.open)
         invalidateOverviewPick();
+    if (m_blurBehind)
+        updateBlurRegion();
     scheduleRender();
 }
 
@@ -6965,11 +6963,22 @@ void TerminalWindow::applyWindowEffects()
     const bool translucent = backgroundOpacity() < 1.0;
     // Content that was translucent once keeps the swapchain translucent (see renderNow).
     m_renderer->setTranslucent(translucent || m_contentTranslucent);
-    // Blur needs the native window; before that, exposeEvent applies it.
-    if (handle()) {
-        KWindowEffects::enableBlurBehind(this, translucent && w.blur);
-    }
+    m_blurBehind = translucent && w.blur;
+    updateBlurRegion();
     scheduleRender();
+}
+
+void TerminalWindow::updateBlurRegion()
+{
+    // A window with no blur region to set or clear leaves the Wayland binding alone.
+    if (!m_blurBehind && !m_blurRegionSet)
+        return;
+    m_blurRegionSet = m_blurBehind;
+    // The whole window: the compositor blurs what shows through every
+    // translucent pixel. BackgroundEffect keeps the region and sends it again
+    // when the window gets a new surface, so this runs only on a change.
+    PhosphorWayland::BackgroundEffect::instance()->setBlurRegion(
+        this, m_blurBehind ? QRegion(QRect(QPoint(0, 0), size())) : QRegion());
 }
 
 // --- quick terminal --------------------------------------------------------

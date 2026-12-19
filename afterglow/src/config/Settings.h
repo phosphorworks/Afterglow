@@ -66,7 +66,7 @@ struct WindowSettings
     double unfocusedDim = 0.19;
     double popupDim = 0.35; ///< over a pane behind a popup overlay
     double backgroundOpacity = 1.0; ///< of the default background
-    bool blur = false; ///< blur what shows through a translucent background (KWin)
+    bool blur = false; ///< blur what shows through a translucent background (ext-background-effect-v1)
     bool paneTitles = false; ///< label each split with its title
     int resizeStepCells = 2; ///< cells that the resize actions move a split edge by
     /// The largest Window.resizeStepCells: as many cells as afterglow ctl

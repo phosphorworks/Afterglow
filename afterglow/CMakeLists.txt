@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 find_package(Qt6 ${AFTERGLOW_QT_MIN} REQUIRED COMPONENTS Core Concurrent Gui Widgets Qml Quick QuickControls2 DBus Network)
-find_package(KF6WindowSystem REQUIRED) # KWin blur behind
 find_package(Qt6QuickPrivate CONFIG REQUIRED) # native chrome accessibility bridge
 find_package(Qt6GuiPrivate CONFIG REQUIRED) # rhi/qrhi.h for the chrome render target
 find_package(Qt6CorePrivate CONFIG REQUIRED) # QMetaObjectBuilder: the schema entries of script commands
@@ -341,7 +340,7 @@ target_link_libraries(afterglow_app PUBLIC afterglow_shell afterglow_config afte
     PhosphorAnimation::PhosphorAnimation PhosphorShortcuts::PhosphorShortcuts PhosphorWayland::PhosphorWayland
     PhosphorDesign::PhosphorDesignQml PhosphorDesignQmlplugin
     PhosphorStyle::PhosphorStyleQml PhosphorStyleQmlplugin
-    Qt6::DBus Qt6::Network KF6::WindowSystem
+    Qt6::DBus Qt6::Network
     # Headers of src/control/ and src/mux/ include its headers.
     Afterglow::Proto
     # The headers of src/mux/, which a window and its tests include, include
