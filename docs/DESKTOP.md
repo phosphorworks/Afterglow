@@ -521,7 +521,7 @@ It needs the `magick` program of ImageMagick 7 on `PATH`.
 
 1. It reads the file itself, and finds the format from the first bytes. A TGA has no such bytes, so `aglow icat` takes a file with the `.tga` extension, or with the TGA footer.
 2. It gives `magick` the data on standard input, with the name of the format.
-3. It gives `magick` a policy that lets it read only that format and write only PNG. The policy also stops all delegate programs, such as Inkscape and Ghostscript, and sets limits on memory, disk, time and image size.
+3. It gives `magick` a policy that lets it read only that format (and its ImageMagick module) and write only PNG. The policy also stops all delegate programs, such as Inkscape and Ghostscript, and sets limits on memory, disk, time and image size.
 4. `magick` runs in a child process with limits on its memory and CPU time.
 5. `aglow icat` shows the first frame of the PNG that `magick` gives, and checks it as any other image.
 
