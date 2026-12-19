@@ -22824,7 +22824,14 @@ TEST_F(NativeWindow, RemoteSocketsOpenOnlyForTheProcessesOfTheirPane)
                                  &outcome, &message);
     EXPECT_EQ(outcome, PhosphorIpc::IpcRouter::InvokeOutcome::CallFailed);
     EXPECT_EQ(message, QStringLiteral("only `afterglow ssh` in pane %1 opens a remote socket for it").arg(pane->id()));
-    EXPECT_EQ(QDir(runtime).entryList(QDir::NoDotAndDotDot | QDir::AllEntries | QDir::System), QStringList());
+    // The media server of this process listens in the runtime directory. A
+    // refused call adds nothing beside it.
+    const QString ownMedia = QStringLiteral("afterglow-media-%1-").arg(QCoreApplication::applicationPid());
+    QStringList added = QDir(runtime).entryList(QDir::NoDotAndDotDot | QDir::AllEntries | QDir::System);
+    added.removeIf([&](const QString& name) {
+        return name.startsWith(ownMedia);
+    });
+    EXPECT_EQ(added, QStringList());
     // The program of an overlay runs in the overlay, not in the pane.
     QString refusal;
     const auto overlay = runOverlay(window, pane, {QStringLiteral("sleep"), QStringLiteral("300")}, {}, &refusal);
