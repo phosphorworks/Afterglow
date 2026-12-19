@@ -836,7 +836,7 @@ PhosphorConfig::Schema buildSchema()
         doubleKey(QStringLiteral("backgroundOpacity"), d.window.backgroundOpacity, 0.05, 1.0,
                   QStringLiteral("Opacity of the default background. Text stays opaque.")),
         {QStringLiteral("blur"), d.window.blur, QMetaType::Bool,
-         QStringLiteral("Blur content behind translucent backgrounds with KWin.")},
+         QStringLiteral("Blur content behind translucent backgrounds where the compositor supports it.")},
         {QStringLiteral("paneTitles"), d.window.paneTitles, QMetaType::Bool,
          QStringLiteral("Show pane titles in tabs with two or more panes.")},
         intKey(QStringLiteral("resizeStepCells"), d.window.resizeStepCells, 1, WindowSettings::MaxResizeStepCells,

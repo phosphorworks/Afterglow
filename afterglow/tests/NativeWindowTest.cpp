@@ -60,6 +60,7 @@
 #include <QPainter>
 #include <QProcess>
 #include <QRasterWindow>
+#include <PhosphorWayland/BackgroundEffect.h>
 #include <PhosphorWayland/LayerSurface.h>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -27820,6 +27821,108 @@ TEST_F(NativeWindow, ProfileSetOpacityResetGivesTheOpacityOfTheProfile)
     EXPECT_DOUBLE_EQ(glass->backgroundOpacity(), 0.6);
     // The window without a profile keeps the opacity of the config file.
     EXPECT_DOUBLE_EQ(window->backgroundOpacity(), window->settings().window.backgroundOpacity);
+}
+
+// Window.blur asks the compositor to blur the whole window, through
+// ext-background-effect-v1, while the background is translucent. The region
+// follows the size of the window, and an opaque background or blur off
+// removes it.
+TEST_F(NativeWindow, BlurCoversTheWindowWhileTheBackgroundIsTranslucent)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    const QString file = directory.filePath(QStringLiteral("profiles/frosted.json"));
+    ASSERT_TRUE(writeWhole(file, R"({"Window": {"backgroundOpacity": 0.7, "blur": true}})"));
+    QPointer<TerminalWindow> frosted = openWith(QStringLiteral("frosted"));
+    ASSERT_TRUE(frosted);
+    PhosphorWayland::BackgroundEffect* effect = PhosphorWayland::BackgroundEffect::instance();
+    const auto whole = [&] {
+        return QRegion(QRect(QPoint(0, 0), frosted->size()));
+    };
+    // Names the region and the window size, for a failure message.
+    const auto describe = [&] {
+        const QRect region = effect->blurRegion(frosted).boundingRect();
+        return QStringLiteral("blur region %1x%2+%3+%4, window %5x%6")
+            .arg(region.width())
+            .arg(region.height())
+            .arg(region.x())
+            .arg(region.y())
+            .arg(frosted->width())
+            .arg(frosted->height())
+            .toStdString();
+    };
+    ASSERT_TRUE(waitFor([&] {
+        return !frosted->size().isEmpty() && effect->blurRegion(frosted) == whole();
+    })) << describe();
+
+    // The region follows a resize.
+    const QSize before = frosted->size();
+    frosted->resize(before.width() + 40, before.height() + 30);
+    ASSERT_TRUE(waitFor([&] {
+        return frosted->size() != before && effect->blurRegion(frosted) == whole();
+    })) << describe();
+
+    // And full screen.
+    const QSize windowed = frosted->size();
+    frosted->showFullScreen();
+    ASSERT_TRUE(waitFor([&] {
+        return frosted->size() != windowed && effect->blurRegion(frosted) == whole();
+    })) << describe();
+    frosted->showNormal();
+    // The compositor chooses the size of the restored window.
+    ASSERT_TRUE(waitFor([&] {
+        return !frosted->windowStates().testFlag(Qt::WindowFullScreen) && frosted->size() != frosted->screen()->size()
+            && effect->blurRegion(frosted) == whole();
+    })) << describe();
+
+    // An opaque background shows nothing behind the window.
+    Control& control = application->control();
+    ASSERT_EQ(control.setOpacity(frosted->focusedPane()->id(), 1.0), QString());
+    EXPECT_TRUE(effect->blurRegion(frosted).isEmpty()) << describe();
+    ASSERT_EQ(control.resetOpacity(frosted->focusedPane()->id()), QString());
+    EXPECT_EQ(effect->blurRegion(frosted), whole()) << describe();
+
+    // A switch to a profile without blur clears the region, and a switch
+    // back sets it again.
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/clear.json")),
+                           R"({"Window": {"backgroundOpacity": 0.7, "blur": false}})"));
+    ASSERT_EQ(control.setProfile(frosted->focusedPane()->id(), QStringLiteral("clear")), QString());
+    EXPECT_TRUE(effect->blurRegion(frosted).isEmpty()) << describe();
+    ASSERT_EQ(control.setProfile(frosted->focusedPane()->id(), QStringLiteral("frosted")), QString());
+    EXPECT_EQ(effect->blurRegion(frosted), whole()) << describe();
+
+    // Blur off in the profile.
+    ASSERT_TRUE(writeWhole(file, R"({"Window": {"backgroundOpacity": 0.7, "blur": false}})"));
+    ASSERT_TRUE(waitFor([&] {
+        return !frosted->settings().window.blur;
+    }));
+    EXPECT_TRUE(effect->blurRegion(frosted).isEmpty()) << describe();
+    // The window without the setting asks for no blur.
+    EXPECT_TRUE(effect->blurRegion(window).isEmpty());
+}
+
+// The quick terminal, a layer surface, gets the blur of its profile too.
+TEST_F(NativeWindow, BlurCoversTheQuickTerminal)
+{
+    startWithProfiles();
+    if (HasFatalFailure())
+        return;
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("profiles/frosted.json")),
+                           R"({"Window": {"backgroundOpacity": 0.7, "blur": true}})"));
+    WindowOptions options;
+    options.command = {QStringLiteral("cat")};
+    options.quick = true;
+    options.profile = QStringLiteral("frosted");
+    QPointer<TerminalWindow> quick = application->newWindow(options);
+    ASSERT_TRUE(quick);
+    quick->toggleQuick();
+    PhosphorWayland::BackgroundEffect* effect = PhosphorWayland::BackgroundEffect::instance();
+    ASSERT_TRUE(waitFor([&] {
+        return quick && quick->isExposed() && !quick->size().isEmpty()
+            && effect->blurRegion(quick) == QRegion(QRect(QPoint(0, 0), quick->size()));
+    }));
+    quick->toggleQuick();
 }
 
 // Choose Theme… writes the theme to the profile file when the profile sets

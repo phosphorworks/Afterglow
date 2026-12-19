@@ -31,7 +31,6 @@
   ncurses,
   python3,
   qt6,
-  kdePackages,
   wayland,
   wayland-scanner,
   vulkan-headers,
@@ -193,7 +192,6 @@ stdenv.mkDerivation {
     qt6.qtshadertools
     qt6.qtsvg
     qt6.qtwayland
-    kdePackages.kwindowsystem
     wayland
     # QRhi declares its Vulkan backend only with the Vulkan headers present.
     vulkan-headers

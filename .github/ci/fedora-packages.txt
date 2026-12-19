@@ -29,7 +29,6 @@ qt6-qtsvg-devel
 qt6-qtwayland-devel
 # QRhi declares its Vulkan backend only with the Vulkan headers present.
 vulkan-headers
-kf6-kwindowsystem-devel
 wayland-devel
 libxkbcommon-devel
 freetype-devel

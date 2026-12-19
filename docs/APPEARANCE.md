@@ -301,7 +301,7 @@ Afterglow ignores an alpha in an OKLCH or LAB color, written as `/ 0.5` or as a 
 | Setting | Default | Function |
 | --- | --- | --- |
 | `Window.backgroundOpacity` | 1.0 | Opacity of the default background, from 0.05 to 1.0. Text stays opaque. |
-| `Window.blur` | `false` | Blurs the content behind a translucent background. This needs KWin. |
+| `Window.blur` | `false` | Blurs the content behind a translucent background. This needs a compositor with the `ext-background-effect-v1` protocol, for example KWin 6.7 or later, or Phosphor. On other compositors, the background stays translucent and has no blur. Afterglow does not use the older `org_kde_kwin_blur` protocol. |
 
 ## Motion
 
