@@ -17,6 +17,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include <dirent.h>
@@ -386,6 +387,50 @@ std::vector<std::string_view> innerCoders(std::string_view coder)
     return {};
 }
 
+/// The module of ImageMagick that holds @p coder. ImageMagick 7.1.2 checks
+/// the coder policy for the module of a coder as well as for the coder, so
+/// the policy allows both.
+std::string_view magickModule(std::string_view coder)
+{
+    if (coder == "AVIF")
+        return "HEIC";
+    if (coder == "ICO" || coder == "CUR")
+        return "ICON";
+    if (coder == "PNG32")
+        return "PNG";
+    if (coder == "RSVG")
+        return "SVG";
+    return coder;
+}
+
+/// The coder policy lines that give each coder of @p readers the read right
+/// and PNG32 the write right, each with its module. A later line for a
+/// pattern replaces the rights of an earlier one, so each pattern has one
+/// line with all of its rights.
+std::string magickCoderRights(const std::vector<std::string_view>& readers)
+{
+    std::vector<std::pair<std::string_view, std::string>> rights;
+    const auto give = [&](std::string_view pattern, std::string_view right) {
+        const auto it = std::find_if(rights.begin(), rights.end(), [&](const auto& entry) {
+            return entry.first == pattern;
+        });
+        if (it == rights.end())
+            rights.emplace_back(pattern, std::string(right));
+        else if (it->second.find(right) == std::string::npos)
+            it->second += " | " + std::string(right);
+    };
+    for (const std::string_view coder : readers) {
+        give(coder, "read");
+        give(magickModule(coder), "read");
+    }
+    give("PNG32", "write");
+    give(magickModule("PNG32"), "write");
+    std::string lines;
+    for (const auto& [pattern, right] : rights)
+        lines += "  <policy domain=\"coder\" rights=\"" + right + "\" pattern=\"" + std::string(pattern) + "\"/>\n";
+    return lines;
+}
+
 /// The private directory of one run of magick: its policy and its
 /// temporary files, removed with what magick left there.
 class MagickHome
@@ -526,18 +571,16 @@ bool magickToPng(std::string_view bytes, const std::string& coder, std::string& 
     }
     // The policy of this run: the one coder reads, with the coders that it
     // reads the images in it with (PNG in an icon, PNG or JPEG in a BMP),
-    // PNG32 writes, and nothing else: no delegate program (Ghostscript,
-    // Inkscape), no file list (@), and resource limits. The system's own
-    // policy applies as well.
-    std::string readers = "  <policy domain=\"coder\" rights=\"read\" pattern=\"" + coder + "\"/>\n";
-    for (const std::string_view inner : innerCoders(coder)) {
-        readers += "  <policy domain=\"coder\" rights=\"read\" pattern=\"" + std::string(inner) + "\"/>\n";
-    }
+    // PNG32 writes, each with its module, and nothing else: no delegate
+    // program (Ghostscript, Inkscape), no file list (@), and resource
+    // limits. The system's own policy applies as well.
+    std::vector<std::string_view> readers{coder};
+    for (const std::string_view inner : innerCoders(coder))
+        readers.push_back(inner);
     const std::string policy = "<policymap>\n"
         "  <policy domain=\"delegate\" rights=\"none\" pattern=\"*\"/>\n"
         "  <policy domain=\"coder\" rights=\"none\" pattern=\"*\"/>\n"
-        + readers +
-        "  <policy domain=\"coder\" rights=\"write\" pattern=\"PNG32\"/>\n"
+        + magickCoderRights(readers) +
         "  <policy domain=\"path\" rights=\"none\" pattern=\"@*\"/>\n"
         "  <policy domain=\"resource\" name=\"memory\" value=\"512MiB\"/>\n"
         "  <policy domain=\"resource\" name=\"map\" value=\"1GiB\"/>\n"
