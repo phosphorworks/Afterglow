@@ -36,6 +36,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -45,6 +46,7 @@
 #include <memory>
 #include <random>
 #include <tuple>
+#include <vector>
 
 #include <sys/stat.h>
 #include <unistd.h>
