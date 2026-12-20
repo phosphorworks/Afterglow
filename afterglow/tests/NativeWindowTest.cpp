@@ -8818,7 +8818,8 @@ bool chromeShowsItsTheme(TerminalWindow* window)
     }
     // The target follows the rule of Theme: 3:1 on the surface and the card,
     // apart from the accent and twice as far from the focus. The channels
-    // stay unrounded, as Theme checks them, so a target at the limit passes.
+    // are QColor's 16-bit channels, not 8-bit values, so a target at the
+    // limit of the rule passes.
     const auto toColor = [](const QColor& c) {
         return ThemeRoles::Color{c.redF() * 255.0, c.greenF() * 255.0, c.blueF() * 255.0};
     };
