@@ -70,7 +70,7 @@ Tabs, menus, prompts and search use `Phosphor.Style` with colors from `Window.co
 By default (`theme`), the window chrome takes the colors of the terminal theme of each window. The chrome and the terminal look like one piece.
 Two windows with two themes or profiles show two looks at the same time, and a change of the theme changes the chrome at once.
 The chrome starts from the [theme roles](SCRIPTING.md#theme-roles) that Agent Fleet uses too. Each text has a contrast of at least 4.5 to 1 on the surface or the row that it sits on.
-The focus ring is the cyan of the theme. It has a contrast of at least 3 to 1 on each ground, and it moves until it looks different from the accent and from the red of errors. A tab that you drag over a window shows the magenta of the theme.
+The focus ring is the cyan of the theme. It has a contrast of at least 3 to 1 on each ground, and it moves until it looks different from the accent and from the red of errors. A tab that you drag over a window shows a color that starts from the magenta of the theme and moves until it looks different from the accent and the focus.
 In a dark theme each ground in front is lighter. In a light theme a card is the background of the theme, and the grounds behind it are darker.
 In a theme whose foreground has little contrast on its background, the muted text can have the color of the text.
 Set `Window.colorScheme` to `system` to follow the active Qt platform palette, which updates when the desktop color scheme changes.

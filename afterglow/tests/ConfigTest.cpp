@@ -760,15 +760,26 @@ TEST_F(ConfigTest, TheChromeFocusIsReadableAndApartFromTheAccent)
         }
         EXPECT_EQ(chrome.value(QStringLiteral("focus")), chrome.value(QStringLiteral("secondary")));
         EXPECT_EQ(chrome.value(QStringLiteral("focus")), chrome.value(QStringLiteral("brand_stop_0")));
-        // The focus is apart from the accent and the red. It can stay near
-        // one only when both ends of its moves, the text and white or black,
-        // are near the accent or the red too.
-        const auto near = [&chrome](ThemeRoles::Color c) {
-            return ThemeRoles::difference(c, colorOf(chrome, "primary")) < ThemeRoles::FocusDistance
-                || ThemeRoles::difference(c, colorOf(chrome, "danger")) < ThemeRoles::FocusDistance;
+        // The focus is apart: 3:1 on every ground of the chrome, and apart
+        // from the accent and the red. It can fail only when both ends of
+        // its moves, the text and white or black, fail too.
+        std::vector<ThemeRoles::Color> grounds;
+        for (const ThemeRoles::Color& ground : {g.desktop, g.sidebar, g.surface, g.card, g.field, roles.surfaceHi,
+                                                roles.hoverBg, roles.focusedBg, roles.accentBg})
+            grounds.push_back(ThemeRoles::rounded(ground));
+        for (const ThemeRoles::Color& ground : {g.sidebar, g.surface, g.card, g.field})
+            grounds.push_back(ThemeRoles::rounded(
+                ThemeRoles::mix(ThemeRoles::rounded(ground), colorOf(chrome, "primary"), ThemeRoles::SelectedAlpha)));
+        const auto apart = [&](ThemeRoles::Color c) {
+            return std::ranges::all_of(grounds,
+                                       [&](const ThemeRoles::Color& ground) {
+                                           return ThemeRoles::contrast(c, ground) >= ThemeRoles::HintContrast;
+                                       })
+                && ThemeRoles::difference(c, colorOf(chrome, "primary")) >= ThemeRoles::FocusDistance
+                && ThemeRoles::difference(c, colorOf(chrome, "danger")) >= ThemeRoles::FocusDistance;
         };
-        if (near(focus)) {
-            EXPECT_TRUE(near(colorOf(chrome, "on_surface")) && near(far))
+        if (!apart(focus)) {
+            EXPECT_TRUE(!apart(colorOf(chrome, "on_surface")) && !apart(far))
                 << "theme " << theme << ": focus " << ThemeRoles::hex(focus).toStdString() << " near the accent "
                 << chrome.value(QStringLiteral("primary")).toString().toStdString() << " or the red "
                 << chrome.value(QStringLiteral("danger")).toString().toStdString();
