@@ -8817,9 +8817,10 @@ bool chromeShowsItsTheme(TerminalWindow* window)
             return false;
     }
     // The target follows the rule of Theme: 3:1 on the surface and the card,
-    // apart from the accent and twice as far from the focus.
+    // apart from the accent and twice as far from the focus. The channels
+    // stay unrounded, as Theme checks them, so a target at the limit passes.
     const auto toColor = [](const QColor& c) {
-        return ThemeRoles::fromRgb({uint8_t(c.red()), uint8_t(c.green()), uint8_t(c.blue())});
+        return ThemeRoles::Color{c.redF() * 255.0, c.greenF() * 255.0, c.blueF() * 255.0};
     };
     const ThemeRoles::Color target = toColor(theme->property("target").value<QColor>());
     const ThemeRoles::Color primary = toColor(QColor(palette.value(QStringLiteral("primary")).toString()));
