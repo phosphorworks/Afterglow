@@ -8816,19 +8816,18 @@ bool chromeShowsItsTheme(TerminalWindow* window)
             != QColor(palette.value(QStringLiteral("brand_stop_%1").arg(i)).toString()))
             return false;
     }
-    // The target is the tertiary role, or, when that is near the accent, a
-    // tone of it apart from the accent, with 3:1 on the card.
+    // The target follows the rule of Theme: 3:1 on the surface and the card,
+    // apart from the accent and twice as far from the focus.
     const auto toColor = [](const QColor& c) {
         return ThemeRoles::fromRgb({uint8_t(c.red()), uint8_t(c.green()), uint8_t(c.blue())});
     };
     const ThemeRoles::Color target = toColor(theme->property("target").value<QColor>());
-    const ThemeRoles::Color tertiary = toColor(QColor(palette.value(QStringLiteral("tertiary")).toString()));
     const ThemeRoles::Color primary = toColor(QColor(palette.value(QStringLiteral("primary")).toString()));
-    if (ThemeRoles::difference(tertiary, primary) >= ThemeRoles::FocusDistance
-            ? !(target == tertiary)
-            : ThemeRoles::difference(target, primary) < ThemeRoles::FocusDistance)
-        return false;
-    if (ThemeRoles::contrast(target, grounds.card) < ThemeRoles::HintContrast)
+    const ThemeRoles::Color focus = toColor(theme->property("focus").value<QColor>());
+    if (ThemeRoles::contrast(target, grounds.surface) < ThemeRoles::HintContrast
+        || ThemeRoles::contrast(target, grounds.card) < ThemeRoles::HintContrast
+        || ThemeRoles::difference(target, primary) < ThemeRoles::FocusDistance
+        || ThemeRoles::difference(target, focus) < 2 * ThemeRoles::FocusDistance)
         return false;
     const std::pair<const char*, const char*> tokens[] = {{"text", "on_surface"}, {"muted", "on_surface_variant"},
                                                           {"accent", "primary"},  {"ink", "on_primary"},
