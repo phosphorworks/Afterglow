@@ -563,6 +563,15 @@ ThemeRoles::Color colorOf(const QVariantMap& palette, const char* role)
     return shownOn(palette.value(QLatin1String(role)).toString(), {});
 }
 
+/// The roles that Phosphor.Design's Theme reads for the sidebar, the
+/// surface, the card and the field, in the dark or the light mode.
+std::array<const char*, 4> groundRoles(bool dark)
+{
+    if (dark)
+        return {"surface_container_low", "surface_container", "surface_container_high", "surface_container_highest"};
+    return {"surface_container_low", "surface", "surface_container_lowest", "surface_container"};
+}
+
 } // namespace
 
 // Window.theme has the roles that the host derives from the colors of the
@@ -579,12 +588,14 @@ TEST_F(ConfigTest, ScriptsGetTheRolesOfTheTheme)
     EXPECT_EQ(given.value(QStringLiteral("states")), expected.value(QStringLiteral("states")));
     const QVariantMap scripted = given.value(QStringLiteral("roles")).toMap();
     const QVariantMap chrome = ThemeRoles::designPalette(roles);
-    // The chrome and the scripts take the same grounds.
+    // The chrome and the scripts take the same grounds: on a dark theme
+    // under the roles that Theme reads for the sidebar, the surface, the
+    // card, the field and the track.
     EXPECT_EQ(chrome.value(QStringLiteral("surface_container_low")), scripted.value(QStringLiteral("sidebar_bg")));
     EXPECT_EQ(chrome.value(QStringLiteral("surface_container")), scripted.value(QStringLiteral("bar_bg")));
-    EXPECT_EQ(chrome.value(QStringLiteral("surface")), scripted.value(QStringLiteral("header_bg")));
-    EXPECT_EQ(chrome.value(QStringLiteral("surface_container_high")), scripted.value(QStringLiteral("surface")));
-    EXPECT_EQ(chrome.value(QStringLiteral("surface_container_highest")), scripted.value(QStringLiteral("surface_hi")));
+    EXPECT_EQ(chrome.value(QStringLiteral("surface_container_high")), scripted.value(QStringLiteral("header_bg")));
+    EXPECT_EQ(chrome.value(QStringLiteral("surface_container_highest")), scripted.value(QStringLiteral("surface")));
+    EXPECT_EQ(chrome.value(QStringLiteral("surface_variant")), scripted.value(QStringLiteral("surface_hi")));
     EXPECT_EQ(chrome.value(QStringLiteral("line")), scripted.value(QStringLiteral("border")));
     EXPECT_TRUE(roles.dark);
     EXPECT_EQ(ThemeRoles::hex(roles.background), QStringLiteral("#1c1c1c"));
@@ -673,7 +684,8 @@ TEST_F(ConfigTest, TheChromeAccentIsReadableOnItsOwnRows)
         const QVariantMap chrome = ThemeRoles::designPalette(roles);
         const ThemeRoles::Color primary = colorOf(chrome, "primary");
         bool readable = true;
-        for (const ThemeRoles::Color& ground : {roles.sidebarBg, roles.barBg, roles.headerBg, roles.surface}) {
+        const ThemeRoles::ChromeGrounds grounds = ThemeRoles::chromeGrounds(roles);
+        for (const ThemeRoles::Color& ground : {grounds.sidebar, grounds.surface, grounds.card, grounds.field}) {
             const ThemeRoles::Color row =
                 ThemeRoles::rounded(ThemeRoles::mix(ThemeRoles::rounded(ground), primary, ThemeRoles::SelectedAlpha));
             readable = readable && ThemeRoles::contrast(primary, row) >= ThemeRoles::TextContrast;
@@ -686,6 +698,132 @@ TEST_F(ConfigTest, TheChromeAccentIsReadableOnItsOwnRows)
     }
     // Nearly every theme has a readable accent.
     EXPECT_GT(settled, 1990);
+}
+
+// The chrome's focus comes from the theme (its cyan), is a mark of 3 to 1 on
+// every ground, and stays apart from the accent and the red, for any theme:
+// a light one, one with a mid-tone background, one whose cyan is its
+// background, its blue or its red.
+TEST_F(ConfigTest, TheChromeFocusIsReadableAndApartFromTheAccent)
+{
+    std::mt19937 random(7);
+    const auto channel = [&](int low, int high) {
+        return std::uniform_int_distribution<int>(low, high)(random);
+    };
+    const int themes = 1500;
+    for (int theme = 0; theme < themes; ++theme) {
+        const int back = channel(0, 60);
+        const int front = channel(150, 255);
+        AfterglowVt::Rgb bg{uint8_t(back + channel(0, 20)), uint8_t(back), uint8_t(back + channel(0, 30))};
+        AfterglowVt::Rgb fg{uint8_t(front), uint8_t(front - channel(0, 30)), uint8_t(front)};
+        std::array<AfterglowVt::Rgb, 16> palette;
+        for (AfterglowVt::Rgb& color : palette)
+            color = {uint8_t(channel(0, 255)), uint8_t(channel(0, 255)), uint8_t(channel(0, 255))};
+        if (theme % 2 == 1) {
+            for (AfterglowVt::Rgb* c : {&bg, &fg})
+                *c = {uint8_t(255 - c->r), uint8_t(255 - c->g), uint8_t(255 - c->b)};
+        }
+        // A mid-tone background whose text still has 4.5:1: a dark theme
+        // with white text (luminance 0.13 to 0.22), or a light theme with
+        // black text (luminance 0.26 to 0.46, a mid gray).
+        if (theme % 5 == 4) {
+            const bool light = theme % 2 == 1;
+            const auto gray = uint8_t(light ? channel(140, 180) : channel(100, 130));
+            bg = {gray, gray, uint8_t(gray + channel(0, 10))};
+            fg = light ? AfterglowVt::Rgb{0, 0, 0} : AfterglowVt::Rgb{255, 255, 255};
+        }
+        // Cyan is entry 6 and 14, blue entry 4 and 12.
+        if (theme % 3 == 1)
+            palette[6] = palette[14] = bg;
+        else if (theme % 3 == 2)
+            palette[6] = palette[14] = palette[4] = palette[12];
+        // Red is entry 1 and 9: a theme whose red is its cyan.
+        if (theme % 4 == 3)
+            palette[1] = palette[9] = palette[6];
+        const ThemeRoles::Roles roles = ThemeRoles::derive(fg, bg, palette);
+        const QVariantMap chrome = ThemeRoles::designPalette(roles);
+        const ThemeRoles::Color focus = colorOf(chrome, "focus");
+        const ThemeRoles::ChromeGrounds g = ThemeRoles::chromeGrounds(roles);
+        for (const ThemeRoles::Color& ground : {g.desktop, g.sidebar, g.surface, g.card, g.field})
+            EXPECT_GE(ThemeRoles::contrast(focus, ThemeRoles::rounded(ground)), ThemeRoles::HintContrast)
+                << "theme " << theme << ": focus " << ThemeRoles::hex(focus).toStdString();
+        // A focused row can also be the current row: the accent at
+        // SelectedAlpha over a ground. On a mid-tone dark theme with a light
+        // accent, white is the most that a light focus can do there.
+        const ThemeRoles::Color far = roles.dark ? ThemeRoles::Color{255, 255, 255} : ThemeRoles::Color{0, 0, 0};
+        for (const ThemeRoles::Color& ground : {g.sidebar, g.surface, g.card, g.field}) {
+            const ThemeRoles::Color row = ThemeRoles::rounded(
+                ThemeRoles::mix(ThemeRoles::rounded(ground), colorOf(chrome, "primary"), ThemeRoles::SelectedAlpha));
+            EXPECT_TRUE(ThemeRoles::contrast(focus, row) >= ThemeRoles::HintContrast
+                        || (focus == far && ThemeRoles::contrast(far, row) < ThemeRoles::HintContrast))
+                << "theme " << theme << ": focus " << ThemeRoles::hex(focus).toStdString() << " on a current row";
+        }
+        EXPECT_EQ(chrome.value(QStringLiteral("focus")), chrome.value(QStringLiteral("secondary")));
+        EXPECT_EQ(chrome.value(QStringLiteral("focus")), chrome.value(QStringLiteral("brand_stop_0")));
+        // The focus is apart from the accent and the red. It can stay near
+        // one only when both ends of its moves, the text and white or black,
+        // are near the accent or the red too.
+        const auto near = [&chrome](ThemeRoles::Color c) {
+            return ThemeRoles::difference(c, colorOf(chrome, "primary")) < ThemeRoles::FocusDistance
+                || ThemeRoles::difference(c, colorOf(chrome, "danger")) < ThemeRoles::FocusDistance;
+        };
+        if (near(focus)) {
+            EXPECT_TRUE(near(colorOf(chrome, "on_surface")) && near(far))
+                << "theme " << theme << ": focus " << ThemeRoles::hex(focus).toStdString() << " near the accent "
+                << chrome.value(QStringLiteral("primary")).toString().toStdString() << " or the red "
+                << chrome.value(QStringLiteral("danger")).toString().toStdString();
+        }
+    }
+}
+
+// A focus that must move apart from the accent moves toward the text of
+// the theme first, as Theme's focus does, and not straight to white: with
+// amber text, its blue falls and its red rises.
+TEST_F(ConfigTest, TheChromeFocusMovesTowardTheTextFirst)
+{
+    std::array<AfterglowVt::Rgb, 16> palette;
+    palette.fill({0x80, 0x80, 0x80});
+    // The cyan (6, 14) is the blue (4, 12), so the focus starts on the accent.
+    for (const std::size_t i : {4, 6, 12, 14})
+        palette[i] = {0x20, 0xb0, 0xd0};
+    palette[1] = palette[9] = {0xf0, 0x40, 0x40};
+    const ThemeRoles::Roles roles = ThemeRoles::derive({0xff, 0xd0, 0x40}, {0x10, 0x14, 0x18}, palette);
+    const QVariantMap chrome = ThemeRoles::designPalette(roles);
+    const ThemeRoles::Color focus = colorOf(chrome, "focus");
+    const ThemeRoles::Color start = ThemeRoles::rounded(roles.focus);
+    EXPECT_GE(ThemeRoles::difference(focus, colorOf(chrome, "primary")), ThemeRoles::FocusDistance);
+    EXPECT_LT(focus.b, start.b) << ThemeRoles::hex(focus).toStdString();
+    EXPECT_GT(focus.r, start.r) << ThemeRoles::hex(focus).toStdString();
+}
+
+// The palette of the chrome gives its mode, so that Theme reads the role
+// names of that mode: a light theme with a mid-gray background, which
+// Theme's luminance rule calls dark, keeps its light grounds.
+TEST_F(ConfigTest, TheChromePaletteGivesItsMode)
+{
+    std::array<AfterglowVt::Rgb, 16> palette;
+    for (std::size_t i = 0; i < palette.size(); ++i)
+        palette[i] = {uint8_t(i * 15), uint8_t(255 - i * 12), uint8_t(i * 9 + 40)};
+    for (const auto& [bg, fg, dark] : std::initializer_list<std::tuple<AfterglowVt::Rgb, AfterglowVt::Rgb, bool>>{
+             {{0xa0, 0xa0, 0xa0}, {0x00, 0x00, 0x00}, false},
+             {{0xf5, 0xf5, 0xf0}, {0x20, 0x20, 0x20}, false},
+             {{0x1e, 0x1e, 0x2e}, {0xcd, 0xd6, 0xf4}, true},
+         }) {
+        const ThemeRoles::Roles roles = ThemeRoles::derive(fg, bg, palette);
+        const QVariantMap chrome = ThemeRoles::designPalette(roles);
+        const ThemeRoles::ChromeGrounds g = ThemeRoles::chromeGrounds(roles);
+        ASSERT_EQ(chrome.value(QStringLiteral("dark")).typeId(), QMetaType::Bool);
+        EXPECT_EQ(chrome.value(QStringLiteral("dark")).toBool(), dark);
+        const auto role = [&chrome](const char* name) {
+            return chrome.value(QString::fromLatin1(name)).toString().toStdString();
+        };
+        const auto hex = [](ThemeRoles::Color c) {
+            return ThemeRoles::hex(ThemeRoles::rounded(c)).toStdString();
+        };
+        EXPECT_EQ(role(dark ? "surface_container" : "surface"), hex(g.surface));
+        EXPECT_EQ(role(dark ? "surface_container_high" : "surface_container_lowest"), hex(g.card));
+        EXPECT_EQ(role(dark ? "surface_container_highest" : "surface_container"), hex(g.field));
+    }
 }
 
 // The chrome's roles keep each text of a dialog readable on every ground it
@@ -709,9 +847,10 @@ TEST_F(ConfigTest, TheChromeRolesOfEveryBundledThemeKeepTheTextReadable)
         const ThemeRoles::Roles roles =
             ThemeRoles::derive(terminal.defaultForeground, terminal.defaultBackground, terminal.basePalette);
         const QVariantMap palette = ThemeRoles::designPalette(roles);
-        // The grounds of the chrome's dialogs, menus and bars.
+        // The grounds of the chrome's dialogs, menus and bars: the roles that
+        // Theme reads for the sidebar, the surface, the card and the field.
         QList<std::pair<QString, ThemeRoles::Color>> grounds;
-        for (const char* role : {"surface_container_low", "surface_container", "surface", "surface_container_high"}) {
+        for (const char* role : groundRoles(roles.dark)) {
             const ThemeRoles::Color ground = colorOf(palette, role);
             const QString base = QLatin1String(role);
             grounds << std::pair{base, ground}
@@ -731,10 +870,24 @@ TEST_F(ConfigTest, TheChromeRolesOfEveryBundledThemeKeepTheTextReadable)
                 ++checks;
             }
         }
-        // A focus ring and the edge of a field: 3 to 1 on the surfaces.
-        for (const char* role : {"surface_container_low", "surface_container", "surface", "surface_container_high"})
-            EXPECT_GE(ThemeRoles::contrast(colorOf(palette, "focus"), colorOf(palette, role)), ThemeRoles::HintContrast)
-                << name.toStdString() << ": focus on " << role;
+        // A focus ring and the edge of a field: 3 to 1 on the surfaces. The
+        // spectrum and the drop target: 3 to 1 too.
+        for (const char* role : groundRoles(roles.dark)) {
+            for (const char* mark :
+                 {"focus", "tertiary", "brand_stop_0", "brand_stop_1", "brand_stop_2", "brand_stop_3"})
+                EXPECT_GE(ThemeRoles::contrast(colorOf(palette, mark), colorOf(palette, role)),
+                          ThemeRoles::HintContrast)
+                    << name.toStdString() << ": " << mark << " on " << role;
+        }
+        // Focus and selection look different.
+        EXPECT_GE(ThemeRoles::difference(colorOf(palette, "focus"), colorOf(palette, "primary")),
+                  ThemeRoles::FocusDistance)
+            << name.toStdString() << ": focus " << palette.value(QStringLiteral("focus")).toString().toStdString()
+            << " primary " << palette.value(QStringLiteral("primary")).toString().toStdString();
+        // Each ground in front is lighter.
+        const ThemeRoles::ChromeGrounds g = ThemeRoles::chromeGrounds(roles);
+        EXPECT_GT(ThemeRoles::luminance(g.card), ThemeRoles::luminance(g.surface)) << name.toStdString();
+        EXPECT_GT(ThemeRoles::luminance(g.surface), ThemeRoles::luminance(g.desktop)) << name.toStdString();
         // Text and icons on a fill of the accent.
         EXPECT_GE(ThemeRoles::contrast(colorOf(palette, "on_primary"), colorOf(palette, "primary")),
                   ThemeRoles::TextContrast)

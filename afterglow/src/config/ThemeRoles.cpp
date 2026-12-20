@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <vector>
 
 namespace Afterglow::ThemeRoles {
@@ -118,13 +119,34 @@ Color mix(Color a, Color b, double t)
     return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
 }
 
+namespace {
+// An sRGB channel of 0 to 255, linear.
+double linearChannel(double v)
+{
+    const double s = std::clamp(v, 0.0, 255.0) / 255;
+    return s <= 0.04045 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
+}
+} // namespace
+
 double luminance(Color c)
 {
-    const auto channel = [](double v) {
-        const double s = std::clamp(v, 0.0, 255.0) / 255;
-        return s <= 0.04045 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
+    return 0.2126 * linearChannel(c.r) + 0.7152 * linearChannel(c.g) + 0.0722 * linearChannel(c.b);
+}
+
+double difference(Color a, Color b)
+{
+    const auto oklab = [](Color c) {
+        const double r = linearChannel(c.r), g = linearChannel(c.g), b = linearChannel(c.b);
+        const double l = std::cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+        const double m = std::cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+        const double s = std::cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+        return std::array<double, 3>{0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                                     1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                                     0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s};
     };
-    return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+    const auto x = oklab(a);
+    const auto y = oklab(b);
+    return std::hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
 }
 
 double contrast(Color a, Color b)
@@ -265,18 +287,28 @@ QVariantMap scriptRoles(const Roles& r)
     return {{QStringLiteral("roles"), roles}, {QStringLiteral("states"), states}};
 }
 
+ChromeGrounds chromeGrounds(const Roles& r)
+{
+    if (r.dark)
+        return {r.background, r.sidebarBg, r.barBg, r.headerBg, r.surface, r.surfaceHi};
+    // A light theme darkens toward the foreground, so the card, which is in
+    // front, is the background itself.
+    return {r.surface, r.barBg, r.sidebarBg, r.background, r.headerBg, r.surfaceHi};
+}
+
 QVariantMap designPalette(const Roles& r)
 {
     const Color far = r.dark ? White : Black;
     const Color fg = r.foreground;
     const Color bg = r.background;
+    const ChromeGrounds g = chromeGrounds(r);
     // The current row of a list of the chrome is the accent at SelectedAlpha
     // over the ground of the list, so the texts of the chrome also sit on
     // these rows. A move of the accent moves its rows by a fifth as much,
     // and the accent moves only toward far: the rounds settle.
     const auto rows = [&](Color with) {
         std::vector<Color> made;
-        for (const Color& ground : {r.sidebarBg, r.barBg, r.headerBg, r.surface})
+        for (const Color& ground : {g.sidebar, g.surface, g.card, g.field})
             made.push_back(mix(rounded(ground), rounded(with), SelectedAlpha));
         return made;
     };
@@ -291,7 +323,7 @@ QVariantMap designPalette(const Roles& r)
     std::ranges::transform(rows(accent), std::back_inserter(written), rounded);
     if (!readableOn(rounded(accent), written, TextContrast))
         accent = far;
-    std::vector<Color> grounds{r.sidebarBg, r.barBg,   r.headerBg,  r.surface,
+    std::vector<Color> grounds{g.desktop,   g.sidebar, g.surface,   g.card,    g.field,
                                r.surfaceHi, r.hoverBg, r.focusedBg, r.accentBg};
     std::ranges::copy(rows(accent), std::back_inserter(grounds));
     const auto hueText = [&](Color c, double least = TextContrast) {
@@ -300,25 +332,81 @@ QVariantMap designPalette(const Roles& r)
     const auto text = [&](Color c) {
         return hueText(readableWritten(c, grounds, TextContrast, fg));
     };
-    // From the back forward: the grounds of the design language take the
-    // surfaces in the same order of lightness.
-    return {{QStringLiteral("background"), hex(r.background)},
-            {QStringLiteral("surface_container_low"), hex(r.sidebarBg)},
-            {QStringLiteral("surface_container"), hex(r.barBg)},
-            {QStringLiteral("surface"), hex(r.headerBg)},
-            {QStringLiteral("surface_container_high"), hex(r.surface)},
-            {QStringLiteral("surface_container_highest"), hex(r.surfaceHi)},
-            {QStringLiteral("primary"), hex(accent)},
-            {QStringLiteral("on_primary"), hex(inkOn(accent, bg, fg, true))},
-            {QStringLiteral("focus"), hex(hueText(r.focus, HintContrast))},
-            {QStringLiteral("danger"), hex(hueText(r.error.text))},
-            {QStringLiteral("success"), hex(hueText(r.done.text))},
-            {QStringLiteral("warning"), hex(hueText(r.blocked.text))},
-            {QStringLiteral("on_surface"), hex(text(r.text))},
-            {QStringLiteral("on_surface_variant"), hex(text(r.textMuted))},
-            {QStringLiteral("line"), hex(r.border)},
-            {QStringLiteral("hover"), hexWithAlpha(r.foreground, HoverAlpha)},
-            {QStringLiteral("shade"), hexWithAlpha(r.background, ShadeAlpha)}};
+    // The focus: the cyan of the theme, with the rule of Theme's focus. It
+    // keeps 3:1 on every ground and is apart from the accent and from the
+    // red of danger, so that focus, selection and an error look different.
+    // When the cyan fails, it moves toward the text by the smallest step
+    // that holds, then toward far. When neither end holds (the accent or
+    // the red is the text and far), it keeps the contrast only.
+    const Color danger = hueText(r.error.text);
+    const Color onSurface = text(r.text);
+    std::vector<Color> focusGrounds;
+    std::ranges::transform(grounds, std::back_inserter(focusGrounds), rounded);
+    const auto apart = [&](Color c) {
+        const Color shown = rounded(c);
+        return readableOn(shown, focusGrounds, HintContrast) && difference(shown, rounded(accent)) >= FocusDistance
+            && difference(shown, rounded(danger)) >= FocusDistance;
+    };
+    const auto shiftUntil = [&](Color from, Color toward) -> std::optional<Color> {
+        if (apart(from))
+            return from;
+        if (!apart(toward))
+            return std::nullopt;
+        double low = 0;
+        double high = 1;
+        for (int step = 0; step < 12; ++step) {
+            const double middle = (low + high) / 2;
+            (apart(mix(from, toward, middle)) ? high : low) = middle;
+        }
+        return mix(from, toward, high);
+    };
+    Color focus = hueText(r.focus, HintContrast);
+    if (const auto shifted = shiftUntil(focus, onSurface))
+        focus = *shifted;
+    else if (const auto towardFar = shiftUntil(focus, far))
+        focus = *towardFar;
+    // The spectrum: the cyan, blue, magenta and red of the theme, as the
+    // brand spectrum is cyan, blue, purple and rose.
+    const Color stops[] = {focus, accent, hueText(r.violet, HintContrast), hueText(r.error.text, HintContrast)};
+    QVariantMap palette{{QStringLiteral("background"), hex(bg)},
+                        {QStringLiteral("surface_container_low"), hex(g.sidebar)},
+                        {QStringLiteral("surface_variant"), hex(g.track)},
+                        {QStringLiteral("primary"), hex(accent)},
+                        {QStringLiteral("on_primary"), hex(inkOn(accent, bg, fg, true))},
+                        {QStringLiteral("secondary"), hex(focus)},
+                        {QStringLiteral("tertiary"), hex(stops[2])},
+                        {QStringLiteral("focus"), hex(focus)},
+                        {QStringLiteral("danger"), hex(danger)},
+                        {QStringLiteral("success"), hex(hueText(r.done.text))},
+                        {QStringLiteral("warning"), hex(hueText(r.blocked.text))},
+                        {QStringLiteral("on_surface"), hex(onSurface)},
+                        {QStringLiteral("on_surface_variant"), hex(text(r.textMuted))},
+                        {QStringLiteral("line"), hex(r.border)},
+                        {QStringLiteral("hover"), hexWithAlpha(r.foreground, HoverAlpha)},
+                        {QStringLiteral("shade"), hexWithAlpha(r.background, ShadeAlpha)}};
+    for (int i = 0; i < 4; ++i)
+        palette.insert(QStringLiteral("brand_stop_%1").arg(i), hex(stops[i]));
+    // The mode of the roles: Theme reads the role names of this mode, also
+    // for a mid-gray background that its luminance rule would call dark.
+    palette.insert(QStringLiteral("dark"), r.dark);
+    // The grounds under the roles that Theme reads in this mode, and the
+    // other containers in the order of Material.
+    if (r.dark) {
+        palette.insert(QStringLiteral("surface_container"), hex(g.surface));
+        palette.insert(QStringLiteral("surface_container_high"), hex(g.card));
+        palette.insert(QStringLiteral("surface_container_highest"), hex(g.field));
+        palette.insert(QStringLiteral("surface"), hex(bg));
+        palette.insert(QStringLiteral("surface_dim"), hex(bg));
+        palette.insert(QStringLiteral("surface_container_lowest"), hex(bg));
+    } else {
+        palette.insert(QStringLiteral("surface_dim"), hex(g.desktop));
+        palette.insert(QStringLiteral("surface"), hex(g.surface));
+        palette.insert(QStringLiteral("surface_container_lowest"), hex(g.card));
+        palette.insert(QStringLiteral("surface_container"), hex(g.field));
+        palette.insert(QStringLiteral("surface_container_high"), hex(g.desktop));
+        palette.insert(QStringLiteral("surface_container_highest"), hex(g.track));
+    }
+    return palette;
 }
 
 } // namespace Afterglow::ThemeRoles

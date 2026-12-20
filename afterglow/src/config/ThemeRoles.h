@@ -61,7 +61,7 @@ struct Roles
     Color accentBg;
     Color violet;
     Color violetBg;
-    Color focus; ///< keyboard focus: the cyan of the palette
+    Color focus; ///< keyboard focus: the cyan of the palette, before designPalette() moves it apart from the accent
     StateColors working;
     StateColors blocked;
     StateColors done;
@@ -78,6 +78,10 @@ inline constexpr double HintContrast = 3.0;
 /// NativeWindowTest compares with it. designPalette() keeps the texts
 /// readable on these rows too.
 inline constexpr double SelectedAlpha = 0.2;
+/// The least distance in OKLab of the focus from the accent, so that focus
+/// and selection look different: Theme.focusDistance of Phosphor.Design,
+/// which NativeWindowTest compares with it.
+inline constexpr double FocusDistance = 0.05;
 /// The most rounds in which designPalette() moves the accent until it is
 /// readable on its own rows. Each round moves the rows by a fifth of the
 /// move of the accent, so a few rounds settle it. An accent that has not
@@ -100,6 +104,9 @@ Color mix(Color a, Color b, double t);
 double luminance(Color c);
 /// The contrast ratio of @p a and @p b (WCAG 2), 1 to 21.
 double contrast(Color a, Color b);
+/// The distance of @p a and @p b in OKLab: Theme.difference() of
+/// Phosphor.Design.
+double difference(Color a, Color b);
 /// @p c with each channel rounded to a whole number and clamped to 0-255:
 /// the color that hex() writes.
 Color rounded(Color c);
@@ -115,16 +122,40 @@ Color fromRgb(AfterglowVt::Rgb rgb);
 /// error and idle to {fg, bg, solid_fg, solid_bg, text}.
 QVariantMap scriptRoles(const Roles& roles);
 
-/// The roles under the names of the Phosphor Design palette (background,
-/// surface_container, on_surface, primary and the others), as the window
-/// chrome gives them to Theme.palette. Each value is a "#rrggbb" or, for
-/// hover and shade, which lie over other colors, a "#aarrggbb".
+/// The grounds of the window chrome, as Phosphor.Design's Theme names them.
+/// From the desktop to the card, each ground in front is lighter: on a dark
+/// theme the grounds go from the background toward the foreground, and on a
+/// light theme the card is the background and the others are darker.
+struct ChromeGrounds
+{
+    Color desktop;
+    Color sidebar;
+    Color surface;
+    Color card;
+    Color field;
+    Color track;
+};
+ChromeGrounds chromeGrounds(const Roles& roles);
+
+/// The roles under the names of the Phosphor Design palette (the matugen role
+/// names, such as surface_container, on_surface and primary, and the Theme
+/// names focus, danger, success, warning, line, hover and shade), as the
+/// window chrome gives them to Theme.palette. The grounds of chromeGrounds()
+/// go to the roles that Theme reads for them in the mode of the theme. The
+/// spectrum (brand_stop_0 to brand_stop_3) is the cyan, blue, magenta and red
+/// of the theme, and the tertiary role (Theme.target) its magenta. Each value
+/// is a "#rrggbb" or, for hover and shade, which lie over other colors, a
+/// "#aarrggbb".
 ///
 /// The chrome also shows its texts on the current rows of its lists (the
 /// accent at SelectedAlpha over a surface), which the scripts' roles do not
 /// have. So the accent moves until it is readable on its own rows, and the
 /// texts, the focus and the state texts move until they are readable on
-/// these rows too, as hex() writes the colors.
+/// these rows too, as hex() writes the colors. The focus also keeps
+/// FocusDistance from the accent and from danger, with the rule of Theme's
+/// focus: it moves toward the text, then toward far. Only when neither end
+/// keeps the distance does it keep the contrast alone. The "dark" key (a
+/// bool) gives the mode, so that Theme reads the role names of that mode.
 QVariantMap designPalette(const Roles& roles);
 
 /// The alpha of the foreground in the hover role of designPalette(). On a
