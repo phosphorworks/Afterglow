@@ -635,7 +635,7 @@ Item {
         visible: root.controller.tabDropActive
         color: "transparent"
         border.width: Metrics.focusWidth
-        border.color: root.followsTheme ? root.controller.chromeThemeViolet : Theme.purple
+        border.color: Theme.target
         z: -1
         enabled: false
     }

@@ -8800,29 +8800,48 @@ bool chromeShowsItsTheme(TerminalWindow* window)
     const QVariantMap palette = ThemeRoles::designPalette(roles);
     if (theme->property("dark").toBool() != roles.dark)
         return false;
-    const std::pair<const char*, const char*> tokens[] = {{"desktop", "background"},
-                                                          {"sidebar", "surface_container_low"},
-                                                          {"surface", "surface_container"},
-                                                          {"card", "surface"},
-                                                          {"field", "surface_container_high"},
-                                                          {"track", "surface_container_highest"},
-                                                          {"text", "on_surface"},
-                                                          {"muted", "on_surface_variant"},
-                                                          {"accent", "primary"},
-                                                          {"ink", "on_primary"},
-                                                          {"focus", "focus"},
-                                                          {"danger", "danger"},
-                                                          {"warning", "warning"},
-                                                          {"success", "success"},
-                                                          {"line", "line"},
-                                                          {"hover", "hover"},
+    // The grounds, as chromeGrounds() gives them for the mode of the theme.
+    const ThemeRoles::ChromeGrounds grounds = ThemeRoles::chromeGrounds(roles);
+    const std::pair<const char*, ThemeRoles::Color> ground[] = {
+        {"desktop", grounds.desktop}, {"sidebar", grounds.sidebar}, {"surface", grounds.surface},
+        {"card", grounds.card},       {"field", grounds.field},     {"track", grounds.track}};
+    for (const auto& [token, color] : ground) {
+        if (theme->property(token).value<QColor>() != ThemeRoles::toQColor(color))
+            return false;
+    }
+    // The spectrum and the drop target come from the palette too.
+    const QVariantList spectrum = theme->property("spectrum").toList();
+    for (int i = 0; i < 4; ++i) {
+        if (spectrum.value(i).value<QColor>()
+            != QColor(palette.value(QStringLiteral("brand_stop_%1").arg(i)).toString()))
+            return false;
+    }
+    // The target is the tertiary role, or, when that is near the accent, a
+    // tone of it apart from the accent, with 3:1 on the card.
+    const auto toColor = [](const QColor& c) {
+        return ThemeRoles::fromRgb({uint8_t(c.red()), uint8_t(c.green()), uint8_t(c.blue())});
+    };
+    const ThemeRoles::Color target = toColor(theme->property("target").value<QColor>());
+    const ThemeRoles::Color tertiary = toColor(QColor(palette.value(QStringLiteral("tertiary")).toString()));
+    const ThemeRoles::Color primary = toColor(QColor(palette.value(QStringLiteral("primary")).toString()));
+    if (ThemeRoles::difference(tertiary, primary) >= ThemeRoles::FocusDistance
+            ? !(target == tertiary)
+            : ThemeRoles::difference(target, primary) < ThemeRoles::FocusDistance)
+        return false;
+    if (ThemeRoles::contrast(target, grounds.card) < ThemeRoles::HintContrast)
+        return false;
+    const std::pair<const char*, const char*> tokens[] = {{"text", "on_surface"}, {"muted", "on_surface_variant"},
+                                                          {"accent", "primary"},  {"ink", "on_primary"},
+                                                          {"focus", "focus"},     {"danger", "danger"},
+                                                          {"warning", "warning"}, {"success", "success"},
+                                                          {"line", "line"},       {"hover", "hover"},
                                                           {"shade", "shade"}};
     for (const auto& [token, role] : tokens) {
         if (theme->property(token).value<QColor>() != QColor(palette.value(QLatin1String(role)).toString()))
             return false;
     }
     return chrome->chromeBellColor() == QColor(palette.value(QStringLiteral("on_surface")).toString())
-        && chrome->chromeThemeViolet() == ThemeRoles::toQColor(roles.violet);
+        && theme->property("focusDistance").toDouble() == ThemeRoles::FocusDistance;
 }
 
 } // namespace

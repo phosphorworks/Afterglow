@@ -6929,8 +6929,7 @@ void TerminalWindow::applySettings(const Settings& previous)
 
 void TerminalWindow::updateChromeTheme()
 {
-    m_controller->setChromeTheme(m_themeRoles.dark, ThemeRoles::designPalette(m_themeRoles),
-                                 ThemeRoles::toQColor(m_themeRoles.violet));
+    m_controller->setChromeTheme(m_themeRoles.dark, ThemeRoles::designPalette(m_themeRoles));
 }
 
 void TerminalWindow::applyPaneSettings(Pane* pane)

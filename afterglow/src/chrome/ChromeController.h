@@ -50,11 +50,11 @@ class ChromeController : public QObject
     Q_PROPERTY(QString chromeScheme READ chromeScheme NOTIFY chromeSchemeChanged)
     /// The colors of the window's terminal theme for the chrome, used while
     /// chromeScheme is "theme": whether the background is darker than the
-    /// foreground, the roles for Theme.palette (ThemeRoles::designPalette),
-    /// and the second hue where the chrome needs one (a tab dropped here).
+    /// foreground, and the roles for Theme.palette (ThemeRoles::designPalette).
+    /// The second hue where the chrome needs one (a tab dropped here) is
+    /// Theme.target, the tertiary role of that palette.
     Q_PROPERTY(bool chromeThemeDark READ chromeThemeDark NOTIFY chromeThemeChanged)
     Q_PROPERTY(QVariantMap chromeThemePalette READ chromeThemePalette NOTIFY chromeThemeChanged)
-    Q_PROPERTY(QColor chromeThemeViolet READ chromeThemeViolet NOTIFY chromeThemeChanged)
     Q_PROPERTY(QColor chromeDividerColor READ chromeDividerColor WRITE setChromeDividerColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(QColor chromeBellColor READ chromeBellColor WRITE setChromeBellColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(int currentTab READ currentTab NOTIFY tabsChanged)
@@ -342,16 +342,11 @@ public:
     {
         return m_chromeThemePalette;
     }
-    QColor chromeThemeViolet() const
+    void setChromeTheme(bool dark, const QVariantMap& palette)
     {
-        return m_chromeThemeViolet;
-    }
-    void setChromeTheme(bool dark, const QVariantMap& palette, const QColor& violet)
-    {
-        if (m_chromeThemeDark != dark || m_chromeThemePalette != palette || m_chromeThemeViolet != violet) {
+        if (m_chromeThemeDark != dark || m_chromeThemePalette != palette) {
             m_chromeThemeDark = dark;
             m_chromeThemePalette = palette;
-            m_chromeThemeViolet = violet;
             Q_EMIT chromeThemeChanged();
         }
     }
@@ -718,7 +713,6 @@ private:
     QString m_chromeScheme = QStringLiteral("theme");
     bool m_chromeThemeDark = true;
     QVariantMap m_chromeThemePalette;
-    QColor m_chromeThemeViolet;
     QColor m_chromeDividerColor;
     QColor m_chromeBellColor;
     int m_currentTab = 0;
