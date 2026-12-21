@@ -127,6 +127,11 @@ public:
     {
         return m_control;
     }
+    /// The media server of the panes. Only the native window tests call it.
+    MediaServer& mediaServer()
+    {
+        return m_mediaServer;
+    }
     /// QuitSignals::arrived(): with Window.restoreAfterLogout and no session
     /// monitor, SIGTERM and SIGHUP save the windows before they close.
     void quitBySignal(int signal);

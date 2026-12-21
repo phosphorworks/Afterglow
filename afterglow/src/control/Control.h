@@ -705,6 +705,14 @@ public:
     const Settings& paneSettings(quint32 id) const;
 
 Q_SIGNALS:
+    /// Pane @p pane is new (TerminalWindow::paneCreated), or came with a
+    /// window that attachWindow() took. A new pane is not in its window's
+    /// split or tab yet: findPane() and the calls that take a pane ID do
+    /// not find it until the window places it. A listener that looks the
+    /// pane up connects with Qt::QueuedConnection (MediaServer,
+    /// ScriptControl). Emitting it after the placement would need each
+    /// split, tab, project and session path to emit it. A queued emit here
+    /// would send focusChanged of the pane to control clients first.
     void paneCreated(quint32 pane);
     void paneMoved(quint32 pane);
     void paneClosed(quint32 pane);

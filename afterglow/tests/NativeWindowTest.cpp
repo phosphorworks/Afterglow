@@ -39,6 +39,8 @@
 #include "control/Control.h"
 #include "control/ControlSocket.h"
 #include "control/CtlRuns.h"
+#include "media/MediaServer.h"
+#include "MediaClient.h"
 #include "scripting/ScriptControl.h"
 #include "TerminalWindow.h"
 #include "config/ModifierRemap.h"
@@ -74,6 +76,8 @@
 #include <QFileInfo>
 #include <sys/stat.h>
 #include <dlfcn.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 #include <QAccessible>
 #include "app/NotificationCenter.h"
@@ -104,7 +108,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -22850,6 +22856,153 @@ TEST_F(NativeWindow, RemoteSocketsOpenOnlyForTheProcessesOfTheirPane)
     EXPECT_FALSE(control.runsIn(pane->id(), overlayPid(), false));
     EXPECT_FALSE(control.runsIn(pane->id(), child, true));
     window->closeOverlays(QStringLiteral("test@1"), {}, QStringLiteral("the test ends"));
+}
+
+// Each pane gets a token for the media socket of this process (`aglow icat`
+// and the video stream). The media server takes the token of each new pane:
+// the first pane, a split, a new tab and a new window. The test makes them
+// through the window and through Control, as `afterglow ctl` does. A window
+// makes each pane before it puts it in a split or a tab. The server takes a
+// hello that arrives before the event loop runs again. It refuses the token
+// of a pane that closed before the loop ran. `afterglow ssh` may forward the
+// media socket of each pane.
+TEST_F(NativeWindow, EachNewPaneGetsAMediaTokenThatTheMediaServerTakes)
+{
+    const std::string socket = MediaServer::processPath().toStdString();
+    ASSERT_FALSE(socket.empty());
+    // The client blocks for the answer, which the server sends from the
+    // event loop of this thread. Empty when the server takes the token.
+    const auto send = [&socket](const AfterglowProto::Media::Token& token) {
+        return std::async(std::launch::async, [&socket, token] {
+            Aglow::SidebandClient client;
+            std::string error;
+            return client.connect(socket, token, 5000, error) ? std::string()
+                : error.empty()                               ? std::string("refused")
+                                                              : error;
+        });
+    };
+    const auto answer = [](std::future<std::string>& hello) {
+        EXPECT_TRUE(waitFor(
+            [&hello] {
+                return hello.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+            },
+            6000));
+        return hello.get();
+    };
+    const auto hello = [&](const AfterglowProto::Media::Token& token) {
+        auto sent = send(token);
+        return answer(sent);
+    };
+    PaneLaunchOptions launch;
+    launch.command = catWithoutEcho();
+    Pane* first = window->focusedPane();
+    ASSERT_NE(first, nullptr);
+    std::vector<std::pair<std::string, QPointer<Pane>>> panes{{"first", first}};
+    panes.emplace_back("window split", window->splitPane(first, SplitTree::Direction::Right, launch, nullptr));
+    panes.emplace_back("window tab", window->openTab(launch, nullptr));
+    Control& control = application->control();
+    QList<QPointer<TerminalWindow>> made;
+    const auto close = qScopeGuard([&made] {
+        for (const QPointer<TerminalWindow>& w : std::as_const(made)) {
+            if (w)
+                destroyWindow(w);
+        }
+    });
+    const auto byId = [&control](quint32 id) {
+        return QPointer<Pane>(control.findPane(id));
+    };
+    quint32 created = 0;
+    EXPECT_EQ(control.split(first->id(), QStringLiteral("down"), catWithoutEcho(), {}, created), QString());
+    panes.emplace_back("ctl split", byId(created));
+    created = 0;
+    EXPECT_EQ(control.newTab(first->id(), {}, catWithoutEcho(), created), QString());
+    panes.emplace_back("ctl new-tab", byId(created));
+    created = 0;
+    EXPECT_EQ(control.newWindow({}, catWithoutEcho(), created), QString());
+    panes.emplace_back("ctl new-window", byId(created));
+    if (const QPointer<Pane>& pane = panes.back().second)
+        made.append(qobject_cast<TerminalWindow*>(pane->parent()));
+    WindowOptions options;
+    options.command = catWithoutEcho();
+    made.append(application->newWindow(options));
+    panes.emplace_back("new window", made.back() ? made.back()->focusedPane() : nullptr);
+    for (const auto& [what, pane] : panes) {
+        ASSERT_NE(pane, nullptr) << what;
+        ASSERT_TRUE(pane->hasMediaToken()) << what;
+        EXPECT_EQ(hello(pane->mediaToken()), std::string()) << what;
+    }
+    // `afterglow ssh` forwards the media socket only of a pane that the
+    // server knows.
+    MediaServer& media = application->mediaServer();
+    for (const auto& [what, pane] : panes)
+        EXPECT_TRUE(media.paneSshForwardEnabled(pane->id())) << what;
+    // A hello whose bytes wait in the socket before the event loop runs
+    // after the split: the registration, which the loop delivers, comes
+    // first. This thread connects and writes the hello itself, so the bytes
+    // are in the socket before the loop runs: a connect completes through
+    // the listen backlog without an accept.
+    Pane* early = window->splitPane(first, SplitTree::Direction::Down, launch, nullptr);
+    ASSERT_NE(early, nullptr);
+    {
+        namespace Media = AfterglowProto::Media;
+        const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        ASSERT_GE(fd, 0);
+        const auto closeFd = qScopeGuard([fd] {
+            ::close(fd);
+        });
+        sockaddr_un addr{};
+        addr.sun_family = AF_UNIX;
+        ASSERT_LT(socket.size(), sizeof(addr.sun_path));
+        std::memcpy(addr.sun_path, socket.c_str(), socket.size() + 1);
+        ASSERT_EQ(::connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)), 0) << std::strerror(errno);
+        Media::Hello earlyHello;
+        earlyHello.protocolVersion = Media::ProtocolVersion;
+        earlyHello.paneToken = early->mediaToken();
+        std::vector<std::uint8_t> bytes(Media::Preface.begin(), Media::Preface.end());
+        const std::vector<std::uint8_t> frame =
+            Media::encodeFrame(Media::MessageType::Hello, Media::FrameFlag::None, 0, 1, Media::encodeHello(earlyHello));
+        bytes.insert(bytes.end(), frame.begin(), frame.end());
+        ASSERT_EQ(::send(fd, bytes.data(), bytes.size(), MSG_NOSIGNAL), static_cast<ssize_t>(bytes.size()));
+        // The answer comes from the event loop of this thread.
+        Media::FrameReader reader(false);
+        Media::Frame reply;
+        Media::FrameReader::Status status = Media::FrameReader::Status::NeedMore;
+        bool closed = false;
+        // waitFor asks once more at the end, so an answer that came stays.
+        EXPECT_TRUE(waitFor(
+            [&] {
+                if (status != Media::FrameReader::Status::NeedMore || closed)
+                    return true;
+                std::uint8_t buffer[4096];
+                const ssize_t got = ::recv(fd, buffer, sizeof(buffer), MSG_DONTWAIT);
+                if (got > 0)
+                    reader.feed(buffer, static_cast<std::size_t>(got));
+                closed = got == 0;
+                status = reader.next(reply);
+                return status != Media::FrameReader::Status::NeedMore || closed;
+            },
+            6000));
+        ASSERT_EQ(status, Media::FrameReader::Status::FrameReady);
+        EXPECT_EQ(reply.header.type, Media::MessageType::Capabilities);
+    }
+    // A window that closes before the event loop runs again: its pane goes
+    // before the server registers it, and its token is refused.
+    QPointer<TerminalWindow> gone = application->newWindow(options);
+    ASSERT_NE(gone, nullptr);
+    made.append(gone);
+    Pane* goneFirst = gone->focusedPane();
+    ASSERT_NE(goneFirst, nullptr);
+    Pane* goneSplit = gone->splitPane(goneFirst, SplitTree::Direction::Right, launch, nullptr);
+    ASSERT_NE(goneSplit, nullptr);
+    const AfterglowProto::Media::Token goneToken = goneSplit->mediaToken();
+    const quint32 goneId = goneSplit->id();
+    destroyWindow(gone);
+    EXPECT_EQ(hello(goneToken), std::string("invalid pane capability token"));
+    EXPECT_FALSE(media.paneSshForwardEnabled(goneId));
+    // A token that no pane has stays refused.
+    AfterglowProto::Media::Token stranger = first->mediaToken();
+    stranger[0] ^= 0xff;
+    EXPECT_EQ(hello(stranger), std::string("invalid pane capability token"));
 }
 
 // A project that says "session": true opens into a mux session: its panes

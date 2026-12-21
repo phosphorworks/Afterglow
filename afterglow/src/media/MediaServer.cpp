@@ -514,15 +514,24 @@ MediaServer::MediaServer(Control& control, SettingsStore& settings, QObject* par
     , m_decodePool(std::make_unique<QThreadPool>())
 {
     m_decodePool->setMaxThreadCount(4);
-    connect(&control, &Control::paneCreated, this, [this, &control](quint32 id) {
-        if (Pane* p = control.findPane(id); p && !p->isSessionPane() && p->hasMediaToken()) {
-            registerPane(id, p->mediaToken());
-            setPaneVisible(id, p->isSeen());
-            connect(p, &Pane::seenChanged, this, [this, id](bool seen) {
-                setPaneVisible(id, seen);
-            });
-        }
-    });
+    // A window makes a pane before it puts it in a split or a tab, and
+    // Control finds a pane only there (also for its OSC 24569 answer).
+    // Queued, the registration comes once the split or the tab is made: no
+    // event loop runs between the two. A hello from the pane's program comes
+    // later. The server accepts the connection in one pass of the loop and
+    // reads it in a later pass.
+    connect(
+        &control, &Control::paneCreated, this,
+        [this, &control](quint32 id) {
+            if (Pane* p = control.findPane(id); p && !p->isSessionPane() && p->hasMediaToken()) {
+                registerPane(id, p->mediaToken());
+                setPaneVisible(id, p->isSeen());
+                connect(p, &Pane::seenChanged, this, [this, id](bool seen) {
+                    setPaneVisible(id, seen);
+                });
+            }
+        },
+        Qt::QueuedConnection);
     connect(&control, &Control::paneClosed, this, &MediaServer::unregisterPane);
     connect(&control, &Control::paneMoved, this, &MediaServer::applySettings);
     connect(&control, &Control::windowProfileChanged, this, &MediaServer::applySettings);

@@ -295,8 +295,16 @@ endif()
 
 if(BUILD_TESTING)
     find_package(GTest REQUIRED)
+    # The media client of aglow, with which the media and native window
+    # tests send a hello to the media server.
+    add_library(afterglow_test_media_client OBJECT ${PROJECT_SOURCE_DIR}/tools/aglow/MediaClient.cpp
+        ${PROJECT_SOURCE_DIR}/tools/aglow/MediaClient.h)
+    target_include_directories(afterglow_test_media_client PUBLIC ${PROJECT_SOURCE_DIR}/tools/aglow)
+    target_link_libraries(afterglow_test_media_client PUBLIC Afterglow::Proto)
+    # MediaClient uses no Qt.
+    set_target_properties(afterglow_test_media_client PROPERTIES AUTOMOC OFF AUTOUIC OFF)
     qt_add_executable(afterglow_native_tests tests/NativeWindowTest.cpp)
-    target_link_libraries(afterglow_native_tests PRIVATE afterglow_app GTest::gtest)
+    target_link_libraries(afterglow_native_tests PRIVATE afterglow_app afterglow_test_media_client GTest::gtest)
     # The mux tests run a daemon of their own (mux/tests/TestDaemon.h).
     target_include_directories(afterglow_native_tests PRIVATE ${PROJECT_SOURCE_DIR}/mux/tests)
     afterglow_test_runs(afterglow_native_tests AFTERGLOW_MUX aglow-mux)

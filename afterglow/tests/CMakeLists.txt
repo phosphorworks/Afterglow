@@ -112,9 +112,9 @@ phosphor_gtest_discover_tests(afterglow_remote_tests PROPERTIES ENVIRONMENT "QT_
 # Sideband media server (`afterglow.media.v1`): sealed memfd uploads, sandboxed
 # decoding via aglow-mux, capability-token auth, quotas, Media.sshForward
 # decoupling, and end-to-end `aglow icat --transfer-mode sideband`.
-qt_add_executable(afterglow_media_tests MediaServerTest.cpp ../../tools/aglow/MediaClient.cpp ../../tools/aglow/MediaClient.h)
-target_include_directories(afterglow_media_tests PRIVATE ../src ../../tools/aglow)
-target_link_libraries(afterglow_media_tests PRIVATE afterglow_app Afterglow::Proto GTest::gtest)
+qt_add_executable(afterglow_media_tests MediaServerTest.cpp)
+target_include_directories(afterglow_media_tests PRIVATE ../src)
+target_link_libraries(afterglow_media_tests PRIVATE afterglow_app afterglow_test_media_client GTest::gtest)
 afterglow_test_runs(afterglow_media_tests AFTERGLOW_MUX aglow-mux)
 if(AFTERGLOW_BUILD_AGLOW)
     afterglow_test_runs(afterglow_media_tests AFTERGLOW_AGLOW aglow)
