@@ -708,6 +708,10 @@ Q_SIGNALS:
     /// other colors, an edit of the theme or config file, or the desktop's
     /// color scheme.
     void themeChanged(quint32 windowId, const QVariantMap& theme);
+    /// @p pane is made (its program started, or its start failure held),
+    /// before the window puts it in a split or a tab: panes() and
+    /// Control::findPane() do not have it yet. A listener that looks the
+    /// pane up connects with a queued connection.
     void paneCreated(Pane* pane);
     void paneClosing(quint32 pane, quint32 tab, quint32 window);
     void paneMoved(Pane* pane);
