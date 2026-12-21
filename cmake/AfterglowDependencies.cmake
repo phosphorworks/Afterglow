@@ -122,12 +122,12 @@ set(AFTERGLOW_DEP_lcms2_SHA256 "18ff5504fa9cc8a2b1f3591180d90ead16c8a2ea78e53052
 
 # The suite's branding release (CC-BY-SA-4.0, phosphorworks/branding): the
 # icon of Afterglow, which afterglow/CMakeLists.txt installs with the
-# archive's cmake/PhosphorBranding.cmake. The hash matches the pins of
-# PlasmaZones and Lambent.
-set(AFTERGLOW_DEP_branding_VERSION "0.3.1")
-set(AFTERGLOW_DEP_branding_URL "${PHOSPHOR_FORGE}/branding/releases/download/v0.3.1/phosphor-branding-0.3.1.tar.gz")
-set(AFTERGLOW_DEP_branding_FILE "phosphor-branding-0.3.1.tar.gz")
-set(AFTERGLOW_DEP_branding_SHA256 "d6ec9261d4391148f5c21dfb02be410214d42ea675f1558a826042d63f495094")
+# archive's cmake/PhosphorBranding.cmake. The hash matches the release's
+# .sha256 file.
+set(AFTERGLOW_DEP_branding_VERSION "0.4.1")
+set(AFTERGLOW_DEP_branding_URL "${PHOSPHOR_FORGE}/branding/releases/download/v0.4.1/phosphor-branding-0.4.1.tar.gz")
+set(AFTERGLOW_DEP_branding_FILE "phosphor-branding-0.4.1.tar.gz")
+set(AFTERGLOW_DEP_branding_SHA256 "87cf5c72d3074dcffcd029e05124eb72556c5fbec11f5e8da2f6c252a676e871")
 
 # CPM.cmake itself, the same release that phosphor-libs pins, so that the
 # phosphor-libs module uses this copy.

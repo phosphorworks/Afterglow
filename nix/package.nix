@@ -128,11 +128,11 @@ let
       };
     }
     {
-      name = "phosphor-branding-0.3.1.tar.gz";
+      name = "phosphor-branding-0.4.1.tar.gz";
       path = fetchurl {
-        url = "https://github.com/phosphorworks/branding/releases/download/v0.3.1/phosphor-branding-0.3.1.tar.gz";
-        # sha256 d6ec9261d4391148f5c21dfb02be410214d42ea675f1558a826042d63f495094
-        hash = "sha256-1uySYdQ5EUj1wh37Ar5BAhTULqZ18VWKgmBC1j9JUJQ=";
+        url = "https://github.com/phosphorworks/branding/releases/download/v0.4.1/phosphor-branding-0.4.1.tar.gz";
+        # sha256 87cf5c72d3074dcffcd029e05124eb72556c5fbec11f5e8da2f6c252a676e871
+        hash = "sha256-h89cctMHTc/80CngUSTrclVsX77BH16NovbCUqZ26HE=";
       };
     }
   ];

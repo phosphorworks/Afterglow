@@ -317,6 +317,7 @@ See [performance measurements](docs/PERFORMANCE.md) for workloads, conditions an
 - Afterglow needs Qt 6.11 or later.
 - With a Qt before 6.12.2, Afterglow turns off the incremental garbage collector of the QML engine (`QV4_GC_TIMELIMIT=0`). That Qt can destroy the QML wrapper of an object that is still in use (QTBUG-152364). The properties and functions of the object then read as undefined. The programs that panes, sessions and scripts start do not get this setting. A number that you set in `QV4_GC_TIMELIMIT` stays.
 - Afterglow keeps the Phosphor libraries that it uses, and their Wayland plugin, in its own folder `lib/phosphor-works/afterglow`, beside its own libraries. The notices of the code they compile in are in `share/licenses/afterglow`. It installs nothing in the system library folder or in Qt's plugin folder, so it installs beside the other Phosphor apps, each with the library versions it was built with.
+- Afterglow installs SVG and 16 to 512 px PNG application icons for dark and light themes from branding 0.4.1.
 - `aglow` and the developer tools are GPL-3.0-or-later, like the application. The libraries in `libs/` stay LGPL-2.1-or-later.
 
 ### Documentation
