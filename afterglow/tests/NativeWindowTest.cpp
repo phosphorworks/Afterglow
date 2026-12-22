@@ -8,6 +8,7 @@
 #include "desktop/PathLinks.h"
 #include "desktop/FileTransfer.h"
 #include "desktop/UploadArchive.h"
+#include <PhosphorIpc/IpcRouter.h>
 #include <QQmlEngine>
 #if QT_VERSION < QT_VERSION_CHECK(6, 12, 2)
 #include <private/qv4engine_p.h>
@@ -8913,6 +8914,187 @@ TEST_F(NativeWindow, ChromeFollowsWindowColorSchemeAndSystemPalette)
     EXPECT_TRUE(waitFor([&] {
         return chrome->chromeScheme() == QLatin1String("theme") && chromeShowsItsTheme(window);
     }));
+}
+
+namespace {
+
+// The target `appearance` of a desktop shell, for a router on a socket of the test.
+class FakeDesktopAppearance : public QObject
+{
+    Q_OBJECT
+public:
+    QJsonObject current;
+    Q_INVOKABLE QJsonObject get()
+    {
+        return current;
+    }
+Q_SIGNALS:
+    void changed(const QJsonObject& appearance);
+};
+
+} // namespace
+
+// In the "auto" scheme the chrome takes the roles, the mode and the focus choice that a desktop
+// shell publishes on the appearance socket, and follows a change. Every other scheme keeps its own
+// colors beside the same shell.
+TEST_F(NativeWindow, ChromeFollowsTheDesktopShellInTheAutoSchemeOnly)
+{
+    auto* layer = window->findChild<ChromeLayer*>();
+    ASSERT_NE(layer, nullptr);
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    ASSERT_TRUE(waitFor([&] {
+        return layer->rootItem() != nullptr;
+    }));
+    QObject* theme = qmlEngine(layer->rootItem())
+                         ->singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"), QStringLiteral("Theme"));
+    ASSERT_NE(theme, nullptr);
+
+    // A desktop shell with a light appearance, on a socket of this test.
+    const bool hadSocket = qEnvironmentVariableIsSet("PHOSPHOR_APPEARANCE_SOCKET");
+    const QByteArray savedSocket = qgetenv("PHOSPHOR_APPEARANCE_SOCKET");
+    const auto restoreSocket = qScopeGuard([&] {
+        if (hadSocket)
+            qputenv("PHOSPHOR_APPEARANCE_SOCKET", savedSocket);
+        else
+            qunsetenv("PHOSPHOR_APPEARANCE_SOCKET");
+    });
+    const QString socket = directory.filePath(QStringLiteral("appearance.sock"));
+    qputenv("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
+    const auto appearance = [](const QString& mode, const QString& surface, const QString& text, int focusStop) {
+        return QJsonObject{
+            {QStringLiteral("version"), 1},
+            {QStringLiteral("mode"), mode},
+            {QStringLiteral("focusStop"), focusStop},
+            {QStringLiteral("roles"),
+             QJsonObject{{QStringLiteral("background"), surface},
+                         {QStringLiteral("surface"), surface},
+                         {QStringLiteral("surface_container"), surface},
+                         {QStringLiteral("on_surface"), text},
+                         {QStringLiteral("primary"), QStringLiteral("#ff336699")},
+                         {QStringLiteral("brand_stop_2"), QStringLiteral("#ff7a3db8")}}},
+        };
+    };
+    FakeDesktopAppearance desktop;
+    desktop.current = appearance(QStringLiteral("light"), QStringLiteral("#fff4f6fa"), QStringLiteral("#ff10203a"), 2);
+    PhosphorIpc::IpcRouter shell;
+    ASSERT_TRUE(shell.registerTarget(QStringLiteral("appearance"), &desktop));
+    ASSERT_TRUE(shell.start(socket));
+
+    auto writeScheme = [&](const QString& scheme) {
+        QFile file(directory.filePath(QStringLiteral("afterglow.conf")));
+        const QByteArray payload = QStringLiteral("{\"Window\": {\"colorScheme\": \"%1\"}}").arg(scheme).toUtf8();
+        return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(payload) == payload.size();
+    };
+
+    // The default scheme, "theme", has the colors of the terminal: no connection to the shell.
+    EXPECT_EQ(chrome->chromeScheme(), QStringLiteral("theme"));
+    EXPECT_FALSE(theme->property("followDesktop").toBool());
+    EXPECT_FALSE(theme->property("desktopActive").toBool());
+
+    ASSERT_TRUE(writeScheme(QStringLiteral("auto")));
+    ASSERT_TRUE(waitFor([&] {
+        return chrome->chromeScheme() == QLatin1String("auto") && theme->property("desktopActive").toBool();
+    })) << chrome->chromeScheme().toStdString();
+    EXPECT_FALSE(theme->property("dark").toBool());
+    EXPECT_EQ(theme->property("accent").value<QColor>(), QColor(0x33, 0x66, 0x99));
+    EXPECT_EQ(theme->property("surface").value<QColor>(), QColor(0xf4, 0xf6, 0xfa));
+    // What the terminal renderer draws for the chrome follows too.
+    EXPECT_TRUE(waitFor([&] {
+        return chrome->chromeBellColor() == QColor(0x10, 0x20, 0x3a);
+    }));
+    // The focus starts from the stop that the shell chose: with no choice it is another color.
+    const QColor chosenFocus = theme->property("focus").value<QColor>();
+    desktop.current = appearance(QStringLiteral("light"), QStringLiteral("#fff4f6fa"), QStringLiteral("#ff10203a"), -1);
+    shell.broadcastEvent(QStringLiteral("appearance"), QStringLiteral("changed"), QJsonArray{desktop.current});
+    EXPECT_TRUE(waitFor([&] {
+        return theme->property("focus").value<QColor>() != chosenFocus;
+    }));
+
+    // The shell applies a dark appearance: the chrome follows with no step of the user.
+    desktop.current = appearance(QStringLiteral("dark"), QStringLiteral("#ff12161c"), QStringLiteral("#ffe2e8f4"), -1);
+    shell.broadcastEvent(QStringLiteral("appearance"), QStringLiteral("changed"), QJsonArray{desktop.current});
+    EXPECT_TRUE(waitFor([&] {
+        return theme->property("dark").toBool() && chrome->chromeBellColor() == QColor(0xe2, 0xe8, 0xf4);
+    }));
+
+    // "dark" is the user's own choice: the built-in palette, and no connection.
+    ASSERT_TRUE(writeScheme(QStringLiteral("dark")));
+    EXPECT_TRUE(waitFor([&] {
+        return chrome->chromeScheme() == QLatin1String("dark")
+            && chrome->chromeBellColor() == QColor(QStringLiteral("#e6edff"));
+    }));
+    EXPECT_FALSE(theme->property("desktopActive").toBool());
+    // The connection of the process stays for the linger of the reader (2 s)
+    // after its last user, then closes: the linger plus the usual wait.
+    EXPECT_TRUE(waitFor(
+        [&] {
+            return shell.connectionCount() == 0;
+        },
+        2000 + 5000));
+
+    // Back in "auto", then the shell shuts down: the built-in palette in the mode of the desktop.
+    ASSERT_TRUE(writeScheme(QStringLiteral("auto")));
+    ASSERT_TRUE(waitFor([&] {
+        return theme->property("desktopActive").toBool();
+    }));
+    desktop.current = {};
+    shell.broadcastEvent(QStringLiteral("appearance"), QStringLiteral("changed"), QJsonArray{QJsonObject{}});
+    EXPECT_TRUE(waitFor([&] {
+        return !theme->property("desktopActive").toBool();
+    }));
+    EXPECT_NE(theme->property("accent").value<QColor>(), QColor(0x33, 0x66, 0x99));
+
+    ASSERT_TRUE(writeScheme(QStringLiteral("theme")));
+    EXPECT_TRUE(waitFor([&] {
+        return chrome->chromeScheme() == QLatin1String("theme") && chromeShowsItsTheme(window);
+    }));
+}
+
+// A window in a scheme of its own never connects to the shell, also while its chrome scene
+// incubates: the scheme turns the follow of the theme off before the reader of the theme opens
+// its first connection.
+TEST_F(NativeWindow, AWindowWithColorsOfItsOwnOpensNoConnectionToTheShell)
+{
+    const bool hadSocket = qEnvironmentVariableIsSet("PHOSPHOR_APPEARANCE_SOCKET");
+    const QByteArray savedSocket = qgetenv("PHOSPHOR_APPEARANCE_SOCKET");
+    const auto restoreSocket = qScopeGuard([&] {
+        if (hadSocket)
+            qputenv("PHOSPHOR_APPEARANCE_SOCKET", savedSocket);
+        else
+            qunsetenv("PHOSPHOR_APPEARANCE_SOCKET");
+    });
+    const QString socket = directory.filePath(QStringLiteral("appearance.sock"));
+    qputenv("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
+    FakeDesktopAppearance desktop;
+    desktop.current = QJsonObject{{QStringLiteral("version"), 1},
+                                  {QStringLiteral("mode"), QStringLiteral("light")},
+                                  {QStringLiteral("roles"), QJsonObject{}},
+                                  {QStringLiteral("focusStop"), -1}};
+    PhosphorIpc::IpcRouter shell;
+    int connections = 0;
+    QObject::connect(&shell, &PhosphorIpc::IpcRouter::connectionOpened, &shell, [&connections] {
+        ++connections;
+    });
+    ASSERT_TRUE(shell.registerTarget(QStringLiteral("appearance"), &desktop));
+    ASSERT_TRUE(shell.start(socket));
+
+    for (const QString& scheme :
+         {QStringLiteral("theme"), QStringLiteral("dark"), QStringLiteral("light"), QStringLiteral("system")}) {
+        restartApplication(QStringLiteral("own-%1.conf").arg(scheme),
+                           testSettings({{QStringLiteral("Window"),
+                                          QJsonObject{{QStringLiteral("paneTitles"), true},
+                                                      {QStringLiteral("colorScheme"), scheme}}}}),
+                           catWithoutEcho());
+        auto* layer = window->findChild<ChromeLayer*>();
+        ASSERT_NE(layer, nullptr);
+        ASSERT_TRUE(waitFor([&] {
+            return layer->rootItem() != nullptr;
+        }));
+        // Past the turn in which the reader of a following theme would connect.
+        QTest::qWait(300);
+        EXPECT_EQ(connections, 0) << scheme.toStdString();
+    }
 }
 
 TEST_F(NativeWindow, SplitsKeepTheMinimumSizeAndStartShellsAtTheirSizeBeforeAFrame)

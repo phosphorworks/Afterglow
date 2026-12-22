@@ -899,9 +899,10 @@ PhosphorConfig::Schema buildSchema()
                 QStringLiteral(
                     "Color scheme of the window chrome (tabs, menus, prompts and search). The theme value takes the "
                     "colors of the terminal theme of each window, so that the chrome and the terminal look like one "
-                    "piece. The system value follows the active Qt platform palette. The auto value picks the built-in "
-                    "dark or light palette after the desktop preference. The dark and light values pick one of those "
-                    "palettes directly.")),
+                    "piece. The system value follows the active Qt platform palette. The auto value takes the colors "
+                    "that the shell of the session publishes, such as the shell Lambent. With no such shell, it "
+                    "picks the built-in dark or light palette after the color preference of the system. The dark "
+                    "and light values pick one of those palettes directly.")),
         stringKey(
             QStringLiteral("profile"), {},
             QStringLiteral(

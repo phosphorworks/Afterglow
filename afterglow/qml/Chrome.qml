@@ -39,6 +39,18 @@ Item {
         value: root.followsTheme ? root.controller.chromeThemePalette : ({})
         restoreMode: Binding.RestoreNone
     }
+    // In the "auto" scheme the chrome follows the shell of the session: its
+    // roles, its mode and its focus choice, when a shell publishes them. With
+    // no shell it is the built-in palette in the mode of the system. Every
+    // other scheme is a choice of the user, and keeps its colors. ChromeLayer
+    // sets the same value before it makes the scene, so a window in another
+    // scheme never connects to the shell while the scene incubates.
+    Binding {
+        target: Theme
+        property: "followDesktop"
+        value: root.controller.chromeScheme === "auto"
+        restoreMode: Binding.RestoreNone
+    }
     // Feed token colors for chrome drawn by the terminal renderer (split
     // dividers and default visual bell).
     Binding {
