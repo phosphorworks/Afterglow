@@ -112,9 +112,10 @@ struct WindowSettings
     /// Color scheme of the window chrome (tabs, menus, prompts and search).
     /// "theme" takes the colors of the window's terminal theme
     /// (ThemeRoles::designPalette), "system" follows the active Qt platform
-    /// palette, "auto" follows the desktop dark or light preference with
-    /// Phosphor built-in palettes, and "dark" or "light" picks one of them
-    /// directly.
+    /// palette, "auto" takes the colors that the shell of the session
+    /// publishes (else the built-in palette after the dark or light
+    /// preference of the system), and "dark" or "light" picks a built-in
+    /// palette directly.
     enum class ColorScheme {
         Theme,
         System,

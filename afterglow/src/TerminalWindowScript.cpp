@@ -790,7 +790,7 @@ bool TerminalWindow::chooseColorScheme(Pane* pane)
     const std::array<SchemeOption, 5> options{{
         {"theme", tr("Theme"), tr("Colors of the terminal theme"), "palette"},
         {"system", tr("System"), tr("Desktop palette"), "screen"},
-        {"auto", tr("Auto"), tr("Phosphor dark or light"), "contrast"},
+        {"auto", tr("Auto"), tr("Colors of the session shell"), "contrast"},
         {"dark", tr("Dark"), tr("Phosphor dark"), "moon"},
         {"light", tr("Light"), tr("Phosphor light"), "sun"},
     }};
