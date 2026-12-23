@@ -35,8 +35,15 @@ Item {
     }
 
     Scrim {
-        controller: prompt.controller
+        anchors.fill: parent
+        shown: prompt.visible
+        dismissOnEscape: false
         onDismissed: prompt.controller.cancelTitle()
+    }
+
+    MouseArea {
+        anchors.fill: card
+        acceptedButtons: Qt.AllButtons
     }
 
     DialogCard {

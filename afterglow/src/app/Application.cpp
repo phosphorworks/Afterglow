@@ -54,6 +54,7 @@ Q_IMPORT_QML_PLUGIN(Phosphor_DesignPlugin)
 Q_IMPORT_QML_PLUGIN(Phosphor_StylePlugin)
 
 Q_LOGGING_CATEGORY(lcApp, "afterglow.app", QtInfoMsg)
+Q_LOGGING_CATEGORY(lcWhatsNew, "afterglow.whatsnew", QtInfoMsg)
 
 namespace Afterglow {
 
@@ -199,8 +200,12 @@ Application::Application(InstanceSocket& socket, const QString& configPath, cons
           m_commandSocket.budget())
     , m_mediaServer(m_control, m_settings)
     , m_mediaSocketApi(m_mediaServer, m_settings, socket.router())
-    , m_whatsNew(PhosphorPaths::appStateDir() + QStringLiteral("/whatsnew.json"), QStringLiteral(":/whatsnew.json"),
-                 QStringLiteral(":/schemas/whatsnew.schema.json"), QStringLiteral(AFTERGLOW_VERSION))
+    , m_whatsNew(PhosphorFsLoader::ReleaseNotesStoreOptions{
+          .stateFilePath = PhosphorPaths::appStateDir() + QStringLiteral("/whatsnew.json"),
+          .releaseFilePath = QStringLiteral(":/whatsnew.json"),
+          .appVersion = QStringLiteral(AFTERGLOW_VERSION),
+          .category = &lcWhatsNew(),
+      })
     , m_services{m_device, m_settings, m_chromeEngines, m_shaders, m_scripts, m_audio, m_whatsNew}
     , m_launch(*this)
     , m_mailbox(std::make_shared<LaunchMailbox>())

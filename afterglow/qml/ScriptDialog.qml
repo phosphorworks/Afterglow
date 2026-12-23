@@ -122,7 +122,9 @@ Item {
     }
 
     Scrim {
-        controller: dialog.controller
+        anchors.fill: parent
+        shown: true
+        dismissOnEscape: false
         onDismissed: dialog.controller.answerScriptDialog(false, "", "")
     }
 
@@ -150,6 +152,7 @@ Item {
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -selectSurface.padding
+                acceptedButtons: Qt.AllButtons
             }
 
             // The title of the select: what the list is.
@@ -278,6 +281,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     anchors.margins: -actionsSurface.padding
+                    acceptedButtons: Qt.AllButtons
                 }
 
                 FocusScope {
@@ -451,6 +455,12 @@ Item {
     }
 
     // Script text prompt.
+    MouseArea {
+        anchors.fill: inputCard
+        visible: inputCard.visible
+        acceptedButtons: Qt.AllButtons
+    }
+
     DialogCard {
         id: inputCard
 
@@ -491,6 +501,7 @@ Item {
         // A click on the note does not reach the scrim.
         MouseArea {
             anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
         }
 
         // The height that the note takes below the list, with its gap: none without a note.

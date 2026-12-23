@@ -77,7 +77,7 @@ Set `Window.colorScheme` to `system` to follow the active Qt platform palette, w
 Set it to `auto` to follow the shell of the session. Lambent is a shell that publishes its colors. Under such a shell the chrome takes the palette, the mode and the focus color of the shell. It changes when you apply a new appearance there. With no such shell it follows the dark or light preference of the system with the built-in Phosphor palettes.
 Set it to `dark` or `light` to use a built-in palette directly. The `theme`, `system`, `dark` and `light` values do not follow the shell.
 Choose Color Scheme (`choose_color_scheme`) lets you pick one from the command palette and writes `Window.colorScheme` to the configuration file.
-What Is New (`whats_new`) opens the bundled release notes (`data/whatsnew.json`) in a dialog. On the first start after an upgrade, a non-modal toast announces the new version without taking keyboard focus, and `What Is New…` keeps a `New` detail in the command palette until opened. Seen and notified versions are stored in `$XDG_STATE_HOME/phosphor-works/afterglow/whatsnew.json`.
+What is new (`whats_new`) opens the bundled release notes (`data/whatsnew.json`) in a dialog. On the first start after an update, a non-modal toast announces the new version without taking keyboard focus. `What is new` keeps a `New` detail in the command palette until you open it. Afterglow stores seen and notified versions in `$XDG_STATE_HOME/phosphor-works/afterglow/whatsnew.json`.
 Terminal fonts and colors have separate settings.
 
 ## Fonts

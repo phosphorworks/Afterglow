@@ -19818,7 +19818,7 @@ TEST_F(NativeWindow, WhatsNewShowsStartupToastOnceAndClearsNewDetailWhenRead)
     EXPECT_EQ(chrome->updateToast().value(QStringLiteral("text")).toString(),
               QStringLiteral("Updated to %1").arg(QStringLiteral(AFTERGLOW_VERSION)));
 
-    // Command palette marks What Is New… with a "New" detail while unseen.
+    // Command palette marks What is new with a "New" detail while unseen.
     Pane* pane = window->focusedPane();
     ASSERT_TRUE(window->runAction(pane, Action::CommandPalette));
     const auto whatsNewDetail = [chrome] {

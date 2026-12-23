@@ -20,8 +20,15 @@ Item {
     }
 
     Scrim {
-        controller: confirm.controller
+        anchors.fill: parent
+        shown: confirm.visible
+        dismissOnEscape: false
         onDismissed: confirm.controller.answerPaste(false)
+    }
+
+    MouseArea {
+        anchors.fill: card
+        acceptedButtons: Qt.AllButtons
     }
 
     DialogCard {

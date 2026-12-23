@@ -72,8 +72,6 @@ qt_add_library(afterglow_app STATIC
     src/app/RestoreStore.h
     src/app/SessionEnd.cpp
     src/app/SessionEnd.h
-    src/app/WhatsNewStore.cpp
-    src/app/WhatsNewStore.h
     src/app/NotificationCenter.cpp
     src/desktop/FileTransfer.cpp
     src/desktop/FileTransfer.h
@@ -274,13 +272,12 @@ qt_add_qml_module(${target}
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${target}-qml/Afterglow/Chrome"
     QML_FILES
         qml/Chrome.qml
+        qml/ChromeContextMenu.qml
         qml/ClipboardPrompt.qml
         qml/CommandPalette.qml
         qml/ConfirmPrompt.qml
-        qml/ContextMenu.qml
         qml/PasteConfirm.qml
         qml/ScriptDialog.qml
-        qml/Scrim.qml
         qml/SearchBar.qml
         qml/StatusIndicator.qml
         qml/TitlePrompt.qml
@@ -293,8 +290,7 @@ qt_add_resources(afterglow_app afterglow_whatsnew
     PREFIX /
     BASE ${PROJECT_SOURCE_DIR}/data
     FILES
-        ${PROJECT_SOURCE_DIR}/data/whatsnew.json
-        ${PROJECT_SOURCE_DIR}/data/schemas/whatsnew.schema.json)
+        ${PROJECT_SOURCE_DIR}/data/whatsnew.json)
 afterglow_add_chrome(afterglow)
 
 if(AFTERGLOW_BUILD_TOOLS)
@@ -328,6 +324,11 @@ if(BUILD_TESTING)
         afterglow_test_runs(afterglow_native_tests AFTERGLOW_AGLOW aglow)
     endif()
     afterglow_add_chrome(afterglow_native_tests)
+
+    qt_add_executable(afterglow_whatsnew_tests tests/WhatsNewStoreTest.cpp tests/AppDirectory.cpp)
+    target_link_libraries(afterglow_whatsnew_tests PRIVATE afterglow_app GTest::gtest)
+    afterglow_add_chrome(afterglow_whatsnew_tests)
+    phosphor_gtest_discover_tests(afterglow_whatsnew_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
 # The app id matches QGuiApplication::desktopFileName, which Wayland uses to
@@ -353,7 +354,7 @@ endif()
 target_include_directories(afterglow_app PUBLIC src)
 target_link_libraries(afterglow_app PUBLIC afterglow_shell afterglow_config afterglow_shaders afterglow_scripting afterglow_audio Afterglow::Render Afterglow::Pty Afterglow::Vt Qt6::Core Qt6::Gui
     Qt6::Concurrent Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::CorePrivate Qt6::GuiPrivate Qt6::QuickPrivate
-    PkgConfig::WAYLAND_CLIENT PkgConfig::XKBCOMMON PhosphorConfig::PhosphorConfig PhosphorShaders::PhosphorShaders
+    PkgConfig::WAYLAND_CLIENT PkgConfig::XKBCOMMON PhosphorConfig::PhosphorConfig PhosphorFsLoader::PhosphorFsLoader PhosphorShaders::PhosphorShaders
     PhosphorDBus::PhosphorDBus PhosphorIpc::PhosphorIpc PhosphorMcp::PhosphorMcp PhosphorScripting::PhosphorScripting
     PhosphorAnimation::PhosphorAnimation PhosphorShortcuts::PhosphorShortcuts PhosphorWayland::PhosphorWayland
     PhosphorDesign::PhosphorDesignQml PhosphorDesignQmlplugin
