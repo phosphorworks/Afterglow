@@ -19208,6 +19208,12 @@ TEST_F(NativeWindow, TheChromeOfEachWindowTakesTheColorsOfItsTerminalTheme)
     }));
     EXPECT_TRUE(chromeShowsItsTheme(light));
     EXPECT_EQ(chromeThemeOf(light)->property("text").value<QColor>(), lightText);
+    // The mark of the active pane: the accent of a theme without a color for it.
+    const auto frameOf = [](TerminalWindow* shown) {
+        return shown->findChild<ChromeController*>()->focusFrameColor();
+    };
+    EXPECT_EQ(frameOf(dark), chromeThemeOf(dark)->property("accent").value<QColor>());
+    EXPECT_EQ(frameOf(light), QColor(0x25, 0x63, 0xeb));
 
     // A switch of the profile: the window takes the light theme.
     ASSERT_EQ(application->control().setProfile(dark->focusedPane()->id(), QStringLiteral("light")), QString());
@@ -19215,7 +19221,400 @@ TEST_F(NativeWindow, TheChromeOfEachWindowTakesTheColorsOfItsTerminalTheme)
         return chromeShowsItsTheme(dark) && !chromeThemeOf(dark)->property("dark").toBool();
     }));
     EXPECT_EQ(chromeThemeOf(dark)->property("text").value<QColor>(), lightText);
+    EXPECT_EQ(frameOf(dark), QColor(0x25, 0x63, 0xeb));
     EXPECT_NE(chromeThemeOf(dark), chromeThemeOf(light));
+}
+
+namespace {
+
+/// How wide a frame of @p color is around the picture of a pane, in pixels:
+/// the same at each side, else -1. 0 when no side has the color.
+int frameWidth(const QImage& pane, const QColor& color)
+{
+    const auto like = [&](int x, int y) {
+        const QRgb c = pane.pixel(x, y);
+        return std::abs(qRed(c) - color.red()) <= 2 && std::abs(qGreen(c) - color.green()) <= 2
+            && std::abs(qBlue(c) - color.blue()) <= 2;
+    };
+    // From the middle of each side, away from the labels in the corners.
+    const int w = pane.width(), h = pane.height();
+    int widths[4] = {};
+    while (widths[0] < h / 2 && like(w / 2, widths[0]))
+        ++widths[0];
+    while (widths[1] < h / 2 && like(w / 2, h - 1 - widths[1]))
+        ++widths[1];
+    while (widths[2] < w / 2 && like(widths[2], h / 2))
+        ++widths[2];
+    while (widths[3] < w / 2 && like(w - 1 - widths[3], h / 2))
+        ++widths[3];
+    return std::ranges::all_of(widths,
+                               [&](int each) {
+                                   return each == widths[0];
+                               })
+        ? widths[0]
+        : -1;
+}
+
+/// The focus frames of a window, read from its pictures.
+struct FocusFrames
+{
+    Capture capture;
+    TerminalWindow* window;
+    FocusFrames(const QTemporaryDir& dir, TerminalWindow* shown)
+        : capture(dir, QStringLiteral("focus-frame.conf"), shown)
+        , window(shown)
+    {
+    }
+    /// The frame with the default colors.
+    static QColor blue()
+    {
+        return {0x3b, 0x82, 0xf6};
+    }
+    QColor accent() const
+    {
+        QObject* theme = chromeThemeOf(window);
+        return theme ? theme->property("accent").value<QColor>() : QColor();
+    }
+    /// The edges of the pane titles that show, the one of the active pane first.
+    QList<QColor> titleEdges() const
+    {
+        QList<QColor> edges;
+        auto* layer = window->findChild<ChromeLayer*>();
+        auto* chrome = window->findChild<ChromeController*>();
+        if (!layer || !layer->rootItem() || !chrome)
+            return edges;
+        for (QQuickItem* item : visualDescendants(layer->rootItem())) {
+            if (!item->property("scrollbarSpace").isValid())
+                continue;
+            const QColor edge = item->property("border").value<QObject*>()->property("color").value<QColor>();
+            const int index = item->property("index").toInt();
+            if (chrome->paneTitles().value(index).toMap().value(QStringLiteral("focused")).toBool())
+                edges.prepend(edge);
+            else
+                edges.append(edge);
+        }
+        return edges;
+    }
+    int width(Pane* pane, const QColor& color)
+    {
+        const Shot shot = captureShot(capture.control, pane, CaptureScope::Pane);
+        EXPECT_TRUE(shot.error.isEmpty()) << qPrintable(shot.error);
+        return shot.image.isNull() ? -1 : frameWidth(shot.image, color);
+    }
+    /// Whether @p framed alone has the frame, 2 logical pixels wide, of the
+    /// panes that show. Null: no pane has one. False before the layout has
+    /// placed the panes.
+    bool only(Pane* framed, const QColor& color)
+    {
+        int seen = 0;
+        for (Pane* pane : window->panes()) {
+            if (window->accessiblePaneRect(pane).isEmpty()) {
+                if (pane == framed)
+                    return false;
+                continue;
+            }
+            ++seen;
+            const int expected = pane == framed ? int(std::lround(2 * window->devicePixelRatio())) : 0;
+            if (width(pane, color) != expected)
+                return false;
+        }
+        return seen > 0;
+    }
+    bool only(Pane* framed)
+    {
+        return only(framed, blue());
+    }
+    /// Gives the window the keyboard, and waits for its chrome.
+    bool ready()
+    {
+        window->requestActivate();
+        return waitFor([this] {
+            return window->isActive() && accent().isValid();
+        });
+    }
+};
+
+} // namespace
+
+// The active pane of a split has the frame, blue with the default colors, after
+// each way to split, to move the focus and to change what shows. A pane that
+// shows alone has none.
+TEST_F(NativeWindow, TheActivePaneOfASplitHasTheFocusFrame)
+{
+    FocusFrames frames(directory, window);
+    ASSERT_TRUE(frames.ready());
+    Control& control = frames.capture.control;
+    QPointer<Pane> first = window->focusedPane();
+    EXPECT_TRUE(frames.only(nullptr)) << "one pane";
+
+    // The action of the key and of the menu, then afterglow ctl.
+    ASSERT_TRUE(window->runAction(first, Action::SplitRight));
+    QPointer<Pane> second = window->focusedPane();
+    ASSERT_NE(second, first);
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(second);
+    })) << "a split by an action";
+    quint32 created = 0;
+    ASSERT_EQ(control.split(second->id(), QStringLiteral("down"), {QStringLiteral("cat")}, {}, created), QString());
+    QPointer<Pane> third = window->focusedPane();
+    ASSERT_EQ(third->id(), created);
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(third);
+    })) << "a split by afterglow ctl";
+
+    // The focus moves by a key, by afterglow ctl and by the mouse.
+    ASSERT_TRUE(window->runAction(third, Action::FocusLeft));
+    ASSERT_EQ(window->focusedPane(), first.data());
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(first);
+    })) << "the focus by a key";
+    ASSERT_EQ(control.focus(third->id()), QString());
+    ASSERT_EQ(window->focusedPane(), third.data());
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(third);
+    })) << "the focus by afterglow ctl";
+    clickLeft(window, window->mapFromGlobal(window->accessiblePaneRect(second).center()));
+    ASSERT_EQ(window->focusedPane(), second.data());
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(second);
+    })) << "the focus by the mouse";
+
+    // A zoomed pane shows alone.
+    ASSERT_TRUE(window->runAction(second, Action::TogglePaneZoom));
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(nullptr);
+    })) << "zoomed";
+    ASSERT_TRUE(window->runAction(second, Action::TogglePaneZoom));
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(second);
+    })) << "after the zoom";
+
+    // A new tab has one pane, and the tab with the splits keeps its mark.
+    ASSERT_TRUE(window->runAction(second, Action::NewTab));
+    QPointer<Pane> alone = window->focusedPane();
+    ASSERT_NE(alone, second);
+    ASSERT_TRUE(waitFor([&] {
+        return !window->tabSwitching();
+    }));
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(nullptr);
+    })) << "a tab with one pane";
+    window->revealPane(second);
+    ASSERT_TRUE(waitFor([&] {
+        return !window->tabSwitching();
+    }));
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(second);
+    })) << "back in the tab";
+
+    // The overview has a highlight of its own. The frame comes back after it.
+    ASSERT_TRUE(window->runAction(second, Action::PaneOverview));
+    ASSERT_TRUE(waitFor([&] {
+        return window->overviewAmount() >= 1.0;
+    }));
+    sendKey(window, Qt::Key_Escape);
+    ASSERT_TRUE(waitFor([&] {
+        return !window->overviewShowing();
+    }));
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(second);
+    })) << "after the overview";
+
+    // The keys go to another window: no pane has the mark of the keys.
+    QFocusEvent away(QEvent::FocusOut);
+    QCoreApplication::sendEvent(window, &away);
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(nullptr);
+    })) << "a window without the focus";
+    QFocusEvent back(QEvent::FocusIn);
+    QCoreApplication::sendEvent(window, &back);
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(second);
+    })) << "a window with the focus";
+
+    // The last pane of a tab shows alone again.
+    window->requestClosePane(first);
+    window->requestClosePane(third);
+    ASSERT_TRUE(waitDeleted(first));
+    ASSERT_TRUE(waitDeleted(third));
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(nullptr);
+    })) << "the last pane";
+}
+
+// The color of the user comes first, then the one of the theme, then the blue
+// of the default colors. Other colors take the accent of the chrome. The
+// width moves no text.
+TEST_F(NativeWindow, TheFocusFrameTakesTheColorOfTheConfigTheThemeOrTheAccent)
+{
+    const QString config = directory.filePath(QStringLiteral("afterglow.conf"));
+    ASSERT_TRUE(QDir(directory.path()).mkpath(QStringLiteral("themes")));
+    ASSERT_TRUE(writeWhole(directory.filePath(QStringLiteral("themes/framed.json")),
+                           R"({"background": "#102030", "foreground": "#e0e0e0", "focusFrame": "#ff8800"})"));
+    FocusFrames frames(directory, window);
+    ASSERT_TRUE(frames.ready());
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::SplitRight));
+    QPointer<Pane> active = window->focusedPane();
+    ASSERT_TRUE(waitFor([&] {
+        return frames.only(active);
+    }));
+    const QRect grid = window->accessiblePaneRect(active);
+    const int cols = active->cols(), rows = active->rows();
+
+    // The title of the active pane has the color of the frame at its edge.
+    const auto marks = [&](const QColor& color) {
+        return waitFor([&] {
+            const QList<QColor> edges = frames.titleEdges();
+            return edges.size() == 2 && edges.at(0) == color && edges.at(1) != color && frames.only(active, color);
+        });
+    };
+    const auto theme = [&](const char* name) {
+        setLive(window, config, QStringLiteral("Colors"), QStringLiteral("theme"), QLatin1String(name));
+    };
+    EXPECT_TRUE(marks(FocusFrames::blue()));
+    // The colors of the terminal decide, not the scheme of the chrome.
+    setLive(window, config, QStringLiteral("Window"), QStringLiteral("colorScheme"), QStringLiteral("light"));
+    ASSERT_TRUE(waitFor([&] {
+        QObject* design = chromeThemeOf(window);
+        return design && design->property("scheme").toString() == QLatin1String("light");
+    }));
+    EXPECT_TRUE(marks(FocusFrames::blue()));
+    setLive(window, config, QStringLiteral("Window"), QStringLiteral("colorScheme"), QStringLiteral("theme"));
+    theme("afterglow-light");
+    EXPECT_TRUE(marks(QColor(0x25, 0x63, 0xeb)));
+
+    // A theme without the color: the accent of its palette, which follows
+    // from one theme to the next.
+    QList<QColor> accents;
+    for (const char* name : {"nord", "dracula"}) {
+        theme(name);
+        ASSERT_TRUE(waitFor([&] {
+            return chromeShowsItsTheme(window);
+        })) << name;
+        accents << frames.accent();
+        EXPECT_NE(accents.last(), FocusFrames::blue()) << name;
+        EXPECT_TRUE(marks(accents.last())) << name;
+    }
+    EXPECT_NE(accents.at(0), accents.at(1));
+    // That accent is the one of Window.colorScheme.
+    for (const char* scheme : {"dark", "light"}) {
+        setLive(window, config, QStringLiteral("Window"), QStringLiteral("colorScheme"), QLatin1String(scheme));
+        ASSERT_TRUE(waitFor([&] {
+            QObject* design = chromeThemeOf(window);
+            return design && design->property("scheme").toString() == QLatin1String(scheme)
+                && frames.accent() != accents.last();
+        })) << scheme;
+        accents << frames.accent();
+        EXPECT_TRUE(marks(accents.last())) << scheme;
+    }
+
+    // The user's color wins over a theme without one and over a theme with one.
+    const QColor green(0x12, 0xc8, 0x34);
+    setLive(window, config, QStringLiteral("Colors"), QStringLiteral("focusFrame"), QStringLiteral("#12c834"));
+    EXPECT_TRUE(marks(green));
+    theme("framed");
+    ASSERT_TRUE(waitFor([&] {
+        return window->settings().terminal.defaultBackground == AfterglowVt::Rgb{0x10, 0x20, 0x30};
+    }));
+    EXPECT_TRUE(marks(green));
+    setLive(window, config, QStringLiteral("Colors"), QStringLiteral("focusFrame"), QString());
+    EXPECT_TRUE(marks(QColor(0xff, 0x88, 0x00)));
+
+    // Another width, never wider than the padding, and none.
+    const QColor orange(0xff, 0x88, 0x00);
+    const double dpr = window->devicePixelRatio();
+    setLive(window, config, QStringLiteral("Window"), QStringLiteral("focusFrameWidth"), 4);
+    EXPECT_TRUE(waitFor([&] {
+        return frames.width(active, orange) == int(std::lround(4 * dpr));
+    }));
+    setLive(window, config, QStringLiteral("Window"), QStringLiteral("focusFrameWidth"), 20);
+    EXPECT_TRUE(waitFor([&] {
+        return frames.width(active, orange) == int(std::lround(window->settings().window.padding * dpr));
+    }));
+    setLive(window, config, QStringLiteral("Window"), QStringLiteral("focusFrameWidth"), 0);
+    EXPECT_TRUE(waitFor([&] {
+        return frames.width(active, orange) == 0;
+    }));
+    EXPECT_EQ(window->accessiblePaneRect(active), grid);
+    EXPECT_EQ(active->cols(), cols);
+    EXPECT_EQ(active->rows(), rows);
+    // No padding: the frame would cover text, so none shows.
+    setLive(window, config, QStringLiteral("Window"), QStringLiteral("focusFrameWidth"), 2);
+    ASSERT_TRUE(waitFor([&] {
+        return frames.only(active, orange);
+    }));
+    setLive(window, config, QStringLiteral("Window"), QStringLiteral("padding"), 0);
+    EXPECT_TRUE(waitFor([&] {
+        return window->settings().window.padding == 0 && frames.only(nullptr, orange);
+    }));
+}
+
+// A dock of a pane has no padding, so the frame goes around the grid beside
+// it and covers no text of the dock.
+TEST_F(NativeWindow, TheFocusFrameLeavesTheDocksOfThePaneFree)
+{
+    FocusFrames frames(directory, window);
+    ASSERT_TRUE(frames.ready());
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::SplitRight));
+    QPointer<Pane> active = window->focusedPane();
+    ASSERT_TRUE(waitFor([&] {
+        return frames.only(active);
+    }));
+    const int cols = active->cols();
+    ASSERT_TRUE(frames.capture.control
+                    .scriptDock(QStringLiteral("a@1"), active->id(),
+                                {{QStringLiteral("kind"), QStringLiteral("dock")},
+                                 {QStringLiteral("scope"), QStringLiteral("pane")},
+                                 {QStringLiteral("id"), QStringLiteral("side")},
+                                 {QStringLiteral("edge"), QStringLiteral("left")},
+                                 {QStringLiteral("size"), 5}})
+                    .isEmpty());
+    ASSERT_TRUE(waitFor([&] {
+        return active->cols() < cols;
+    }));
+    const Shot shot = captureShot(frames.capture.control, active, CaptureScope::Pane);
+    ASSERT_TRUE(shot.error.isEmpty()) << qPrintable(shot.error);
+    // The dock is what the picture has left of the first pixel of the frame,
+    // in a row away from the labels.
+    const QColor color = FocusFrames::blue();
+    int dock = 0;
+    while (dock < shot.image.width() && shot.image.pixelColor(dock, shot.image.height() / 2) != color)
+        ++dock;
+    ASSERT_GT(dock, 0);
+    ASSERT_LT(dock, shot.image.width() / 2);
+    const int height = shot.image.height();
+    EXPECT_EQ(frameWidth(shot.image.copy(dock, 0, shot.image.width() - dock, height), color),
+              int(std::lround(2 * window->devicePixelRatio())));
+    for (int x = 0; x < dock; ++x) {
+        EXPECT_NE(shot.image.pixelColor(x, 0), color) << x;
+        EXPECT_NE(shot.image.pixelColor(x, height - 1), color) << x;
+    }
+    window->clearScriptOwner(QStringLiteral("a@1"));
+}
+
+// A window that shows a mux session marks its panes as any other window.
+TEST_F(NativeWindow, TheActivePaneOfAMuxSessionHasTheFocusFrame)
+{
+    MuxTest::TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+    ASSERT_TRUE(shellSession(daemon, "framed")) << daemon.lastError();
+    QString error;
+    auto [shown, top] = showSessionAtPrompt(*application, daemon, QStringLiteral("framed"), &error);
+    ASSERT_NE(top, nullptr) << error.toStdString();
+    const QPointer<Pane> bottom =
+        shown->splitPane(top, SplitTree::Direction::Down, launchIn(daemon.dir(), {QStringLiteral("cat")}), &error);
+    ASSERT_NE(bottom, nullptr) << error.toStdString();
+    ASSERT_TRUE(bottom->isSessionPane());
+    FocusFrames frames(directory, shown);
+    ASSERT_TRUE(frames.ready());
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(bottom);
+    }));
+    shown->revealPane(top);
+    EXPECT_TRUE(waitFor([&] {
+        return frames.only(top);
+    }));
+    destroyWindow(shown);
 }
 
 TEST_F(NativeWindow, ChooseColorSchemeWritesTheChosenSchemeToTheConfigFile)

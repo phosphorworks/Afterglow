@@ -2100,11 +2100,20 @@ private:
                       QPoint origin, AfterglowRender::WindowRenderer::Pane::Overlay& shown) const;
     std::unordered_map<const Pane*, OverlayFade> m_overlayFades;
     CurveCache m_overlayCurve;
-    /// The unfocused dim (when @p dim) and the dividers of a pane drawn at
-    /// @p shown, as the window draws them for the current tab: color
-    /// rectangles for the renderer, not a PaneOverlay.
-    void addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>& shading, const QRect& shown, bool dim,
-                        const QVariantMap& overrides) const;
+    /// The mark that tells the active pane of a tab from the others, and the
+    /// dividers of @p pane drawn at @p shown, as the window draws them for the
+    /// current tab: color rectangles for the renderer, not a PaneOverlay.
+    /// @p active is the pane of the tab that takes the keys: it gets the focus
+    /// frame, and the others get the unfocused dim. No pane is marked when
+    /// one pane shows alone (not @p several, see showsSeveralPanes).
+    void addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>& shading, bool several, const Pane* pane,
+                        const Pane* active, const QRect& shown, const QVariantMap& overrides) const;
+    /// Whether two or more panes of @p splits have room. A zoomed pane shows
+    /// alone, as the only pane of a tab does.
+    static bool showsSeveralPanes(const SplitTree& splits);
+    /// The frame of the active pane drawn at @p shown, at @p opacity.
+    void addFocusFrame(std::vector<std::pair<QRect, std::uint32_t>>& shading, const Pane* pane, const QRect& shown,
+                       double opacity) const;
     /// Advances the tab switch and hands it to the renderer.
     void advanceTabTransition(std::uint8_t backgroundAlpha, bool& holding, bool& animating);
     bool m_overviewAvailable = false; ///< Shaders.overview compiled

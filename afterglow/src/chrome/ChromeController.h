@@ -56,6 +56,8 @@ class ChromeController : public QObject
     Q_PROPERTY(bool chromeThemeDark READ chromeThemeDark NOTIFY chromeThemeChanged)
     Q_PROPERTY(QVariantMap chromeThemePalette READ chromeThemePalette NOTIFY chromeThemeChanged)
     Q_PROPERTY(QColor chromeDividerColor READ chromeDividerColor WRITE setChromeDividerColor NOTIFY chromeTokensChanged)
+    Q_PROPERTY(QColor chromeAccentColor READ chromeAccentColor WRITE setChromeAccentColor NOTIFY chromeTokensChanged)
+    Q_PROPERTY(QColor focusFrameColor READ focusFrameColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(QColor chromeBellColor READ chromeBellColor WRITE setChromeBellColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(int currentTab READ currentTab NOTIFY tabsChanged)
     Q_PROPERTY(int tabBarHeight READ tabBarHeight NOTIFY tabsChanged)
@@ -359,6 +361,32 @@ public:
     {
         if (m_chromeDividerColor != color) {
             m_chromeDividerColor = color;
+            Q_EMIT chromeTokensChanged();
+        }
+    }
+    /// The color that marks the active pane, for its frame and the edge of
+    /// its title: the one set, else Theme.accent. Invalid with neither.
+    QColor focusFrameColor() const
+    {
+        return m_focusFrameColor.isValid() ? m_focusFrameColor : m_chromeAccentColor;
+    }
+    /// The color of the settings, invalid for none.
+    void setFocusFrameColor(const QColor& color)
+    {
+        if (m_focusFrameColor != color) {
+            m_focusFrameColor = color;
+            Q_EMIT chromeTokensChanged();
+        }
+    }
+    /// Theme.accent. Invalid until the chrome scene is made.
+    QColor chromeAccentColor() const
+    {
+        return m_chromeAccentColor;
+    }
+    void setChromeAccentColor(const QColor& color)
+    {
+        if (m_chromeAccentColor != color) {
+            m_chromeAccentColor = color;
             Q_EMIT chromeTokensChanged();
         }
     }
@@ -714,6 +742,8 @@ private:
     bool m_chromeThemeDark = true;
     QVariantMap m_chromeThemePalette;
     QColor m_chromeDividerColor;
+    QColor m_chromeAccentColor;
+    QColor m_focusFrameColor;
     QColor m_chromeBellColor;
     int m_currentTab = 0;
     int m_tabBarHeight = 0;

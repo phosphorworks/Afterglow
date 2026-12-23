@@ -4,6 +4,7 @@
     },
     "Window": {
         "padding": 22,
+        "focusFrameWidth": 0,
         "backgroundOpacity": 1
     },
     "Terminal": {

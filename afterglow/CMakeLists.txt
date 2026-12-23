@@ -195,6 +195,16 @@ qt_add_library(afterglow_config STATIC
     src/XkbKeyboard.h)
 # Settings.h bounds Terminal.uploadLimit by the input queue of a PTY.
 target_include_directories(afterglow_config PUBLIC src $<TARGET_PROPERTY:AfterglowPty,INTERFACE_INCLUDE_DIRECTORIES>)
+# The default colors are those of the afterglow-dark theme, but no theme file
+# is read for them: the frame of the active pane takes its color from there.
+set(AFTERGLOW_DARK_THEME "${PROJECT_SOURCE_DIR}/data/themes/afterglow-dark.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AFTERGLOW_DARK_THEME}")
+file(READ "${AFTERGLOW_DARK_THEME}" AFTERGLOW_DARK_THEME_JSON)
+string(JSON AFTERGLOW_DEFAULT_FOCUS_FRAME GET "${AFTERGLOW_DARK_THEME_JSON}" focusFrame)
+# In a header: CMake drops a compile definition with a # in its value.
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/config/DefaultFocusFrame.h
+    CONTENT "#pragma once\n\n/// focusFrame of data/themes/afterglow-dark.json.\n#define AFTERGLOW_DEFAULT_FOCUS_FRAME \"@AFTERGLOW_DEFAULT_FOCUS_FRAME@\"\n" @ONLY)
+target_include_directories(afterglow_config PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/config)
 target_compile_definitions(afterglow_config PRIVATE AFTERGLOW_BUILD_DIR="${CMAKE_BINARY_DIR}"
     AFTERGLOW_SOURCE_THEME_DIR="${PROJECT_SOURCE_DIR}/data/themes"
     AFTERGLOW_INSTALLED_THEME_DIR="${CMAKE_INSTALL_FULL_DATADIR}/${AFTERGLOW_DATA_SUBDIR}/themes")

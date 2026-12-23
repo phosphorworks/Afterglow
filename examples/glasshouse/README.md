@@ -69,6 +69,7 @@ Other files in `shared/` remain unchanged.
 | --- | --- |
 | `Font` | Sets the family to Monaspace Argon Var and replaces the font features. |
 | `Window.padding` | Sets 18. |
+| `Window.focusFrameWidth` | Sets 0. `glasshouse-mullion` marks the active pane. |
 | `Terminal.cursorShape` | Sets `block`. |
 | `Shaders.background`, `text`, `cursor` and `pane` | Replaces each chain with the Glasshouse pack. |
 | `Colors` | Clears `Colors.theme` and sets the dark palette. |

@@ -52,11 +52,16 @@ Item {
         restoreMode: Binding.RestoreNone
     }
     // Feed token colors for chrome drawn by the terminal renderer (split
-    // dividers and default visual bell).
+    // dividers, the frame of the active pane and default visual bell).
     Binding {
         target: root.controller
         property: "chromeDividerColor"
         value: Theme.line
+    }
+    Binding {
+        target: root.controller
+        property: "chromeAccentColor"
+        value: Theme.accent
     }
     Binding {
         target: root.controller
@@ -189,7 +194,7 @@ Item {
             radius: height / 2
             color: Theme.card
             border.width: Metrics.lineWidth
-            border.color: modelData.focused ? Theme.focus : Theme.line
+            border.color: modelData.focused ? root.controller.focusFrameColor : Theme.line
 
             StatusIndicator {
                 id: paneStatus

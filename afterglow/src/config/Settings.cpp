@@ -562,7 +562,8 @@ PhosphorConfig::Schema buildSchema()
                 "has no desktop. It takes the dark NAME, and plasma takes only the colors that the color "
                 "scheme file sets. A window that shows the session gives it the colors of the window. A theme "
                 "replaces each color and the visual bell intensity that it sets. It also replaces the "
-                "divider and popup border colors. Afterglow reads its own JSON themes, Ghostty themes, "
+                "divider and popup border colors. Colors.focusFrame replaces the frame color of the theme. Afterglow "
+                "reads its own JSON themes, Ghostty themes, "
                 "Kitty themes and Konsole color schemes. A value with a slash is a file path. A path can "
                 "start with ~/ for the home directory. A relative path starts at the directory of the "
                 "config file.")),
@@ -591,6 +592,12 @@ PhosphorConfig::Schema buildSchema()
                      "Color of the border around a popup overlay. An empty value uses the color halfway from the "
                      "background color to the text color. A theme replaces it. A theme without a popup border color "
                      "gets the color halfway from its background color to its text color.")),
+        colorKey(QStringLiteral("focusFrame"), {},
+                 QStringLiteral(
+                     "Color of the frame around the active pane of a split, and of the edge of its title. It replaces "
+                     "the color of the theme. An empty value uses the color of the theme, or blue with the default "
+                     "colors. Other colors without a frame color use the accent color of the window chrome (see "
+                     "Window.colorScheme). Window.focusFrameWidth sets the width.")),
         doubleKey(
             QStringLiteral("unfocusedDim"), d.window.unfocusedDim, 0, 1,
             QStringLiteral("Opacity of a black layer over unfocused panes. A value of 0 turns the darkening off.")),
@@ -843,6 +850,12 @@ PhosphorConfig::Schema buildSchema()
          QStringLiteral("Blur content behind translucent backgrounds where the compositor supports it.")},
         {QStringLiteral("paneTitles"), d.window.paneTitles, QMetaType::Bool,
          QStringLiteral("Show pane titles in tabs with two or more panes.")},
+        intKey(QStringLiteral("focusFrameWidth"), d.window.focusFrameWidth, 0, WindowSettings::MaxFocusFrameWidth,
+               QStringLiteral(
+                   "Width of the frame around the active pane of a split, in logical pixels. The frame shows while the "
+                   "window has the focus and the tab shows two or more panes. It is in the padding, so it covers no "
+                   "text and is never wider than Window.padding. A value of 0 shows no frame. Colors.focusFrame sets "
+                   "the color.")),
         intKey(QStringLiteral("resizeStepCells"), d.window.resizeStepCells, 1, WindowSettings::MaxResizeStepCells,
                QStringLiteral(
                    "Cells that the resize actions (resize_left, resize_right, resize_up and resize_down) move a "
@@ -2519,6 +2532,8 @@ Settings SettingsStore::read()
     // Unset: derived below from the background and the text in use.
     std::optional<AfterglowVt::Rgb> divider = optionalColor("divider");
     std::optional<AfterglowVt::Rgb> popupBorder = optionalColor("popupBorder");
+    // Set, it wins over the theme's. Unset, the theme's or the default below.
+    std::optional<AfterglowVt::Rgb> focusFrame = optionalColor("focusFrame");
     auto& hl = s.colors;
     hl.searchMatch = toRgb(st.read<QString>(Colors, QStringLiteral("searchMatch")), hl.searchMatch);
     hl.searchCurrentMatch =
@@ -2539,7 +2554,7 @@ Settings SettingsStore::read()
     }
     hl.visualBellIntensity = st.read<double>(Colors, QStringLiteral("visualBellIntensity"));
 
-    // A theme's colors replace the ones above.
+    // A theme's colors replace the ones above, except the focus frame.
     std::shared_ptr<const Theme> theme;
     // "plasma[:NAME]": the desktop's colors over theme NAME.
     std::optional<Theme> desktop;
@@ -2659,12 +2674,25 @@ Settings SettingsStore::read()
         // background.
         divider = theme->divider;
         popupBorder = theme->popupBorder;
+        // A theme without one keeps the accent that the chrome derives from
+        // its palette, also when it leaves every other color at its default.
+        if (!focusFrame)
+            focusFrame = theme->focusFrame;
+    } else if (const AfterglowVt::TerminalOptions defaults; !focusFrame
+               && t.defaultForeground == defaults.defaultForeground && t.defaultBackground == defaults.defaultBackground
+               && t.basePalette == defaults.basePalette) {
+        // Afterglow's own dark colors, as the theme afterglow-dark has them.
+        // Colors that the config changes are the user's, with their accent.
+        focusFrame = Themes::defaultFocusFrame();
     }
     s.window.dividerColorExplicit = divider.has_value();
     s.window.dividerColor =
         AfterglowRender::packRgba(divider.value_or(Themes::derivedDivider(t.defaultBackground, t.defaultForeground)));
     s.window.popupBorderColor = AfterglowRender::packRgba(
         popupBorder.value_or(Themes::derivedPopupBorder(t.defaultBackground, t.defaultForeground)));
+    s.window.focusFrameColor.reset();
+    if (focusFrame)
+        s.window.focusFrameColor = AfterglowRender::packRgba(*focusFrame);
     s.window.unfocusedDim = st.read<double>(Colors, QStringLiteral("unfocusedDim"));
     s.window.popupDim = st.read<double>(Colors, QStringLiteral("popupDim"));
     t.boldIsBright = st.read<bool>(Colors, QStringLiteral("boldIsBright"));
@@ -2886,6 +2914,7 @@ Settings SettingsStore::read()
     s.window.backgroundOpacity = st.read<double>(Window, QStringLiteral("backgroundOpacity"));
     s.window.blur = st.read<bool>(Window, QStringLiteral("blur"));
     s.window.paneTitles = st.read<bool>(Window, QStringLiteral("paneTitles"));
+    s.window.focusFrameWidth = st.read<int>(Window, QStringLiteral("focusFrameWidth"));
     s.window.resizeStepCells = st.read<int>(Window, QStringLiteral("resizeStepCells"));
     s.window.popupCorners =
         readEnum(st, Window, QStringLiteral("popupCorners"), PopupCornerChoices, s.window.popupCorners);
@@ -3403,6 +3432,7 @@ const QStringList& SettingsStore::windowScopeKeys()
         QStringLiteral("Window.balancePadding"),
         QStringLiteral("Window.blur"),
         QStringLiteral("Window.decorations"),
+        QStringLiteral("Window.focusFrameWidth"),
         QStringLiteral("Window.initialColumns"),
         QStringLiteral("Window.initialRows"),
         QStringLiteral("Window.padding"),
