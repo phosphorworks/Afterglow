@@ -57,6 +57,7 @@ Item {
                 color: Theme.text
                 font.family: Metrics.fontMono
                 font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightBody
                 lineHeight: Metrics.lineBody
                 lineHeightMode: Text.FixedHeight
             }

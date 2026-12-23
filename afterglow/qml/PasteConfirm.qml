@@ -56,6 +56,7 @@ Item {
                     textFormat: TextEdit.PlainText
                     font.family: Metrics.fontMono
                     font.pixelSize: Metrics.textLabel
+                    font.weight: Metrics.weightBody
                     color: Theme.text
                     readOnly: true
                     selectByMouse: true

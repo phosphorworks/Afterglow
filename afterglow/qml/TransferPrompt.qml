@@ -95,6 +95,7 @@ Item {
                 color: Theme.text
                 font.family: Metrics.fontMono
                 font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightBody
             }
 
             Text {
@@ -108,6 +109,7 @@ Item {
                 color: Theme.muted
                 font.family: prompt.spec.fileSizeKnown === true ? Metrics.fontMono : Metrics.fontUi
                 font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightBody
             }
         }
 

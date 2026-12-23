@@ -345,3 +345,11 @@ foreach(test IN LISTS afterglow_test_targets)
         target_link_libraries(${test} PRIVATE afterglow_test_app_directory)
     endif()
 endforeach()
+
+# Each text of the dialogs sets a weight of the type scale. The check belongs
+# to the source tree of phosphor-components, beside the scale. It is no test
+# program of Afterglow, so it is after the loop above. The style Phosphor.Style
+# gives a text field its weight.
+get_target_property(afterglow_design_dir PhosphorDesignQml SOURCE_DIR)
+include("${afterglow_design_dir}/tests/TextWeightTest.cmake")
+phosphor_add_text_weight_test(afterglow_text_weight STYLED_CONTROLS ${CMAKE_CURRENT_SOURCE_DIR}/../qml)
