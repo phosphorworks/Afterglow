@@ -54,7 +54,9 @@ Item {
     }
 
     Scrim {
-        controller: commandPalette.controller
+        anchors.fill: parent
+        shown: commandPalette.visible
+        dismissOnEscape: false
         onDismissed: commandPalette.controller.paletteOpen = false
     }
 
@@ -71,6 +73,7 @@ Item {
         MouseArea {
             anchors.fill: parent
             anchors.margins: -panel.padding
+            acceptedButtons: Qt.AllButtons
         }
 
         Text {

@@ -74,7 +74,6 @@ class ChromeController : public QObject
     Q_PROPERTY(QString pastePreview READ pastePreview NOTIFY pasteConfirmChanged)
     Q_PROPERTY(int pasteLines READ pasteLines NOTIFY pasteConfirmChanged)
     Q_PROPERTY(int pasteHiddenBytes READ pasteHiddenBytes NOTIFY pasteConfirmChanged)
-    Q_PROPERTY(QColor scrimColor READ scrimColor CONSTANT)
     Q_PROPERTY(bool clipboardPromptOpen READ clipboardPromptOpen NOTIFY clipboardPromptChanged)
     Q_PROPERTY(QString clipboardPromptText READ clipboardPromptText NOTIFY clipboardPromptChanged)
     Q_PROPERTY(QString clipboardPromptName READ clipboardPromptName NOTIFY clipboardPromptChanged)
@@ -471,12 +470,6 @@ public:
     }
     /// Asks whether to paste text a shell would run line by line.
     void askPaste(const QString& preview, int lines, int hiddenBytes = 0);
-
-    /// The color that dims the window behind a prompt.
-    QColor scrimColor() const
-    {
-        return QColor(0, 0, 0, 0x59);
-    }
 
     bool clipboardPromptOpen() const
     {

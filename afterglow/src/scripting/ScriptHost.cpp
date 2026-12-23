@@ -692,7 +692,7 @@ bool menuText(const QVariant& v, qsizetype limit)
 }
 
 /// Checks the rows of one level of a script menu, at @p depth (1 for the
-/// menu), into the rows that ContextMenu.qml reads. @p rows counts every row
+/// menu), into the rows that ChromeContextMenu.qml reads. @p rows counts every row
 /// so far and @p ids the ids. Returns an error, or empty.
 QString checkMenuRows(const QVariant& value, int depth, int& rows, QSet<QString>& ids, QVariantList& out)
 {

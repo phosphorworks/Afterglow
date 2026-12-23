@@ -21,7 +21,7 @@
 #include "mux/MuxSessions.h"
 
 #include "app/NotificationCenter.h"
-#include "app/WhatsNewStore.h"
+#include <PhosphorFsLoader/ReleaseNotes.h>
 #include "control/Control.h"
 
 #include "KeyMapping.h"
@@ -447,12 +447,14 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         if (number.isEmpty())
             return;
         for (const QChar ch : number) {
-            if (!ch.isDigit())
+            if (ch < QLatin1Char('0') || ch > QLatin1Char('9'))
                 return;
         }
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/phosphorworks/Afterglow/issues/") + number));
     });
-    connect(&m_whatsNew, &WhatsNewStore::unseenChanged, this, [this] {
+    connect(&m_whatsNew, &PhosphorFsLoader::ReleaseNotesStore::unseenChanged, this, [this] {
+        if (!m_whatsNew.hasUnseen())
+            m_controller->dismissUpdateToast();
         if (m_controller->paletteOpen())
             updatePaletteActions();
     });
@@ -801,6 +803,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     connect(&m_holdRetry, &QTimer::timeout, this, &TerminalWindow::scheduleRender);
 
     if (!m_quick) {
+        m_whatsNew.reloadState();
         const QString updated = m_whatsNew.takeStartupToast();
         if (!updated.isEmpty())
             m_controller->showUpdateToast(tr("Updated to %1").arg(updated), tr("What is new"));
@@ -5153,8 +5156,10 @@ bool TerminalWindow::performAction(Action action)
         return scroll(-ScrollToEnd);
     case Action::CommandPalette:
         // The actions that apply now: Cancel Overlay only over an overlay.
-        if (!m_controller->paletteOpen())
+        if (!m_controller->paletteOpen()) {
+            m_whatsNew.reloadState();
             updatePaletteActions();
+        }
         m_controller->setPaletteOpen(!m_controller->paletteOpen());
         return true;
     case Action::Search:
@@ -5277,6 +5282,7 @@ bool TerminalWindow::openWhatsNew()
         return false;
     stopCopyMode();
     cancelKeyMode();
+    m_whatsNew.reloadState();
     const QVariantList list = m_whatsNew.releases();
     m_whatsNew.markSeen();
     m_controller->openWhatsNew(list, m_whatsNew.failed());

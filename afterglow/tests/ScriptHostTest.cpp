@@ -4039,7 +4039,7 @@ end }
     EXPECT_FALSE(items[1].toMap().contains(QStringLiteral("actions")));
 }
 
-// A menu reaches the window only with rows that ContextMenu.qml can show:
+// A menu reaches the window only with rows that ChromeContextMenu.qml can show:
 // each field of its type, each text within its limit and on one line, each
 // id once, and the rows and the depth bounded. The helper passes the items
 // through whole, so the host sees what the script gave.

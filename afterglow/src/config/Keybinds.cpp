@@ -277,7 +277,7 @@ const ActionInfo Actions[] = {
      "Settings",
      ThisComputer,
      {}},
-    {Action::WhatsNew, "whats_new", "What Is New…", "info", "Settings", 0, {}},
+    {Action::WhatsNew, "whats_new", "What is new", "info", "Settings", 0, {}},
     // It writes Scripts.packages to the config file.
     {Action::ManagePackages, "manage_packages", "Packages…", "package", "Settings", ThisComputer, {}},
     {Action::UrlsOpen, "show_urls_open", "Open a URL on Screen", "external", "Text", OfPane, {"Ctrl+Shift+G"}},

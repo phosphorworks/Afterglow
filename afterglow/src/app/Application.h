@@ -17,9 +17,9 @@
 #include "../scripting/ScriptHost.h"
 #include "../shaders/ShaderLibrary.h"
 #include "Services.h"
-#include "WhatsNewStore.h"
 
 #include <AfterglowRender/GpuDevice.h>
+#include <PhosphorFsLoader/ReleaseNotes.h>
 #include <PhosphorIpc/IpcCallContext.h>
 
 #include <QJsonObject>
@@ -221,7 +221,7 @@ private:
     MediaServer m_mediaServer;
     MediaSocketApi m_mediaSocketApi;
     AudioController m_audio;
-    WhatsNewStore m_whatsNew;
+    PhosphorFsLoader::ReleaseNotesStore m_whatsNew;
     Services m_services;
 
     QPointer<TerminalWindow> m_quick;

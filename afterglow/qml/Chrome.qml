@@ -585,7 +585,7 @@ Item {
         }
     }
 
-    ContextMenu {
+    ChromeContextMenu {
         id: contextMenu
         controller: root.controller
         anchors.fill: root

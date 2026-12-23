@@ -26,7 +26,7 @@ namespace {
 /// own menus.
 constexpr int ScriptMenuBase = 50000;
 
-/// The rows of a script menu, which ScriptHost checked, as ContextMenu.qml
+/// The rows of a script menu, which ScriptHost checked, as ChromeContextMenu.qml
 /// reads them. Each row to choose gets the next menu id, and its id and
 /// title go to @p chosen at that index.
 QVariantList scriptMenuRows(const QVariantList& items, QVariantList& chosen)

@@ -7,6 +7,10 @@ namespace AfterglowRender {
 class GpuDevice;
 }
 
+namespace PhosphorFsLoader {
+class ReleaseNotesStore;
+}
+
 namespace Afterglow {
 
 class AudioController;
@@ -14,7 +18,6 @@ class ChromeEngines;
 class ScriptHost;
 class SettingsStore;
 class ShaderLibrary;
-class WhatsNewStore;
 
 /// What every window shares: one GPU device, the settings, the engines of the
 /// chrome, the shader library, the scripts, the audio analyzer and release notes.
@@ -26,7 +29,7 @@ struct Services
     ShaderLibrary& shaders;
     ScriptHost& scripts;
     AudioController& audio;
-    WhatsNewStore& whatsNew;
+    PhosphorFsLoader::ReleaseNotesStore& whatsNew;
 };
 
 } // namespace Afterglow

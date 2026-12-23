@@ -52,6 +52,10 @@ namespace AfterglowRender {
 class GpuDevice;
 }
 
+namespace PhosphorFsLoader {
+class ReleaseNotesStore;
+}
+
 class QDialog;
 class QDropEvent;
 
@@ -1668,7 +1672,7 @@ private:
     qint64 m_sceneSampleMs = -1000;
     ScriptHost& m_scripts;
     AudioController& m_audio;
-    WhatsNewStore& m_whatsNew;
+    PhosphorFsLoader::ReleaseNotesStore& m_whatsNew;
     /// Which chains read audio. An event chain counts only while it shows.
     struct AudioUse
     {
