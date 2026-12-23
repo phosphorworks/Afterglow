@@ -81,6 +81,7 @@ Item {
             color: Theme.muted
             font.family: Metrics.fontUi
             font.pixelSize: Metrics.textLabel
+            font.weight: Metrics.weightBody
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -138,6 +139,7 @@ Item {
             color: Theme.muted
             font.family: Metrics.fontUi
             font.pixelSize: Metrics.textLabel
+            font.weight: Metrics.weightBody
             Accessible.role: Accessible.StaticText
             Accessible.name: text
         }
@@ -184,6 +186,7 @@ Item {
                         color: Theme.muted
                         font.family: Metrics.fontUi
                         font.pixelSize: Metrics.textLabel
+                        font.weight: Metrics.weightBody
                     }
                 }
             }
