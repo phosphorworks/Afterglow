@@ -738,7 +738,7 @@ A text over its limit, or a repeated `id`, refuses the complete effect with `inv
 `override(pane, values)` replaces the owner's pane appearance settings.
 Supported fields are `cursorBlink`, `backgroundOpacity` and `unfocusedDim`.
 The last two fields accept values from zero to one.
-`unfocusedDim` is the opacity of the layer that [fades a pane without the keyboard focus](APPEARANCE.md#the-active-pane).
+`unfocusedDim` is the opacity of the layer that [fades a pane without the keyboard focus](APPEARANCE.md#the-active-pane). It applies exactly, with no limit.
 The latest script value for each field takes priority over configuration.
 Removal exposes the next owner's value or the configured value.
 An empty table clears the owner's values.

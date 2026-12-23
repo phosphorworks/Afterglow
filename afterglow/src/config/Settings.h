@@ -64,9 +64,10 @@ struct WindowSettings
             Themes::derivedPopupBorder(defaults.defaultBackground, defaults.defaultForeground));
     }();
     std::uint32_t popupBorderColor = DefaultPopupBorderColor; ///< RGBA8 in memory order
-    /// Opacity of the layer that fades the panes without the keys
-    /// (TerminalWindow::unfocusedLayer).
-    double unfocusedDim = 0.45;
+    /// Opacity of the layer that fades the panes without the keys, as the user
+    /// set it. Unset, ThemeRoles::fadeLayer() takes ThemeRoles::DefaultFade
+    /// and limits it.
+    std::optional<double> unfocusedDim;
     /// The frame around the active pane of a split, RGBA8 in memory order.
     /// Unset, the accent of the window chrome (ChromeController::focusFrameColor):
     /// for a theme without one, and for colors that the config changes.

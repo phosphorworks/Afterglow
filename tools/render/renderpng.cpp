@@ -412,9 +412,9 @@ int run(QGuiApplication& app)
     const Afterglow::Settings defaults;
     parser.addOption({QStringLiteral("unfocused-dim"),
                       QStringLiteral("With --split or --grid: the opacity of the layer that fades the unfocused panes "
-                                     "(Colors.unfocusedDim, default %1).")
-                          .arg(defaults.window.unfocusedDim),
-                      QStringLiteral("f"), QString::number(defaults.window.unfocusedDim)});
+                                     "(Colors.unfocusedDim, default %1 with the limit of the window).")
+                          .arg(Afterglow::ThemeRoles::DefaultFade),
+                      QStringLiteral("f")});
     parser.addOption({QStringLiteral("date"),
                       QStringLiteral("The date and time of iDate, as YYYY-MM-DDTHH:MM:SS (default 2026-01-01T00:00:00, "
                                      "so that previews do not change from run to run)."),
@@ -1145,9 +1145,8 @@ int run(QGuiApplication& app)
                    ? parser.value(QStringLiteral("overview-amount")).toDouble()
                    : 1.0)
             : 0.0;
-        const auto dim = staying > 1 ? std::uint8_t(std::lround(parser.value(QStringLiteral("unfocused-dim")).toDouble()
-                                                                * (1.0 - overviewAmount) * 255))
-                                     : std::uint8_t(0);
+        const QString dimText = parser.value(QStringLiteral("unfocused-dim"));
+        const std::optional<double> dim = dimText.isEmpty() ? std::nullopt : std::optional(dimText.toDouble());
         const std::uint32_t dividerColor = defaults.window.dividerColor;
         namespace Roles = Afterglow::ThemeRoles;
         const Roles::Color desktop = Roles::chromeGrounds(Roles::derive(options.defaultForeground,
@@ -1155,9 +1154,13 @@ int run(QGuiApplication& app)
                                          .desktop;
         for (std::size_t i = 0; i < staying; ++i) {
             const QRect shown = panes[i].params.rect;
-            if (!panes[i].params.focused && dim > 0)
-                overlays.emplace_back(
-                    shown, Roles::fadeLayer(panes[i].snapshot->defaultBg, panes[i].snapshot->defaultFg, desktop, dim));
+            if (!panes[i].params.focused && staying > 1) {
+                const auto& colors = *panes[i].snapshot;
+                const std::uint32_t layer =
+                    Roles::fadeLayer(colors.defaultBg, colors.defaultFg, desktop, dim).at(1.0 - overviewAmount);
+                if (layer >> 24)
+                    overlays.emplace_back(shown, layer);
+            }
             if (shown.right() < frameSize.width() - 1)
                 overlays.emplace_back(QRect(shown.right() + 1, shown.top(), divider, shown.height()), dividerColor);
             if (shown.bottom() < frameSize.height() - 1)

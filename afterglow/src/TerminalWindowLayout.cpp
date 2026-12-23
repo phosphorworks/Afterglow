@@ -105,6 +105,7 @@ void TerminalWindow::reparentPane(Pane* pane, TerminalWindow* destination)
     }
     // Its overlay comes along, without its fade: the fade's clock is this window's.
     m_overlayFades.erase(pane);
+    m_paneFades.erase(pane);
     if (PaneOverlay* overlay = pane->overlay()) {
         Pane* program = overlay->pane();
         QObject::disconnect(overlay, nullptr, this, nullptr);

@@ -5,6 +5,7 @@
 #include "desktop/PathLinks.h"
 
 #include "Theme.h"
+#include "ThemeRoles.h"
 #include "animation/MomentumScroll.h"
 #include "../ShownText.h"
 #include "../scripting/ScriptNames.h"
@@ -259,6 +260,9 @@ QVariant clampDouble(const QVariant& v, double def, double lo, double hi)
     const double d = v.toDouble();
     return std::isfinite(d) ? std::clamp(d, lo, hi) : def;
 }
+
+/// Colors.unfocusedDim of a user who sets none.
+constexpr double AutomaticDim = -1;
 
 QVariant validColor(const QVariant& v, const QString& fallback)
 {
@@ -598,13 +602,23 @@ PhosphorConfig::Schema buildSchema()
                      "the color of the theme. An empty value uses the color of the theme, or blue with the default "
                      "colors. Other colors without a frame color use the accent color of the window chrome (see "
                      "Window.colorScheme). Window.focusFrameWidth sets the width.")),
-        doubleKey(
-            QStringLiteral("unfocusedDim"), d.window.unfocusedDim, 0, 1,
-            QStringLiteral(
-                "Opacity of the layer that fades unfocused panes. The layer has the color behind everything in the "
-                "window chrome (see Window.colorScheme). If this chrome color is closer to the text of the pane than "
-                "to its background, the layer has the background color of the pane. The layer also makes a "
-                "translucent pane more opaque. A value of 0 turns the fade off.")),
+        // The default is a value of its own below the range. The file holds no
+        // value equal to the default, so 0.45 as the default could not tell a
+        // 0.45 of the user, which has no limit, from none.
+        {QStringLiteral("unfocusedDim"), AutomaticDim, QMetaType::Double,
+         QStringLiteral(
+             "Opacity of the layer that fades unfocused panes, from 0 to 1. The default, -1 or less, uses %1, or a "
+             "smaller opacity where normal text needs it to keep a contrast of %2:1 with its background. Normal text "
+             "with less contrast than that does not fade. Afterglow uses a value from 0 to 1 exactly, with no limit. "
+             "A value of 0 turns the fade off. The layer has the color behind everything in the window chrome (see "
+             "Window.colorScheme). If this chrome color is closer to the text of the pane than to its background, the "
+             "layer has the background color of the pane. The layer also makes a translucent pane more opaque.")
+             .arg(ThemeRoles::DefaultFade)
+             .arg(ThemeRoles::HintContrast),
+         [](const QVariant& v) {
+             const double dim = v.toDouble();
+             return QVariant(!std::isfinite(dim) || dim <= AutomaticDim ? AutomaticDim : std::clamp(dim, 0.0, 1.0));
+         }},
         doubleKey(QStringLiteral("popupDim"), d.window.popupDim, 0, 1,
                   QStringLiteral(
                       "Opacity of a black layer over the pane around a popup overlay. The popup and its border stay as "
@@ -2697,7 +2711,8 @@ Settings SettingsStore::read()
     s.window.focusFrameColor.reset();
     if (focusFrame)
         s.window.focusFrameColor = AfterglowRender::packRgba(*focusFrame);
-    s.window.unfocusedDim = st.read<double>(Colors, QStringLiteral("unfocusedDim"));
+    if (const double dim = st.read<double>(Colors, QStringLiteral("unfocusedDim")); dim >= 0)
+        s.window.unfocusedDim = dim;
     s.window.popupDim = st.read<double>(Colors, QStringLiteral("popupDim"));
     t.boldIsBright = st.read<bool>(Colors, QStringLiteral("boldIsBright"));
     t.minimumContrast = st.read<double>(Colors, QStringLiteral("minimumContrast"));

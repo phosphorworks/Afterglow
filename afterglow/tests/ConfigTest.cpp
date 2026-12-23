@@ -680,18 +680,156 @@ TEST_F(ConfigTest, TheRolesOfThreeBundledThemesKeepTheirValues)
 // background of the pane when that ground is on the side of its text.
 TEST(ThemeRoles, TheFadeLayerTakesTheGroundOnTheSideOfTheBackground)
 {
-    const auto dark = AfterglowRender::packRgba(0x1c, 0x1c, 0x1c), light = AfterglowRender::packRgba(0xf6, 0xf5, 0xf2);
-    const auto black = AfterglowRender::packRgba(0, 0, 0), white = AfterglowRender::packRgba(0xff, 0xff, 0xff);
+    using AfterglowRender::packRgba;
+    const auto dark = packRgba(0x1c, 0x1c, 0x1c), light = packRgba(0xf6, 0xf5, 0xf2);
+    const auto black = packRgba(0, 0, 0), white = packRgba(0xff, 0xff, 0xff);
     const ThemeRoles::Color darkGround{5, 9, 22}, lightGround{0xdd, 0xe4, 0xef};
-    const auto darkLayer = AfterglowRender::packRgba(5, 9, 22, 115);
-    const auto lightLayer = AfterglowRender::packRgba(0xdd, 0xe4, 0xef, 115);
-    EXPECT_EQ(ThemeRoles::fadeLayer(dark, light, darkGround, 115), darkLayer);
-    EXPECT_EQ(ThemeRoles::fadeLayer(light, dark, lightGround, 115), lightLayer);
-    // A ground of the other mode, also with a text beyond it.
-    EXPECT_EQ(ThemeRoles::fadeLayer(light, black, darkGround, 115), AfterglowRender::packRgba(0xf6, 0xf5, 0xf2, 115));
-    EXPECT_EQ(ThemeRoles::fadeLayer(dark, white, lightGround, 115), AfterglowRender::packRgba(0x1c, 0x1c, 0x1c, 115));
-    // A pane with one color, such as one that has drawn nothing.
-    EXPECT_EQ(ThemeRoles::fadeLayer(0, 0, lightGround, 115), lightLayer);
+    const auto shown = [](std::uint32_t background, std::uint32_t text, const std::optional<ThemeRoles::Color>& ground,
+                          std::optional<double> opacity = std::nullopt) {
+        return ThemeRoles::fadeLayer(background, text, ground, opacity).at(1);
+    };
+    EXPECT_EQ(shown(dark, light, darkGround), packRgba(5, 9, 22, 115));
+    EXPECT_EQ(shown(light, dark, lightGround), packRgba(0xdd, 0xe4, 0xef, 115));
+    // A ground of the other mode, also with a text beyond it, and none yet.
+    EXPECT_EQ(shown(light, black, darkGround), packRgba(0xf6, 0xf5, 0xf2, 115));
+    EXPECT_EQ(shown(dark, white, lightGround), packRgba(0x1c, 0x1c, 0x1c, 115));
+    EXPECT_EQ(shown(dark, light, std::nullopt), packRgba(0x1c, 0x1c, 0x1c, 115));
+    // The overview takes the layer away.
+    EXPECT_EQ(ThemeRoles::fadeLayer(dark, light, darkGround, 0.8).at(0.5), packRgba(5, 9, 22, 102));
+    EXPECT_EQ(ThemeRoles::fadeLayer(dark, light, darkGround, 0.8).at(0) >> 24, 0u);
+
+    // The layer that a pane keeps follows each of its inputs.
+    ThemeRoles::PaneFade kept;
+    const auto follows = [&](std::uint32_t background, std::uint32_t text,
+                             const std::optional<ThemeRoles::Color>& ground, std::optional<double> opacity) {
+        return kept.layer(background, text, ground, opacity)
+            == ThemeRoles::fadeLayer(background, text, ground, opacity);
+    };
+    EXPECT_TRUE(follows(dark, light, darkGround, std::nullopt));
+    EXPECT_TRUE(follows(dark, packRgba(0x70, 0x70, 0x70), darkGround, std::nullopt));
+    EXPECT_TRUE(follows(black, packRgba(0x70, 0x70, 0x70), darkGround, std::nullopt));
+    EXPECT_TRUE(follows(black, packRgba(0x70, 0x70, 0x70), std::nullopt, std::nullopt));
+    EXPECT_TRUE(follows(black, packRgba(0x70, 0x70, 0x70), std::nullopt, 0.45));
+}
+
+// Without a value of the user, the fade leaves normal text a contrast of 3 to
+// 1. The colors of the storybook and of Afterglow's own themes have enough for
+// the full fade under each chrome, and keep it exactly.
+TEST_F(ConfigTest, TheDefaultFadeKeepsNormalTextReadable)
+{
+    using ThemeRoles::Color;
+    const auto windowOf = [&](const QString& theme, const QString& dim) {
+        const QString json = QStringLiteral(R"({"Colors": {"theme": "%1"%2}})")
+                                 .arg(theme, dim.isEmpty() ? dim : QStringLiteral(R"(, "unfocusedDim": )") + dim);
+        SettingsStore store(write(QStringLiteral("config.json"), json.toUtf8()));
+        EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
+        EXPECT_EQ(store.settings().themeName, theme);
+        return store.settings();
+    };
+    // The grounds of the chrome: in the colors of the theme, dark and light.
+    const auto grounds = [](const Settings& s) {
+        const auto& t = s.terminal;
+        return std::array<Color, 3>{
+            ThemeRoles::chromeGrounds(ThemeRoles::derive(t.defaultForeground, t.defaultBackground, t.basePalette))
+                .desktop,
+            Color{5, 9, 22}, Color{0xdd, 0xe4, 0xef}};
+    };
+    const auto layerOf = [](const Settings& s, const Color& ground) {
+        return ThemeRoles::fadeLayer(AfterglowRender::packRgba(s.terminal.defaultBackground),
+                                     AfterglowRender::packRgba(s.terminal.defaultForeground), ground,
+                                     s.window.unfocusedDim);
+    };
+    // Normal text on its background, both under the layer with @p alpha.
+    const auto contrastUnder = [](const Settings& s, const ThemeRoles::FadeLayer& layer, int alpha) {
+        const Color over{double(layer.color & 0xff), double((layer.color >> 8) & 0xff),
+                         double((layer.color >> 16) & 0xff)};
+        const auto under = [&](AfterglowVt::Rgb color) {
+            return ThemeRoles::rounded(ThemeRoles::mix(ThemeRoles::fromRgb(color), over, alpha / 255.0));
+        };
+        return ThemeRoles::contrast(under(s.terminal.defaultBackground), under(s.terminal.defaultForeground));
+    };
+    QDir().mkpath(m_home.filePath(QStringLiteral("themes")));
+    write(QStringLiteral("themes/story-dark.json"), R"({"background": "#070f22", "foreground": "#e6edff"})");
+    write(QStringLiteral("themes/story-light.json"), R"({"background": "#f8fafc", "foreground": "#0b1730"})");
+    write(QStringLiteral("themes/faint.json"), R"({"background": "#202020", "foreground": "#606060"})");
+
+    for (const char* theme : {"story-dark", "story-light", "afterglow-dark", "afterglow-light"}) {
+        const Settings s = windowOf(QLatin1String(theme), {});
+        for (const Color& ground : grounds(s)) {
+            const auto layer = layerOf(s, ground);
+            EXPECT_EQ(layer.opacity, 0.45) << theme;
+            EXPECT_EQ(layer.at(1) >> 24, 115u) << theme;
+            EXPECT_GE(contrastUnder(s, layer, 115), 3.0) << theme;
+        }
+    }
+    for (const char* theme : {"solarized-light", "solarized-dark", "tokyonight-day"}) {
+        const Settings s = windowOf(QLatin1String(theme), {});
+        for (const Color& ground : grounds(s)) {
+            const auto layer = layerOf(s, ground);
+            const int alpha = int(layer.at(1) >> 24);
+            EXPECT_GT(alpha, 0) << theme;
+            EXPECT_LT(alpha, 115) << theme;
+            // No weaker than it has to be.
+            EXPECT_GE(contrastUnder(s, layer, alpha), 3.0) << theme;
+            EXPECT_LT(contrastUnder(s, layer, alpha + 1), 3.0) << theme;
+        }
+    }
+    // A theme below 3 to 1 of its own: no fade at all.
+    const Settings faint = windowOf(QStringLiteral("faint"), {});
+    for (const Color& ground : grounds(faint)) {
+        EXPECT_LT(contrastUnder(faint, layerOf(faint, ground), 0), 3.0);
+        EXPECT_EQ(layerOf(faint, ground).at(1) >> 24, 0u);
+    }
+    // Also where the ground of the chrome would raise the contrast.
+    EXPECT_EQ(ThemeRoles::fadeLayer(AfterglowRender::packRgba(0x58, 0x58, 0x58), AfterglowRender::packRgba(0, 0, 0),
+                                    Color{0xdd, 0xe4, 0xef}, std::nullopt)
+                  .opacity,
+              0.0);
+    // The value of the user has no limit, also when it is that of the default.
+    for (const char* theme : {"solarized-light", "faint", "afterglow-dark"}) {
+        for (const double dim : {0.0, 0.45, 0.8, 1.0}) {
+            const Settings s = windowOf(QLatin1String(theme), QString::number(dim));
+            for (const Color& ground : grounds(s))
+                EXPECT_EQ(layerOf(s, ground).opacity, dim) << theme;
+        }
+    }
+}
+
+// A 0.45 of the user is exact, so the store must keep it apart from no value.
+TEST_F(ConfigTest, TheFadeOfTheUserIsNeverTakenForTheDefault)
+{
+    const QString dim = QStringLiteral("unfocusedDim"), colors = QStringLiteral("Colors");
+    const QString path = write(QStringLiteral("config.json"), "{}");
+    EXPECT_EQ(SettingsStore(path).settings().window.unfocusedDim, std::nullopt);
+    for (const double value : {0.45, 0.0, 1.0}) {
+        SettingsStore store(path);
+        ASSERT_TRUE(store.write(colors, dim, value));
+        EXPECT_EQ(store.settings().window.unfocusedDim, value);
+        EXPECT_EQ(SettingsStore(path).settings().window.unfocusedDim, value);
+    }
+    SettingsStore store(path);
+    ASSERT_TRUE(store.write(colors, dim, -1.0));
+    EXPECT_EQ(store.settings().window.unfocusedDim, std::nullopt);
+    // A profile takes the default again over the file, or sets the fade.
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("config.json"), R"({"Colors": {"unfocusedDim": 0.45}})");
+    write(QStringLiteral("profiles/p.json"), R"({"Colors": {"unfocusedDim": -1}})");
+    write(QStringLiteral("profiles/q.json"), R"({"Colors": {"unfocusedDim": 0.45}})");
+    {
+        SettingsStore base(path);
+        EXPECT_EQ(base.settingsOfProfile(QStringLiteral("p")).window.unfocusedDim, std::nullopt);
+        write(QStringLiteral("config.json"), "{}");
+        base.reload();
+        EXPECT_EQ(base.settingsOfProfile(QStringLiteral("q")).window.unfocusedDim, 0.45);
+    }
+    // Of the command line, and out of range.
+    QJsonObject overrides;
+    ASSERT_TRUE(SettingsStore::addOverride(overrides, QStringLiteral("Colors.unfocusedDim=0.45")));
+    EXPECT_EQ(SettingsStore(path, overrides).settings().window.unfocusedDim, 0.45);
+    write(QStringLiteral("config.json"), R"({"Colors": {"unfocusedDim": 7}})");
+    EXPECT_EQ(SettingsStore(path).settings().window.unfocusedDim, 1.0);
+    write(QStringLiteral("config.json"), R"({"Colors": {"unfocusedDim": -0.5}})");
+    EXPECT_EQ(SettingsStore(path).settings().window.unfocusedDim, 0.0);
 }
 
 // The chrome's accent settles on its own current rows, for any theme: it is

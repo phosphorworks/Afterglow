@@ -116,15 +116,45 @@ Color fromRgb(AfterglowVt::Rgb rgb)
     return {double(rgb.r), double(rgb.g), double(rgb.b)};
 }
 
-std::uint32_t fadeLayer(std::uint32_t background, std::uint32_t foreground, Color desktop, std::uint8_t alpha)
+std::uint32_t FadeLayer::at(double amount) const
 {
-    const auto color = [](std::uint32_t rgba) {
+    return color | (std::uint32_t(std::lround(std::clamp(opacity * amount, 0.0, 1.0) * 255)) << 24);
+}
+
+FadeLayer fadeLayer(std::uint32_t background, std::uint32_t foreground, const std::optional<Color>& desktop,
+                    std::optional<double> opacity)
+{
+    const auto unpacked = [](std::uint32_t rgba) {
         return Color{double(rgba & 0xff), double((rgba >> 8) & 0xff), double((rgba >> 16) & 0xff)};
     };
-    if (contrast(desktop, color(background)) > contrast(desktop, color(foreground)))
-        return (background & 0x00ffffffu) | (std::uint32_t(alpha) << 24);
-    const Color ground = rounded(desktop);
-    return AfterglowRender::packRgba(std::uint8_t(ground.r), std::uint8_t(ground.g), std::uint8_t(ground.b), alpha);
+    const Color ground = unpacked(background), text = unpacked(foreground);
+    const Color color = desktop && contrast(*desktop, ground) <= contrast(*desktop, text) ? rounded(*desktop) : ground;
+    FadeLayer layer{AfterglowRender::packRgba(std::uint8_t(color.r), std::uint8_t(color.g), std::uint8_t(color.b), 0),
+                    opacity.value_or(DefaultFade)};
+    if (opacity)
+        return layer;
+    // In the steps of the alpha that the renderer gets, for the colors that
+    // it writes.
+    const auto readableUnder = [&](double t) {
+        return contrast(rounded(mix(ground, color, t)), rounded(mix(text, color, t))) >= HintContrast;
+    };
+    if (!readableUnder(0)) {
+        layer.opacity = 0; // also where the layer would raise the contrast
+        return layer;
+    }
+    for (int alpha = int(std::lround(DefaultFade * 255)); !readableUnder(alpha / 255.0);)
+        layer.opacity = --alpha / 255.0;
+    return layer;
+}
+
+const FadeLayer& PaneFade::layer(std::uint32_t background, std::uint32_t foreground,
+                                 const std::optional<Color>& desktop, std::optional<double> opacity)
+{
+    if (const Inputs inputs{background, foreground, desktop, opacity}; m_inputs != inputs) {
+        m_layer = fadeLayer(background, foreground, desktop, opacity);
+        m_inputs = inputs;
+    }
+    return m_layer;
 }
 
 Color mix(Color a, Color b, double t)

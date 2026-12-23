@@ -9,6 +9,8 @@
 #include <QVariantMap>
 
 #include <array>
+#include <cstdint>
+#include <optional>
 
 namespace Afterglow::ThemeRoles {
 
@@ -116,13 +118,54 @@ QString hex(Color c);
 QColor toQColor(Color c);
 Color fromRgb(AfterglowVt::Rgb rgb);
 
-/// The layer that fades a pane without the keys, as RGBA8 in memory order with
-/// the opacity @p alpha, for the packed colors @p background and @p foreground
-/// that the pane shows. Its color is @p desktop, the ground behind everything
-/// of the chrome. When that is closer to the text than to the background, as
-/// with a light chrome over a dark pane, it is the background, so that only
-/// the text fades.
-std::uint32_t fadeLayer(std::uint32_t background, std::uint32_t foreground, Color desktop, std::uint8_t alpha);
+/// The opacity of the layer that fades a pane without the keys, when the user
+/// sets none. fadeLayer() makes it weaker for a theme with a low contrast.
+inline constexpr double DefaultFade = 0.45;
+
+/// The layer that fades a pane without the keys: a color over all of the pane.
+struct FadeLayer
+{
+    std::uint32_t color = 0; ///< RGBA8 in memory order, with an alpha of 0
+    double opacity = 0;
+
+    /// The color with the opacity times @p amount as its alpha.
+    std::uint32_t at(double amount) const;
+    bool operator==(const FadeLayer&) const = default;
+};
+
+/// The layer for a pane that shows the packed colors @p background and
+/// @p foreground. Its color is @p desktop, the ground behind everything of
+/// the chrome. When that is closer to the text than to the background, as with
+/// a light chrome over a dark pane, or when there is none yet, it is the
+/// background, so that only the text fades.
+///
+/// Its opacity is @p opacity, exactly. Without one it is DefaultFade, or the
+/// most below it that leaves the text a contrast of HintContrast on the
+/// background, both under the layer. A text with less contrast than that
+/// without a layer does not fade. The contrast is that of an opaque pane.
+FadeLayer fadeLayer(std::uint32_t background, std::uint32_t foreground, const std::optional<Color>& desktop,
+                    std::optional<double> opacity);
+
+/// The fadeLayer() of one pane, kept until one of its inputs changes: the
+/// limit takes a search, and a window asks in each frame.
+class PaneFade
+{
+public:
+    const FadeLayer& layer(std::uint32_t background, std::uint32_t foreground, const std::optional<Color>& desktop,
+                           std::optional<double> opacity);
+
+private:
+    struct Inputs
+    {
+        std::uint32_t background = 0;
+        std::uint32_t foreground = 0;
+        std::optional<Color> desktop;
+        std::optional<double> opacity;
+        bool operator==(const Inputs&) const = default;
+    };
+    std::optional<Inputs> m_inputs;
+    FadeLayer m_layer;
+};
 
 /// The roles as scripts get them in Window.theme: "roles", a map of the
 /// role names of Agent Fleet's docks (bar_bg, text_muted, accent and the
