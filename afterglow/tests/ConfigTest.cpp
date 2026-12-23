@@ -676,6 +676,24 @@ TEST_F(ConfigTest, TheRolesOfThreeBundledThemesKeepTheirValues)
     }
 }
 
+// The layer over a pane without the keys has the ground of the chrome, or the
+// background of the pane when that ground is on the side of its text.
+TEST(ThemeRoles, TheFadeLayerTakesTheGroundOnTheSideOfTheBackground)
+{
+    const auto dark = AfterglowRender::packRgba(0x1c, 0x1c, 0x1c), light = AfterglowRender::packRgba(0xf6, 0xf5, 0xf2);
+    const auto black = AfterglowRender::packRgba(0, 0, 0), white = AfterglowRender::packRgba(0xff, 0xff, 0xff);
+    const ThemeRoles::Color darkGround{5, 9, 22}, lightGround{0xdd, 0xe4, 0xef};
+    const auto darkLayer = AfterglowRender::packRgba(5, 9, 22, 115);
+    const auto lightLayer = AfterglowRender::packRgba(0xdd, 0xe4, 0xef, 115);
+    EXPECT_EQ(ThemeRoles::fadeLayer(dark, light, darkGround, 115), darkLayer);
+    EXPECT_EQ(ThemeRoles::fadeLayer(light, dark, lightGround, 115), lightLayer);
+    // A ground of the other mode, also with a text beyond it.
+    EXPECT_EQ(ThemeRoles::fadeLayer(light, black, darkGround, 115), AfterglowRender::packRgba(0xf6, 0xf5, 0xf2, 115));
+    EXPECT_EQ(ThemeRoles::fadeLayer(dark, white, lightGround, 115), AfterglowRender::packRgba(0x1c, 0x1c, 0x1c, 115));
+    // A pane with one color, such as one that has drawn nothing.
+    EXPECT_EQ(ThemeRoles::fadeLayer(0, 0, lightGround, 115), lightLayer);
+}
+
 // The chrome's accent settles on its own current rows, for any theme: it is
 // readable on them, or it is white or black when no color is.
 TEST_F(ConfigTest, TheChromeAccentIsReadableOnItsOwnRows)

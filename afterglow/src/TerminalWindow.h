@@ -2082,13 +2082,19 @@ private:
     std::unordered_map<const Pane*, OverlayFade> m_overlayFades;
     CurveCache m_overlayCurve;
     /// The mark that tells the active pane of a tab from the others, and the
-    /// dividers of @p pane drawn at @p shown, as the window draws them for the
-    /// current tab: color rectangles for the renderer, not a PaneOverlay.
-    /// @p active is the pane of the tab that takes the keys: it gets the focus
-    /// frame, and the others get the unfocused dim. No pane is marked when
-    /// one pane shows alone (not @p several, see showsSeveralPanes).
+    /// dividers of @p pane, which the renderer gets as @p drawn, as the window
+    /// draws them for the current tab: color rectangles for the renderer, not
+    /// a PaneOverlay. @p active is the pane of the tab that takes the keys: it
+    /// gets the focus frame, and the others get the layer of unfocusedLayer().
+    /// No pane is marked when one pane shows alone (not @p several, see
+    /// showsSeveralPanes).
     void addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>& shading, bool several, const Pane* pane,
-                        const Pane* active, const QRect& shown, const QVariantMap& overrides) const;
+                        const Pane* active, const AfterglowRender::WindowRenderer::Pane& drawn,
+                        const QVariantMap& overrides) const;
+    /// The layer that fades @p pane while another pane has the keys, with the
+    /// opacity @p alpha: ThemeRoles::fadeLayer() of the colors that show and
+    /// Theme.desktop.
+    std::uint32_t unfocusedLayer(const AfterglowRender::WindowRenderer::Pane& pane, std::uint8_t alpha) const;
     /// Whether two or more panes of @p splits have room. A zoomed pane shows
     /// alone, as the only pane of a tab does.
     static bool showsSeveralPanes(const SplitTree& splits);

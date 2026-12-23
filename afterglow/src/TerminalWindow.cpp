@@ -3613,7 +3613,7 @@ void TerminalWindow::renderNow()
         }
         panes.push_back(wp);
         const QRect shown = wp.params.rect;
-        addPaneShading(shading, several, p, m_focused, shown, overrides);
+        addPaneShading(shading, several, p, m_focused, wp, overrides);
         if (PaneMotion& pm = motion(p); pm.bell.isAnimating()) {
             pm.bell.advance();
             // A color the program set (OSC 21) wins over the theme's: the

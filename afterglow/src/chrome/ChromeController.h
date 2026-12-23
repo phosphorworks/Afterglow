@@ -57,6 +57,7 @@ class ChromeController : public QObject
     Q_PROPERTY(QVariantMap chromeThemePalette READ chromeThemePalette NOTIFY chromeThemeChanged)
     Q_PROPERTY(QColor chromeDividerColor READ chromeDividerColor WRITE setChromeDividerColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(QColor chromeAccentColor READ chromeAccentColor WRITE setChromeAccentColor NOTIFY chromeTokensChanged)
+    Q_PROPERTY(QColor chromeDesktopColor READ chromeDesktopColor WRITE setChromeDesktopColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(QColor focusFrameColor READ focusFrameColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(QColor chromeBellColor READ chromeBellColor WRITE setChromeBellColor NOTIFY chromeTokensChanged)
     Q_PROPERTY(int currentTab READ currentTab NOTIFY tabsChanged)
@@ -361,6 +362,19 @@ public:
     {
         if (m_chromeDividerColor != color) {
             m_chromeDividerColor = color;
+            Q_EMIT chromeTokensChanged();
+        }
+    }
+    /// Theme.desktop, the ground behind everything, for the layer over the
+    /// panes without the keys. Invalid until the chrome scene is made.
+    QColor chromeDesktopColor() const
+    {
+        return m_chromeDesktopColor;
+    }
+    void setChromeDesktopColor(const QColor& color)
+    {
+        if (m_chromeDesktopColor != color) {
+            m_chromeDesktopColor = color;
             Q_EMIT chromeTokensChanged();
         }
     }
@@ -743,6 +757,7 @@ private:
     QVariantMap m_chromeThemePalette;
     QColor m_chromeDividerColor;
     QColor m_chromeAccentColor;
+    QColor m_chromeDesktopColor;
     QColor m_focusFrameColor;
     QColor m_chromeBellColor;
     int m_currentTab = 0;

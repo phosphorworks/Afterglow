@@ -36,6 +36,7 @@
 #include <config/AppPaths.h>
 #include <config/Settings.h>
 #include <config/Theme.h>
+#include <config/ThemeRoles.h>
 #include <scripting/OverlaySpec.h>
 #include <shaders/ShaderLibrary.h>
 
@@ -409,8 +410,8 @@ int run(QGuiApplication& app)
     // The window's defaults (afterglow/src/config/Settings.h).
     const Afterglow::Settings defaults;
     parser.addOption({QStringLiteral("unfocused-dim"),
-                      QStringLiteral("With --split or --grid: the opacity of the black layer over the unfocused panes "
-                                     "(Window.unfocusedDim, default %1).")
+                      QStringLiteral("With --split or --grid: the opacity of the layer that fades the unfocused panes "
+                                     "(Colors.unfocusedDim, default %1).")
                           .arg(defaults.window.unfocusedDim),
                       QStringLiteral("f"), QString::number(defaults.window.unfocusedDim)});
     parser.addOption({QStringLiteral("date"),
@@ -1102,11 +1103,13 @@ int run(QGuiApplication& app)
     for (std::size_t i = 0; i < panes.size(); ++i)
         panes[i].params.id = std::uint32_t(i + 1);
     // The shading the window puts over several panes (addPaneShading): a
-    // black layer over each unfocused pane, which fades as the overview
-    // opens, and a divider in the theme's color right of and below each
-    // pane that does not reach the window's edge. The pane that
-    // --close-progress closes (the last) has none: the window shades the
-    // panes that stay, and dims them only while there are several.
+    // layer over each unfocused pane, in the ground of the chrome in the
+    // colors of the terminal, which fades as the overview opens, and a
+    // divider in the theme's color right of and below each pane that does
+    // not reach the window's edge. The pane that --close-progress closes
+    // (the last) has none: the window shades the panes that stay, and fades
+    // them only while there are several. The layer goes by the colors of the
+    // pane, also under --overlay, where the window takes the overlay's.
     const std::size_t staying =
         panes.size() - (parser.isSet(QStringLiteral("close-progress")) && panes.size() > 1 ? 1 : 0);
     if (panes.size() > 1) {
@@ -1119,10 +1122,15 @@ int run(QGuiApplication& app)
                                                                 * (1.0 - overviewAmount) * 255))
                                      : std::uint8_t(0);
         const std::uint32_t dividerColor = defaults.window.dividerColor;
+        namespace Roles = Afterglow::ThemeRoles;
+        const Roles::Color desktop = Roles::chromeGrounds(Roles::derive(options.defaultForeground,
+                                                                        options.defaultBackground, options.basePalette))
+                                         .desktop;
         for (std::size_t i = 0; i < staying; ++i) {
             const QRect shown = panes[i].params.rect;
             if (!panes[i].params.focused && dim > 0)
-                overlays.emplace_back(shown, AfterglowRender::packRgba(0, 0, 0, dim));
+                overlays.emplace_back(
+                    shown, Roles::fadeLayer(panes[i].snapshot->defaultBg, panes[i].snapshot->defaultFg, desktop, dim));
             if (shown.right() < frameSize.width() - 1)
                 overlays.emplace_back(QRect(shown.right() + 1, shown.top(), divider, shown.height()), dividerColor);
             if (shown.bottom() < frameSize.height() - 1)

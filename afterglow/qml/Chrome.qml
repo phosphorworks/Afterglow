@@ -52,7 +52,8 @@ Item {
         restoreMode: Binding.RestoreNone
     }
     // Feed token colors for chrome drawn by the terminal renderer (split
-    // dividers, the frame of the active pane and default visual bell).
+    // dividers, the frame of the active pane, the layer over the other panes
+    // and default visual bell).
     Binding {
         target: root.controller
         property: "chromeDividerColor"
@@ -62,6 +63,11 @@ Item {
         target: root.controller
         property: "chromeAccentColor"
         value: Theme.accent
+    }
+    Binding {
+        target: root.controller
+        property: "chromeDesktopColor"
+        value: Theme.desktop
     }
     Binding {
         target: root.controller

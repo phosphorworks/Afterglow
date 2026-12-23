@@ -302,14 +302,13 @@ AfterglowRender::WindowRenderer::OverviewTab TerminalWindow::prepareOtherTab(int
         wp.params.cursorBlinkOn = m_blinkOn;
         wp.params.textBlinkOn = m_textBlinkOn;
         const QVariantMap overrides = applyScriptOverrides(p, wp.params, backgroundAlpha);
-        const QRect shown = wp.params.rect;
         prepareOverlay(p, r, wp, holding, animating);
         if (p == owner.focused)
             other.focusedPane = int(other.panes.size());
         other.panes.push_back(std::move(wp));
         // The marks and dividers the tab had while it was current, so a tab switch
         // starts from exactly what was shown.
-        addPaneShading(other.overlays, several, p, owner.focused, shown, overrides);
+        addPaneShading(other.overlays, several, p, owner.focused, other.panes.back(), overrides);
     });
     return other;
 }
@@ -366,10 +365,12 @@ bool TerminalWindow::showsSeveralPanes(const SplitTree& splits)
 }
 
 void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>& shading, bool several,
-                                    const Pane* pane, const Pane* active, const QRect& shown,
+                                    const Pane* pane, const Pane* active,
+                                    const AfterglowRender::WindowRenderer::Pane& drawn,
                                     const QVariantMap& overrides) const
 {
     const WindowSettings& window = settings().window;
+    const QRect shown = drawn.params.rect;
     // The overview shader draws the cards: the marks fade out under it.
     const double overviewAmount = std::clamp(m_overview.amount.value(), 0.0, 1.0);
     if (several && pane == active) {
@@ -378,7 +379,7 @@ void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>
         const auto custom = overrides.constFind(QStringLiteral("unfocusedDim"));
         const double paneDim = custom != overrides.constEnd() ? custom->toDouble() : window.unfocusedDim;
         if (const auto alpha = std::uint8_t(std::lround(paneDim * (1.0 - overviewAmount) * 255)); alpha > 0)
-            shading.emplace_back(shown, AfterglowRender::packRgba(0, 0, 0, alpha));
+            shading.emplace_back(shown, unfocusedLayer(drawn, alpha));
     }
     // Dividers follow the drawn edges, so they move with split animations.
     const QRect area = paneArea();
@@ -392,6 +393,23 @@ void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>
         shading.emplace_back(QRect(shown.right() + 1, shown.top(), dividerWidth, shown.height()), dividerColor);
     if (shown.bottom() < area.bottom())
         shading.emplace_back(QRect(shown.left(), shown.bottom() + 1, shown.width(), dividerWidth), dividerColor);
+}
+
+std::uint32_t TerminalWindow::unfocusedLayer(const AfterglowRender::WindowRenderer::Pane& pane,
+                                             std::uint8_t alpha) const
+{
+    // The colors that show: a program can set its own (OSC 10, 11), and an
+    // overlay that is not a popup takes the place of the grid of its pane from
+    // halfway of its fade. With a transition chain the two grids blend, and
+    // the layer over both still changes in one step there.
+    const auto& overlay = pane.overlay;
+    const AfterglowRender::PaneSnapshot& seen =
+        overlay && !overlay->popup && overlay->progress >= 0.5f ? *overlay->snapshot : *pane.snapshot;
+    const QColor desktop = m_controller ? m_controller->chromeDesktopColor() : QColor();
+    if (!desktop.isValid())
+        return (seen.defaultBg & 0x00ffffffu) | (std::uint32_t(alpha) << 24); // no chrome scene yet
+    return ThemeRoles::fadeLayer(seen.defaultBg, seen.defaultFg,
+                                 {double(desktop.red()), double(desktop.green()), double(desktop.blue())}, alpha);
 }
 
 void TerminalWindow::addFocusFrame(std::vector<std::pair<QRect, std::uint32_t>>& shading, const Pane* pane,

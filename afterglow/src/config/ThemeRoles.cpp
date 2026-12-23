@@ -3,6 +3,8 @@
 
 #include "ThemeRoles.h"
 
+#include <AfterglowRender/Snapshot.h>
+
 #include <QString>
 
 #include <algorithm>
@@ -112,6 +114,17 @@ QColor toQColor(Color c)
 Color fromRgb(AfterglowVt::Rgb rgb)
 {
     return {double(rgb.r), double(rgb.g), double(rgb.b)};
+}
+
+std::uint32_t fadeLayer(std::uint32_t background, std::uint32_t foreground, Color desktop, std::uint8_t alpha)
+{
+    const auto color = [](std::uint32_t rgba) {
+        return Color{double(rgba & 0xff), double((rgba >> 8) & 0xff), double((rgba >> 16) & 0xff)};
+    };
+    if (contrast(desktop, color(background)) > contrast(desktop, color(foreground)))
+        return (background & 0x00ffffffu) | (std::uint32_t(alpha) << 24);
+    const Color ground = rounded(desktop);
+    return AfterglowRender::packRgba(std::uint8_t(ground.r), std::uint8_t(ground.g), std::uint8_t(ground.b), alpha);
 }
 
 Color mix(Color a, Color b, double t)

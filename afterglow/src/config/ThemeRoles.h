@@ -116,6 +116,14 @@ QString hex(Color c);
 QColor toQColor(Color c);
 Color fromRgb(AfterglowVt::Rgb rgb);
 
+/// The layer that fades a pane without the keys, as RGBA8 in memory order with
+/// the opacity @p alpha, for the packed colors @p background and @p foreground
+/// that the pane shows. Its color is @p desktop, the ground behind everything
+/// of the chrome. When that is closer to the text than to the background, as
+/// with a light chrome over a dark pane, it is the background, so that only
+/// the text fades.
+std::uint32_t fadeLayer(std::uint32_t background, std::uint32_t foreground, Color desktop, std::uint8_t alpha);
+
 /// The roles as scripts get them in Window.theme: "roles", a map of the
 /// role names of Agent Fleet's docks (bar_bg, text_muted, accent and the
 /// others) to "#rrggbb", and "states", a map of working, blocked, done,
