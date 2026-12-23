@@ -586,8 +586,8 @@ ThemeRoles::Color colorOf(const QVariantMap& palette, const char* role)
 std::array<const char*, 4> groundRoles(bool dark)
 {
     if (dark)
-        return {"surface_container_low", "surface_container", "surface_container_high", "surface_container_highest"};
-    return {"surface_container_low", "surface", "surface_container_lowest", "surface_container"};
+        return {"surface_container", "surface_container_high", "surface_container_highest", "surface_bright"};
+    return {"surface_container_high", "surface_container", "surface", "surface_container_highest"};
 }
 
 } // namespace
@@ -609,10 +609,10 @@ TEST_F(ConfigTest, ScriptsGetTheRolesOfTheTheme)
     // The chrome and the scripts take the same grounds: on a dark theme
     // under the roles that Theme reads for the sidebar, the surface, the
     // card, the field and the track.
-    EXPECT_EQ(chrome.value(QStringLiteral("surface_container_low")), scripted.value(QStringLiteral("sidebar_bg")));
-    EXPECT_EQ(chrome.value(QStringLiteral("surface_container")), scripted.value(QStringLiteral("bar_bg")));
-    EXPECT_EQ(chrome.value(QStringLiteral("surface_container_high")), scripted.value(QStringLiteral("header_bg")));
-    EXPECT_EQ(chrome.value(QStringLiteral("surface_container_highest")), scripted.value(QStringLiteral("surface")));
+    EXPECT_EQ(chrome.value(QStringLiteral("surface_container")), scripted.value(QStringLiteral("sidebar_bg")));
+    EXPECT_EQ(chrome.value(QStringLiteral("surface_container_high")), scripted.value(QStringLiteral("bar_bg")));
+    EXPECT_EQ(chrome.value(QStringLiteral("surface_container_highest")), scripted.value(QStringLiteral("header_bg")));
+    EXPECT_EQ(chrome.value(QStringLiteral("surface_bright")), scripted.value(QStringLiteral("surface")));
     EXPECT_EQ(chrome.value(QStringLiteral("surface_variant")), scripted.value(QStringLiteral("surface_hi")));
     EXPECT_EQ(chrome.value(QStringLiteral("line")), scripted.value(QStringLiteral("border")));
     EXPECT_TRUE(roles.dark);
@@ -1005,9 +1005,9 @@ TEST_F(ConfigTest, TheChromePaletteGivesItsMode)
         const auto hex = [](ThemeRoles::Color c) {
             return ThemeRoles::hex(ThemeRoles::rounded(c)).toStdString();
         };
-        EXPECT_EQ(role(dark ? "surface_container" : "surface"), hex(g.surface));
-        EXPECT_EQ(role(dark ? "surface_container_high" : "surface_container_lowest"), hex(g.card));
-        EXPECT_EQ(role(dark ? "surface_container_highest" : "surface_container"), hex(g.field));
+        EXPECT_EQ(role(dark ? "surface_container_high" : "surface_container"), hex(g.surface));
+        EXPECT_EQ(role(dark ? "surface_container_highest" : "surface"), hex(g.card));
+        EXPECT_EQ(role(dark ? "surface_bright" : "surface_container_highest"), hex(g.field));
     }
 }
 

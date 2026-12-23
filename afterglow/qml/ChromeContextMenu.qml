@@ -405,11 +405,10 @@ Item {
                                 enabled: entry.usable
                                 highlighted: entry.current && entry.usable
                                 focusPolicy: Qt.NoFocus
-                                // Keep the native icon/check layout while treating titles literally.
-                                // The label drops "&" as a mnemonic marker before the rich
-                                // text step, so each entity carries an extra "&" for it.
+                                // The label shows markup as it is. It reads "&" as the mark
+                                // of a mnemonic and "&&" as "&".
                                 readonly property string literalTitle: entry.modelData.title || ""
-                                text: "<span>" + literalTitle.replace(/&/g, "&&amp;").replace(/</g, "&&lt;").replace(/>/g, "&&gt;") + "</span>"
+                                text: literalTitle.replace(/&/g, "&&")
                                 Accessible.name: literalTitle
                                 iconName: entry.modelData.icon || ""
                                 iconSpace: entry.hasIcons

@@ -412,7 +412,6 @@ QVariantMap designPalette(const Roles& r)
     // brand spectrum is cyan, blue, purple and rose.
     const Color stops[] = {focus, accent, hueText(r.violet, HintContrast), hueText(r.error.text, HintContrast)};
     QVariantMap palette{{QStringLiteral("background"), hex(bg)},
-                        {QStringLiteral("surface_container_low"), hex(g.sidebar)},
                         {QStringLiteral("surface_variant"), hex(g.track)},
                         {QStringLiteral("primary"), hex(accent)},
                         {QStringLiteral("on_primary"), hex(inkOn(accent, bg, fg, true))},
@@ -435,19 +434,23 @@ QVariantMap designPalette(const Roles& r)
     // The grounds under the roles that Theme reads in this mode, and the
     // other containers in the order of Material.
     if (r.dark) {
-        palette.insert(QStringLiteral("surface_container"), hex(g.surface));
-        palette.insert(QStringLiteral("surface_container_high"), hex(g.card));
-        palette.insert(QStringLiteral("surface_container_highest"), hex(g.field));
+        palette.insert(QStringLiteral("surface_container_low"), hex(g.desktop));
+        palette.insert(QStringLiteral("surface_container"), hex(g.sidebar));
+        palette.insert(QStringLiteral("surface_container_high"), hex(g.surface));
+        palette.insert(QStringLiteral("surface_container_highest"), hex(g.card));
+        palette.insert(QStringLiteral("surface_bright"), hex(g.field));
         palette.insert(QStringLiteral("surface"), hex(bg));
         palette.insert(QStringLiteral("surface_dim"), hex(bg));
         palette.insert(QStringLiteral("surface_container_lowest"), hex(bg));
     } else {
         palette.insert(QStringLiteral("surface_dim"), hex(g.desktop));
-        palette.insert(QStringLiteral("surface"), hex(g.surface));
+        palette.insert(QStringLiteral("surface_container_high"), hex(g.sidebar));
+        palette.insert(QStringLiteral("surface_container"), hex(g.surface));
+        palette.insert(QStringLiteral("surface"), hex(g.card));
+        palette.insert(QStringLiteral("surface_container_highest"), hex(g.field));
+        palette.insert(QStringLiteral("surface_bright"), hex(g.card));
+        palette.insert(QStringLiteral("surface_container_low"), hex(g.card));
         palette.insert(QStringLiteral("surface_container_lowest"), hex(g.card));
-        palette.insert(QStringLiteral("surface_container"), hex(g.field));
-        palette.insert(QStringLiteral("surface_container_high"), hex(g.desktop));
-        palette.insert(QStringLiteral("surface_container_highest"), hex(g.track));
     }
     return palette;
 }
