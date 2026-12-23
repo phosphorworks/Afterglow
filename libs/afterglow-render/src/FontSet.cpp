@@ -42,6 +42,29 @@ void matchStyle(FcPattern* pat, const FontStyleSpec& style)
     FcPatternAddInteger(pat, FC_SLANT, style.slant == 0 ? FC_SLANT_ROMAN : FC_SLANT_ITALIC);
 }
 
+/// The current configuration of fontconfig with the fonts that are installed.
+/// The fonts that the application itself registers are left out: Qt adds
+/// those from its resources, with a path that FreeType cannot open.
+struct InstalledFonts
+{
+    FcConfig* config = FcConfigReference(nullptr);
+    FcFontSet* set = config ? FcConfigGetFonts(config, FcSetSystem) : nullptr;
+
+    InstalledFonts() = default;
+    InstalledFonts(const InstalledFonts&) = delete;
+    InstalledFonts& operator=(const InstalledFonts&) = delete;
+    ~InstalledFonts()
+    {
+        if (config) {
+            FcConfigDestroy(config);
+        }
+    }
+    int count() const
+    {
+        return set ? 1 : 0;
+    }
+};
+
 FcMatch matchFamily(const std::string& family, bool mono, const FontStyleSpec& style)
 {
     FcPattern* pat = FcPatternCreate();
@@ -53,7 +76,8 @@ FcMatch matchFamily(const std::string& family, bool mono, const FontStyleSpec& s
     FcConfigSubstitute(nullptr, pat, FcMatchPattern);
     FcDefaultSubstitute(pat);
     FcResult result;
-    FcPattern* match = FcFontMatch(nullptr, pat, &result);
+    InstalledFonts installed;
+    FcPattern* match = FcFontSetMatch(installed.config, &installed.set, installed.count(), pat, &result);
     FcMatch out;
     if (match) {
         FcChar8* file = nullptr;
@@ -443,7 +467,8 @@ int FontSet::findFallback(char32_t cp, bool color, StyleSlot slot)
         FcConfigSubstitute(nullptr, pat, FcMatchPattern);
         FcDefaultSubstitute(pat);
         FcResult result;
-        set = FcFontSort(nullptr, pat, FcFalse, nullptr, &result);
+        InstalledFonts installed;
+        set = FcFontSetSort(installed.config, &installed.set, installed.count(), pat, FcFalse, nullptr, &result);
         FcPatternDestroy(pat);
     }
     int found = -1;

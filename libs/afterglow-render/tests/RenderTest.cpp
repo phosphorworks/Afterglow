@@ -32,6 +32,7 @@
 #include <QFloat16>
 #include <QVulkanFunctions>
 #include <rhi/qrhi.h>
+#include <fontconfig/fontconfig.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -576,6 +577,41 @@ TEST(Fonts, CellScaleGrowsCellsAndCentresText)
     EXPECT_NEAR(b.glyphOffsetX, (b.cellWidth - a.cellWidth) / 2, 1);
     // The extra height splits evenly above and below the text.
     EXPECT_NEAR(b.baseline - a.baseline, (b.cellHeight - a.cellHeight) / 2, 1);
+}
+
+TEST(Fonts, AFontOfTheApplicationIsNoTerminalFont)
+{
+    // Qt registers a font from its resources with fontconfig like this: the
+    // path names no file, so FreeType cannot open it.
+    const std::string family = "Afterglow Resource Font";
+    FcPattern* query = FcNameParse(reinterpret_cast<const FcChar8*>("monospace"));
+    FcConfigSubstitute(nullptr, query, FcMatchPattern);
+    FcDefaultSubstitute(query);
+    FcResult result;
+    FcPattern* installed = FcFontMatch(nullptr, query, &result);
+    FcPatternDestroy(query);
+    ASSERT_NE(installed, nullptr);
+    FcChar8* file = nullptr;
+    ASSERT_EQ(FcPatternGetString(installed, FC_FILE, 0, &file), FcResultMatch);
+    // The first font makes the set of the application.
+    ASSERT_TRUE(FcConfigAppFontAddFile(nullptr, file));
+    const auto clear = qScopeGuard([installed] {
+        FcConfigAppFontClear(nullptr);
+        FcPatternDestroy(installed);
+    });
+    FcPattern* resource = FcPatternDuplicate(installed);
+    FcPatternDel(resource, FC_FAMILY);
+    FcPatternAddString(resource, FC_FAMILY, reinterpret_cast<const FcChar8*>(family.c_str()));
+    FcPatternDel(resource, FC_FILE);
+    FcPatternAddString(resource, FC_FILE, reinterpret_cast<const FcChar8*>(":/fonts/resource.ttf"));
+    ASSERT_TRUE(FcFontSetAdd(FcConfigGetFonts(nullptr, FcSetApplication), resource));
+
+    FontSpec spec;
+    for (FontStyleSpec* style : {&spec.regular, &spec.bold, &spec.italic, &spec.boldItalic})
+        style->family = family;
+    ASSERT_NO_THROW(FontSet(spec, 1.0));
+    FontSet fonts(spec, 1.0);
+    EXPECT_TRUE(hasGlyph(fonts, U'a'));
 }
 
 TEST(Fonts, SymbolMapPinsRangesToAFamily)

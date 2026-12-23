@@ -15,7 +15,8 @@ add_executable(afterglow_render_tests RenderTest.cpp BidiTest.cpp GraphTest.cpp 
     GraphTimeTest.cpp RedactionTest.cpp
     GpuTestDevice.h)
 # The guard tests bake their corpus with QShaderBaker.
-target_link_libraries(afterglow_render_tests PRIVATE Afterglow::Render Qt6::Gui Qt6::ShaderToolsPrivate GTest::gtest)
+target_link_libraries(afterglow_render_tests PRIVATE Afterglow::Render Qt6::Gui Qt6::ShaderToolsPrivate PkgConfig::FONTCONFIG
+    GTest::gtest)
 set_target_properties(afterglow_render_tests PROPERTIES AUTOMOC OFF)
 # The readback object of graphs is private: a test drops its owner inside a
 # frame, which a whole frame of the renderer never does. The guard pass is
