@@ -11,6 +11,8 @@ base-devel
 git
 # phosphor-packages unpacks package archives with it.
 libarchive
+# phosphor-audio captures system playback with libpipewire-0.3.
+libpipewire
 ccache
 cmake
 ninja

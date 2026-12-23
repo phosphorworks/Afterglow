@@ -1299,13 +1299,10 @@ PhosphorConfig::Schema buildSchema()
     const AudioSettings& audio = d.audio;
     schema.groups[AudioGroup] = {
         {QStringLiteral("enabled"), d.audio.enabled, QMetaType::Bool,
-         QStringLiteral("Analyze system playback when a visible shader requests audio. Requires cava.")},
-        enumKey(QStringLiteral("inputMethod"), d.audio.inputMethod,
-                QStringLiteral("Sound system that cava captures from. The auto value detects it."),
-                {QStringLiteral("auto"), QStringLiteral("pipewire"), QStringLiteral("pulse")}),
+         QStringLiteral("Analyze system playback through PipeWire when a visible shader requests audio.")},
         stringKey(QStringLiteral("inputSource"), d.audio.inputSource,
-                  QStringLiteral(
-                      "Playback source for capture. The auto value, or an empty value, follows the default output.")),
+                  QStringLiteral("PipeWire node name or serial for capture. The auto value, or an empty value, follows "
+                                 "the default output.")),
         intKey(QStringLiteral("framerate"), audio.framerate, PhosphorAudio::Defaults::MinFramerate,
                PhosphorAudio::Defaults::MaxFramerate, QStringLiteral("Spectrum updates per second.")),
         intKey(
@@ -3119,7 +3116,6 @@ Settings SettingsStore::read()
 
     // Audio
     s.audio.enabled = st.read<bool>(AudioGroup, QStringLiteral("enabled"));
-    s.audio.inputMethod = st.read<QString>(AudioGroup, QStringLiteral("inputMethod"));
     s.audio.inputSource = st.read<QString>(AudioGroup, QStringLiteral("inputSource")).trimmed();
     s.audio.framerate = st.read<int>(AudioGroup, QStringLiteral("framerate"));
     s.audio.smoothing = st.read<int>(AudioGroup, QStringLiteral("smoothing"));

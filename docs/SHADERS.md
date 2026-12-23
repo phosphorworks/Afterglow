@@ -179,25 +179,22 @@ See the [shader API](SHADER-API.md) for pass order, coordinates, reset condition
 
 ## System audio
 
-1. Install `cava`.
-2. Add `#include <terminal_audio.glsl>` to the shader.
+Add `#include <terminal_audio.glsl>` to the shader to enable audio capture.
 
-PhosphorAudio uses CAVA to analyze system playback through PipeWire or PulseAudio.
+PhosphorAudio analyzes system playback through PipeWire.
 One analyzer serves all windows.
 It runs only when an exposed window has an audio shader and is not minimized.
 Afterglow does not record audio to disk or change output selection or volume.
-Silence or missing CAVA does not stop normal scene animation.
+Silence or an unavailable PipeWire daemon does not stop normal scene animation.
 
 The `Audio` configuration group reloads while Afterglow runs:
 
 | Key | Values and behavior |
 | --- | --- |
 | `enabled` | Default: `true`. Set `false` to stop capture. |
-| `inputMethod` | `auto`, `pipewire` or `pulse`. |
-| `inputSource` | Default: `auto`, the backend's default playback source. |
+| `inputSource` | Default: `auto`, the default PipeWire output monitor. |
 
-Explicit source names depend on the backend.
-For PulseAudio, use the output's monitor source.
+Set `inputSource` to a PipeWire node name or object serial to target a specific output.
 Use `afterglow -o Audio.enabled=false` to disable capture for one launch.
 
 | Input | Meaning |

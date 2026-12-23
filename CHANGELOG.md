@@ -181,7 +181,7 @@ Native desktop tests use KDE Plasma and KWin. Other compositors and screen reade
 - `afterglow.graph_frame` gives a script graph uniform values and bytes of Luau buffers each frame, and `on_graph_frame` gives the script the readback of its buffers at the `frame_rate` of the spec, also while the graph does not run.
 - Four image parameters, auxiliary depth outputs, quad vertex stages and instanced OBJ or generated meshes.
 - Object hierarchies for mesh passes, with transforms that follow parameters, scripts and transitions.
-- System audio input through CAVA, with its framerate, smoothing and frequency range in `Audio` settings.
+- Native PipeWire system audio input, with its framerate, smoothing and frequency range in `Audio` settings.
 - Scrollback-driven inputs and parameter transitions with Phosphor curves.
 - Time helpers `timeAngle` and `timeCycle` that keep full precision however long the window runs, and `timeSeconds` for the full clock.
 - Bundled packs in the Phosphor design language: Phosphor Overview, Phosphor Tabs and Phosphor Panes, which are the defaults of their event packs, and Phosphor Depths.

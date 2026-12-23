@@ -35,7 +35,6 @@
     },
     "Audio": {
         "enabled": true,
-        "inputMethod": "auto",
         "inputSource": "auto"
     }
 }

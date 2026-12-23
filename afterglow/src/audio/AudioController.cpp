@@ -3,7 +3,7 @@
 
 #include "AudioController.h"
 
-#include <PhosphorAudio/CavaSpectrumProvider.h>
+#include <PhosphorAudio/PipeWireSpectrumProvider.h>
 
 #include <QLoggingCategory>
 
@@ -12,7 +12,7 @@ Q_LOGGING_CATEGORY(lcAudio, "afterglow.audio", QtInfoMsg)
 namespace Afterglow {
 
 AudioController::AudioController(QObject* parent)
-    : AudioController(std::make_unique<PhosphorAudio::CavaSpectrumProvider>(), parent)
+    : AudioController(std::make_unique<PhosphorAudio::PipeWireSpectrumProvider>(), parent)
 {
 }
 
@@ -34,7 +34,7 @@ AudioController::AudioController(std::unique_ptr<PhosphorAudio::IAudioSpectrumPr
                     Q_EMIT spectrumChanged(spectrum);
                 }
             });
-    // The analyzer stopped by itself (CAVA crashed or failed): the next
+    // The analyzer stopped by itself (capture failed or disconnected): the next
     // visibility or configuration change starts it again, never a loop here.
     connect(m_provider.get(), &PhosphorAudio::IAudioSpectrumProvider::runningChanged, this, [this](bool running) {
         if (running)
@@ -77,7 +77,6 @@ void AudioController::configure(const AudioSettings& settings)
     options.extraSmoothing = settings.extraSmoothing;
     options.lowerCutoffHz = settings.lowerCutoff;
     options.higherCutoffHz = settings.higherCutoff;
-    options.inputMethod = PhosphorAudio::inputMethodFromSetting(settings.inputMethod);
     options.inputSource = settings.inputSource;
     m_provider->setOptions(options);
     m_reconcile.start();

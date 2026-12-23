@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Native scene acceptance using real CAVA on a silent sink of a private audio server.
+"""Native scene acceptance using PipeWire capture on a silent sink of a private audio server.
 
 Requires the nested_desktop dependencies, dbus-run-session, pipewire,
-pipewire-pulse, wireplumber, pactl, paplay, cava, and the aglow of the build
+pipewire-pulse, wireplumber, pactl, paplay, and the aglow of the build
 next to afterglow. The audio server, its sink and the tone are the run's own:
 nothing reaches the user's audio server or the speakers. The audio server,
 desktop, app and files are cleaned up. Logs, screenshots and results stay in
@@ -66,7 +66,7 @@ try:
         settings.update(json.loads((repo/'examples/phosphor/config/dark.json').read_text()))
         settings['Terminal'].update(shell='/bin/bash',env={'HOME':tmp},confirmClose=False,scrollback=20000)
         settings['Control']={'allowReadText':True};settings['QuickTerminal']={'shortcut':''}
-        settings['Audio'].update(inputMethod='pulse',inputSource=sink+'.monitor')
+        settings['Audio'].update(inputSource=sink)
         settings['Window'].update(initialColumns=100,initialRows=30)
         settings['Shaders']['text'].append('feedback-glow')
         settings['Shaders']['params']={'phosphor-field':{'quality':0}}
@@ -162,7 +162,7 @@ try:
                 evidence=dict(audio=audio['scene'],history=history['scene'],charged=field(charged),
                               contextual=field(contextual),reset=field(reset),silence=silence['scene'],unavailable=unavailable['scene'])
                 (out/'results.json').write_text(json.dumps(evidence,indent=2)+'\n')
-                print('PASS: real CAVA audio + command transitions + 10k current-tab history; focus/splits/zoom/fullscreen; contextual toggle/reset; live font resize (opacity in translucent-resized.png); silence/disabled capture')
+                print('PASS: real PipeWire audio + command transitions + 10k current-tab history; focus/splits/zoom/fullscreen; contextual toggle/reset; live font resize (opacity in translucent-resized.png); silence/disabled capture')
             finally:
                 session.close()
 finally:

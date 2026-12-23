@@ -47,12 +47,11 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 
 | Key | Default | Range or choices | Scope | Meaning |
 | --- | --- | --- | --- | --- |
-| `enabled` | `true` |  | app | Analyze system playback when a visible shader requests audio. Requires cava. |
+| `enabled` | `true` |  | app | Analyze system playback through PipeWire when a visible shader requests audio. |
 | `extraSmoothing` | `0.2` | 0–0.95 | app | Part of the previous spectrum kept on each update, after noise reduction. A value of 0 turns it off. |
 | `framerate` | `60` | 30–144 | app | Spectrum updates per second. |
 | `higherCutoff` | `10000` | 1000–20000 | app | Highest analyzed frequency in hertz. |
-| `inputMethod` | `"auto"` | `"auto"`, `"pipewire"`, `"pulse"` | app | Sound system that cava captures from. The auto value detects it. |
-| `inputSource` | `"auto"` |  | app | Playback source for capture. The auto value, or an empty value, follows the default output. |
+| `inputSource` | `"auto"` |  | app | PipeWire node name or serial for capture. The auto value, or an empty value, follows the default output. |
 | `lowerCutoff` | `50` | 20–500 | app | Lowest analyzed frequency in hertz. |
 | `smoothing` | `65` | 0–100 | app | Noise reduction of the spectrum analyzer. A value of 0 is fast and jumpy. 100 is slow and smooth. |
 
