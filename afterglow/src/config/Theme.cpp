@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Theme.h"
+#include "DefaultFocusFrame.h"
 #include "ThemeRoles.h"
 
 #include "app/BuildTree.h"
@@ -104,6 +105,8 @@ Assigned assign(Theme& theme, QString key, const QString& value)
         target = &theme.divider;
     } else if (key == QLatin1String("popupborder") || key == QLatin1String("popup_border")) {
         target = &theme.popupBorder;
+    } else if (key == QLatin1String("focusframe") || key == QLatin1String("focus_frame")) {
+        target = &theme.focusFrame;
     } else if (key == QLatin1String("searchmatch") || key == QLatin1String("search_match")) {
         target = &theme.searchMatch;
     } else if (key == QLatin1String("searchcurrentmatch") || key == QLatin1String("search_current_match")) {
@@ -217,6 +220,11 @@ QVariantMap scriptColors(const AfterglowVt::TerminalOptions& options, const QStr
 bool isColorName(const QString& name)
 {
     return rgbFromName(name).has_value();
+}
+
+AfterglowVt::Rgb defaultFocusFrame()
+{
+    return rgbFromName(QLatin1String(AFTERGLOW_DEFAULT_FOCUS_FRAME)).value();
 }
 
 QString pick(const QString& spec, bool dark)

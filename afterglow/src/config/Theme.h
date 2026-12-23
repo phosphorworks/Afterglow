@@ -31,6 +31,7 @@ struct Theme
     std::optional<AfterglowVt::Rgb> selectionBackground;
     std::optional<AfterglowVt::Rgb> divider;
     std::optional<AfterglowVt::Rgb> popupBorder; ///< the line around a popup overlay
+    std::optional<AfterglowVt::Rgb> focusFrame; ///< the frame around the active pane of a split
     std::optional<AfterglowVt::Rgb> searchMatch;
     std::optional<AfterglowVt::Rgb> searchCurrentMatch;
     std::optional<AfterglowVt::Rgb> searchMatchText;
@@ -66,6 +67,10 @@ constexpr AfterglowVt::Rgb derivedPopupBorder(AfterglowVt::Rgb background, After
 {
     return between(background, foreground, 1, 2);
 }
+
+/// The frame of the active pane with Afterglow's default colors, which are
+/// those of its afterglow-dark theme: the focusFrame of that theme.
+AfterglowVt::Rgb defaultFocusFrame();
 
 /// The theme name to use from @p spec: "name", or "light:a,dark:b" to follow
 /// the desktop's color scheme (either half may be left out, and either may
@@ -133,7 +138,7 @@ bool isKonsole(const QByteArray& data);
 
 /// Reads a theme: afterglow's JSON (one object with the color keys
 /// foreground, background, cursor, cursorText, selectionForeground,
-/// selectionBackground, divider, popupBorder, the highlight colors and
+/// selectionBackground, divider, popupBorder, focusFrame, the highlight colors and
 /// palette), a Ghostty theme ("palette = 0=#1d1f21", "cursor-color = ..."), a kitty
 /// one ("color0 #1d1f21", "cursor ...") or a Konsole color scheme ([Color0]
 /// to [Color7], their Intense forms for 8 to 15, [Foreground] and

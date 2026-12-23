@@ -122,6 +122,14 @@ constexpr qsizetype MaxWebSearchLength = 1000;
 /// Tab menu items.
 constexpr int TabMenuRename = 40000;
 constexpr int TabMenuNew = 40001;
+/// WindowSettings::focusFrameColor, invalid when it is unset.
+QColor focusFrameColor(const Afterglow::WindowSettings& window)
+{
+    if (!window.focusFrameColor)
+        return {};
+    const std::uint32_t rgba = *window.focusFrameColor;
+    return QColor(int(rgba & 0xff), int((rgba >> 8) & 0xff), int((rgba >> 16) & 0xff));
+}
 QString chromeSchemeName(Afterglow::WindowSettings::ColorScheme scheme)
 {
     switch (scheme) {
@@ -349,6 +357,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
 
     m_controller = new ChromeController(this);
     m_controller->setChromeScheme(chromeSchemeName(ws.colorScheme));
+    m_controller->setFocusFrameColor(focusFrameColor(ws));
     // Before the scene, so that its first frame has the theme's colors.
     const AfterglowVt::TerminalOptions& terminal = settings().terminal;
     m_themeRoles = ThemeRoles::derive(terminal.defaultForeground, terminal.defaultBackground, terminal.basePalette);
@@ -3549,6 +3558,7 @@ void TerminalWindow::renderNow()
     std::vector<AfterglowRender::WindowRenderer::Pane> panes;
     std::vector<std::pair<QRect, std::uint32_t>> shading;
     const bool multiple = m_splits->paneCount() > 1;
+    const bool several = showsSeveralPanes(*m_splits);
     bool holding = false;
     m_holdWait = std::numeric_limits<qint64>::max();
     bool animating = m_shaderControls.advance();
@@ -3603,7 +3613,7 @@ void TerminalWindow::renderNow()
         }
         panes.push_back(wp);
         const QRect shown = wp.params.rect;
-        addPaneShading(shading, shown, multiple && p != m_focused, overrides);
+        addPaneShading(shading, several, p, m_focused, shown, overrides);
         if (PaneMotion& pm = motion(p); pm.bell.isAnimating()) {
             pm.bell.advance();
             // A color the program set (OSC 21) wins over the theme's: the
@@ -5288,6 +5298,7 @@ void TerminalWindow::updateChrome()
         tabStatus.append(best);
     }
     m_controller->setChromeScheme(chromeSchemeName(settings().window.colorScheme));
+    m_controller->setFocusFrameColor(focusFrameColor(settings().window));
     m_controller->setTabs(titles, m_currentTab, tabBarHeight() > 0 ? settings().window.tabBarHeight : 0);
     m_controller->setSyncInput(m_currentTab < int(m_tabs.size()) && m_tabs[std::size_t(m_currentTab)]->syncInput);
     m_controller->setReadOnly(m_focused && m_focused->readOnly());

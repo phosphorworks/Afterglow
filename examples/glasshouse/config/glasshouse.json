@@ -4,7 +4,8 @@
         "features": ["calt", "liga", "ss01", "ss02", "ss03", "ss04", "ss09"]
     },
     "Window": {
-        "padding": 18
+        "padding": 18,
+        "focusFrameWidth": 0
     },
     "Terminal": {
         "cursorShape": "block"

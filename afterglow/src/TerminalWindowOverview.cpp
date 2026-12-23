@@ -287,7 +287,7 @@ AfterglowRender::WindowRenderer::OverviewTab TerminalWindow::prepareOtherTab(int
     if (tab < 0 || tab >= int(m_tabs.size()) || !m_tabs[std::size_t(tab)]->splits)
         return other;
     const Tab& owner = *m_tabs[std::size_t(tab)];
-    const bool multiple = owner.splits->paneCount() > 1;
+    const bool several = showsSeveralPanes(*owner.splits);
     owner.splits->forEachPane([&](Pane* p, const QRect& r) {
         if (r.isEmpty() || (only && std::find(only->begin(), only->end(), p) == only->end()))
             return;
@@ -307,9 +307,9 @@ AfterglowRender::WindowRenderer::OverviewTab TerminalWindow::prepareOtherTab(int
         if (p == owner.focused)
             other.focusedPane = int(other.panes.size());
         other.panes.push_back(std::move(wp));
-        // The dim and dividers the tab had while it was current, so a tab switch
+        // The marks and dividers the tab had while it was current, so a tab switch
         // starts from exactly what was shown.
-        addPaneShading(other.overlays, shown, multiple && p != owner.focused, overrides);
+        addPaneShading(other.overlays, several, p, owner.focused, shown, overrides);
     });
     return other;
 }
@@ -356,13 +356,25 @@ void TerminalWindow::applyPaneEffectState(Pane* pane, AfterglowRender::FrameBuil
     animating |= params.contextProgress < 1.0f;
 }
 
-void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>& shading, const QRect& shown, bool dim,
+bool TerminalWindow::showsSeveralPanes(const SplitTree& splits)
+{
+    int visible = 0;
+    splits.forEachPane([&visible](const Pane*, const QRect& r) {
+        visible += r.isEmpty() ? 0 : 1;
+    });
+    return visible > 1;
+}
+
+void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>& shading, bool several,
+                                    const Pane* pane, const Pane* active, const QRect& shown,
                                     const QVariantMap& overrides) const
 {
     const WindowSettings& window = settings().window;
-    if (dim) {
-        // The overview shader draws the cards: the dim fades out under it.
-        const double overviewAmount = std::clamp(m_overview.amount.value(), 0.0, 1.0);
+    // The overview shader draws the cards: the marks fade out under it.
+    const double overviewAmount = std::clamp(m_overview.amount.value(), 0.0, 1.0);
+    if (several && pane == active) {
+        addFocusFrame(shading, pane, shown, 1.0 - overviewAmount);
+    } else if (several) {
         const auto custom = overrides.constFind(QStringLiteral("unfocusedDim"));
         const double paneDim = custom != overrides.constEnd() ? custom->toDouble() : window.unfocusedDim;
         if (const auto alpha = std::uint8_t(std::lround(paneDim * (1.0 - overviewAmount) * 255)); alpha > 0)
@@ -380,6 +392,39 @@ void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>
         shading.emplace_back(QRect(shown.right() + 1, shown.top(), dividerWidth, shown.height()), dividerColor);
     if (shown.bottom() < area.bottom())
         shading.emplace_back(QRect(shown.left(), shown.bottom() + 1, shown.width(), dividerWidth), dividerColor);
+}
+
+void TerminalWindow::addFocusFrame(std::vector<std::pair<QRect, std::uint32_t>>& shading, const Pane* pane,
+                                   const QRect& shown, double opacity) const
+{
+    // The frame says where the keys go: a window without the focus gets none.
+    const WindowSettings& window = settings().window;
+    const auto alpha = std::uint8_t(std::lround(opacity * 255));
+    if (!m_windowFocused || window.focusFrameWidth <= 0 || alpha == 0)
+        return;
+    const QColor given = m_controller ? m_controller->focusFrameColor() : QColor();
+    if (!given.isValid())
+        return; // the accent, with no chrome scene yet: it asks for a frame once it is made
+    const std::uint32_t color = AfterglowRender::packRgba(std::uint8_t(given.red()), std::uint8_t(given.green()),
+                                                          std::uint8_t(given.blue()), alpha);
+    // Inside the pane's docks, which have no padding, and in the padding
+    // around the grid: the frame covers no cell and moves none. A pane that
+    // still grows from its edge can be narrower than two sides.
+    const QRect r = paneDockArea(pane, shown);
+    const double dpr = devicePixelRatio();
+    const int padding = int(std::lround(window.padding * dpr));
+    const int width =
+        std::min({std::max(1, int(std::lround(window.focusFrameWidth * dpr))), padding, r.width() / 2, r.height() / 2});
+    if (width <= 0)
+        return;
+    // The sides do not overlap: a frame that fades has one opacity.
+    const int inner = r.height() - 2 * width;
+    shading.emplace_back(QRect(r.left(), r.top(), r.width(), width), color);
+    shading.emplace_back(QRect(r.left(), r.top() + r.height() - width, r.width(), width), color);
+    if (inner > 0) {
+        shading.emplace_back(QRect(r.left(), r.top() + width, width, inner), color);
+        shading.emplace_back(QRect(r.left() + r.width() - width, r.top() + width, width, inner), color);
+    }
 }
 
 void TerminalWindow::updateAudioCapture()

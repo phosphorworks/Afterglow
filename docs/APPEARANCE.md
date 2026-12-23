@@ -161,10 +161,12 @@ Qt Quick renders the controls separately from terminal cells.
 
 ## Themes
 
-`Colors.theme` selects a theme. A theme replaces each color that it sets.
+`Colors.theme` selects a theme. A theme replaces each color that it sets, except `Colors.focusFrame`.
 Colors that it leaves out keep their `Colors` values, except the divider and popup border colors.
 A theme without a divider color gets one a fifth of the way from its background color to its text color.
 A theme without a popup border color gets the color halfway from its background color to its text color.
+A theme that sets `focusFrame` gives the [active pane](#the-active-pane) that color. Only `afterglow-dark` and `afterglow-light` of the supplied themes set it.
+`Colors.focusFrame` replaces that color of the theme.
 With a theme, `Colors.divider` and `Colors.popupBorder` are not used.
 Without a theme, Afterglow derives an empty `Colors.divider` and `Colors.popupBorder` in the same way, from `Colors.background` and `Colors.foreground`.
 
@@ -213,7 +215,7 @@ Afterglow reads its `Foreground`, `Background`, `Color0` to `Color7` and `Color0
 The intense colors are palette entries 8 to 15.
 Afterglow has no counterpart for the faint and intense text colors, the wallpaper or the opacity of a Konsole color scheme.
 An Afterglow JSON theme is one object with color keys.
-The keys are `foreground`, `background`, `cursor`, `cursorText`, `selectionForeground`, `selectionBackground`, `divider` and `popupBorder`.
+The keys are `foreground`, `background`, `cursor`, `cursorText`, `selectionForeground`, `selectionBackground`, `divider`, `popupBorder` and `focusFrame`.
 `searchMatch`, `searchCurrentMatch`, `searchMatchText`, `visualBell`, `visualBellIntensity` and `palette` are also keys.
 A color key can have `-` or `_` between its words, in any mix of upper and lower case.
 An example is `popup-border` in a Ghostty theme.
@@ -243,9 +245,10 @@ Use `plasma:NAME` to take colors from the desktop color scheme:
 | Text under the cursor | View background |
 | Divider | Derived from the background and the text |
 | Popup border | Derived from the background and the text |
+| Frame of the active pane | Theme `NAME` |
 | Palette entries 0 to 15 | Theme `NAME` |
 
-`plasma` without a name takes the palette from `afterglow-dark` for a dark color scheme, and from `afterglow-light` for a light one.
+`plasma` without a name takes the palette and the frame color from `afterglow-dark` for a dark color scheme, and from `afterglow-light` for a light one.
 Afterglow reads `kdeglobals` in the XDG configuration directories, as Plasma does.
 On another desktop, or for a color that `kdeglobals` does not set, the colors come from the application palette.
 `afterglow mux new` has no application palette. There, such a color stays the color of the theme (see [the mux daemon](MUX.md#environment)).
@@ -318,6 +321,37 @@ Afterglow ignores an alpha in an OKLCH or LAB color, written as `/ 0.5` or as a 
 An [overlay](SCRIPTING.md#overlays), a program that runs over a pane, fades in and out through `Shaders.overlayTransition`.
 `Animation.overlayCurve` and `Animation.overlayDuration` set the fade.
 The fade stops the first time that it reaches its target. A curve that overshoots, such as a spring, does not bounce back.
+
+## The active pane
+
+In a tab that shows two or more panes, two marks show which pane takes the keys. A frame is around the active pane, and the other panes are darker.
+
+| Setting | Default | Function |
+| --- | --- | --- |
+| `Window.focusFrameWidth` | 2 | Width of the frame in logical pixels, from 0 to 20. A value of 0 shows no frame. |
+| `Colors.focusFrame` | `""` | Color of the frame. It replaces the color of the theme. |
+| `Colors.unfocusedDim` | 0.19 | Opacity of a black layer over the other panes, from 0 to 1. A value of 0 turns the darkening off. |
+
+With an empty `Colors.focusFrame`, the colors of the terminal decide the color of the frame:
+
+| Colors | Frame |
+| --- | --- |
+| Default colors without a theme, or the theme `afterglow-dark` | `#3b82f6` |
+| Theme `afterglow-light` | `#2563eb` |
+| Another theme that sets `focusFrame` | The color of the theme |
+| Another theme without `focusFrame`, or no theme and your own `background`, `foreground` or `palette` in `Colors` | The accent color of the window chrome, which `Window.colorScheme` selects |
+
+A `plasma:NAME` theme uses the frame color of the theme `NAME`.
+`plasma` alone uses the frame color of `afterglow-dark` or `afterglow-light`.
+
+The frame is in the padding of the pane. It covers no text, and it does not change the number of columns or rows.
+For this reason, it is never wider than `Window.padding`. With a padding of 0, no frame shows.
+A pane that shows alone has no frame. A zoomed pane shows alone.
+A window without the keyboard focus shows no frame. The frame fades out while the pane overview opens.
+With `Window.paneTitles`, the edge of the title of the active pane has the color of the frame.
+
+A pane effects shader draws its line for a remote host, another user or a container over the frame.
+If a pane shader marks the active pane, set `Window.focusFrameWidth` to 0. Then only the mark of the shader shows.
 
 ## Popup overlays
 

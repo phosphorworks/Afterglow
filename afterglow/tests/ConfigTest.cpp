@@ -366,6 +366,22 @@ TEST(Themes, ReadsAPopupBorderInJsonGhosttyAndKittyThemes)
     static_assert(Themes::derivedDivider({0, 0, 0}, {0xff, 0xff, 0xff}) == Rgb(0x33, 0x33, 0x33));
 }
 
+TEST(Themes, ReadsAFocusFrameInJsonGhosttyAndKittyThemes)
+{
+    const auto json = Themes::parse(R"({"background": "#101010", "focusFrame": "#a0b0c0"})");
+    ASSERT_TRUE(json);
+    EXPECT_TRUE(json->focusFrame == Rgb(0xa0, 0xb0, 0xc0));
+    const auto ghostty = Themes::parse("background = #101010\nfocus-frame = #010203\n");
+    ASSERT_TRUE(ghostty);
+    EXPECT_TRUE(ghostty->focusFrame == Rgb(1, 2, 3));
+    const auto kitty = Themes::parse("background #101010\nfocus_frame #040506\n");
+    ASSERT_TRUE(kitty);
+    EXPECT_TRUE(kitty->focusFrame == Rgb(4, 5, 6));
+    const auto plain = Themes::parse("background = #101010\n");
+    ASSERT_TRUE(plain);
+    EXPECT_FALSE(plain->focusFrame);
+}
+
 TEST(Themes, EightDigitHexIsNotAColour)
 {
     // Qt reads eight digits as #AARRGGBB; these colors have no alpha.
@@ -1012,6 +1028,56 @@ TEST_F(ConfigTest, PopupCornersAreRoundedOrSquare)
     EXPECT_EQ(cornersOf(R"({"Window": {"popupCorners": "pointy"}})"), WindowSettings::PopupCorners::Rounded);
 }
 
+TEST_F(ConfigTest, TheFocusFrameTakesTheColorOfTheConfigThenOfTheThemeThenTheDefault)
+{
+    auto windowOf = [&](const QByteArray& json) {
+        SettingsStore store(write(QStringLiteral("config.json"), json));
+        EXPECT_TRUE(store.problems().isEmpty())
+            << json.toStdString() << ": " << store.problems().join(QLatin1Char('\n')).toStdString();
+        return store.settings().window;
+    };
+    const auto blue = AfterglowRender::packRgba(0x3b, 0x82, 0xf6);
+    const auto lightBlue = AfterglowRender::packRgba(0x25, 0x63, 0xeb);
+    // Afterglow's own colors: the defaults, and its two themes.
+    EXPECT_EQ(windowOf("{}").focusFrameColor, blue);
+    EXPECT_EQ(windowOf(R"({"Colors": {"theme": "afterglow-dark"}})").focusFrameColor, blue);
+    EXPECT_EQ(windowOf(R"({"Colors": {"theme": "afterglow-light"}})").focusFrameColor, lightBlue);
+    // Written out, the default colors are still the default colors.
+    EXPECT_EQ(windowOf(R"({"Colors": {"background": "#1c1c1c"}})").focusFrameColor, blue);
+
+    // A theme without the color keeps the accent of its palette: a bundled
+    // one, one of the user, one that sets a single color and so shows the
+    // default ones, and one that hides a theme of Afterglow.
+    QDir().mkpath(m_home.filePath(QStringLiteral("themes")));
+    write(QStringLiteral("themes/own.json"), R"({"background": "#102030", "foreground": "#e0e0e0"})");
+    write(QStringLiteral("themes/sparse.json"), R"({"cursor": "#ff8800"})");
+    EXPECT_FALSE(windowOf(R"({"Colors": {"theme": "nord"}})").focusFrameColor);
+    EXPECT_FALSE(windowOf(R"({"Colors": {"theme": "own"}})").focusFrameColor);
+    EXPECT_FALSE(windowOf(R"({"Colors": {"theme": "sparse"}})").focusFrameColor);
+    write(QStringLiteral("themes/afterglow-light.json"), R"({"background": "#ffffff", "foreground": "#000000"})");
+    EXPECT_FALSE(windowOf(R"({"Colors": {"theme": "afterglow-light"}})").focusFrameColor);
+    // So do colors that the config changes without a theme.
+    EXPECT_FALSE(windowOf(R"({"Colors": {"background": "#102030"}})").focusFrameColor);
+    EXPECT_FALSE(windowOf(R"({"Colors": {"foreground": "#ffffff"}})").focusFrameColor);
+    QStringList palette(16, QStringLiteral("\"#336699\""));
+    EXPECT_FALSE(
+        windowOf(QStringLiteral(R"({"Colors": {"palette": [%1]}})").arg(palette.join(u',')).toUtf8()).focusFrameColor);
+
+    // A theme with the color, and the config's over each of them.
+    write(QStringLiteral("themes/framed.json"), R"({"background": "#000000", "focusFrame": "#ff8800"})");
+    EXPECT_EQ(windowOf(R"({"Colors": {"theme": "framed"}})").focusFrameColor,
+              AfterglowRender::packRgba(0xff, 0x88, 0x00));
+    const auto green = AfterglowRender::packRgba(0x12, 0xc8, 0x34);
+    EXPECT_EQ(windowOf(R"({"Colors": {"focusFrame": "#12c834"}})").focusFrameColor, green);
+    for (const char* theme : {"afterglow-dark", "own", "framed"}) {
+        const QString json = QStringLiteral(R"({"Colors": {"theme": "%1", "focusFrame": "#12c834"}})");
+        EXPECT_EQ(windowOf(json.arg(QLatin1String(theme)).toUtf8()).focusFrameColor, green) << theme;
+    }
+    EXPECT_EQ(windowOf("{}").focusFrameWidth, 2);
+    EXPECT_EQ(windowOf(R"({"Window": {"focusFrameWidth": 0}})").focusFrameWidth, 0);
+    EXPECT_EQ(windowOf(R"({"Window": {"focusFrameWidth": 5}})").focusFrameWidth, 5);
+}
+
 TEST_F(ConfigTest, AThemeWhosePopupBorderChangesAppliesOnReload)
 {
     const QString theme = write(QStringLiteral("theme.json"), R"({"background": "#000000", "popupBorder": "#112233"})");
@@ -1119,12 +1185,14 @@ TEST_F(ConfigTest, PlasmaThemeTakesTheDesktopColorsOverTheNamedTheme)
     // Also over a theme that sets its own, picked for its own background.
     QDir().mkpath(m_home.filePath(QStringLiteral("themes")));
     write(QStringLiteral("themes/boxed.json"),
-          R"({"background": "#ffffff", "divider": "#00ff00", "popupBorder": "#ff8800"})");
+          R"({"background": "#ffffff", "divider": "#00ff00", "popupBorder": "#ff8800", "focusFrame": "#8800ff"})");
     SettingsStore boxed(write(QStringLiteral("boxed.json"), R"({"Colors": {"theme": "plasma:boxed"}})"));
     EXPECT_EQ(boxed.settings().window.dividerColor,
               AfterglowRender::packRgba(mix(20, 230), mix(22, 231), mix(24, 232)));
     EXPECT_EQ(boxed.settings().window.popupBorderColor,
               AfterglowRender::packRgba(half(20, 230), half(22, 231), half(24, 232)));
+    // The focus frame does not depend on the background: the color of the theme stays.
+    EXPECT_EQ(boxed.settings().window.focusFrameColor, AfterglowRender::packRgba(0x88, 0x00, 0xff));
 }
 
 TEST_F(ConfigTest, PlasmaColorsReadHexValuesTheViewSectionAndTheSystemFile)
@@ -1190,11 +1258,13 @@ TEST_F(ConfigTest, PlasmaThemeAloneTakesTheColorsOfTheSchemesBrightness)
     {
         SettingsStore store(config);
         EXPECT_TRUE(same(store.settings().terminal.basePalette[4], *dark->palette[4]));
+        EXPECT_EQ(store.settings().window.focusFrameColor, AfterglowRender::packRgba(0x3b, 0x82, 0xf6));
     }
     write(QStringLiteral("kdeglobals"), "[Colors:View]\nBackgroundNormal=252,252,252\nForegroundNormal=35,38,41\n");
     SettingsStore store(config);
     EXPECT_TRUE(same(store.settings().terminal.basePalette[4], *light->palette[4]));
     EXPECT_TRUE(same(store.settings().terminal.defaultBackground, {252, 252, 252}));
+    EXPECT_EQ(store.settings().window.focusFrameColor, AfterglowRender::packRgba(0x25, 0x63, 0xeb));
     // The watch follows the theme that was read, not another read of kdeglobals.
     const QStringList watched = store.watchedPaths();
     auto watches = [&](const QString& file) {
@@ -1326,6 +1396,8 @@ TEST_F(ConfigTest, ReadsFontColorTerminalAndWindowSettings)
     EXPECT_EQ(WindowSettings{}.scrollbarWidth, 12);
     EXPECT_EQ(s.window.resizeStepCells, 1); // clamped
     EXPECT_EQ(WindowSettings{}.resizeStepCells, 2);
+    const QString frame = write(QStringLiteral("frame.json"), R"({"Window": {"focusFrameWidth": 99}})");
+    EXPECT_EQ(SettingsStore(frame).settings().window.focusFrameWidth, WindowSettings::MaxFocusFrameWidth);
     const QString steps = write(QStringLiteral("steps.json"), R"({"Window": {"resizeStepCells": 5}})");
     EXPECT_EQ(SettingsStore(steps).settings().window.resizeStepCells, 5);
     const QString far = write(QStringLiteral("far.json"), R"({"Window": {"resizeStepCells": 99999}})");

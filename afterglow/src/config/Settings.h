@@ -64,6 +64,15 @@ struct WindowSettings
     }();
     std::uint32_t popupBorderColor = DefaultPopupBorderColor; ///< RGBA8 in memory order
     double unfocusedDim = 0.19;
+    /// The frame around the active pane of a split, RGBA8 in memory order.
+    /// Unset, the accent of the window chrome (ChromeController::focusFrameColor):
+    /// for a theme without one, and for colors that the config changes.
+    /// Here the default colors have theirs.
+    std::optional<std::uint32_t> focusFrameColor = AfterglowRender::packRgba(Themes::defaultFocusFrame());
+    /// Logical pixels, 0 for no frame. The frame is in the padding, so it
+    /// is never wider than that.
+    int focusFrameWidth = 2;
+    static constexpr int MaxFocusFrameWidth = 20;
     double popupDim = 0.35; ///< over a pane behind a popup overlay
     double backgroundOpacity = 1.0; ///< of the default background
     bool blur = false; ///< blur what shows through a translucent background (ext-background-effect-v1)
