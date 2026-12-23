@@ -1,0 +1,551 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Loads the chrome of a window as the app does, with no GPU and no display,
+// and opens each of its overlays. A load error or a QML warning fails the
+// test, so a change of Phosphor.Design cannot break the chrome unseen.
+
+#include "chrome/ChromeController.h"
+#include "chrome/ChromeEngine.h"
+
+#include <PhosphorPaths/QmlRuntime.h>
+
+#include <QCoreApplication>
+#include <QDeadlineTimer>
+#include <QDir>
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQmlError>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QSet>
+#include <QStringList>
+#include <QThread>
+#include <QVariantMap>
+#include <QtQml/QQmlExtensionPlugin>
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <ostream>
+#include <vector>
+
+Q_IMPORT_QML_PLUGIN(Phosphor_DesignPlugin)
+Q_IMPORT_QML_PLUGIN(Phosphor_StylePlugin)
+
+namespace Afterglow {
+namespace {
+
+/// A state of the chrome, and the QML type that shows it.
+struct SceneCase
+{
+    const char* name;
+    const char* type;
+    std::function<void(ChromeController&)> open;
+    /// For a dialog that a click beside it dismisses.
+    std::function<bool(const ChromeController&)> isOpen = {};
+};
+
+void PrintTo(const SceneCase& scene, std::ostream* out)
+{
+    *out << scene.name;
+}
+
+QVariantMap scriptDialog(const char* kind)
+{
+    return {{QStringLiteral("open"), true},
+            {QStringLiteral("kind"), QLatin1String(kind)},
+            {QStringLiteral("title"), QStringLiteral("Title & <b>text</b>")},
+            {QStringLiteral("text"), QStringLiteral("text")},
+            {QStringLiteral("note"), QStringLiteral("A note of the script")}};
+}
+
+QVariantMap transferPrompt(const char* kind)
+{
+    return {{QStringLiteral("open"), true},
+            {QStringLiteral("id"), 7},
+            {QStringLiteral("kind"), QLatin1String(kind)},
+            {QStringLiteral("title"), QStringLiteral("Allow the transfer?")},
+            {QStringLiteral("text"), QStringLiteral("A program asks.")},
+            {QStringLiteral("acceptText"), QStringLiteral("Allow")},
+            {QStringLiteral("rejectText"), QStringLiteral("Deny")},
+            {QStringLiteral("extraText"), QStringLiteral("Save as…")},
+            {QStringLiteral("fileName"), QStringLiteral("notes.txt")},
+            {QStringLiteral("fileSize"), QStringLiteral("4 KiB")},
+            {QStringLiteral("fileSizeKnown"), true},
+            {QStringLiteral("clashNotice"), QStringLiteral("The name is in use.")},
+            {QStringLiteral("limitNotice"), QStringLiteral("The limit is 1 GiB.")},
+            {QStringLiteral("paths"), QStringList{QStringLiteral("/a/one"), QStringLiteral("/a/two")}},
+            {QStringLiteral("more"), 3},
+            {QStringLiteral("moreText"), QStringLiteral("3 more files")},
+            {QStringLiteral("hasDirectory"), true},
+            {QStringLiteral("noticeText"), QStringLiteral("A file is refused.")},
+            {QStringLiteral("noticeKind"), QStringLiteral("warning")}};
+}
+
+const std::vector<SceneCase>& sceneCases()
+{
+    static const auto transferOpen = [](const ChromeController& c) {
+        return c.transferPromptOpen();
+    };
+    static const auto scriptOpen = [](const ChromeController& c) {
+        return c.scriptDialog().value(QStringLiteral("open")).toBool();
+    };
+    static const auto openTransfer = [](const char* kind) {
+        return [kind](ChromeController& c) {
+            c.setTransferPrompts({transferPrompt(kind)});
+        };
+    };
+    static const std::vector<SceneCase> cases{
+        {"Tabs", "TabBar",
+         [](ChromeController& c) {
+             c.setTabs({QStringLiteral("one"), QStringLiteral("two & <b>three</b>")}, 1, 36);
+             c.setTabColors({QStringLiteral("#ff0000"), QString()});
+             c.setTabContexts({QVariantMap{{QStringLiteral("label"), QStringLiteral("root")},
+                                           {QStringLiteral("kind"), QStringLiteral("elevated")}},
+                               QVariantMap{}});
+             c.setAgentMarker(
+                 {{QStringLiteral("label"), QStringLiteral("Agent")}, {QStringLiteral("color"), QColor(Qt::magenta)}});
+         }},
+        {"TabStatus", "StatusIndicator",
+         [](ChromeController& c) {
+             c.setTabs({QStringLiteral("one"), QStringLiteral("two")}, 0, 36);
+             c.setTabStatus({QVariantMap{{QStringLiteral("state"), QStringLiteral("working")},
+                                         {QStringLiteral("text"), QStringLiteral("Builds & <b>tests</b>")},
+                                         {QStringLiteral("progress"), 40}},
+                             QVariantMap{}});
+         }},
+        {"PaneTitles", "StatusIndicator",
+         [](ChromeController& c) {
+             c.setPaneTitles({QVariantMap{{QStringLiteral("x"), 0},
+                                          {QStringLiteral("y"), 0},
+                                          {QStringLiteral("width"), 400},
+                                          {QStringLiteral("height"), 300},
+                                          {QStringLiteral("focused"), true},
+                                          {QStringLiteral("title"), QStringLiteral("shell")},
+                                          {QStringLiteral("context"), QStringLiteral("host")},
+                                          {QStringLiteral("contextKind"), QStringLiteral("remote")},
+                                          {QStringLiteral("status"),
+                                           QVariantMap{{QStringLiteral("state"), QStringLiteral("done")},
+                                                       {QStringLiteral("text"), QStringLiteral("Done")}}}}});
+         }},
+        {"Badges", "Osd",
+         [](ChromeController& c) {
+             c.setKeyMode(QStringLiteral("resize"), QStringLiteral("Resize"), {QStringLiteral("Esc")});
+             c.setSyncInput(true);
+             c.setReadOnly(true);
+             c.setScriptStatus(QStringLiteral("A script runs"));
+             c.setTabDropActive(true);
+             c.setHistory({{QStringLiteral("x"), 880},
+                           {QStringLiteral("y"), 0},
+                           {QStringLiteral("width"), 12},
+                           {QStringLiteral("height"), 600},
+                           {QStringLiteral("size"), 0.5},
+                           {QStringLiteral("position"), 0.2},
+                           {QStringLiteral("fade"), true},
+                           {QStringLiteral("hideDelay"), 1000}});
+         }},
+        {"UrlHints", "Keycap",
+         [](ChromeController& c) {
+             c.setUrlHints({QVariantMap{{QStringLiteral("x"), 20},
+                                        {QStringLiteral("y"), 20},
+                                        {QStringLiteral("label"), QStringLiteral("ab")},
+                                        {QStringLiteral("typed"), 1}}});
+         }},
+        {"UnicodeInput", "Surface",
+         [](ChromeController& c) {
+             c.setUnicodeInput({{QStringLiteral("active"), true},
+                                {QStringLiteral("x"), 20},
+                                {QStringLiteral("y"), 60},
+                                {QStringLiteral("top"), 40},
+                                {QStringLiteral("text"), QStringLiteral("e9")},
+                                {QStringLiteral("preview"), QStringLiteral("é")}});
+         }},
+        {"UpdateToast", "Toast",
+         [](ChromeController& c) {
+             c.showUpdateToast(QStringLiteral("Afterglow is new"), QStringLiteral("Show"));
+         }},
+        {"TransferCard", "TaskRow",
+         [](ChromeController& c) {
+             c.setTransferCard({{QStringLiteral("visible"), true},
+                                {QStringLiteral("text"), QStringLiteral("notes.txt")},
+                                {QStringLiteral("detail"), QStringLiteral("1 of 2 MiB")},
+                                {QStringLiteral("rate"), QStringLiteral("1 MiB/s")},
+                                {QStringLiteral("value"), 0.5}});
+         }},
+        {"Search", "SearchBar",
+         [](ChromeController& c) {
+             c.setSearchState({{QStringLiteral("count"), 3},
+                               {QStringLiteral("index"), 1},
+                               {QStringLiteral("busy"), true},
+                               {QStringLiteral("stale"), false}});
+             c.setSearchOpen(true);
+         }},
+        // The panel: the menu itself is an item that fills the window.
+        {"ContextMenu", "Surface",
+         [](ChromeController& c) {
+             const QVariantMap copy{{QStringLiteral("id"), 1},
+                                    {QStringLiteral("title"), QStringLiteral("Copy & <b>keep</b>")},
+                                    {QStringLiteral("icon"), QStringLiteral("copy")},
+                                    {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Shift+C")},
+                                    {QStringLiteral("keys"), QStringList{QStringLiteral("Ctrl"), QStringLiteral("C")}},
+                                    {QStringLiteral("enabled"), true}};
+             c.openContextMenu({40, 40},
+                               {copy, QVariantMap{{QStringLiteral("separator"), true}},
+                                QVariantMap{{QStringLiteral("title"), QStringLiteral("More")},
+                                            {QStringLiteral("enabled"), true},
+                                            {QStringLiteral("items"), QVariantList{copy}}}});
+         }},
+        {"CommandPalette", "CommandPalette",
+         [](ChromeController& c) {
+             c.setActions(
+                 {QVariantMap{{QStringLiteral("id"), 1},
+                              {QStringLiteral("title"), QStringLiteral("New Tab")},
+                              {QStringLiteral("text"), QStringLiteral("New Tab")},
+                              {QStringLiteral("icon"), QStringLiteral("folder-plus")},
+                              {QStringLiteral("group"), QStringLiteral("Tabs")},
+                              {QStringLiteral("detail"), QString()},
+                              {QStringLiteral("summary"), QStringLiteral("Opens a tab")},
+                              {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Shift+T")},
+                              {QStringLiteral("keys"), QStringList{QStringLiteral("Ctrl"), QStringLiteral("T")}}}});
+             c.setPaletteOpen(true);
+         },
+         &ChromeController::paletteOpen},
+        {"TitlePrompt", "TitlePrompt",
+         [](ChromeController& c) {
+             c.askTitle(QStringLiteral("Change the title"), QStringLiteral("one"));
+         },
+         &ChromeController::titlePromptOpen},
+        {"ConfirmPrompt", "ConfirmPrompt",
+         [](ChromeController& c) {
+             c.askConfirm(QStringLiteral("Close the tab?"), QStringLiteral("A program runs."), QStringLiteral("Close"),
+                          QStringLiteral("make"));
+         },
+         &ChromeController::confirmPromptOpen},
+        {"PasteConfirm", "PasteConfirm",
+         [](ChromeController& c) {
+             c.askPaste(QStringLiteral("one\ntwo"), 2, 10);
+         },
+         &ChromeController::pasteConfirmOpen},
+        {"ClipboardPrompt", "ClipboardPrompt",
+         [](ChromeController& c) {
+             c.askClipboard(QStringLiteral("A program reads the clipboard."), QStringLiteral("vim"));
+         },
+         &ChromeController::clipboardPromptOpen},
+        {"TransferDownload", "TransferPrompt", openTransfer("download"), transferOpen},
+        {"TransferUpload", "TransferPrompt", openTransfer("upload"), transferOpen},
+        {"TransferRead", "TransferPrompt", openTransfer("read"), transferOpen},
+        {"TransferWrite", "TransferPrompt", openTransfer("write"), transferOpen},
+        {"ScriptText", "ScriptDialog",
+         [](ChromeController& c) {
+             c.setScriptDialog(scriptDialog("prompt"));
+         },
+         scriptOpen},
+        {"ScriptSelect", "ScriptDialog",
+         [](ChromeController& c) {
+             QVariantMap dialog = scriptDialog("select");
+             const QVariantMap run{{QStringLiteral("id"), QStringLiteral("run")},
+                                   {QStringLiteral("title"), QStringLiteral("Run")},
+                                   {QStringLiteral("detail"), QStringLiteral("now")},
+                                   {QStringLiteral("icon"), QStringLiteral("play")},
+                                   {QStringLiteral("tone"), QStringLiteral("done")}};
+             QVariantMap entry = run;
+             entry.insert(QStringLiteral("actions"),
+                          QVariantMap{{QStringLiteral("title"), QStringLiteral("Actions")},
+                                      {QStringLiteral("note"), QStringLiteral("What it does")},
+                                      {QStringLiteral("items"), QVariantList{run}}});
+             dialog.insert(QStringLiteral("items"), QVariantList{entry, run});
+             dialog.insert(QStringLiteral("hints"),
+                           QVariantList{QVariantMap{{QStringLiteral("keys"), QStringLiteral("enter")},
+                                                    {QStringLiteral("label"), QStringLiteral("run")}}});
+             c.setScriptDialog(dialog);
+         },
+         scriptOpen},
+        {"WhatsNew", "WhatsNewDialog",
+         [](ChromeController& c) {
+             c.openWhatsNew({QVariantMap{{QStringLiteral("version"), QStringLiteral("0.2.0")},
+                                         {QStringLiteral("date"), QStringLiteral("2026-12-23")},
+                                         {QStringLiteral("highlights"), QStringList{QStringLiteral("New: a test")}}}},
+                            false);
+         },
+         &ChromeController::whatsNewOpen},
+        {"WhatsNewFailed", "WhatsNewDialog",
+         [](ChromeController& c) {
+             c.openWhatsNew({}, true);
+         },
+         &ChromeController::whatsNewOpen},
+    };
+    return cases;
+}
+
+/// The name of the QML type of @p item: "TabBar" for TabBar_QMLTYPE_12.
+QString typeName(const QObject* item)
+{
+    return QString::fromLatin1(item->metaObject()->className()).section(QStringLiteral("_QML"), 0, 0);
+}
+
+void visitVisible(QQuickItem* item, const std::function<void(QQuickItem*)>& visit)
+{
+    if (!item->isVisible())
+        return;
+    visit(item);
+    for (QQuickItem* child : item->childItems())
+        visitVisible(child, visit);
+}
+
+class ChromeScene : public testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        // Not "auto": that scheme asks the session bus for a shell.
+        controller.setChromeScheme(QStringLiteral("dark"));
+        QObject::connect(&controller, &ChromeController::scriptDialogAnswered, &controller, [this] {
+            controller.setScriptDialog({});
+        });
+        QObject::connect(&controller, &ChromeController::transferPromptAnswered, &controller, [this] {
+            controller.setTransferPrompts({});
+        });
+        QQmlComponent& component = engine.component();
+        QObject::connect(component.engine(), &QQmlEngine::warnings, &controller, [this](const QList<QQmlError>& list) {
+            for (const QQmlError& error : list)
+                warnings.append(error.toString());
+        });
+        QDeadlineTimer deadline(std::chrono::seconds(30));
+        while (component.isLoading() && !deadline.hasExpired()) {
+            QCoreApplication::processEvents();
+            QThread::msleep(1);
+        }
+        ASSERT_TRUE(component.isReady()) << component.errorString().toStdString();
+        window.resize(900, 650);
+        window.show();
+        object.reset(
+            component.createWithInitialProperties({{QStringLiteral("controller"), QVariant::fromValue(&controller)}}));
+        chrome = qobject_cast<QQuickItem*>(object.get());
+        ASSERT_NE(chrome, nullptr) << component.errorString().toStdString();
+        chrome->setParentItem(window.contentItem());
+        chrome->setSize(QSizeF(window.size()));
+        settle();
+    }
+
+    void TearDown() override
+    {
+        EXPECT_TRUE(warnings.isEmpty()) << warnings.join(QLatin1Char('\n')).toStdString();
+    }
+
+    /// Runs the bindings, the loaders and the calls that wait for the event
+    /// loop, and lays the items out.
+    void settle()
+    {
+        for (int turn = 0; turn < 5; ++turn) {
+            QCoreApplication::processEvents();
+            for (QQuickItem* item : polished())
+                item->ensurePolished();
+        }
+    }
+
+    QList<QQuickItem*> polished() const
+    {
+        QList<QQuickItem*> items;
+        visitVisible(chrome, [&](QQuickItem* item) {
+            items.append(item);
+        });
+        return items;
+    }
+
+    /// The first visible item of @p type.
+    QQuickItem* shown(const QString& type) const
+    {
+        QQuickItem* found = nullptr;
+        visitVisible(chrome, [&](QQuickItem* item) {
+            if (!found && typeName(item) == type && item->width() > 0 && item->height() > 0)
+                found = item;
+        });
+        return found;
+    }
+
+    /// How many panels of a menu or a dialog show.
+    int panels() const
+    {
+        int count = 0;
+        visitVisible(chrome, [&](QQuickItem* item) {
+            if (typeName(item) == QLatin1String("Surface") && item->width() > 0 && item->height() > 0)
+                ++count;
+        });
+        return count;
+    }
+
+    void key(Qt::Key key)
+    {
+        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &press);
+        QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &release);
+        settle();
+    }
+
+    void mouse(QEvent::Type type, const QPointF& at, Qt::MouseButton button)
+    {
+        QMouseEvent event(type, at, window.mapToGlobal(at), button,
+                          type == QEvent::MouseButtonPress ? button : Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &event);
+    }
+
+    /// Presses @p button at @p from and releases it at @p to.
+    void click(const QPointF& from, const QPointF& to, Qt::MouseButton button)
+    {
+        mouse(QEvent::MouseButtonPress, from, button);
+        mouse(QEvent::MouseButtonRelease, to, button);
+        settle();
+    }
+
+    QStringList warnings;
+    ChromeController controller;
+    ChromeEngine engine;
+    QQuickWindow window;
+    std::unique_ptr<QObject> object;
+    QQuickItem* chrome = nullptr;
+};
+
+class ChromeSceneOf : public ChromeScene, public testing::WithParamInterface<SceneCase>
+{
+};
+
+TEST_P(ChromeSceneOf, OpensWithNoWarning)
+{
+    // Each scheme gives the types other colors, and "theme" other bindings.
+    for (const char* scheme : {"dark", "light", "theme"}) {
+        controller.setChromeScheme(QLatin1String(scheme));
+        GetParam().open(controller);
+        settle();
+        // Some types fade in, so they show a few frames later.
+        const QString type = QLatin1String(GetParam().type);
+        QDeadlineTimer deadline(std::chrono::seconds(5));
+        while (!shown(type) && !deadline.hasExpired()) {
+            QThread::msleep(5);
+            settle();
+        }
+        EXPECT_NE(shown(type), nullptr) << scheme;
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Chrome, ChromeSceneOf, testing::ValuesIn(sceneCases()), [](const auto& info) {
+    return std::string(info.param.name);
+});
+
+std::vector<SceneCase> dialogCases()
+{
+    std::vector<SceneCase> dialogs;
+    for (const SceneCase& scene : sceneCases()) {
+        if (scene.isOpen)
+            dialogs.push_back(scene);
+    }
+    return dialogs;
+}
+
+class ChromeDialog : public ChromeSceneOf
+{
+};
+
+// A click on a dialog that no control takes must not drop a typed text, or
+// answer for the user.
+TEST_P(ChromeDialog, OnlyALeftClickBesideItDismissesIt)
+{
+    const auto isOpen = [&] {
+        return GetParam().isOpen(controller);
+    };
+    GetParam().open(controller);
+    settle();
+    ASSERT_TRUE(isOpen());
+    // The panel is a card of the library, or the surface of a list.
+    QQuickItem* panel = shown(QStringLiteral("DialogCard"));
+    if (!panel)
+        panel = shown(QStringLiteral("Surface"));
+    ASSERT_NE(panel, nullptr);
+    const QPointF inside = panel->mapToScene(QPointF(4, panel->height() / 2));
+    const QPointF beside(4, chrome->height() - 4);
+    ASSERT_FALSE(panel->contains(panel->mapFromScene(beside)));
+
+    // Each step starts with an open dialog, also after a step that failed.
+    const auto staysOpen = [&](const QPointF& from, const QPointF& to, Qt::MouseButton button) {
+        GetParam().open(controller);
+        settle();
+        click(from, to, button);
+        return isOpen();
+    };
+    EXPECT_TRUE(staysOpen(inside, inside, Qt::LeftButton)) << "a click inside";
+    EXPECT_TRUE(staysOpen(inside, inside, Qt::RightButton)) << "a right click inside";
+    EXPECT_TRUE(staysOpen(beside, beside, Qt::RightButton)) << "a right click beside";
+    EXPECT_TRUE(staysOpen(inside, beside, Qt::LeftButton)) << "a press inside with its release beside";
+    EXPECT_TRUE(staysOpen(beside, inside, Qt::LeftButton)) << "a press beside with its release inside";
+    EXPECT_FALSE(staysOpen(beside, beside, Qt::LeftButton)) << "a click beside";
+}
+
+INSTANTIATE_TEST_SUITE_P(Chrome, ChromeDialog, testing::ValuesIn(dialogCases()), [](const auto& info) {
+    return std::string(info.param.name);
+});
+
+void openCase(const char* name, ChromeController& controller)
+{
+    for (const SceneCase& scene : sceneCases()) {
+        if (qstrcmp(scene.name, name) == 0)
+            return scene.open(controller);
+    }
+    FAIL() << name;
+}
+
+TEST_F(ChromeScene, ASubmenuOpensBesideItsMenu)
+{
+    openCase("ContextMenu", controller);
+    settle();
+    EXPECT_EQ(panels(), 1);
+    key(Qt::Key_End);
+    key(Qt::Key_Right);
+    EXPECT_EQ(panels(), 2);
+}
+
+TEST_F(ChromeScene, TheActionsOfAnEntryOpenBesideTheList)
+{
+    openCase("ScriptSelect", controller);
+    settle();
+    EXPECT_EQ(panels(), 1);
+    key(Qt::Key_Return);
+    EXPECT_EQ(panels(), 2);
+}
+
+// A new QML file of the chrome needs a case above that shows it.
+TEST_F(ChromeScene, TheCasesShowEachTypeOfTheChrome)
+{
+    QSet<QString> seen{QStringLiteral("Chrome")};
+    for (const SceneCase& scene : sceneCases()) {
+        scene.open(controller);
+        settle();
+        visitVisible(chrome, [&](QQuickItem* item) {
+            seen.insert(typeName(item));
+        });
+    }
+    const QStringList files =
+        QDir(QStringLiteral(":/qt/qml/Afterglow/Chrome/qml")).entryList({QStringLiteral("*.qml")}, QDir::Files);
+    ASSERT_FALSE(files.isEmpty());
+    for (const QString& file : files)
+        EXPECT_TRUE(seen.contains(file.section(QLatin1Char('.'), 0, 0))) << file.toStdString();
+}
+
+} // namespace
+} // namespace Afterglow
+
+int main(int argc, char** argv)
+{
+    PhosphorPaths::applyQmlRuntimeFixes();
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    qunsetenv("QT_QPA_PLATFORMTHEME");
+    QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
+    QGuiApplication app(argc, argv);
+    testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}

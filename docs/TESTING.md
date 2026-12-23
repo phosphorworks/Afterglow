@@ -36,6 +36,13 @@ Fontconfig then does not find the fonts in your home folder, so install the font
 The configuration stops when a test has no such isolation (`cmake/AfterglowTestIsolation.cmake`).
 See [compatibility](COMPATIBILITY.md) for protocol test names.
 
+The tests of `ChromeSceneTest.cpp` load the chrome of a window with no GPU and no display, and open each prompt, menu and dialog.
+A load error or a QML warning fails them. A new QML file of the chrome needs a case there.
+
+```sh
+ctest --test-dir build --output-on-failure -R 'Chrome(Scene|Dialog)'
+```
+
 The tests of the pseudo-terminal library start with `PtyLib.`.
 They check the spawn options that overlays use: standard input and output on pipes, apart from `/dev/tty`.
 They also check the spawn options that mux sessions use: a child environment without the environment of the parent.

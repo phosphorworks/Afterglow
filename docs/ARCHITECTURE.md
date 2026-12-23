@@ -39,7 +39,7 @@ implementation and tests for each library, application area, daemon and tool.
 
 | Area | Files |
 | --- | --- |
-| Tests | `libs/afterglow-image/tests/` (`Image.*`), `libs/afterglow-pty/tests/` (`PtyLib.*`), `libs/*/tests/`, `afterglow/tests/` (GTest, Python acceptance runners, `WhatsNewStoreTest.cpp`, `MuxClientTest.cpp`, `ScriptMuxTest.cpp`), `mux/tests/` (`afterglow_mux_tests` and `TestDaemon.h`), `tools/aglow/tests/` (`aglow_tests` and Python tests), `tools/conformance/`, `tools/fuzz/`. |
+| Tests | `libs/afterglow-image/tests/` (`Image.*`), `libs/afterglow-pty/tests/` (`PtyLib.*`), `libs/*/tests/`, `afterglow/tests/` (GTest, Python acceptance runners, `ChromeSceneTest.cpp`, `WhatsNewStoreTest.cpp`, `MuxClientTest.cpp`, `ScriptMuxTest.cpp`), `mux/tests/` (`afterglow_mux_tests` and `TestDaemon.h`), `tools/aglow/tests/` (`aglow_tests` and Python tests), `tools/conformance/`, `tools/fuzz/`. |
 | Tools | `tools/render/` (`afterglow_renderpng`), `tools/bench/`, `tools/generate-reference.py`, `tools/gen_unicode_tables.py`, `tools/vtdiff/`, `tools/sanitizers/`, and `tools/aglow/` (static client with no Qt and no Phosphor, linking only `libs/afterglow-proto`, `libs/afterglow-image` and inline `AfterglowPty/CloseFrom.h`). |
 
 ## See also

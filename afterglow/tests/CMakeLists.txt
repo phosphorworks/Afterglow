@@ -349,3 +349,13 @@ endforeach()
 get_target_property(afterglow_design_dir PhosphorDesignQml SOURCE_DIR)
 include("${afterglow_design_dir}/tests/TextWeightTest.cmake")
 phosphor_add_text_weight_test(afterglow_text_weight STYLED_CONTROLS ${CMAKE_CURRENT_SOURCE_DIR}/../qml)
+
+# A type of Phosphor.Design hides a type of the chrome with the same name, and
+# then the whole chrome fails to load. ChromeSceneTest.cpp finds that too, but
+# this check names the file and the cause.
+file(GLOB afterglow_chrome_types RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/../qml ${CMAKE_CURRENT_SOURCE_DIR}/../qml/*.qml)
+foreach(type ${afterglow_chrome_types})
+    if(EXISTS "${afterglow_design_dir}/qml/Phosphor/Design/${type}")
+        message(FATAL_ERROR "afterglow/qml/${type} has the name of a type of Phosphor.Design. Use that type, or rename the file.")
+    endif()
+endforeach()

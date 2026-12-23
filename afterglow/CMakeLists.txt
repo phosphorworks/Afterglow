@@ -330,6 +330,13 @@ if(BUILD_TESTING)
     target_link_libraries(afterglow_whatsnew_tests PRIVATE afterglow_app GTest::gtest)
     afterglow_add_chrome(afterglow_whatsnew_tests)
     phosphor_gtest_discover_tests(afterglow_whatsnew_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # The chrome with each of its overlays, with no GPU: the CI has none, and
+    # does not run the native tests.
+    qt_add_executable(afterglow_chrome_tests tests/ChromeSceneTest.cpp)
+    target_link_libraries(afterglow_chrome_tests PRIVATE afterglow_app GTest::gtest)
+    afterglow_add_chrome(afterglow_chrome_tests)
+    phosphor_gtest_discover_tests(afterglow_chrome_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 endif()
 
 # The app id matches QGuiApplication::desktopFileName, which Wayland uses to
