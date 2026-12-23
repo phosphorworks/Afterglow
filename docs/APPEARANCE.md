@@ -166,7 +166,6 @@ Colors that it leaves out keep their `Colors` values, except the divider and pop
 A theme without a divider color gets one a fifth of the way from its background color to its text color.
 A theme without a popup border color gets the color halfway from its background color to its text color.
 A theme that sets `focusFrame` gives the [active pane](#the-active-pane) that color. Only `afterglow-dark` and `afterglow-light` of the supplied themes set it.
-`Colors.focusFrame` replaces that color of the theme.
 With a theme, `Colors.divider` and `Colors.popupBorder` are not used.
 Without a theme, Afterglow derives an empty `Colors.divider` and `Colors.popupBorder` in the same way, from `Colors.background` and `Colors.foreground`.
 
