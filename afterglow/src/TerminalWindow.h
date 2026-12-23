@@ -2090,11 +2090,15 @@ private:
     /// showsSeveralPanes).
     void addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>& shading, bool several, const Pane* pane,
                         const Pane* active, const AfterglowRender::WindowRenderer::Pane& drawn,
-                        const QVariantMap& overrides) const;
-    /// The layer that fades @p pane while another pane has the keys, with the
-    /// opacity @p alpha: ThemeRoles::fadeLayer() of the colors that show and
-    /// Theme.desktop.
-    std::uint32_t unfocusedLayer(const AfterglowRender::WindowRenderer::Pane& pane, std::uint8_t alpha) const;
+                        const QVariantMap& overrides);
+    /// The layer that fades @p pane, which the renderer gets as @p drawn, while
+    /// another pane has the keys: ThemeRoles::fadeLayer() of the colors that
+    /// show and Theme.desktop, with @p opacity when the user or a script set
+    /// one.
+    const ThemeRoles::FadeLayer& unfocusedLayer(const Pane* pane, const AfterglowRender::WindowRenderer::Pane& drawn,
+                                                std::optional<double> opacity);
+    /// The layers of unfocusedLayer(), by pane.
+    std::unordered_map<const Pane*, ThemeRoles::PaneFade> m_paneFades;
     /// Whether two or more panes of @p splits have room. A zoomed pane shows
     /// alone, as the only pane of a tab does.
     static bool showsSeveralPanes(const SplitTree& splits);

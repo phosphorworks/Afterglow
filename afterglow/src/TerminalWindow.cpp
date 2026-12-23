@@ -887,6 +887,7 @@ void TerminalWindow::bindPane(Pane* pane)
         m_paneOrigin.remove(pane);
         m_panePulse.remove(pane);
         m_overlayFades.erase(pane);
+        m_paneFades.erase(pane);
         if (m_statusViews.erase(pane) > 0) {
             publishLauncherStatus();
         }

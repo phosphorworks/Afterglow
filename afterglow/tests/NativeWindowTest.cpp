@@ -19627,13 +19627,37 @@ TEST_F(NativeWindow, TheOtherPanesFadeTowardTheGroundOfTheChrome)
         return near(pixel(other, 0.03), mixed(QColor(43, 43, 47), light, 0.45));
     }));
 
+    // A theme with a low contrast fades less, until the user sets the fade.
+    // The row in the color of its text stays readable on its background.
+    look("solarized-light", "dark");
+    const QColor paper(0xfd, 0xf6, 0xe3), ink(0x65, 0x7b, 0x83);
+    feedFromReader(other, "\x1b[2J\x1b[H\x1b[48;2;101;123;131m\x1b[K\x1b[0m");
+    ASSERT_TRUE(shows(paper, paper));
+    const auto contrast = [](const QColor& a, const QColor& b) {
+        const auto color = [](const QColor& c) {
+            return ThemeRoles::Color{double(c.red()), double(c.green()), double(c.blue())};
+        };
+        return ThemeRoles::contrast(color(a), color(b));
+    };
+    EXPECT_TRUE(waitFor([&] {
+        const QColor text = pixel(other, 0.03);
+        const double shown = text.isValid() ? contrast(text, paper) : 0;
+        return shown > 2.95 && shown < 3.1;
+    }));
+    setLive(window, config, QStringLiteral("Colors"), QStringLiteral("unfocusedDim"), 0.45);
+    EXPECT_TRUE(waitFor([&] {
+        return near(pixel(other, 0.03), mixed(ink, paper, 0.45));
+    }));
+    setLive(window, config, QStringLiteral("Colors"), QStringLiteral("unfocusedDim"), -1);
+    look("afterglow-light", "dark");
+
     // Colors that a program gives its pane: the chrome is of its mode again.
     feedFromReader(other, "\x1b]10;#e0e0e0\x1b\\\x1b]11;#102030\x1b\\");
     EXPECT_TRUE(shows(light, mixed(QColor(0x10, 0x20, 0x30), darkGround, 0.45)));
 
     setLive(window, config, QStringLiteral("Colors"), QStringLiteral("unfocusedDim"), 0);
     EXPECT_TRUE(shows(light, QColor(0x10, 0x20, 0x30)));
-    setLive(window, config, QStringLiteral("Colors"), QStringLiteral("unfocusedDim"), 0.45);
+    setLive(window, config, QStringLiteral("Colors"), QStringLiteral("unfocusedDim"), -1);
 
     // A popup shows over the grid, in light colors: those of its pane count.
     setLive(window, config, QStringLiteral("Colors"), QStringLiteral("popupDim"), 0);

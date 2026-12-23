@@ -329,7 +329,7 @@ In a tab that shows two or more panes, two marks show which pane takes the keys.
 | --- | --- | --- |
 | `Window.focusFrameWidth` | 2 | Width of the frame in logical pixels, from 0 to 20. A value of 0 shows no frame. |
 | `Colors.focusFrame` | `""` | Color of the frame. It replaces the color of the theme. |
-| `Colors.unfocusedDim` | 0.45 | Opacity of the layer that fades the other panes, from 0 to 1. A value of 0 turns the fade off. |
+| `Colors.unfocusedDim` | -1 | Opacity of the layer that fades the other panes, from 0 to 1. The default of -1 uses 0.45 with a limit. A value of 0 turns the fade off. |
 
 With an empty `Colors.focusFrame`, the colors of the terminal decide the color of the frame:
 
@@ -355,7 +355,12 @@ With a dark theme, it is the background color of the theme, so only the text fad
 If that color is closer to the text of a pane than to its background, the layer has the background color of the pane.
 This occurs with a light chrome over a dark pane, or with a dark chrome over a light pane. Then only the text fades.
 The layer also makes a translucent pane more opaque (`Window.backgroundOpacity`).
-The fade decreases the contrast of the text. If the text of a theme becomes hard to read, use a smaller `Colors.unfocusedDim`.
+
+The fade decreases the contrast of the text, so the default has a limit.
+If normal text in a faded pane would have a contrast of less than 3:1 with its background, Afterglow makes the fade weaker.
+Solarized Light and Tokyo Night Day are such themes. If a theme gives normal text less than 3:1, the pane does not fade.
+The limit applies to normal text, not to text in the colors of the palette. It does not include the transparency of a pane.
+A value from 0 to 1 in `Colors.unfocusedDim` applies exactly, with no limit.
 
 A pane effects shader draws its line for a remote host, another user or a container over the frame.
 If a pane shader marks the active pane, set `Window.focusFrameWidth` to 0. Then only the mark of the shader shows.

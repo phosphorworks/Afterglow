@@ -366,8 +366,7 @@ bool TerminalWindow::showsSeveralPanes(const SplitTree& splits)
 
 void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>& shading, bool several,
                                     const Pane* pane, const Pane* active,
-                                    const AfterglowRender::WindowRenderer::Pane& drawn,
-                                    const QVariantMap& overrides) const
+                                    const AfterglowRender::WindowRenderer::Pane& drawn, const QVariantMap& overrides)
 {
     const WindowSettings& window = settings().window;
     const QRect shown = drawn.params.rect;
@@ -377,9 +376,10 @@ void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>
         addFocusFrame(shading, pane, shown, 1.0 - overviewAmount);
     } else if (several) {
         const auto custom = overrides.constFind(QStringLiteral("unfocusedDim"));
-        const double paneDim = custom != overrides.constEnd() ? custom->toDouble() : window.unfocusedDim;
-        if (const auto alpha = std::uint8_t(std::lround(paneDim * (1.0 - overviewAmount) * 255)); alpha > 0)
-            shading.emplace_back(shown, unfocusedLayer(drawn, alpha));
+        const std::optional<double> dim =
+            custom != overrides.constEnd() ? std::optional(custom->toDouble()) : window.unfocusedDim;
+        if (const std::uint32_t layer = unfocusedLayer(pane, drawn, dim).at(1.0 - overviewAmount); layer >> 24)
+            shading.emplace_back(shown, layer);
     }
     // Dividers follow the drawn edges, so they move with split animations.
     const QRect area = paneArea();
@@ -395,21 +395,21 @@ void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>
         shading.emplace_back(QRect(shown.left(), shown.bottom() + 1, shown.width(), dividerWidth), dividerColor);
 }
 
-std::uint32_t TerminalWindow::unfocusedLayer(const AfterglowRender::WindowRenderer::Pane& pane,
-                                             std::uint8_t alpha) const
+const ThemeRoles::FadeLayer& TerminalWindow::unfocusedLayer(const Pane* pane,
+                                                            const AfterglowRender::WindowRenderer::Pane& drawn,
+                                                            std::optional<double> opacity)
 {
     // The colors that show: a program can set its own (OSC 10, 11), and an
     // overlay that is not a popup takes the place of the grid of its pane from
     // halfway of its fade. With a transition chain the two grids blend, and
     // the layer over both still changes in one step there.
-    const auto& overlay = pane.overlay;
+    const auto& overlay = drawn.overlay;
     const AfterglowRender::PaneSnapshot& seen =
-        overlay && !overlay->popup && overlay->progress >= 0.5f ? *overlay->snapshot : *pane.snapshot;
-    const QColor desktop = m_controller ? m_controller->chromeDesktopColor() : QColor();
-    if (!desktop.isValid())
-        return (seen.defaultBg & 0x00ffffffu) | (std::uint32_t(alpha) << 24); // no chrome scene yet
-    return ThemeRoles::fadeLayer(seen.defaultBg, seen.defaultFg,
-                                 {double(desktop.red()), double(desktop.green()), double(desktop.blue())}, alpha);
+        overlay && !overlay->popup && overlay->progress >= 0.5f ? *overlay->snapshot : *drawn.snapshot;
+    std::optional<ThemeRoles::Color> desktop; // none before the chrome scene is made
+    if (const QColor color = m_controller ? m_controller->chromeDesktopColor() : QColor(); color.isValid())
+        desktop = {double(color.red()), double(color.green()), double(color.blue())};
+    return m_paneFades[pane].layer(seen.defaultBg, seen.defaultFg, desktop, opacity);
 }
 
 void TerminalWindow::addFocusFrame(std::vector<std::pair<QRect, std::uint32_t>>& shading, const Pane* pane,
