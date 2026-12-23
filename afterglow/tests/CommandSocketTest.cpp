@@ -2657,6 +2657,19 @@ TEST(CtlScreenshotTest, WritesTheImageWhereFileSaysAndTheErrorsOfTheCall)
         << qPrintable(r.outcome.err);
     EXPECT_FALSE(QFile::exists(missing));
 
+    // --redact passes true as the third argument to screenshot without altering other flags.
+    {
+        const QString redactedFile = out.filePath(QStringLiteral("redacted.png"));
+        const AgainstTarget rr =
+            ctlAgainst(image, {QStringLiteral("--pane"), QStringLiteral("3"), QStringLiteral("--redact"), redactedFile},
+                       {}, -1, {}, screenshot);
+        EXPECT_EQ(rr.outcome.status, 0) << qPrintable(rr.outcome.err);
+        ASSERT_EQ(rr.calls.size(), 1);
+        EXPECT_EQ(rr.calls.first().value(QStringLiteral("fn")).toString(), screenshot);
+        EXPECT_EQ(rr.calls.first().value(QStringLiteral("args")).toArray(),
+                  (QJsonArray{3, QStringLiteral("pane"), true}));
+    }
+
     // The error of the call, and a reply without an image.
     r = ctlAgainst({{QStringLiteral("type"), QStringLiteral("error")},
                     {QStringLiteral("code"), QStringLiteral("not_shown")},
@@ -2753,6 +2766,33 @@ TEST(CtlScreenshotTest, WritesTheImageWhereFileSaysAndTheErrorsOfTheCall)
     QFile written(kept);
     ASSERT_TRUE(written.open(QIODevice::ReadOnly));
     EXPECT_EQ(written.readAll(), png);
+}
+
+TEST(CtlRedactionTest, QueriesAndSetsRedactionState)
+{
+    const QJsonObject onReply = overlayResult({{QStringLiteral("enabled"), true},
+                                               {QStringLiteral("mode"), QStringLiteral("blur")},
+                                               {QStringLiteral("redact_titles"), true},
+                                               {QStringLiteral("redact_chrome"), true},
+                                               {QStringLiteral("rules"), 5}});
+    const AgainstTarget st =
+        ctlAgainst(onReply, {QStringLiteral("--pane"), QStringLiteral("3")}, {}, -1, {}, QStringLiteral("redaction"));
+    EXPECT_EQ(st.outcome.status, 0) << qPrintable(st.outcome.err);
+    EXPECT_EQ(st.outcome.out, QStringLiteral("on\n"));
+    ASSERT_EQ(st.calls.size(), 1);
+    EXPECT_EQ(st.calls.first().value(QStringLiteral("fn")).toString(), QStringLiteral("redaction"));
+    EXPECT_EQ(st.calls.first().value(QStringLiteral("args")).toArray(), (QJsonArray{3}));
+
+    const AgainstTarget tog = ctlAgainst(
+        onReply, {QStringLiteral("--pane"), QStringLiteral("3"), QStringLiteral("toggle"), QStringLiteral("--json")},
+        {}, -1, {}, QStringLiteral("redaction"));
+    EXPECT_EQ(tog.outcome.status, 0) << qPrintable(tog.outcome.err);
+    ASSERT_EQ(tog.calls.size(), 1);
+    EXPECT_EQ(tog.calls.first().value(QStringLiteral("fn")).toString(), QStringLiteral("setRedaction"));
+    EXPECT_EQ(tog.calls.first().value(QStringLiteral("args")).toArray(), (QJsonArray{3, QStringLiteral("toggle")}));
+    const QJsonObject parsed = QJsonDocument::fromJson(tog.outcome.out.toUtf8()).object();
+    EXPECT_TRUE(parsed.value(QLatin1String("enabled")).toBool());
+    EXPECT_EQ(parsed.value(QLatin1String("mode")).toString(), QStringLiteral("blur"));
 }
 
 TEST(CtlOverlayTest, SendsAPopupsOptionsInTheirJsonTypes)

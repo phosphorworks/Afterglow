@@ -498,8 +498,10 @@ void TerminalWindow::advancePaneEffects(bool& animating)
         ghost.snapshot = m_closingPane->snapshot.get();
         ghost.params.rect = m_closingPane->rect;
         ghost.params.contentOrigin = m_closingPane->contentOrigin;
+        ghost.params.redaction = activePaneRedaction();
+        const AfterglowRender::CompiledRedaction* chromeRedaction = activeChromeRedaction();
         for (const auto& [snapshot, rect] : m_closingPane->docks)
-            ghost.docks.push_back({snapshot.get(), rect});
+            ghost.docks.push_back({snapshot.get(), rect, chromeRedaction});
         ghost.params.focused = false;
         ghost.params.backgroundAlpha = m_closingPane->backgroundAlpha;
         ghost.params.signals = m_closingPane->signals;

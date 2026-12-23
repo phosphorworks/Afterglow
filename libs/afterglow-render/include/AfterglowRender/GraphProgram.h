@@ -220,6 +220,7 @@ struct GraphStateKey
     std::uint64_t id = 0; ///< Script: the graph ID. Pack: the program instance in its chain (chain, step)
     std::uint32_t pane = 0; ///< Scope::Pane: the pane ID. 0 for the two window scopes
     std::uint64_t region = 0; ///< a pack on a pane chain: PaneSnapshot::identity. 0 otherwise
+    bool isolated = false; ///< true for isolated offscreen captures, keeping live pack state intact
     auto operator<=>(const GraphStateKey&) const = default;
 };
 

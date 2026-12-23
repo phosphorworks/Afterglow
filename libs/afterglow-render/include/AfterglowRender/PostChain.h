@@ -99,6 +99,9 @@ struct ShaderRegionState
     /// The pane's ID, for the chains that it adds (PostChain::setPaneChains).
     /// 0 for a region of no pane, which adds none.
     std::uint32_t pane = 0;
+    /// Active redaction rule revision (0 when unredacted) so history and pack
+    /// feedback targets clear when redaction activates or changes rules.
+    std::uint64_t redactionRevision = 0;
 };
 
 /// Seconds are doubles until they are written to the uniforms: a float of
@@ -506,8 +509,9 @@ public:
     bool animated() const noexcept;
 
     /// Makes sure the offscreen textures match @p size and returns the target
-    /// the grid pass renders into.
-    QRhiTextureRenderTarget* prepare(const QSize& size);
+    /// the grid pass renders into. With @p isolated, leaves live history,
+    /// frame counters and pack feedback states untouched for an offscreen capture.
+    QRhiTextureRenderTarget* prepare(const QSize& size, bool isolated = false);
     /// The render pass the grid's target uses (for its pipelines). Layer
     /// targets use a compatible one.
     QRhiRenderPassDescriptor* renderPass() const noexcept
@@ -764,6 +768,7 @@ private:
     bool m_regionBudgetWarned = false;
     bool m_imageBudgetWarned = false;
     std::uint64_t m_frame = 0;
+    bool m_isolatedFrame = false;
     std::uint64_t m_bufferBytes = 0;
     static constexpr std::uint64_t BufferBudget = 256 * 1024 * 1024;
     static constexpr int MinimumBufferSide = 16; // a pass that would shrink below this is transparent instead
@@ -822,9 +827,10 @@ private:
     std::unique_ptr<QRhiTexture> m_previousText;
     std::unique_ptr<QRhiTextureRenderTarget> m_historyTarget;
     /// A region's identity: PaneSnapshot::identity (0 for a window-wide
-    /// region), rectangle, default colors, cell size, opacity, and the
-    /// popup over it, whose text its history holds there.
-    using HistoryRegion = std::tuple<std::uint64_t, QRect, std::uint32_t, std::uint32_t, QSizeF, float, QRect>;
+    /// region), rectangle, default colors, cell size, opacity, popup over it,
+    /// and redaction revision, whose text its history holds there.
+    using HistoryRegion =
+        std::tuple<std::uint64_t, QRect, std::uint32_t, std::uint32_t, QSizeF, float, QRect, std::uint64_t>;
     std::vector<HistoryRegion> m_historyRegions;
     bool m_historyValid = false;
     double m_historyTime = 0;

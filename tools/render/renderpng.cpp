@@ -28,6 +28,7 @@
 #include <AfterglowProto/Graphics.h>
 #include <AfterglowRender/GpuDevice.h>
 #include <AfterglowRender/GridRenderer.h>
+#include <AfterglowRender/Redaction.h>
 #include <AfterglowRender/Snapshot.h>
 #include <PhosphorShaders/BaseUniforms.h>
 #include <AfterglowVt/Search.h>
@@ -447,6 +448,25 @@ int run(QGuiApplication& app)
                       QStringLiteral("c0,r0-c1,r1")});
     parser.addOption(
         {QStringLiteral("search"), QStringLiteral("Highlight the matches of this text."), QStringLiteral("text")});
+    parser.addOption({QStringLiteral("redact"), QStringLiteral("Apply render-pass text redaction.")});
+    parser.addOption({QStringLiteral("redact-mode"),
+                      QStringLiteral("Redaction visual mode: block (default), blur or mask."), QStringLiteral("mode"),
+                      QStringLiteral("block")});
+    parser.addOption({QStringLiteral("redact-mask"),
+                      QStringLiteral("Replacement character for --redact-mode mask (default bullet)."),
+                      QStringLiteral("char")});
+    parser.addOption({QStringLiteral("redact-pattern"),
+                      QStringLiteral("Regular expression whose matches are redacted (repeatable)."),
+                      QStringLiteral("regex")});
+    parser.addOption({QStringLiteral("redact-preset"),
+                      QStringLiteral("Built-in redaction preset: username, home, email, ip or tokens (repeatable)."),
+                      QStringLiteral("name")});
+    parser.addOption({QStringLiteral("redact-user"),
+                      QStringLiteral("Override username for the username redaction preset."), QStringLiteral("name")});
+    parser.addOption({QStringLiteral("redact-home"),
+                      QStringLiteral("Override home directory for the home redaction preset."), QStringLiteral("dir")});
+    parser.addOption({QStringLiteral("redact-no-chrome"),
+                      QStringLiteral("Do not apply redaction to --dock or --pane-dock chrome cells.")});
     parser.addOption({QStringLiteral("search-current"),
                       QStringLiteral("With --search: the current match (default none)."), QStringLiteral("n")});
     parser.addOption({QStringLiteral("hover-link"),
@@ -625,7 +645,14 @@ int run(QGuiApplication& app)
                               Needs{"search-current", {"search"}},
                               Needs{"wake-age", {"wake-from"}},
                               Needs{"unfocused-dim", {"split", "grid"}},
-                              Needs{"pane-effects", {"open-progress", "context", "pulse", "close-progress"}}}) {
+                              Needs{"pane-effects", {"open-progress", "context", "pulse", "close-progress"}},
+                              Needs{"redact-mode", {"redact"}},
+                              Needs{"redact-mask", {"redact"}},
+                              Needs{"redact-pattern", {"redact"}},
+                              Needs{"redact-preset", {"redact"}},
+                              Needs{"redact-user", {"redact"}},
+                              Needs{"redact-home", {"redact"}},
+                              Needs{"redact-no-chrome", {"redact"}}}) {
         if (!parser.isSet(QLatin1String(rule.option)))
             continue;
         if (std::any_of(rule.any.begin(), rule.any.end(), [&](const char* other) {
@@ -1154,6 +1181,45 @@ int run(QGuiApplication& app)
         dockTerminal->feed(std::string_view(spec.text.constData(), std::size_t(spec.text.size())));
         out.capture(*dockTerminal);
     };
+    std::shared_ptr<const AfterglowRender::CompiledRedaction> compiledRedaction;
+    if (parser.isSet(QStringLiteral("redact"))) {
+        AfterglowRender::RedactionConfig rcfg;
+        rcfg.enabled = true;
+        const QString modeName = parser.value(QStringLiteral("redact-mode"));
+        if (modeName == QLatin1String("block")) {
+            rcfg.mode = AfterglowRender::RedactionMode::Block;
+        } else if (modeName == QLatin1String("blur")) {
+            rcfg.mode = AfterglowRender::RedactionMode::Blur;
+        } else if (modeName == QLatin1String("mask")) {
+            rcfg.mode = AfterglowRender::RedactionMode::Mask;
+        } else {
+            std::fprintf(stderr, "--redact-mode must be block, blur or mask\n");
+            return 1;
+        }
+        if (parser.isSet(QStringLiteral("redact-mask")))
+            rcfg.maskChar = parser.value(QStringLiteral("redact-mask"));
+        rcfg.patterns = parser.values(QStringLiteral("redact-pattern"));
+        rcfg.presets = parser.values(QStringLiteral("redact-preset"));
+        if (rcfg.patterns.isEmpty() && rcfg.presets.isEmpty())
+            rcfg.presets = defaults.privacy.presets;
+        AfterglowRender::RedactionPresetContext ctx = AfterglowRender::RedactionPresetContext::fromEnvironment();
+        if (parser.isSet(QStringLiteral("redact-user")))
+            ctx.username = parser.value(QStringLiteral("redact-user"));
+        if (parser.isSet(QStringLiteral("redact-home")))
+            ctx.homeDir = parser.value(QStringLiteral("redact-home"));
+        QStringList warnings;
+        compiledRedaction = AfterglowRender::CompiledRedaction::compile(rcfg, ctx, &warnings);
+        if (!warnings.isEmpty()) {
+            for (const QString& warning : warnings)
+                std::fprintf(stderr, "redaction: %s\n", qPrintable(warning));
+            return 1;
+        }
+    }
+    const AfterglowRender::CompiledRedaction* paneRedaction =
+        compiledRedaction && compiledRedaction->hasRules() ? compiledRedaction.get() : nullptr;
+    const AfterglowRender::CompiledRedaction* chromeRedaction =
+        paneRedaction && !parser.isSet(QStringLiteral("redact-no-chrome")) ? paneRedaction : nullptr;
+
     std::vector<AfterglowRender::PaneSnapshot> dockSnapshots(dockSpecs.size());
     std::vector<AfterglowRender::WindowRenderer::Pane> docks;
     if (!dockSpecs.empty()) {
@@ -1174,6 +1240,7 @@ int run(QGuiApplication& app)
             dock.params.rect = rects[i];
             dock.params.contentOrigin = rects[i].topLeft();
             dock.params.backgroundAlpha = alpha;
+            dock.params.redaction = chromeRedaction;
             docks.push_back(dock);
         }
     }
@@ -1192,11 +1259,13 @@ int run(QGuiApplication& app)
         region.docks.clear();
         for (std::size_t i = 0; i < paneDockSpecs.size(); ++i) {
             const AfterglowRender::PaneSnapshot& copy = paneDockCopies.emplace_back(paneDockSnapshots[i]);
-            region.docks.push_back({&copy, paneDockRects[i].translated(region.params.rect.topLeft())});
+            region.docks.push_back({&copy, paneDockRects[i].translated(region.params.rect.topLeft()), chromeRedaction});
         }
     };
-    for (auto& region : panes)
+    for (auto& region : panes) {
+        region.params.redaction = paneRedaction;
         addPaneDocks(region);
+    }
     // An overlay: a terminal of its own over the first pane, drawn in its
     // place with the pane's rectangle and docks, or as a popup over a part of
     // its grid, as the window does it.
@@ -1281,8 +1350,10 @@ int run(QGuiApplication& app)
                                    + QPoint(grid.x() * metrics.cellWidth, grid.y() * metrics.cellHeight),
                                QSize(grid.width() * metrics.cellWidth, grid.height() * metrics.cellHeight));
             popup.border = placement.border;
-            popup.title = spec->title.toStdString();
-            popup.footer = spec->footer.toStdString();
+            const QString popupTitle = chromeRedaction ? chromeRedaction->redactText(spec->title) : spec->title;
+            const QString popupFooter = chromeRedaction ? chromeRedaction->redactText(spec->footer) : spec->footer;
+            popup.title = popupTitle.toStdString();
+            popup.footer = popupFooter.toStdString();
             // The window's look (popupLook): a border halfway from the
             // configured background to the configured text, and that text
             // color for the title. OSC 10 and 11 in a terminal's text

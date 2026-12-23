@@ -85,7 +85,8 @@ bool localOnly(const QString& fn)
         QStringLiteral("overlay"),           QStringLiteral("overlayInput"),      QStringLiteral("screenshot"),
         QStringLiteral("newWindow"),         QStringLiteral("openDirectory"),     QStringLiteral("openProject"),
         QStringLiteral("saveProject"),       QStringLiteral("projects"),          QStringLiteral("profiles"),
-        QStringLiteral("scriptDiagnostics"), QStringLiteral("clearGraphStrikes"), QStringLiteral("setProfile")};
+        QStringLiteral("scriptDiagnostics"), QStringLiteral("clearGraphStrikes"), QStringLiteral("setProfile"),
+        QStringLiteral("redaction"),         QStringLiteral("setRedaction")};
     return Names.contains(fn);
 }
 
@@ -309,6 +310,18 @@ MuxClient::ControlAnswer answerNow(Control& control, TerminalWindow& window, con
             return failed(error);
         return {};
     }
+    if (fn == QLatin1String("redaction")) {
+        QVariantMap out;
+        if (const QString error = control.redaction(id, out); !error.isEmpty())
+            return failed(error);
+        return {QJsonObject::fromVariantMap(out), {}};
+    }
+    if (fn == QLatin1String("setRedaction")) {
+        QVariantMap out;
+        if (const QString error = control.setRedaction(id, args.at(1).toString(), out); !error.isEmpty())
+            return failed(error);
+        return {QJsonObject::fromVariantMap(out), {}};
+    }
     if (fn == QLatin1String("setProfile")) {
         if (const QString error = control.setProfile(id, args.at(1).toString()); !error.isEmpty())
             return failed(error);
@@ -456,12 +469,13 @@ void answerSessionCall(Control& control, const Settings& settings, TerminalWindo
         Pane* pane = paneAt(window, args, 0);
         if (!pane)
             return reply(failed(noPane(args, 0), QStringLiteral("no_pane")));
+        const bool redact = args.size() >= 3 && args.at(2).toBool();
         const QString error = control.screenshot(
             pane->id(), *scope,
             [reply](const QString& error, const QString& code, const QJsonObject& result) {
                 reply(error.isEmpty() ? MuxClient::ControlAnswer{result, {}} : failed(error, code));
             },
-            code, agent);
+            code, agent, redact);
         if (!error.isEmpty())
             return reply(failed(error, code));
         return;

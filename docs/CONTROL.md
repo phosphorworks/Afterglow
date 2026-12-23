@@ -339,6 +339,8 @@ Another number fails with `CALL_FAILED`.
 | `setFontSize` | pane, size, all (optional) | None. The font size in points from 4 to 96, or `+N` or `-N` points more or fewer, as `font_bigger` and `font_smaller` change it. It changes the font of the pane's window, and `font_reset` gives the window the size of all windows again. With `all` true, it changes every window, as `font_bigger_all` and `font_smaller_all` do: a size in points goes to every window, and `+N` or `-N` changes the size of each window. A window that opens later takes the new size. `font_reset_all` gives back `Font.size`. |
 | `setOpacity` | pane, opacity | None. The background opacity of the pane's window, from 0 to 1. A reload of the configuration file or of the [profile](PROFILES.md) keeps it, until `resetOpacity`. 0 makes the background clear, where `Window.backgroundOpacity` takes 0.05 at least. |
 | `resetOpacity` | pane | None. Ends `setOpacity` for the pane's window. The window takes `Window.backgroundOpacity` of its profile and the configuration file again. |
+| `redaction` | pane | An object: `enabled`, `mode` (`block`, `blur` or `mask`), `redact_titles`, `redact_chrome` and `rules` (compiled rule count). Queries render-pass privacy text redaction on the pane's window. |
+| `setRedaction` | pane, state | An object as `redaction` returns. Sets render-pass privacy text redaction on the pane's window to `on`, `off`, `toggle` or `reset` (follow `Privacy.enabled`). |
 | `setProfile` | pane, profile | None. Gives the pane's window the [profile](PROFILES.md#switch-the-profile-of-a-window), or no profile for `""`. The window takes the settings of the profile at once. A profile that has no file fails the call, and the error lists the profiles. The window of a mux session gives the session the profile too. A call from a session of another host fails. Through the daemon, the call needs a window that shows the session. |
 | `setUserVar` | pane, name, value | None. Sets a user variable of the pane, as its program does with OSC 1337 `SetUserVar`. Scripts and `userVarChanged` hear of it. A name has 1 to 128 bytes and no `=`. A pane has at most 256 names. A new name past them fails with `pane N has 256 user variables: it takes no new name`. A pane of a mux session fails. Use `afterglow ctl --session` for it. |
 | `signalProgram` | pane, signal | None. Sends a signal to the foreground process group of the pane, as Ctrl+C sends `INT`. The signal is a name such as `INT`, `SIGTERM` or `hup`, or a number. At the prompt, the shell is the foreground process group, and it gets the signal. Fails with `pane N has no program to signal` when the program of the pane ended. Fails when the program runs as another user and the kernel refuses the signal. A pane of a mux session fails. Use `afterglow ctl --session` for it. |
@@ -361,7 +363,7 @@ Another number fails with `CALL_FAILED`.
 | `scriptDiagnostics` | None | Script and package diagnostics |
 | `clearGraphStrikes` | None | The IDs of the scripts that had a render graph strike. Removes every strike, so that those scripts can make render graphs again. `afterglow ctl scripts --clear-strikes` calls it. |
 | `overlay` | pane, argv, options | An object: `exit_code`, `stdout` and `truncated`. See [overlays](#overlays). |
-| `screenshot` | pane, scope | An object: `png` (the PNG image in base64), `width` and `height` in device pixels. See [screenshots](#screenshots). |
+| `screenshot` | pane, scope, redact (optional) | An object: `png` (the PNG image in base64), `width` and `height` in device pixels. With `redact` true, applies `Privacy` redaction rules for this capture without toggling interactive redaction. See [screenshots](#screenshots). |
 | `overlayInput` | input name, text, end | `true`. Standard input for an `overlay` of the connection, in parts. See [overlays](#overlays). |
 | `remoteCommandsEnabled` | None | `true` when the configuration file or the [profile](PROFILES.md) of an open window allows [remote commands](#remote-commands), so that `afterglow ssh` can forward a socket. `openRemoteSocket` then checks the settings of the window of the pane. |
 | `openRemoteSocket` | pane, process, host, directory, protocol, ssh options, destination, overlay | An object: `token`, `socket` and `path`, or `token` and `error`. See [remote commands](#remote-commands). |
@@ -393,6 +395,7 @@ When the current directory no longer exists, `afterglow ctl` refuses a relative 
 | `set-font-size [--all] [+\|-]N` | `setFontSize` | Sets the font size of the pane's window in points, or N points more or fewer. With `--all`, it sets the size of every window. |
 | `set-opacity N` | `setOpacity` | Sets the background opacity of the window, from 0 to 1. |
 | `set-opacity --reset` | `resetOpacity` | Gives the window the opacity of its profile and the configuration file again. |
+| `redaction [on\|off\|toggle\|reset\|status] [--json]` | `redaction`, `setRedaction` | Queries or changes render-pass privacy text redaction on the pane's window without changing terminal buffers. Prints `on` or `off`, or the JSON state object with `--json`. |
 | `set-profile NAME`, `set-profile --none` | `setProfile` | Gives the window the profile NAME, or no profile with `--none`. In a mux session, the session keeps the new profile. |
 | `set-user-var NAME=VALUE...` | `setUserVar` | Sets user variables of the pane. |
 | `signal-program SIGNAL` | `signalProgram` | Sends a signal, such as `INT`, `TERM` or `9`, to the foreground process group of the pane. |
@@ -645,7 +648,8 @@ Other failures have their own error codes:
 
 ## Screenshots
 
-`afterglow ctl screenshot [--tab|--window] FILE` saves a PNG image of the [target pane](#which-process-and-pane), its tab or its window, as the window shows it.
+`afterglow ctl screenshot [--tab|--window] [--redact] FILE` saves a PNG image of the [target pane](#which-process-and-pane), its tab or its window, as the window shows it.
+With `--redact`, Afterglow applies the configured `Privacy` redaction rules for that capture only and leaves the window's interactive redaction state unchanged.
 The image includes the shader packs, and an overlay or a popup over the pane.
 It also includes the chrome over its area, for example the scrollbar, a prompt, the palette or a menu.
 Only `--window` includes the tab bar.
@@ -671,7 +675,7 @@ During a tab switch, the `pane` and `tab` scopes wait for the end of the switch.
 While a pane moves to its place, for example after a split, the `pane` scope waits until it is there.
 Afterglow must draw the frame of a screenshot in 2 seconds. Each frame of such a wait starts these 2 seconds again.
 A wait has no limit of its own. `afterglow ctl` stops after 30 seconds.
-The `screenshot` call takes the pane (0 for the focused pane) and the scope, which is `pane`, `tab` or `window`.
+The `screenshot` call takes the pane (0 for the focused pane), the scope (`pane`, `tab` or `window`), and an optional boolean `redact` (false by default).
 Another scope fails the call with `CALL_FAILED`.
 The reply is `{"png": BASE64, "width": W, "height": H}`.
 

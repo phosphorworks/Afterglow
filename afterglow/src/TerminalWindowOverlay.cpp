@@ -364,7 +364,9 @@ void TerminalWindow::preparePopup(const OverlaySpec::Placement& placement, const
 {
     const auto& m = m_renderer->fonts().fonts->metrics();
     const QRect grid = placement.grid;
-    shown.popup = popupLook(settings(), placement.border, title, footer);
+    const std::string shownTitle = displayTitle(QString::fromStdString(title)).toStdString();
+    const std::string shownFooter = displayTitle(QString::fromStdString(footer)).toStdString();
+    shown.popup = popupLook(settings(), placement.border, shownTitle, shownFooter);
     shown.popup->rect = QRect(origin + QPoint(grid.x() * m.cellWidth, grid.y() * m.cellHeight),
                               QSize(grid.width() * m.cellWidth, grid.height() * m.cellHeight));
 }

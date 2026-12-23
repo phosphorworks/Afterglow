@@ -96,6 +96,7 @@ const QString MouseGroup = QStringLiteral("Mouse");
 const QString LinksGroup = QStringLiteral("Links");
 const QString GraphicsGroup = QStringLiteral("Graphics");
 const QString MediaGroup = QStringLiteral("Media");
+const QString PrivacyGroup = QStringLiteral("Privacy");
 const QString NotificationsGroup = QStringLiteral("Notifications");
 const QString HintsGroup = QStringLiteral("Hints");
 
@@ -116,6 +117,9 @@ struct Choice
 using AfterglowRender::Antialiasing;
 using AfterglowRender::Hinting;
 
+const Choice<AfterglowRender::RedactionMode> PrivacyModeChoices[] = {{"block", AfterglowRender::RedactionMode::Block},
+                                                                     {"blur", AfterglowRender::RedactionMode::Blur},
+                                                                     {"mask", AfterglowRender::RedactionMode::Mask}};
 const Choice<MuxSettings::Close> MuxCloseChoices[] = {{"kill", MuxSettings::Close::Kill},
                                                       {"detach", MuxSettings::Close::Detach}};
 const Choice<Hinting> HintingChoices[] = {{"none", Hinting::None}, {"light", Hinting::Light}, {"full", Hinting::Full}};
@@ -1401,6 +1405,39 @@ PhosphorConfig::Schema buildSchema()
              "Terminal.sshRemoteCommands, Control.enabled or Scripts.enabled. It needs Media.enabled. A change to on "
              "applies to the ssh sessions that start after it. A change to off closes the forwarded media sockets.")},
     };
+    schema.groups[PrivacyGroup] = {
+        {QStringLiteral("enabled"), d.privacy.enabled, QMetaType::Bool,
+         QStringLiteral(
+             "Start windows with text redaction active. Toggle it at any time with the toggle_redaction action or "
+             "afterglow ctl redaction. Redaction changes only what Afterglow draws and keeps terminal buffers and "
+             "clipboard text unchanged.")},
+        enumKey(QStringLiteral("mode"), PrivacyModeChoices, d.privacy.mode,
+                QStringLiteral("Set how Afterglow hides redacted text. block draws a solid bar. blur draws a frosted "
+                               "mosaic. mask replaces each cell with Privacy.maskChar. Unknown values use block.")),
+        {QStringLiteral("maskChar"), d.privacy.maskChar, QMetaType::QString,
+         QStringLiteral("Set one visible character that replaces redacted cells when Privacy.mode is mask. Empty, "
+                        "whitespace, control, zero-width or multi-character values use the bullet character."),
+         [def = d.privacy.maskChar](const QVariant& v) {
+             const QString s = v.toString();
+             return QVariant(AfterglowRender::isValidRedactionMaskChar(s) ? s : def);
+         }},
+        {QStringLiteral("patterns"), QVariantList{}, QMetaType::QVariantList,
+         QStringLiteral(
+             "List up to 256 PCRE2 regular expressions whose matches Afterglow redacts in panes, titles and script "
+             "docks. Afterglow ignores empty, non-string or invalid patterns and reports them as configuration "
+             "problems. Afterglow ignores entries past 256 and reports the limit as a configuration problem.")},
+        {QStringLiteral("presets"), stringList(d.privacy.presets), QMetaType::QVariantList,
+         QStringLiteral(
+             "List built-in redaction rule sets to apply with Privacy.patterns. Known presets are username, home, "
+             "email, ip and tokens. Afterglow ignores unknown presets and reports them as configuration problems. Set "
+             "an empty list to use only Privacy.patterns.")},
+        {QStringLiteral("redactTitles"), d.privacy.redactTitles, QMetaType::Bool,
+         QStringLiteral(
+             "Apply redaction rules to window titles, tab labels, split titles and popup borders while redaction "
+             "is active.")},
+        {QStringLiteral("redactChrome"), d.privacy.redactChrome, QMetaType::Bool,
+         QStringLiteral("Apply redaction rules to script dock cells while redaction is active.")},
+    };
     schema.groups[NotificationsGroup] = {
         {QStringLiteral("enabled"), d.notifications, QMetaType::Bool,
          QStringLiteral(
@@ -1708,6 +1745,11 @@ QStringList malformedValues(const PhosphorConfig::Schema& schema, const QJsonObj
             } else if (group.key() == HintsGroup && def.key == QLatin1String("alphabet")) {
                 if (hintLetters(raw.toString()).isEmpty()) {
                     out << QStringLiteral("%1 needs two or more letters, each one time. Using the default").arg(name);
+                }
+            } else if (group.key() == PrivacyGroup && def.key == QLatin1String("maskChar")) {
+                if (const QString mask = raw.toString();
+                    !mask.isEmpty() && !AfterglowRender::isValidRedactionMaskChar(mask)) {
+                    out << QStringLiteral("%1 must be one visible character. Using the default").arg(name);
                 }
             } else if (group.key() == Colors && def.key == QLatin1String("palette")) {
                 const QJsonArray palette = raw.toArray();
@@ -2777,6 +2819,52 @@ Settings SettingsStore::read()
     s.media.enabled = st.read<bool>(MediaGroup, QStringLiteral("enabled"));
     s.media.sshForward = st.read<bool>(MediaGroup, QStringLiteral("sshForward"));
 
+    // Privacy
+    s.privacy.enabled = st.read<bool>(PrivacyGroup, QStringLiteral("enabled"));
+    s.privacy.mode = readEnum(st, PrivacyGroup, QStringLiteral("mode"), PrivacyModeChoices, s.privacy.mode);
+    s.privacy.maskChar = st.read<QString>(PrivacyGroup, QStringLiteral("maskChar"));
+    s.privacy.patterns.clear();
+    bool patternsTruncated = false;
+    for (const QVariant& item : st.read<QVariantList>(PrivacyGroup, QStringLiteral("patterns"))) {
+        if (item.typeId() != QMetaType::QString) {
+            problem(QStringLiteral("Privacy.patterns entries must be strings. Ignoring a non-string entry"));
+            continue;
+        }
+        const QString pattern = item.toString();
+        if (pattern.isEmpty()) {
+            problem(QStringLiteral("Privacy.patterns has an empty pattern, which Afterglow ignores"));
+            continue;
+        }
+        const QRegularExpression rx(pattern, QRegularExpression::UseUnicodePropertiesOption);
+        if (!rx.isValid()) {
+            problem(QStringLiteral("Privacy.patterns has the pattern \"%1\", which Afterglow ignores: %2")
+                        .arg(pattern, rx.errorString()));
+            continue;
+        }
+        if (s.privacy.patterns.size() >= AfterglowRender::MaxRedactionPatterns) {
+            if (!std::exchange(patternsTruncated, true)) {
+                problem(QStringLiteral("Privacy.patterns takes at most %1 patterns. Ignoring the rest")
+                            .arg(AfterglowRender::MaxRedactionPatterns));
+            }
+            continue;
+        }
+        s.privacy.patterns.append(pattern);
+    }
+    s.privacy.presets.clear();
+    for (const QString& raw : strings(PrivacyGroup, QStringLiteral("presets"))) {
+        const QString preset = raw.trimmed().toLower();
+        if (preset.isEmpty())
+            continue;
+        if (AfterglowRender::isKnownRedactionPreset(preset)) {
+            if (!s.privacy.presets.contains(preset))
+                s.privacy.presets.append(preset);
+        } else {
+            problem(QStringLiteral("Privacy.presets has unknown preset \"%1\", which Afterglow ignores").arg(raw));
+        }
+    }
+    s.privacy.redactTitles = st.read<bool>(PrivacyGroup, QStringLiteral("redactTitles"));
+    s.privacy.redactChrome = st.read<bool>(PrivacyGroup, QStringLiteral("redactChrome"));
+
     // Notifications
     s.notifications = st.read<bool>(NotificationsGroup, QStringLiteral("enabled"));
     s.notificationRateLimit = st.read<int>(NotificationsGroup, QStringLiteral("rateLimit"));
@@ -3309,6 +3397,7 @@ const QStringList& SettingsStore::windowScopeKeys()
         QStringLiteral("Hints.*"),
         QStringLiteral("Graphics.*"),
         QStringLiteral("Media.sshForward"),
+        QStringLiteral("Privacy.*"),
         QStringLiteral("Keybinds.*"),
         QStringLiteral("Window.backgroundOpacity"),
         QStringLiteral("Window.balancePadding"),

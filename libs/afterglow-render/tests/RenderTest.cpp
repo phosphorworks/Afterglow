@@ -13,6 +13,7 @@
 #include <AfterglowRender/GraphProgram.h>
 #include <AfterglowRender/GridRenderer.h>
 #include <AfterglowRender/LruCache.h>
+#include <AfterglowRender/Redaction.h>
 #include <AfterglowRender/Snapshot.h>
 #include <AfterglowVt/Search.h>
 #include <AfterglowVt/Terminal.h>
@@ -9092,6 +9093,489 @@ TEST_F(Render, OffscreenTabSlicesDoNotCorruptCurrentTabTextHistory)
     EXPECT_LT(otherPixel.red(), 10);
 
     renderer->setOverview({});
+}
+
+TEST_F(Render, RedactionBlockBlurMaskAndZeroSecretLeakage)
+{
+    // Hide cursor so comparisons test text and redaction pixels cleanly.
+    auto renderSecret = [&](const std::string& secret, const CompiledRedaction* rules) {
+        terminal->feed("\x1b[?25l\x1b[2J\x1b[Hsafe-top\r\n" + secret + "\r\nsafe-bot");
+        snapshot.capture(*terminal);
+        const QSize size(Cols * cw, Rows * ch);
+        WindowRenderer::Pane pane;
+        pane.snapshot = &snapshot;
+        pane.params.rect = QRect(QPoint(0, 0), size);
+        pane.params.focused = true;
+        pane.params.redaction = rules;
+        return renderer->renderToImage(size, {pane}, {}, snapshot.defaultBg);
+    };
+
+    const std::string secretA = "user@example.com";
+    const std::string secretB = "zzzz@zzzzzzz.org";
+    ASSERT_EQ(secretA.size(), secretB.size());
+
+    const QImage plainA = renderSecret(secretA, nullptr);
+    const QImage plainB = renderSecret(secretB, nullptr);
+    ASSERT_FALSE(plainA.isNull());
+    EXPECT_NE(plainA, plainB);
+
+    auto makeRules = [](RedactionMode mode) {
+        RedactionConfig cfg;
+        cfg.enabled = true;
+        cfg.mode = mode;
+        cfg.maskChar = QStringLiteral("*");
+        cfg.presets = {QStringLiteral("email")};
+        return CompiledRedaction::compile(cfg, {});
+    };
+
+    const auto blockRules = makeRules(RedactionMode::Block);
+    const auto blurRules = makeRules(RedactionMode::Blur);
+    const auto maskRules = makeRules(RedactionMode::Mask);
+
+    const QImage blockA = renderSecret(secretA, blockRules.get());
+    const QImage blockB = renderSecret(secretB, blockRules.get());
+    const QImage blurA = renderSecret(secretA, blurRules.get());
+    const QImage blurB = renderSecret(secretB, blurRules.get());
+    const QImage maskA = renderSecret(secretA, maskRules.get());
+    const QImage maskB = renderSecret(secretB, maskRules.get());
+
+    // Zero leakage proof: replacing the secret with a different same-length secret
+    // produces pixel-for-pixel identical images in all three modes!
+    EXPECT_EQ(blockA, blockB);
+    EXPECT_EQ(blurA, blurB);
+    EXPECT_EQ(maskA, maskB);
+
+    // Every mode visually obscures the secret and differs from the other modes.
+    EXPECT_NE(blockA, plainA);
+    EXPECT_NE(blurA, plainA);
+    EXPECT_NE(maskA, plainA);
+    EXPECT_NE(blockA, blurA);
+    EXPECT_NE(blockA, maskA);
+    EXPECT_NE(blurA, maskA);
+
+    // Non-matching rows ("safe-top" at row 0, "safe-bot" at row 2) remain pixel-identical.
+    const QRect topBand(0, 0, Cols * cw, ch);
+    const QRect botBand(0, 2 * ch, Cols * cw, ch);
+    EXPECT_EQ(plainA.copy(topBand), blockA.copy(topBand));
+    EXPECT_EQ(plainA.copy(topBand), blurA.copy(topBand));
+    EXPECT_EQ(plainA.copy(topBand), maskA.copy(topBand));
+    EXPECT_EQ(plainA.copy(botBand), blockA.copy(botBand));
+    EXPECT_EQ(plainA.copy(botBand), blurA.copy(botBand));
+    EXPECT_EQ(plainA.copy(botBand), maskA.copy(botBand));
+
+    // In Block mode, cell centers across the redacted span are solid foreground color.
+    EXPECT_EQ(blockA.pixel(cellCenter(4, 1)), rgb(snapshot.defaultFg));
+    // In Blur mode, the redacted span has blended intermediate pixels (neither solid bg nor 100% solid fg everywhere).
+    int blendedCount = 0;
+    const QRgb bgRgb = rgb(snapshot.defaultBg);
+    const QRgb fgRgb = rgb(snapshot.defaultFg);
+    for (int y = ch; y < 2 * ch; ++y) {
+        for (int x = 0; x < int(secretA.size()) * cw; ++x) {
+            const QRgb px = blurA.pixel(x, y);
+            if (px != bgRgb && px != fgRgb)
+                ++blendedCount;
+        }
+    }
+    EXPECT_GT(blendedCount, cw * ch);
+}
+
+TEST_F(Render, RedactionDockChromeCellsRespectRulePointer)
+{
+    terminal->feed("\x1b[?25lmain pane ok");
+    snapshot.capture(*terminal);
+
+    AfterglowVt::Terminal dockTerm(Cols, 1, host);
+    dockTerm.resize(Cols, 1, cw, ch);
+    dockTerm.feed("\x1b[?25l\x1b[?7lops@secret.io");
+    PaneSnapshot dockSnap;
+    dockSnap.capture(dockTerm);
+
+    RedactionConfig cfg;
+    cfg.enabled = true;
+    cfg.mode = RedactionMode::Block;
+    cfg.presets = {QStringLiteral("email")};
+    const auto rules = CompiledRedaction::compile(cfg, {});
+
+    const QSize size(Cols * cw, (Rows + 1) * ch);
+    auto renderWithDock = [&](const CompiledRedaction* dockRules) {
+        WindowRenderer::Pane pane;
+        pane.snapshot = &snapshot;
+        pane.params.rect = QRect(0, ch, Cols * cw, Rows * ch);
+        pane.params.contentOrigin = QPoint(0, ch);
+        pane.params.redaction = rules.get();
+
+        WindowRenderer::Pane dock;
+        dock.snapshot = &dockSnap;
+        dock.params.rect = QRect(0, 0, Cols * cw, ch);
+        dock.params.contentOrigin = QPoint(0, 0);
+        dock.params.redaction = dockRules;
+        renderer->setDocks({dock});
+        return renderer->renderToImage(size, {pane}, {}, snapshot.defaultBg);
+    };
+
+    const QImage unredactedDock = renderWithDock(nullptr);
+    const QImage redactedDock = renderWithDock(rules.get());
+    const QRect dockBand(0, 0, Cols * cw, ch);
+    const QRect paneBand(0, ch, Cols * cw, Rows * ch);
+
+    EXPECT_NE(unredactedDock.copy(dockBand), redactedDock.copy(dockBand));
+    EXPECT_EQ(unredactedDock.copy(paneBand), redactedDock.copy(paneBand));
+    EXPECT_EQ(redactedDock.pixel(cellCenter(4, 0)), rgb(dockSnap.defaultFg));
+}
+
+TEST_F(Render, RedactionClearsTextHistoryAndFeedbackBuffersAndIsolatesOneShotCapture)
+{
+    // Frame 1 renders an unredacted bright green secret into both uPreviousText
+    // and a feedback:true pack buffer. Turning redaction on (live or isolated)
+    // must never leak those unredacted pixels, and an isolated capture must not
+    // disturb the live renderer's accumulated history or feedback state.
+    terminal->feed("\x1b[?25l\x1b[38;2;0;240;0mSECRET-99\x1b[0m");
+    snapshot.capture(*terminal);
+    const QSize size(Cols * cw, Rows * ch);
+
+    RedactionConfig cfg;
+    cfg.enabled = true;
+    cfg.mode = RedactionMode::Block;
+    cfg.patterns = {QStringLiteral("SECRET-[0-9]+")};
+    const auto rules = CompiledRedaction::compile(cfg, {});
+    ASSERT_TRUE(rules && rules->hasRules());
+
+    // (1) Text history (uPreviousText): encode previous green into red, current green into green.
+    {
+        const ShaderProgramPtr showPrev = layerShader(
+            "show-prev-text",
+            "vec4 prev = texture(uPreviousText, uv); fragColor = vec4(prev.g, c.g, 0.0, max(c.a, prev.a));");
+        ASSERT_TRUE(compiledShader(showPrev));
+        ShaderChains chains;
+        chains.text = {showPrev};
+        renderer->setShaderChains(chains);
+
+        WindowRenderer::Pane pane;
+        pane.snapshot = &snapshot;
+        pane.params.rect = QRect(QPoint(0, 0), size);
+        pane.params.focused = true;
+        pane.params.redaction = nullptr;
+
+        auto countRed = [&](const QImage& img) {
+            int count = 0;
+            for (int y = 0; y < ch; ++y) {
+                for (int x = 0; x < 9 * cw; ++x)
+                    count += qRed(img.pixel(x, y)) > 150 ? 1 : 0;
+            }
+            return count;
+        };
+
+        // Prime uPreviousText with the unredacted secret (frame 1 writes it; frame 2 sees it in R).
+        renderer->setClockOverride(1.0);
+        (void)renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        renderer->setClockOverride(2.0);
+        const QImage unredactedPrev = renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        ASSERT_GT(countRed(unredactedPrev), 0);
+
+        // Isolated one-shot redacted capture must read NO unredacted uPreviousText.
+        pane.params.redaction = rules.get();
+        renderer->setClockOverride(3.0);
+        const QImage isolated = renderer->renderToImage(size, {pane}, {}, 0xFF000000u, nullptr, 0, true);
+        EXPECT_EQ(countRed(isolated), 0);
+
+        // Live unredacted frame right after isolated capture still sees live uPreviousText intact!
+        pane.params.redaction = nullptr;
+        renderer->setClockOverride(4.0);
+        const QImage afterIsolated = renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        EXPECT_GT(countRed(afterIsolated), 0);
+
+        // Activating live redaction clears uPreviousText so no unredacted text leaks.
+        pane.params.redaction = rules.get();
+        renderer->setClockOverride(5.0);
+        const QImage liveRedacted = renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        EXPECT_EQ(countRed(liveRedacted), 0);
+    }
+
+    // (2) Pack feedback:true buffer: accumulates a red stamp per live frame.
+    {
+        PackSource src;
+        src.id = QStringLiteral("redact-feedback");
+        PackBuffer buffer;
+        buffer.feedback = true;
+        buffer.code =
+            "#include <terminal_multipass.glsl>\n"
+            "vec4 pTerminal(vec2 uv){vec4 c=texture(iChannel0,uv)+vec4(0.25,0,0,0);c.a=1.;return c;}";
+        src.buffers = {buffer};
+        src.code = "#include <terminal_multipass.glsl>\nvec4 pTerminal(vec2 uv){return texture(iChannel0,uv);}";
+        QString error;
+        auto compiled = compilePack(src, &error);
+        ASSERT_TRUE(compiled) << error.toStdString();
+        auto program = compiled->instance(QStringLiteral("redact-feedback-live"));
+        ShaderChains chains;
+        chains.window = {program};
+        renderer->setShaderChains(chains);
+
+        WindowRenderer::Pane pane;
+        pane.snapshot = &snapshot;
+        pane.params.rect = QRect(QPoint(0, 0), size);
+        pane.params.focused = true;
+        pane.params.redaction = nullptr;
+
+        renderer->setClockOverride(10.0);
+        const QImage f1 = renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        EXPECT_PIXEL_NEAR(f1, cellCenter(2, 2), qRgb(64, 0, 0), 4);
+        renderer->setClockOverride(11.0);
+        const QImage f2 = renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        EXPECT_PIXEL_NEAR(f2, cellCenter(2, 2), qRgb(128, 0, 0), 4);
+
+        // Isolated redacted capture starts from a cleared feedback buffer (0.25, not 0.75)
+        // and does NOT increment or reset the live feedback buffer!
+        pane.params.redaction = rules.get();
+        renderer->setClockOverride(12.0);
+        const QImage iso = renderer->renderToImage(size, {pane}, {}, 0xFF000000u, nullptr, 0, true);
+        EXPECT_PIXEL_NEAR(iso, cellCenter(2, 2), qRgb(64, 0, 0), 4);
+
+        // Next live unredacted frame continues from f2 (0.50 + 0.25 = 0.75).
+        pane.params.redaction = nullptr;
+        renderer->setClockOverride(13.0);
+        const QImage f3 = renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        EXPECT_PIXEL_NEAR(f3, cellCenter(2, 2), qRgb(191, 0, 0), 5);
+
+        // Switching live redaction on clears the feedback buffer back to a single step (0.25).
+        pane.params.redaction = rules.get();
+        renderer->setClockOverride(14.0);
+        const QImage f4 = renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        EXPECT_PIXEL_NEAR(f4, cellCenter(2, 2), qRgb(64, 0, 0), 4);
+    }
+
+    // (3) Script render graph (!pack) with feedback:true target and persistent storage buffer:
+    // isolated redacted capture must bypass stale unredacted script graph state without mutating it,
+    // and toggling live redaction must clear both feedback target and persistent storage buffer.
+    {
+        constexpr std::uint64_t ScriptGraphId = 9192;
+        GraphSpec spec;
+        spec.id = QStringLiteral("redact-script-graph");
+        GraphTarget fb;
+        fb.feedback = true;
+        fb.nearest = true;
+        fb.size = QSize(16, 16);
+        spec.targets[QStringLiteral("fb")] = fb;
+        GraphBuffer data;
+        data.bytes = 16;
+        data.layout = "vec4 color;";
+        spec.buffers[QStringLiteral("data")] = data;
+        spec.passes.push_back(graphPassOf("step", "fb",
+                                          "vec4 pTerminal(vec2 uv){return vec4(texture(in_last,uv).r+0.25,0,0,1);}",
+                                          {{QStringLiteral("last"), graphTarget("fb", true)}}));
+        GraphPass show =
+            graphPassOf("show", "out", "vec4 pTerminal(vec2 uv){return vec4(texture(in_fb,uv).r,0,data.color.b,1);}",
+                        {{QStringLiteral("fb"), graphTarget("fb")}, {QStringLiteral("text"), GraphInput{}}});
+        show.reads = {QStringLiteral("data")};
+        spec.passes.push_back(std::move(show));
+        QString error;
+        const auto compiled = ShaderProgram::compileGraph(spec, ScriptGraphId, &error);
+        ASSERT_TRUE(compiled) << error.toStdString();
+        WindowGraphs graphs;
+        graphs.window = {compiled->instance(QStringLiteral("redact-script-live"))};
+        renderer->setShaderChains({});
+        renderer->setWindowGraphs(graphs);
+
+        const float blueColor[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+        renderer->writeGraphBuffers(
+            ScriptGraphId,
+            {{QStringLiteral("data"), 0, QByteArray(reinterpret_cast<const char*>(blueColor), sizeof(blueColor))}}, 1);
+
+        WindowRenderer::Pane pane;
+        pane.snapshot = &snapshot;
+        pane.params.id = 1;
+        pane.params.rect = QRect(QPoint(0, 0), size);
+        pane.params.focused = true;
+        pane.params.redaction = nullptr;
+
+        renderer->setClockOverride(20.0);
+        const QImage s1 = renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        EXPECT_PIXEL_NEAR(s1, cellCenter(2, 2), qRgb(64, 0, 255), 4);
+        renderer->setClockOverride(21.0);
+        const QImage s2 = renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        EXPECT_PIXEL_NEAR(s2, cellCenter(2, 2), qRgb(128, 0, 255), 4);
+
+        // Isolated redacted capture bypasses script graph (different redactionRevision) so neither
+        // unredacted feedback nor persistent storage buffer leaks into the screenshot.
+        pane.params.redaction = rules.get();
+        renderer->setClockOverride(22.0);
+        const QImage iso = renderer->renderToImage(size, {pane}, {}, 0xFF000000u, nullptr, 0, true);
+        EXPECT_PIXEL(iso, cellCenter(2, 2), rgb(snapshot.defaultBg));
+
+        // Next live unredacted frame proves live script graph state was preserved (0.75 red, blue intact).
+        pane.params.redaction = nullptr;
+        renderer->setClockOverride(23.0);
+        const QImage s3 = renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        EXPECT_PIXEL_NEAR(s3, cellCenter(2, 2), qRgb(191, 0, 255), 5);
+
+        // Switching live redaction ON clears both the feedback target (back to 0.25 red) and
+        // the persistent storage buffer (blue cleared to 0).
+        pane.params.redaction = rules.get();
+        renderer->setClockOverride(24.0);
+        const QImage s4 = renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        EXPECT_PIXEL_NEAR(s4, cellCenter(2, 2), qRgb(64, 0, 0), 4);
+
+        renderer->setWindowGraphs({});
+        renderer->endGraph(ScriptGraphId);
+    }
+    renderer->setShaderChains({});
+    renderer->setClockOverride(std::nullopt);
+}
+
+TEST_F(Render, RenderToImageCompositesOverlayTextureAndUpdatesBindingOnTextureSwap)
+{
+    terminal->feed("\x1b[?25lhello");
+    snapshot.capture(*terminal);
+    const QSize size(Cols * cw, Rows * ch);
+    WindowRenderer::Pane pane;
+    pane.snapshot = &snapshot;
+    pane.params.rect = QRect(QPoint(0, 0), size);
+
+    QRhi* rhi = s_device->rhi();
+    auto makeSolidTexture = [&](QColor color) {
+        std::unique_ptr<QRhiTexture> tex(rhi->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::Flag()));
+        EXPECT_TRUE(tex->create());
+        QImage fill(size, QImage::Format_RGBA8888_Premultiplied);
+        fill.fill(color);
+        QRhiCommandBuffer* cb = nullptr;
+        EXPECT_EQ(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+        QRhiResourceUpdateBatch* u = rhi->nextResourceUpdateBatch();
+        u->uploadTexture(tex.get(), fill);
+        cb->resourceUpdate(u);
+        rhi->endOffscreenFrame();
+        return tex;
+    };
+
+    const auto redOverlay = makeSolidTexture(QColor(220, 20, 20, 255));
+    const auto blueOverlay = makeSolidTexture(QColor(20, 40, 230, 255));
+
+    // Same overlaySerial (7) with two distinct textures proves ImageBinding rebuilds when texture changes.
+    const QImage imgRed = renderer->renderToImage(size, {pane}, {}, 0xFF000000u, redOverlay.get(), 7, true);
+    EXPECT_PIXEL_NEAR(imgRed, cellCenter(2, 1), qRgb(220, 20, 20), 4);
+
+    const QImage imgBlue = renderer->renderToImage(size, {pane}, {}, 0xFF000000u, blueOverlay.get(), 7, true);
+    EXPECT_PIXEL_NEAR(imgBlue, cellCenter(2, 1), qRgb(20, 40, 230), 4);
+}
+
+TEST_F(Render, RedactionSuppressesUnderlineOverlineAndStrikethroughOnRedactedCells)
+{
+    // Underlined + struck-through + overlined secret vs plain secret in Mask mode with '.':
+    // all decorations must be suppressed on redacted cells so both renders are pixel-identical.
+    const QSize size(Cols * cw, Rows * ch);
+    RedactionConfig cfg;
+    cfg.enabled = true;
+    cfg.mode = RedactionMode::Mask;
+    cfg.maskChar = QStringLiteral(".");
+    cfg.patterns = {QStringLiteral("SECRET")};
+    const auto rules = CompiledRedaction::compile(cfg, {});
+    ASSERT_TRUE(rules && rules->hasRules());
+
+    auto draw = [&](const char* seq) {
+        terminal = std::make_unique<AfterglowVt::Terminal>(Cols, Rows, host);
+        terminal->resize(Cols, Rows, cw, ch);
+        terminal->feed(seq);
+        snapshot.capture(*terminal);
+        WindowRenderer::Pane pane;
+        pane.snapshot = &snapshot;
+        pane.params.rect = QRect(QPoint(0, 0), size);
+        pane.params.redaction = rules.get();
+        return renderer->renderToImage(size, {pane}, {}, snapshot.defaultBg);
+    };
+
+    const QImage plainMasked = draw("\x1b[?25lSECRET");
+    const QImage decoratedMasked = draw("\x1b[?25l\x1b[4;9;53mSECRET\x1b[0m");
+    EXPECT_EQ(plainMasked, decoratedMasked);
+}
+
+TEST_F(Render, RedactionHandlesDoubleWidthDoubleHeightAndWideMaskCharacter)
+{
+    const QSize size(Cols * cw, Rows * ch);
+    auto makeRules = [](RedactionMode mode, QString mask) {
+        RedactionConfig cfg;
+        cfg.enabled = true;
+        cfg.mode = mode;
+        cfg.maskChar = std::move(mask);
+        cfg.patterns = {QStringLiteral("SEC[0-9]{2}")};
+        return CompiledRedaction::compile(cfg, {});
+    };
+    const auto blockRules = makeRules(RedactionMode::Block, QStringLiteral("*"));
+    const auto blurRules = makeRules(RedactionMode::Blur, QStringLiteral("*"));
+    const auto wideMaskRules = makeRules(RedactionMode::Mask, QStringLiteral("\u5bc6")); // CJK width 2
+
+    auto renderDoubleLines = [&](const char* secret, const CompiledRedaction* rules) {
+        terminal = std::make_unique<AfterglowVt::Terminal>(Cols, Rows, host);
+        terminal->resize(Cols, Rows, cw, ch);
+        // Row 0: DECDWL, Row 1: DECDHL top, Row 2: DECDHL bottom.
+        const std::string seq = std::string("\x1b[?25l\x1b#6") + secret + "\r\n\x1b#3" + secret + "\r\n\x1b#4" + secret;
+        terminal->feed(seq);
+        snapshot.capture(*terminal);
+        WindowRenderer::Pane pane;
+        pane.snapshot = &snapshot;
+        pane.params.rect = QRect(QPoint(0, 0), size);
+        pane.params.redaction = rules;
+        return renderer->renderToImage(size, {pane}, {}, snapshot.defaultBg);
+    };
+
+    const QImage plain = renderDoubleLines("SEC11", nullptr);
+    const QImage blockA = renderDoubleLines("SEC11", blockRules.get());
+    const QImage blockB = renderDoubleLines("SEC99", blockRules.get());
+    const QImage blurA = renderDoubleLines("SEC11", blurRules.get());
+    const QImage blurB = renderDoubleLines("SEC99", blurRules.get());
+    const QImage maskA = renderDoubleLines("SEC11", wideMaskRules.get());
+    const QImage maskB = renderDoubleLines("SEC99", wideMaskRules.get());
+
+    // Zero leakage across all 3 modes on DECDWL + DECDHL rows (including odd-length 5 cols with width-2 maskChar).
+    EXPECT_EQ(blockA, blockB);
+    EXPECT_EQ(blurA, blurB);
+    EXPECT_EQ(maskA, maskB);
+    EXPECT_NE(blockA, plain);
+    EXPECT_NE(blurA, plain);
+    EXPECT_NE(maskA, plain);
+
+    // DoubleTop (row 1) has NO bottom inset and DoubleBottom (row 2) has NO top inset,
+    // so the boundary pixels at y = 2*ch - 1 and y = 2*ch meet seamlessly in Block mode!
+    EXPECT_EQ(blockA.pixel(cw, 2 * ch - 1), rgb(snapshot.defaultFg));
+    EXPECT_EQ(blockA.pixel(cw, 2 * ch), rgb(snapshot.defaultFg));
+}
+
+TEST_F(Render, RedactionRowCacheInvalidatesEarlierWrappedRowWhenLaterRowCompletesMatch)
+{
+    // Narrow 10-column terminal: row 0 holds "user@examp" (soft-wrapped),
+    // row 1 initially holds "xxxxxxxxx" (not a valid email because no '.tld'),
+    // then row 1 changes to "le.org   " completing "user@example.org" across rows 0 and 1.
+    // Row 0's own snapshot cells do not change, yet RowCache must rebuild row 0 as redacted!
+    constexpr int NarrowCols = 10;
+    constexpr int NarrowRows = 3;
+    const QSize size(NarrowCols * cw, NarrowRows * ch);
+
+    RedactionConfig cfg;
+    cfg.enabled = true;
+    cfg.mode = RedactionMode::Block;
+    cfg.presets = {QStringLiteral("email")};
+    const auto rules = CompiledRedaction::compile(cfg, {});
+    ASSERT_TRUE(rules && rules->hasRules());
+
+    terminal = std::make_unique<AfterglowVt::Terminal>(NarrowCols, NarrowRows, host);
+    terminal->resize(NarrowCols, NarrowRows, cw, ch);
+    terminal->feed("\x1b[?25luser@exampxxxxx");
+    snapshot.capture(*terminal);
+    ASSERT_TRUE(snapshot.isRowWrapped(0));
+
+    WindowRenderer::Pane pane;
+    pane.snapshot = &snapshot;
+    pane.params.rect = QRect(QPoint(0, 0), size);
+    pane.params.redaction = rules.get();
+
+    const QImage before = renderer->renderToImage(size, {pane}, {}, snapshot.defaultBg);
+
+    // Modify ONLY row 1 so the soft-wrapped line becomes "user@example.org".
+    terminal->feed("\x1b[2;1Hle.org");
+    snapshot.capture(*terminal);
+    ASSERT_TRUE(snapshot.isRowWrapped(0));
+
+    const QImage after = renderer->renderToImage(size, {pane}, {}, snapshot.defaultBg);
+    const QRect row0(0, 0, NarrowCols * cw, ch);
+    EXPECT_NE(before.copy(row0), after.copy(row0));
+    EXPECT_EQ(after.pixel(cellCenter(2, 0)), rgb(snapshot.defaultFg));
 }
 
 int main(int argc, char** argv)

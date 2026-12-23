@@ -116,6 +116,12 @@ public:
     Q_INVOKABLE void setOpacity(double pane, double opacity);
     /// Ends setOpacity for the window of the pane.
     Q_INVOKABLE void resetOpacity(double pane);
+    /// Current render-pass redaction state of the pane's window:
+    /// {enabled, mode, redact_titles, redact_chrome, rules}.
+    Q_INVOKABLE QVariantMap redaction(double pane);
+    /// Sets redaction on the pane's window ("on", "off", "toggle" or "reset")
+    /// and returns the resulting state.
+    Q_INVOKABLE QVariantMap setRedaction(double pane, const QString& state);
     /// Gives the window of the pane a profile, "" for the base config.
     Q_INVOKABLE void setProfile(double pane, const QString& profile);
     Q_INVOKABLE void setUserVar(double pane, const QString& name, const QString& value);
@@ -165,6 +171,7 @@ public:
     /// sessions), no_pane, not_shown, failed, or canceled when
     /// Control.enabled goes off first.
     Q_INVOKABLE void screenshot(double pane, const QString& scope);
+    Q_INVOKABLE void screenshot(double pane, const QString& scope, bool redact);
     /// Standard input for an overlay of this connection, in parts, before
     /// overlay() names it with its input option: input that does not fit in
     /// one request. Kept until that call takes it, the connection closes or

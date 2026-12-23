@@ -112,6 +112,7 @@ A held key also runs these actions once:
 - `manage_packages`
 - `reload_config`
 - `toggle_fullscreen`
+- `toggle_redaction`
 - `toggle_pane_zoom`
 - `toggle_sync_input`
 - `notify_on_finish`

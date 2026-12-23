@@ -929,8 +929,12 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow ctl get-text --screen ', ctl('get-text') - group('get-text')
     yield 'afterglow ctl get-text --ansi -', ctl('get-text') - {'--ansi'}
     yield 'afterglow ctl screenshot -', {'--pane', *screenshot}
-    yield 'afterglow ctl screenshot --window -', {'--pane'}
-    yield 'afterglow ctl screenshot --tab -', {'--pane'}
+    yield 'afterglow ctl screenshot --window -', {'--pane', '--redact'}
+    yield 'afterglow ctl screenshot --tab -', {'--pane', '--redact'}
+    yield 'afterglow ctl screenshot --redact -', {'--pane', '--tab', '--window'}
+    yield 'afterglow ctl redaction ', {'on', 'off', 'toggle', 'reset', 'status'}
+    yield 'afterglow ctl redaction -', ctl('redaction')
+    yield 'afterglow ctl redaction --json -', {'--pane'}
     # FILE: a path, after the scope or before it. After FILE (also -, for
     # standard output), only the options.
     yield 'afterglow ctl screenshot ', files

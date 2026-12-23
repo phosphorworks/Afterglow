@@ -71,7 +71,8 @@ void Control::encodePng(QImage image, std::function<void(const QString& base64)>
     });
 }
 
-QString Control::screenshot(quint32 id, CaptureScope scope, ScreenshotReply reply, QString& code, bool agentSession)
+QString Control::screenshot(quint32 id, CaptureScope scope, ScreenshotReply reply, QString& code, bool agentSession,
+                            bool redact)
 {
     // The permission goes first: it holds for every pane.
     if (QString refused = agentSession ? QString() : captureRefusal(code); !refused.isEmpty())
@@ -114,7 +115,7 @@ QString Control::screenshot(quint32 id, CaptureScope scope, ScreenshotReply repl
                                   {QStringLiteral("height"), size.height()}});
             });
         },
-        code, agentSession);
+        code, agentSession, redact);
     if (!error.isEmpty())
         --m_screenshots;
     return error;
@@ -433,7 +434,8 @@ QString Control::captureRefusal(QString& code) const
 
 const QString Control::NoRoomForPane = QStringLiteral("not enough room for another pane");
 
-QString Control::capture(quint32 id, CaptureScope scope, CaptureReply reply, QString& code, bool agentSession)
+QString Control::capture(quint32 id, CaptureScope scope, CaptureReply reply, QString& code, bool agentSession,
+                         bool redact)
 {
     if (QString refused = agentSession ? QString() : captureRefusal(code); !refused.isEmpty()) {
         return refused;
@@ -444,7 +446,7 @@ QString Control::capture(quint32 id, CaptureScope scope, CaptureReply reply, QSt
         code = QStringLiteral("no_pane");
         return noPane(id);
     }
-    window->captureFrame(pane, scope, std::move(reply));
+    window->captureFrame(pane, scope, std::move(reply), redact);
     return {};
 }
 

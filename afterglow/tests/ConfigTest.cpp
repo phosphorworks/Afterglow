@@ -4431,6 +4431,10 @@ TEST_F(ConfigTest, EverySettingReachesTheSettings)
                                            {QStringLiteral("url"), QStringLiteral("https://example.org/index.json")}}};
             } else if (name == QLatin1String("Notifications.filters")) {
                 value = QJsonArray{QStringLiteral("app:afterglow-test")};
+            } else if (name == QLatin1String("Privacy.maskChar")) {
+                value = QStringLiteral("*");
+            } else if (name == QLatin1String("Privacy.presets")) {
+                value = QJsonArray{QStringLiteral("email")};
             } else if (def.expectedType == QMetaType::QVariantMap) {
                 // Not AFTERGLOW_: Afterglow keeps those names for itself.
                 value = QJsonObject{{QStringLiteral("TEST_VARIABLE"), QStringLiteral("1")}};
@@ -5811,4 +5815,149 @@ TEST_F(ConfigTest, ReadsTheProfilesOfNewWindowsAndTheQuickTerminal)
     EXPECT_TRUE(bad.settings().window.profile.isEmpty());
     EXPECT_TRUE(mentions(bad.problems(), QStringLiteral("Window.profile")))
         << bad.problems().join(QLatin1Char('\n')).toStdString();
+}
+
+TEST_F(ConfigTest, ReadsPrivacySettingsAndReportsInvalidPatternsAndPresets)
+{
+    const SettingsStore defaults(m_home.filePath(QStringLiteral("missing.json")));
+    EXPECT_FALSE(defaults.settings().privacy.enabled);
+    EXPECT_EQ(defaults.settings().privacy.mode, AfterglowRender::RedactionMode::Block);
+    EXPECT_EQ(defaults.settings().privacy.maskChar, QStringLiteral("\u2022"));
+    EXPECT_TRUE(defaults.settings().privacy.patterns.isEmpty());
+    EXPECT_EQ(defaults.settings().privacy.presets,
+              (QStringList{QStringLiteral("username"), QStringLiteral("home"), QStringLiteral("email"),
+                           QStringLiteral("ip"), QStringLiteral("tokens")}));
+    EXPECT_TRUE(defaults.settings().privacy.redactTitles);
+    EXPECT_TRUE(defaults.settings().privacy.redactChrome);
+
+    const QString path = write(QStringLiteral("privacy.json"), R"({
+        "Privacy": {
+            "enabled": true,
+            "mode": "blur",
+            "maskChar": "*",
+            "patterns": ["SECRET-[0-9]+", "[unclosed"],
+            "presets": ["email", "bogus", "IP"],
+            "redactTitles": false,
+            "redactChrome": false
+        }
+    })");
+    const SettingsStore configured(path);
+    EXPECT_TRUE(configured.settings().privacy.enabled);
+    EXPECT_EQ(configured.settings().privacy.mode, AfterglowRender::RedactionMode::Blur);
+    EXPECT_EQ(configured.settings().privacy.maskChar, QStringLiteral("*"));
+    EXPECT_EQ(configured.settings().privacy.patterns, (QStringList{QStringLiteral("SECRET-[0-9]+")}));
+    EXPECT_EQ(configured.settings().privacy.presets, (QStringList{QStringLiteral("email"), QStringLiteral("ip")}));
+    EXPECT_FALSE(configured.settings().privacy.redactTitles);
+    EXPECT_FALSE(configured.settings().privacy.redactChrome);
+    EXPECT_TRUE(mentions(configured.problems(), QStringLiteral("Privacy.patterns")))
+        << configured.problems().join(QLatin1Char('\n')).toStdString();
+    EXPECT_TRUE(mentions(configured.problems(), QStringLiteral("Privacy.presets")))
+        << configured.problems().join(QLatin1Char('\n')).toStdString();
+
+    const SettingsStore fallback(
+        write(QStringLiteral("privacy-bad-mode.json"), R"({"Privacy": {"mode": "pixelate"}})"));
+    EXPECT_EQ(fallback.settings().privacy.mode, AfterglowRender::RedactionMode::Block);
+    EXPECT_TRUE(mentions(fallback.problems(), QStringLiteral("Privacy.mode must be one of")))
+        << fallback.problems().join(QLatin1Char('\n')).toStdString();
+
+    // maskChar edge cases: empty falls back silently; whitespace, control, zero-width/bidi format,
+    // and multi-codepoint strings report a problem and fall back; non-BMP visible scalars work.
+    {
+        const SettingsStore emptyMask(
+            write(QStringLiteral("privacy-empty-mask.json"), R"({"Privacy": {"maskChar": ""}})"));
+        EXPECT_EQ(emptyMask.settings().privacy.maskChar, QStringLiteral("\u2022"));
+        EXPECT_TRUE(emptyMask.problems().isEmpty()) << emptyMask.problems().join(QLatin1Char('\n')).toStdString();
+
+        for (const char* badJson : {R"({"Privacy": {"maskChar": " "}})", R"({"Privacy": {"maskChar": "\n"}})",
+                                    R"({"Privacy": {"maskChar": "\u200B"}})", R"({"Privacy": {"maskChar": "\u202E"}})",
+                                    R"({"Privacy": {"maskChar": "ab"}})"}) {
+            const SettingsStore badMask(write(QStringLiteral("privacy-bad-mask.json"), badJson));
+            EXPECT_EQ(badMask.settings().privacy.maskChar, QStringLiteral("\u2022")) << badJson;
+            EXPECT_TRUE(mentions(badMask.problems(), QStringLiteral("Privacy.maskChar must be one visible character")))
+                << badJson << ": " << badMask.problems().join(QLatin1Char('\n')).toStdString();
+        }
+
+        // Non-BMP single scalar (U+1F512 LOCK) is valid and preserved across surrogate pair encoding.
+        const SettingsStore emojiMask(
+            write(QStringLiteral("privacy-emoji-mask.json"), R"({"Privacy": {"maskChar": "\uD83D\uDD12"}})"));
+        EXPECT_EQ(emojiMask.settings().privacy.maskChar, QStringLiteral("\U0001F512"));
+        EXPECT_TRUE(emojiMask.problems().isEmpty()) << emojiMask.problems().join(QLatin1Char('\n')).toStdString();
+    }
+
+    // patterns preserves significant leading/trailing whitespace and reports empty or non-string entries.
+    {
+        const SettingsStore wsPatterns(write(QStringLiteral("privacy-patterns-ws.json"),
+                                             R"({"Privacy": {"patterns": [" secret ", "", 42, "token"]}})"));
+        EXPECT_EQ(wsPatterns.settings().privacy.patterns,
+                  (QStringList{QStringLiteral(" secret "), QStringLiteral("token")}));
+        EXPECT_TRUE(mentions(wsPatterns.problems(), QStringLiteral("empty pattern")))
+            << wsPatterns.problems().join(QLatin1Char('\n')).toStdString();
+        EXPECT_TRUE(mentions(wsPatterns.problems(), QStringLiteral("must be strings")))
+            << wsPatterns.problems().join(QLatin1Char('\n')).toStdString();
+    }
+
+    // patterns caps accepted entries at MaxRedactionPatterns and reports truncation once.
+    {
+        QJsonArray many;
+        for (int i = 0; i < AfterglowRender::MaxRedactionPatterns + 4; ++i)
+            many.append(QStringLiteral("PAT_%1").arg(i));
+        const QByteArray json =
+            QJsonDocument(QJsonObject{{QStringLiteral("Privacy"), QJsonObject{{QStringLiteral("patterns"), many}}}})
+                .toJson();
+        const SettingsStore capped(write(QStringLiteral("privacy-patterns-cap.json"), json));
+        EXPECT_EQ(capped.settings().privacy.patterns.size(), AfterglowRender::MaxRedactionPatterns);
+        EXPECT_EQ(capped.settings().privacy.patterns.first(), QStringLiteral("PAT_0"));
+        EXPECT_EQ(capped.settings().privacy.patterns.last(),
+                  QStringLiteral("PAT_%1").arg(AfterglowRender::MaxRedactionPatterns - 1));
+        EXPECT_TRUE(mentions(capped.problems(), QStringLiteral("Privacy.patterns takes at most")))
+            << capped.problems().join(QLatin1Char('\n')).toStdString();
+        EXPECT_EQ(capped.problems().size(), 1);
+    }
+
+    // presets supports empty list [] and deduplicates case-insensitively.
+    {
+        const SettingsStore noPresets(
+            write(QStringLiteral("privacy-empty-presets.json"), R"({"Privacy": {"presets": []}})"));
+        EXPECT_TRUE(noPresets.settings().privacy.presets.isEmpty());
+        EXPECT_TRUE(noPresets.problems().isEmpty()) << noPresets.problems().join(QLatin1Char('\n')).toStdString();
+
+        const SettingsStore dupPresets(
+            write(QStringLiteral("privacy-dup-presets.json"), R"({"Privacy": {"presets": ["Email", "email", "IP"]}})"));
+        EXPECT_EQ(dupPresets.settings().privacy.presets, (QStringList{QStringLiteral("email"), QStringLiteral("ip")}));
+        EXPECT_TRUE(dupPresets.problems().isEmpty()) << dupPresets.problems().join(QLatin1Char('\n')).toStdString();
+    }
+
+    // Live reload() and CLI -o overrides update Privacy settings cleanly.
+    {
+        const QString reloadPath = write(QStringLiteral("privacy-reload.json"), R"({"Privacy": {"mode": "block"}})");
+        QJsonObject cliOverrides;
+        ASSERT_TRUE(SettingsStore::addOverride(cliOverrides, QStringLiteral("Privacy.maskChar=#")));
+        SettingsStore store(reloadPath, cliOverrides);
+        EXPECT_EQ(store.settings().privacy.mode, AfterglowRender::RedactionMode::Block);
+        EXPECT_EQ(store.settings().privacy.maskChar, QStringLiteral("#"));
+
+        write(QStringLiteral("privacy-reload.json"), R"({"Privacy": {"enabled": true, "mode": "mask"}})");
+        store.reload();
+        EXPECT_TRUE(store.settings().privacy.enabled);
+        EXPECT_EQ(store.settings().privacy.mode, AfterglowRender::RedactionMode::Mask);
+        EXPECT_EQ(store.settings().privacy.maskChar, QStringLiteral("#"));
+    }
+
+    // Profile layer overrides base config file Privacy settings.
+    {
+        const QString basePath = write(QStringLiteral("privacy-base.json"), R"({"Privacy": {"mode": "block"}})");
+        ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+        write(QStringLiteral("profiles/safe.json"), R"({"Privacy": {"enabled": true, "mode": "blur"}})");
+        SettingsStore base(basePath);
+        const auto layered = base.profileStore(QStringLiteral("safe"));
+        ASSERT_NE(layered, nullptr);
+        EXPECT_TRUE(layered->settings().privacy.enabled);
+        EXPECT_EQ(layered->settings().privacy.mode, AfterglowRender::RedactionMode::Blur);
+        EXPECT_TRUE(layered->problems().isEmpty()) << layered->problems().join(QLatin1Char('\n')).toStdString();
+    }
+
+    EXPECT_EQ(Keybinds::token(Action::ToggleRedaction), QStringLiteral("toggle_redaction"));
+    EXPECT_EQ(Keybinds::fromToken(QStringLiteral("toggle_redaction")), Action::ToggleRedaction);
+    EXPECT_EQ(Keybinds::title(Action::ToggleRedaction), QStringLiteral("Redaction Mode"));
+    EXPECT_TRUE(Keybinds::reachesThisComputer(Action::ToggleRedaction));
 }

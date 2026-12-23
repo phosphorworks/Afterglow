@@ -15,10 +15,12 @@
 #include <AfterglowProto/IpcServer.h>
 #include <PhosphorMcp/McpServer.h>
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QImage>
 #include <QJsonArray>
 #include <QDir>
 #include <QFile>
@@ -1613,4 +1615,39 @@ TEST(McpToolsProfile, TheToolsFollowTheProfileOfTheSessionNow)
     }
     EXPECT_TRUE(marked) << QJsonDocument(tabs.first().args.at(3).toObject()).toJson().toStdString();
     EXPECT_TRUE(fromProfile) << QJsonDocument(tabs.first().args.at(3).toObject()).toJson().toStdString();
+}
+
+TEST(McpTools, ScreenshotForwardsRedactFlagWhenRequested)
+{
+    Harness h;
+    QImage tiny(4, 4, QImage::Format_ARGB32);
+    tiny.fill(Qt::black);
+    QByteArray png;
+    QBuffer buf(&png);
+    ASSERT_TRUE(buf.open(QIODevice::WriteOnly));
+    ASSERT_TRUE(tiny.save(&buf, "PNG"));
+    h.daemon.answer = [png](const QString& fn, const QJsonArray&) -> QJsonObject {
+        if (fn == QLatin1String("screenshot")) {
+            return {{QStringLiteral("result"),
+                     QJsonObject{{QStringLiteral("png"), QString::fromLatin1(png.toBase64())},
+                                 {QStringLiteral("width"), 4},
+                                 {QStringLiteral("height"), 4}}}};
+        }
+        return {};
+    };
+
+    const QJsonObject plain = h.call(QStringLiteral("screenshot"),
+                                     {{QStringLiteral("pane"), 1}, {QStringLiteral("scope"), QStringLiteral("pane")}});
+    ASSERT_FALSE(plain.value(QLatin1String("isError")).toBool()) << textOf(plain).toStdString();
+
+    const QJsonObject redacted = h.call(QStringLiteral("screenshot"),
+                                        {{QStringLiteral("pane"), 1},
+                                         {QStringLiteral("scope"), QStringLiteral("window")},
+                                         {QStringLiteral("redact"), true}});
+    ASSERT_FALSE(redacted.value(QLatin1String("isError")).toBool()) << textOf(redacted).toStdString();
+
+    const auto calls = h.daemon.callsOf(QStringLiteral("screenshot"));
+    ASSERT_EQ(calls.size(), 2);
+    EXPECT_EQ(calls.at(0).args, (QJsonArray{1, QStringLiteral("pane")}));
+    EXPECT_EQ(calls.at(1).args, (QJsonArray{1, QStringLiteral("window"), true}));
 }

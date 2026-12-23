@@ -155,6 +155,11 @@ std::optional<quint32> ControlApi::targetPane(PhosphorIpc::IpcPendingReply& repl
 
 void ControlApi::screenshot(double pane, const QString& scope)
 {
+    screenshot(pane, scope, false);
+}
+
+void ControlApi::screenshot(double pane, const QString& scope, bool redact)
+{
     const auto id = paneId(pane);
     if (!id)
         return;
@@ -189,7 +194,7 @@ void ControlApi::screenshot(double pane, const QString& scope)
             else
                 reply->finish(result);
         },
-        code);
+        code, false, redact);
     if (!error.isEmpty())
         reply->fail(code, error);
 }
@@ -438,6 +443,22 @@ void ControlApi::resetOpacity(double pane)
 {
     if (const auto id = paneId(pane))
         failed(m_control.resetOpacity(*id));
+}
+
+QVariantMap ControlApi::redaction(double pane)
+{
+    QVariantMap out;
+    if (const auto id = paneId(pane))
+        failed(m_control.redaction(*id, out));
+    return out;
+}
+
+QVariantMap ControlApi::setRedaction(double pane, const QString& state)
+{
+    QVariantMap out;
+    if (const auto id = paneId(pane))
+        failed(m_control.setRedaction(*id, state, out));
+    return out;
 }
 
 void ControlApi::setProfile(double pane, const QString& profile)

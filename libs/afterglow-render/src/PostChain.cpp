@@ -248,6 +248,7 @@ struct PostChain::GraphState
     // buffer budget of the window, smaller or blocked.
     const ShaderProgram* program = nullptr; ///< the program of the step
     std::vector<HistoryRegion> identity; ///< the region of the last step
+    std::uint64_t redactionRevision = 0; ///< redaction revision of the last step
     double time = 0; ///< the shader time of the last step
     std::uint64_t used = 0; ///< the frame (m_frame) that last ran or drew it
     /// The budget of one pass of a pack: the size that its targets want, the
@@ -808,41 +809,47 @@ void PostChain::release()
     ++m_passGeneration;
 }
 
-QRhiTextureRenderTarget* PostChain::prepare(const QSize& size)
+QRhiTextureRenderTarget* PostChain::prepare(const QSize& size, bool isolated)
 {
     QRhi* rhi = m_device.rhi();
-    ++m_frame;
+    m_isolatedFrame = isolated;
+    if (!isolated)
+        ++m_frame;
     m_nextUbo = 0;
     m_nextCompositeUbo = 0;
     m_bindings.clear();
     m_tabAtlasCleared = false;
-    std::erase_if(m_localTextures, [this](const auto& item) {
-        return item.second.used + 1 < m_frame;
-    });
-    std::erase_if(m_parameterTextures, [this](const auto& item) {
-        return item.second.used + 1 < m_frame;
-    });
-    // The state of a pack goes after a frame that did not use it, as the
-    // buffers of a pack went. A script graph keeps its state until it ends.
-    bool expired = false;
-    for (auto it = m_graphs.begin(); it != m_graphs.end();) {
-        if (it->first.owner == GraphStateKey::Owner::Pack && it->second->used + 1 < m_frame) {
-            for (const auto& [name, pass] : it->second->packPasses)
-                m_bufferBytes -= pass.bytes;
-            it = m_graphs.erase(it);
-            expired = true;
-        } else
-            ++it;
-    }
-    if (expired) {
-        // Pipelines stay: the descriptors they were made for are shared and live on.
-        m_bufferInstances.clear();
-        for (const auto& [key, state] : m_graphs) {
-            if (key.owner == GraphStateKey::Owner::Pack
-                && std::any_of(state->packPasses.begin(), state->packPasses.end(), [](const auto& item) {
-                       return !item.second.blocked;
-                   }))
-                m_bufferInstances.emplace(state->program, int(key.id >> 32), int(std::uint32_t(key.id)));
+    if (!isolated) {
+        std::erase_if(m_localTextures, [this](const auto& item) {
+            return item.second.used + 1 < m_frame;
+        });
+        std::erase_if(m_parameterTextures, [this](const auto& item) {
+            return item.second.used + 1 < m_frame;
+        });
+        // The state of a pack goes after a frame that did not use it, as the
+        // buffers of a pack went. Isolated offscreen pack states are dropped as
+        // soon as the next live frame prepares. A script graph keeps its state until it ends.
+        bool expired = false;
+        for (auto it = m_graphs.begin(); it != m_graphs.end();) {
+            if (it->first.owner == GraphStateKey::Owner::Pack
+                && (it->first.isolated || it->second->used + 1 < m_frame)) {
+                for (const auto& [name, pass] : it->second->packPasses)
+                    m_bufferBytes -= pass.bytes;
+                it = m_graphs.erase(it);
+                expired = true;
+            } else
+                ++it;
+        }
+        if (expired) {
+            // Pipelines stay: the descriptors they were made for are shared and live on.
+            m_bufferInstances.clear();
+            for (const auto& [key, state] : m_graphs) {
+                if (key.owner == GraphStateKey::Owner::Pack
+                    && std::any_of(state->packPasses.begin(), state->packPasses.end(), [](const auto& item) {
+                           return !item.second.blocked;
+                       }))
+                    m_bufferInstances.emplace(state->program, int(key.id >> 32), int(std::uint32_t(key.id)));
+            }
         }
     }
     const bool resized = size != m_size;
@@ -863,14 +870,18 @@ QRhiTextureRenderTarget* PostChain::prepare(const QSize& size)
     }
     // The tab image (overview cards, the tab a switch leaves, a closing pane,
     // the panes under fading overlays) lives while frames use it, and goes
-    // after one that did not.
-    if (!std::exchange(m_tabImageUsed, false) || resized)
+    // after one that did not. Isolated captures leave live tab/host caches intact.
+    if (!isolated) {
+        if (!std::exchange(m_tabImageUsed, false) || resized)
+            releaseTabImages();
+        // The host history lives until the frame after the last fade, as the tab image does.
+        if (m_hostHistory && m_hostHistoryFrame + 1 < m_frame) {
+            m_hostHistoryTarget.reset();
+            m_hostHistory.reset();
+            m_hostHistoryRegions.clear();
+        }
+    } else if (resized) {
         releaseTabImages();
-    // The host history lives until the frame after the last fade, as the tab image does.
-    if (m_hostHistory && m_hostHistoryFrame + 1 < m_frame) {
-        m_hostHistoryTarget.reset();
-        m_hostHistory.reset();
-        m_hostHistoryRegions.clear();
     }
     // Layer textures come and go with the layer chains.
     const bool layersReady = layered() == bool(m_textures[FirstLayerTexture]);
@@ -1283,8 +1294,9 @@ QRhiShaderResourceBindings* PostChain::bindings(int ubo, int texture, const Shad
     // that is the overlay's, so the pane under it reads its own. Offscreen tab
     // slices keep no text history of their own and never read the current tab's.
     if (m_previousText && program && program->readsPreviousText()) {
-        history = !region          ? m_previousText.get()
-            : region->offscreenTab ? (updates ? parameterTexture({}, updates) : input)
+        history = m_isolatedFrame || (region && region->offscreenTab)
+            ? (updates ? parameterTexture({}, updates) : input)
+            : !region              ? m_previousText.get()
             : !region->overlayHost ? localTexture(m_previousText.get(), region->rect, updates)
             : m_hostHistory        ? localTexture(m_hostHistory.get(), region->rect, updates)
             : updates              ? parameterTexture({}, updates)
@@ -1843,9 +1855,10 @@ std::optional<PostChain::BufferInputs> PostChain::runGraph(RenderFrame& frame, c
     // The region of a pack's state: its pane's identity, its rectangle and
     // its colors. When it changes, the pack starts again from zeros.
     const std::uint64_t identitySnapshot = windowBackground || !region.snapshot ? 0 : region.snapshot->identity.value();
-    const std::vector<HistoryRegion> identity{
-        {identitySnapshot, region.rect, region.snapshot ? region.snapshot->defaultBg : 0,
-         region.snapshot ? region.snapshot->defaultFg : 0, region.cellSize, region.backgroundOpacity, QRect()}};
+    const std::vector<HistoryRegion> identity{{identitySnapshot, region.rect,
+                                               region.snapshot ? region.snapshot->defaultBg : 0,
+                                               region.snapshot ? region.snapshot->defaultFg : 0, region.cellSize,
+                                               region.backgroundOpacity, QRect(), region.redactionRevision}};
     // A pane graph: one state on each pane that runs it, whatever chain it
     // is in, and whichever program of the graph runs. A window graph and a
     // window background: one state for the window, on the window canvas. A
@@ -1856,10 +1869,13 @@ std::optional<PostChain::BufferInputs> PostChain::runGraph(RenderFrame& frame, c
     const bool window = scope == GraphStateKey::Scope::Window;
     const bool pane = scope == GraphStateKey::Scope::Pane;
     const GraphStateKey key = pack
-        ? GraphStateKey{GraphStateKey::Owner::Pack, scope,
+        ? GraphStateKey{GraphStateKey::Owner::Pack,
+                        scope,
                         std::uint64_t(std::uint32_t(chain)) << 32 | std::uint32_t(chainStep),
-                        pane ? region.pane : (window && region.offscreenTab ? 1u : 0u), pane ? identitySnapshot : 0}
-        : GraphStateKey{GraphStateKey::Owner::Script, scope, graph.id(), pane ? region.pane : 0, 0};
+                        pane ? region.pane : (window && region.offscreenTab ? 1u : 0u),
+                        pane ? identitySnapshot : 0,
+                        m_isolatedFrame}
+        : GraphStateKey{GraphStateKey::Owner::Script, scope, graph.id(), pane ? region.pane : 0, 0, false};
     // A script graph that the GPU time policy stopped shows its input. Its
     // state stays for the step that resumes it.
     if (!pack && m_stoppedGraphs.contains(graph.id()))
@@ -2035,9 +2051,12 @@ std::optional<PostChain::BufferInputs> PostChain::runGraph(RenderFrame& frame, c
                        });
     const bool sharedWindow = windowBackground || (!pack && window);
     const bool offscreenWindowPack = pack && window && region.offscreenTab;
-    const bool step =
-        (state.stepped != m_frame || offscreenWindowPack || (pack && !windowBackground && state.identity != identity))
+    const bool step = !(!pack && m_isolatedFrame)
+        && (state.stepped != m_frame || (pack && m_isolatedFrame) || offscreenWindowPack
+            || (pack && !windowBackground && state.identity != identity))
         && !(windowBackground && region.overlayHost && ready) && !(sharedWindow && region.offscreenTab && ready);
+    if (!pack && m_isolatedFrame && (!ready || state.redactionRevision != region.redactionRevision))
+        return std::nullopt;
     // The storage buffers that this program has and the state does not: they
     // start as zeros.
     const auto makeBuffers = [&] {
@@ -2204,9 +2223,10 @@ std::optional<PostChain::BufferInputs> PostChain::runGraph(RenderFrame& frame, c
         }
         makeBuffers();
         // A new region, a clock that goes back, a second offscreen slice in
-        // the same frame, or the first step: feedback targets start at zeros.
-        // Skip targets freshly cleared by makeTarget() above so we do not clear twice.
-        if (state.frame == 0 || state.identity != identity || time.time < state.time
+        // the same frame, an isolated offscreen capture, or the first step:
+        // feedback targets start at zeros. Skip targets freshly cleared by
+        // makeTarget() above so we do not clear twice.
+        if (state.frame == 0 || m_isolatedFrame || state.identity != identity || time.time < state.time
             || (offscreenWindowPack && state.stepped == m_frame)) {
             for (const GraphProgram::Target& target : graph.targets()) {
                 GraphTargetState& t = state.targets.at(target.name);
@@ -2246,6 +2266,8 @@ std::optional<PostChain::BufferInputs> PostChain::runGraph(RenderFrame& frame, c
             && state.buffers.size() == graph.buffers().size()
             && std::all_of(graph.buffers().begin(), graph.buffers().end(), keptBuffer)
             && graph.memory(canvas) == state.reserved;
+        std::set<QString> freshlyMade;
+        std::set<QString> freshlyMadeBuffers;
         if (!same) {
             // The new shape must fit the memory limit of the process, with
             // what this graph holds now counted as free. When it does not,
@@ -2274,6 +2296,7 @@ std::optional<PostChain::BufferInputs> PostChain::runGraph(RenderFrame& frame, c
                 GraphTargetState& t = state.targets[target.name];
                 if (!kept(target)) {
                     makeTarget(t, target.settings, GraphProgram::targetSize(target.settings, canvas), false);
+                    freshlyMade.insert(target.name);
                     continue;
                 }
                 if (t.settings.feedback && !target.settings.feedback) {
@@ -2297,6 +2320,7 @@ std::optional<PostChain::BufferInputs> PostChain::runGraph(RenderFrame& frame, c
                     if (side == t.read) {
                         frame.beginPass(renderTarget(t, side, nullptr, 0, nullptr), Qt::transparent, {1.0f, 0});
                         frame.endPass();
+                        freshlyMade.insert(target.name);
                     }
                 }
             }
@@ -2311,8 +2335,33 @@ std::optional<PostChain::BufferInputs> PostChain::runGraph(RenderFrame& frame, c
                 const GraphProgram::Buffer* buffer = graph.buffer(item.first);
                 return !buffer || !keptBuffer(*buffer);
             });
+            for (const GraphProgram::Buffer& buffer : graph.buffers()) {
+                if (const auto it = state.buffers.find(buffer.name); it == state.buffers.end() || !it->second.buffer)
+                    freshlyMadeBuffers.insert(buffer.name);
+            }
             makeBuffers();
         }
+        // When redaction activates or changes revision, clear feedback targets
+        // and persistent storage buffers so no unredacted frame data leaks.
+        if (state.frame > 0 && state.redactionRevision != region.redactionRevision) {
+            for (const GraphProgram::Target& target : graph.targets()) {
+                GraphTargetState& t = state.targets.at(target.name);
+                if (!target.settings.feedback || freshlyMade.contains(target.name))
+                    continue;
+                frame.beginPass(renderTarget(t, t.read, nullptr, 0, nullptr), Qt::transparent, {1.0f, 0});
+                frame.endPass();
+            }
+            bool clearedBuffers = false;
+            for (const GraphProgram::Buffer& buffer : graph.buffers()) {
+                if (buffer.settings.clearEachFrame || freshlyMadeBuffers.contains(buffer.name))
+                    continue;
+                clearGraphBuffer(frame, state.buffers.at(buffer.name).buffer.get(), buffer.settings.bytes);
+                clearedBuffers = true;
+            }
+            if (clearedBuffers)
+                state.forgetReadbacks();
+        }
+        state.redactionRevision = region.redactionRevision;
         if (std::exchange(state.suspended, false))
             m_graphMemoryChanges.push_back({graph.id(), false});
     }
@@ -2739,8 +2788,8 @@ void PostChain::composite(RenderFrame& frame, const std::vector<ShaderRegionStat
 {
     auto* cb = frame.commands();
     // The text history belongs to the current tab's panes. Overlay hosts keep
-    // their own history, and offscreen tab slices leave both untouched.
-    if (m_previousText && mode == CompositeMode::CurrentTab) {
+    // their own history, and offscreen tab slices and isolated captures leave both untouched.
+    if (m_previousText && !m_isolatedFrame && mode == CompositeMode::CurrentTab) {
         std::vector<HistoryRegion> regions = historyRegions(panes);
         // Never carry another tab's text, or text in its old position, into
         // newly exposed panes. Clock resets also start a fresh history.
@@ -2754,7 +2803,7 @@ void PostChain::composite(RenderFrame& frame, const std::vector<ShaderRegionStat
         }
         m_historyRegions = std::move(regions);
         m_historyTime = time.time;
-    } else if (m_previousText && mode == CompositeMode::OverlayHosts && hostsReadHistory()) {
+    } else if (m_previousText && !m_isolatedFrame && mode == CompositeMode::OverlayHosts && hostsReadHistory()) {
         std::vector<HistoryRegion> regions = historyRegions(panes);
         const bool goesOn = m_hostHistory && m_hostHistoryFrame + 1 == m_frame && regions == m_hostHistoryRegions
             && time.time >= m_hostHistoryTime;
@@ -2851,14 +2900,14 @@ std::vector<PostChain::HistoryRegion> PostChain::historyRegions(const std::vecto
     for (const auto& pane : panes) {
         regions.emplace_back(pane.snapshot ? pane.snapshot->identity.value() : 0, pane.rect,
                              pane.snapshot ? pane.snapshot->defaultBg : 0, pane.snapshot ? pane.snapshot->defaultFg : 0,
-                             pane.cellSize, pane.backgroundOpacity, pane.popup);
+                             pane.cellSize, pane.backgroundOpacity, pane.popup, pane.redactionRevision);
     }
     return regions;
 }
 
 void PostChain::finishFrame(QRhiCommandBuffer* cb)
 {
-    if (m_previousText) {
+    if (m_previousText && !m_isolatedFrame) {
         auto* updates = m_device.rhi()->nextResourceUpdateBatch();
         updates->copyTexture(m_previousText.get(), m_textures[m_layerTexture[int(Layer::Text)]].get());
         cb->resourceUpdate(updates);

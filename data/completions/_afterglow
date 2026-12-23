@@ -119,6 +119,7 @@ _afterglow_actions() {
         'goto_tab_9:go to the last tab'
         'close_window:close window'
         'toggle_fullscreen:toggle fullscreen'
+        'toggle_redaction:toggle render-pass privacy text redaction'
         'next_tab:next tab'
         'previous_tab:previous tab'
         'last_tab:go to the tab shown before this one'
@@ -228,6 +229,7 @@ _afterglow_ctl() {
         'set-colors:set colors of the pane'
         'set-font-size:set the font size'
         'set-opacity:set the window'"'"'s background opacity'
+        'redaction:query or change render-pass text redaction'
         'set-profile:give the pane'"'"'s window a profile'
         'set-user-var:set user variables of the pane'
         'signal-program:send a signal to the program in the foreground'
@@ -347,6 +349,7 @@ _afterglow_ctl() {
             '--ansi[with colors and links as escape sequences]' '--cursor[with the cursor at the end]' \
             '--wrap-markers[a CR where a row wraps]' ;;
     screenshot) _arguments $pane '(--tab --window)--tab[the panes of its tab]' '(--tab --window)--window[the whole window]' \
+            '--redact[apply Privacy redaction rules for this capture]' \
             '1:PNG file (- for standard output):_files' ;;
     split) _arguments $pane '(--left --right --up --down)'{--left,--right,--up,--down} "${paneLaunch[@]}" ;;
     move-pane)
@@ -374,6 +377,7 @@ _afterglow_ctl() {
             '*:theme or NAME=COLOR:' ;;
     set-font-size) _arguments $pane '--all[every window]' '1:points, or +N or -N:' ;;
     set-opacity) _arguments $pane '(1)--reset[the configured opacity]' '(--reset)1:opacity from 0 to 1:' ;;
+    redaction) _arguments $pane '--json[print JSON]' '1:state:(on off toggle reset status)' ;;
     set-profile) _arguments $pane '(1)--none[the config file alone]' '(--none)1:profile:{_afterglow_profiles "" positional}' ;;
     set-user-var) _arguments -S $pane '*:NAME=VALUE:' ;;
     signal-program) _arguments $pane '1:signal:(INT TERM HUP KILL QUIT USR1 USR2 STOP CONT TSTP WINCH)' ;;

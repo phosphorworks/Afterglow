@@ -220,6 +220,9 @@ void PaneSnapshot::capture(const Terminal& t, const Selection* selection, const 
     const int captureRows = rows + extraRows;
     cells.resize(std::size_t(cols) * std::size_t(captureRows));
     lineSizes.assign(std::size_t(captureRows), AfterglowVt::LineSize::Single);
+    rowWrapped.assign(std::size_t(captureRows), 0);
+    wrappedPrefix.clear();
+    wrappedSuffix.clear();
     hasBlinkingText = false;
     graphemes.clear();
     links.clear();
@@ -263,6 +266,7 @@ void PaneSnapshot::capture(const Terminal& t, const Selection* selection, const 
     ContrastCache contrastFor(options.minimumContrast);
 
     const std::size_t top = scr.viewportTop();
+    firstAbsoluteRow = scr.rowsDropped() + top;
     const int cw = t.cellWidth();
     const int ch = t.cellHeight();
     images = t.graphics().visible(scr, cw, ch, extraRows);
@@ -339,6 +343,7 @@ void PaneSnapshot::capture(const Terminal& t, const Selection* selection, const 
     for (int y = 0; y < captureRows; ++y) {
         const Row& row = scr.absoluteRow(top + std::size_t(y));
         lineSizes[std::size_t(y)] = row.lineSize;
+        rowWrapped[std::size_t(y)] = row.wrapped ? 1 : 0;
         const std::uint64_t rowId = scr.rowsDropped() + top + std::size_t(y);
         placeholders.reset();
         const std::uint64_t rowKey = m_newKeys[std::size_t(y)];
@@ -477,6 +482,7 @@ void PaneSnapshot::capture(const Terminal& t, const Selection* selection, const 
             }
             out.cp = c.isEmpty() ? 0 : c.codepoint();
             out.width = std::uint8_t(c.width());
+            out.spacerHead = c.isSpacerHead();
             out.mcScale = 0;
             if (c.isMulticell()) {
                 if (const MulticellParams* p = scr.multicellParams(row, x)) {
@@ -517,6 +523,54 @@ void PaneSnapshot::capture(const Terminal& t, const Selection* selection, const 
         hasTransparentBackgrounds |= rowTransparent;
         keptKey = rowKept ? rowKey : 0;
         rowFlags = std::uint8_t((rowBlinks ? RowBlinks : 0) | (rowTransparent ? RowTransparent : 0));
+    }
+
+    // Collect wrapped continuation text immediately outside the viewport (bounded
+    // to 8 rows each way) so redaction still matches tokens split by scrolling.
+    auto appendOffscreenRow = [&](const Row& row, bool wrapped, std::u32string& out) {
+        int limit = cols;
+        if (!wrapped) {
+            limit = 0;
+            for (int x = cols - 1; x >= 0; --x) {
+                const Cell c = row.at(x);
+                if (!c.isEmpty() || c.hasGrapheme() || c.isTail() || c.isMulticell()) {
+                    limit = x + 1;
+                    break;
+                }
+            }
+        }
+        for (int x = 0; x < limit; ++x) {
+            const Cell c = row.at(x);
+            if (c.isTail() || c.isSpacerHead())
+                continue;
+            if (c.isMulticell() && (c.multicellDx() != 0 || c.multicellDy() != 0))
+                continue;
+            out.push_back(c.isEmpty() ? U' ' : c.codepoint());
+            if (c.hasGrapheme()) {
+                const std::u32string_view extra = scr.graphemeExtra(row, x);
+                out.append(extra);
+            }
+        }
+    };
+    constexpr std::size_t MaxWrapContextRows = 8;
+    if (top > 0 && scr.absoluteRow(top - 1).wrapped) {
+        std::size_t first = top - 1;
+        while (first > 0 && scr.absoluteRow(first - 1).wrapped && top - first < MaxWrapContextRows)
+            --first;
+        for (std::size_t idx = first; idx < top; ++idx)
+            appendOffscreenRow(scr.absoluteRow(idx), true, wrappedPrefix);
+    }
+    if (captureRows > 0) {
+        const std::size_t after = top + std::size_t(captureRows);
+        if (after < scr.totalRows() && scr.absoluteRow(after - 1).wrapped) {
+            std::size_t count = 0;
+            for (std::size_t idx = after; idx < scr.totalRows() && count < MaxWrapContextRows; ++idx, ++count) {
+                const Row& r = scr.absoluteRow(idx);
+                appendOffscreenRow(r, r.wrapped, wrappedSuffix);
+                if (!r.wrapped)
+                    break;
+            }
+        }
     }
 
     cursorVisible = modes.cursorVisible && scr.viewportOffset() == 0;

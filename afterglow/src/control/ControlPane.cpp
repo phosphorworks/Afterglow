@@ -113,6 +113,35 @@ QString Control::resetOpacity(quint32 id)
     return {};
 }
 
+QString Control::redaction(quint32 id, QVariantMap& out) const
+{
+    TerminalWindow* w = nullptr;
+    if (!find(id, &w))
+        return noPane(id);
+    out = w->redactionState();
+    return {};
+}
+
+QString Control::setRedaction(quint32 id, const QString& state, QVariantMap& out)
+{
+    TerminalWindow* w = nullptr;
+    if (!find(id, &w))
+        return noPane(id);
+    if (state == QLatin1String("on")) {
+        w->setRedactionOverride(true);
+    } else if (state == QLatin1String("off")) {
+        w->setRedactionOverride(false);
+    } else if (state == QLatin1String("toggle")) {
+        w->toggleRedaction();
+    } else if (state == QLatin1String("reset")) {
+        w->resetRedactionOverride();
+    } else {
+        return QStringLiteral("redaction state is on, off, toggle or reset");
+    }
+    out = w->redactionState();
+    return {};
+}
+
 QString Control::setProfile(quint32 id, const QString& profile)
 {
     // The name first, as a launch checks it.

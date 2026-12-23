@@ -146,6 +146,7 @@ const ActionInfo Actions[] = {
     {Action::GotoTab9, "goto_tab_9", "Go to the Last Tab", "tabs", "Tabs", 0, {"Alt+9"}},
     {Action::CloseWindow, "close_window", "Close Window", "close", "Window", Structural, {}},
     {Action::ToggleFullscreen, "toggle_fullscreen", "Toggle Fullscreen", "fullscreen", "Window", 0, {"F11"}},
+    {Action::ToggleRedaction, "toggle_redaction", "Redaction Mode", "eyeOff", "Window", ThisComputer, {}},
     {Action::NextTab, "next_tab", "Next Tab", "chevronRight", "Tabs", 0, {"Ctrl+Tab", "Ctrl+PgDown"}},
     {Action::PreviousTab, "previous_tab", "Previous Tab", "chevronLeft", "Tabs", 0, {"Ctrl+Shift+Tab", "Ctrl+PgUp"}},
     {Action::LastTab, "last_tab", "Last Used Tab", "clock", "Tabs", 0, {}},
