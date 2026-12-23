@@ -600,7 +600,11 @@ PhosphorConfig::Schema buildSchema()
                      "Window.colorScheme). Window.focusFrameWidth sets the width.")),
         doubleKey(
             QStringLiteral("unfocusedDim"), d.window.unfocusedDim, 0, 1,
-            QStringLiteral("Opacity of a black layer over unfocused panes. A value of 0 turns the darkening off.")),
+            QStringLiteral(
+                "Opacity of the layer that fades unfocused panes. The layer has the color behind everything in the "
+                "window chrome (see Window.colorScheme). If this chrome color is closer to the text of the pane than "
+                "to its background, the layer has the background color of the pane. The layer also makes a "
+                "translucent pane more opaque. A value of 0 turns the fade off.")),
         doubleKey(QStringLiteral("popupDim"), d.window.popupDim, 0, 1,
                   QStringLiteral(
                       "Opacity of a black layer over the pane around a popup overlay. The popup and its border stay as "

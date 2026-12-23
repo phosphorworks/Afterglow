@@ -19549,6 +19549,115 @@ TEST_F(NativeWindow, TheFocusFrameTakesTheColorOfTheConfigTheThemeOrTheAccent)
     }));
 }
 
+// The panes without the keys fade toward the ground of the chrome, so that a
+// light pane stays light. A ground that is closer to the text of the pane than
+// to its background gives no tint: only the text fades.
+TEST_F(NativeWindow, TheOtherPanesFadeTowardTheGroundOfTheChrome)
+{
+    const QString config = directory.filePath(QStringLiteral("afterglow.conf"));
+    FocusFrames frames(directory, window);
+    ASSERT_TRUE(frames.ready());
+    QPointer<Pane> other = window->focusedPane();
+    ASSERT_TRUE(window->runAction(other, Action::SplitRight));
+    QPointer<Pane> active = window->focusedPane();
+    ASSERT_NE(active, other);
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    const auto pixel = [&](Pane* pane, double down) {
+        const Shot shot = captureShot(frames.capture.control, pane, CaptureScope::Pane);
+        EXPECT_TRUE(shot.error.isEmpty()) << qPrintable(shot.error);
+        return shot.image.isNull() ? QColor()
+                                   : shot.image.pixelColor(shot.image.width() / 2, int(shot.image.height() * down));
+    };
+    const auto near = [](const QColor& a, const QColor& b) {
+        return a.isValid() && std::abs(a.red() - b.red()) <= 1 && std::abs(a.green() - b.green()) <= 1
+            && std::abs(a.blue() - b.blue()) <= 1;
+    };
+    const auto mixed = [](const QColor& from, const QColor& to, double t) {
+        const auto part = [t](int a, int b) {
+            return int(std::lround(a + (b - a) * t));
+        };
+        return QColor(part(from.red(), to.red()), part(from.green(), to.green()), part(from.blue(), to.blue()));
+    };
+    const auto look = [&](const char* theme, const char* scheme) {
+        setLive(window, config, QStringLiteral("Colors"), QStringLiteral("theme"), QLatin1String(theme));
+        setLive(window, config, QStringLiteral("Window"), QStringLiteral("colorScheme"), QLatin1String(scheme));
+    };
+    // The backgrounds, low in the panes, where no text is.
+    const auto shows = [&](const QColor& background, const QColor& faded) {
+        return waitFor([&] {
+            return near(pixel(active, 0.75), background) && near(pixel(other, 0.75), faded);
+        });
+    };
+    const auto chromeGround = [&](const QColor& color) {
+        return waitFor([&] {
+            return chrome->chromeDesktopColor() == color;
+        });
+    };
+    const QColor dark(0x1c, 0x1c, 0x1c), light(0xf6, 0xf5, 0xf2);
+    const QColor darkGround(0x05, 0x09, 0x16), lightGround(0xdd, 0xe4, 0xef);
+
+    // A chrome of the same mode: its ground tints the pane.
+    look("afterglow-dark", "dark");
+    ASSERT_TRUE(chromeGround(darkGround));
+    EXPECT_TRUE(shows(dark, mixed(dark, darkGround, 0.45)));
+    look("afterglow-light", "light");
+    ASSERT_TRUE(chromeGround(lightGround));
+    EXPECT_TRUE(shows(light, mixed(light, lightGround, 0.45)));
+    // The chrome of the theme itself.
+    look("afterglow-light", "theme");
+    ASSERT_TRUE(waitFor([&] {
+        return chromeShowsItsTheme(window) && chrome->chromeDesktopColor() != lightGround;
+    }));
+    EXPECT_TRUE(shows(light, mixed(light, chrome->chromeDesktopColor(), 0.45)));
+    look("afterglow-dark", "theme");
+    ASSERT_TRUE(chromeGround(dark));
+    EXPECT_TRUE(shows(dark, dark));
+
+    // A chrome of the other mode, each way round: no tint.
+    look("afterglow-dark", "light");
+    ASSERT_TRUE(chromeGround(lightGround));
+    EXPECT_TRUE(shows(dark, dark));
+    look("afterglow-light", "dark");
+    ASSERT_TRUE(chromeGround(darkGround));
+    EXPECT_TRUE(shows(light, light));
+    // The text still fades: the first row, in the color of the text.
+    feedFromReader(other, "\x1b[2J\x1b[H\x1b[48;2;43;43;47m\x1b[K\x1b[0m");
+    EXPECT_TRUE(waitFor([&] {
+        return near(pixel(other, 0.03), mixed(QColor(43, 43, 47), light, 0.45));
+    }));
+
+    // Colors that a program gives its pane: the chrome is of its mode again.
+    feedFromReader(other, "\x1b]10;#e0e0e0\x1b\\\x1b]11;#102030\x1b\\");
+    EXPECT_TRUE(shows(light, mixed(QColor(0x10, 0x20, 0x30), darkGround, 0.45)));
+
+    setLive(window, config, QStringLiteral("Colors"), QStringLiteral("unfocusedDim"), 0);
+    EXPECT_TRUE(shows(light, QColor(0x10, 0x20, 0x30)));
+    setLive(window, config, QStringLiteral("Colors"), QStringLiteral("unfocusedDim"), 0.45);
+
+    // A popup shows over the grid, in light colors: those of its pane count.
+    setLive(window, config, QStringLiteral("Colors"), QStringLiteral("popupDim"), 0);
+    const auto popup = runOverlay(window, other, {QStringLiteral("cat")},
+                                  {{QStringLiteral("width"), 10},
+                                   {QStringLiteral("height"), 2},
+                                   {QStringLiteral("position"), QStringLiteral("top")}});
+    ASSERT_NE(other->overlay(), nullptr);
+    ASSERT_TRUE(overlaySettled(window, other));
+    window->revealPane(active);
+    EXPECT_TRUE(shows(light, mixed(QColor(0x10, 0x20, 0x30), darkGround, 0.45)));
+    window->closeOverlays(QStringLiteral("test@1"), QString(), QString());
+    ASSERT_TRUE(waitFor([&] {
+        return !other->overlay();
+    }));
+
+    // An overlay takes the place of the grid: its colors count, light again.
+    const auto answer = runOverlay(window, other, {QStringLiteral("cat")});
+    ASSERT_NE(other->overlay(), nullptr);
+    ASSERT_TRUE(overlaySettled(window, other));
+    window->revealPane(active);
+    EXPECT_TRUE(shows(light, light));
+}
+
 // A dock of a pane has no padding, so the frame goes around the grid beside
 // it and covers no text of the dock.
 TEST_F(NativeWindow, TheFocusFrameLeavesTheDocksOfThePaneFree)

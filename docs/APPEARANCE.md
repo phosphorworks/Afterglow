@@ -323,13 +323,13 @@ The fade stops the first time that it reaches its target. A curve that overshoot
 
 ## The active pane
 
-In a tab that shows two or more panes, two marks show which pane takes the keys. A frame is around the active pane, and the other panes are darker.
+In a tab that shows two or more panes, two marks show which pane takes the keys. A frame is around the active pane, and the other panes are faded.
 
 | Setting | Default | Function |
 | --- | --- | --- |
 | `Window.focusFrameWidth` | 2 | Width of the frame in logical pixels, from 0 to 20. A value of 0 shows no frame. |
 | `Colors.focusFrame` | `""` | Color of the frame. It replaces the color of the theme. |
-| `Colors.unfocusedDim` | 0.19 | Opacity of a black layer over the other panes, from 0 to 1. A value of 0 turns the darkening off. |
+| `Colors.unfocusedDim` | 0.45 | Opacity of the layer that fades the other panes, from 0 to 1. A value of 0 turns the fade off. |
 
 With an empty `Colors.focusFrame`, the colors of the terminal decide the color of the frame:
 
@@ -348,6 +348,14 @@ For this reason, it is never wider than `Window.padding`. With a padding of 0, n
 A pane that shows alone has no frame. A zoomed pane shows alone.
 A window without the keyboard focus shows no frame. The frame fades out while the pane overview opens.
 With `Window.paneTitles`, the edge of the title of the active pane has the color of the frame.
+
+The layer over the other panes has the color behind everything in the window chrome, which `Window.colorScheme` selects.
+With the default `theme`, this color comes from the terminal theme. The panes of a light theme stay light.
+With a dark theme, it is the background color of the theme, so only the text fades.
+If that color is closer to the text of a pane than to its background, the layer has the background color of the pane.
+This occurs with a light chrome over a dark pane, or with a dark chrome over a light pane. Then only the text fades.
+The layer also makes a translucent pane more opaque (`Window.backgroundOpacity`).
+The fade decreases the contrast of the text. If the text of a theme becomes hard to read, use a smaller `Colors.unfocusedDim`.
 
 A pane effects shader draws its line for a remote host, another user or a container over the frame.
 If a pane shader marks the active pane, set `Window.focusFrameWidth` to 0. Then only the mark of the shader shows.
