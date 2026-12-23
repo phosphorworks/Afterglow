@@ -16,6 +16,7 @@ To build `aglow` and `aglow-mux` alone, without Qt, see [build aglow and aglow-m
 - FreeType, HarfBuzz, FriBidi and fontconfig.
 - xkbcommon, wayland-client, `wayland-scanner` and the 32-bit PCRE2 library.
 - libarchive 3.6 or later. `afterglow pkg add` unpacks the archives of packages with it.
+- PipeWire (`libpipewire-0.3` 1.0 or later). PhosphorAudio captures system playback with it.
 - GTest, unless you configure with `-DBUILD_TESTING=OFF`.
 - The static C and C++ runtime libraries (`libc.a` and `libstdc++.a`), for `aglow`.
   Fedora puts them in the packages `glibc-static` and `libstdc++-static`.
@@ -40,7 +41,6 @@ The notice of libjpeg-turbo covers them, and a fix of either comes with a releas
 | --- | --- | --- |
 | libsystemd (Linux) | Puts the program of each pane in a systemd scope of its own. The CMake option `AFTERGLOW_PANE_SCOPES=OFF` turns this off. | The programs of the panes stay in the unit of Afterglow or of the mux daemon. |
 | `tic` | Compiles the `afterglow` terminfo entry | The entry is not installed. Do not set `Terminal.term` to `afterglow`. |
-| `cava` | Supplies system audio data for shaders | Audio-reactive shaders get no audio. |
 | KF6 GlobalAccel | Registers the quick terminal shortcut with KDE global shortcuts | The desktop portal registers the shortcut. |
 | `bash-completion` | Loads the Bash completions of `afterglow` and `aglow` | Bash does not complete `afterglow` and `aglow` arguments. |
 | ImageMagick 7 (`magick`), at run time | Lets `aglow icat` show AVIF, HEIC, JPEG XL, QOI, SVG, TGA, ICO and CUR images. With it, `aglow icat` also shows a BMP with JPEG or PNG data, and a BMP with run-length encoding that does not fit its depth. See [other formats and URLs](DESKTOP.md#other-formats-and-urls). | `aglow icat` refuses these images with a message. |

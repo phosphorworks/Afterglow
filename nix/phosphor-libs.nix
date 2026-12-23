@@ -19,6 +19,7 @@
   ninja,
   pkg-config,
   libarchive,
+  pipewire,
   kdePackages,
   wayland-scanner,
   qt6,
@@ -53,6 +54,8 @@ stdenv.mkDerivation {
     vulkan-headers
     # phosphor-packages unpacks the archives of packages with it.
     libarchive
+    # phosphor-audio captures system playback with libpipewire-0.3.
+    pipewire
   ];
 
   # Libraries, and one program in bin/, phosphor-mcp-ipc, which needs no Qt

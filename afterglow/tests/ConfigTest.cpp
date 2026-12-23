@@ -1936,11 +1936,20 @@ TEST_F(ConfigTest, AudioDefaultsAndOverrides)
     SettingsStore defaults(write(QStringLiteral("default.json"), "{}"));
     EXPECT_EQ(defaults.settings().audio, AudioSettings{});
     SettingsStore custom(write(QStringLiteral("audio.json"), R"({"Audio": {
-        "enabled": false, "inputMethod": "pulse", "inputSource": "speakers.monitor"
+        "enabled": false, "inputSource": "speakers.monitor"
     }})"));
     EXPECT_FALSE(custom.settings().audio.enabled);
-    EXPECT_EQ(custom.settings().audio.inputMethod, QStringLiteral("pulse"));
     EXPECT_EQ(custom.settings().audio.inputSource, QStringLiteral("speakers.monitor"));
+    EXPECT_TRUE(custom.problems().isEmpty()) << custom.problems().join(QLatin1Char('\n')).toStdString();
+
+    // Retired inputMethod is reported as unknown while valid Audio keys still load.
+    SettingsStore retired(write(QStringLiteral("retired-audio.json"), R"({"Audio": {
+        "enabled": false, "inputMethod": "pulse", "inputSource": "speakers.monitor"
+    }})"));
+    EXPECT_FALSE(retired.settings().audio.enabled);
+    EXPECT_EQ(retired.settings().audio.inputSource, QStringLiteral("speakers.monitor"));
+    EXPECT_TRUE(mentions(retired.problems(), QStringLiteral("Unknown setting Audio.inputMethod")))
+        << retired.problems().join(QLatin1Char('\n')).toStdString();
 }
 
 TEST_F(ConfigTest, CommandOutputClickDefaultsToThePagerAndFallsBack)

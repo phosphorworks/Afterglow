@@ -30,7 +30,7 @@ The default scene uses ray marching.
 With an installed Afterglow, omit `--binary`. The launcher then runs the `afterglow` on `PATH`.
 Requirements are Python 3, Bash, Wayland, Vulkan and the current Afterglow shader and Luau APIs.
 Required interfaces include the terminal shader contract with `terminal_history.glsl`, `terminal_audio.glsl`, `highDynamicRange` and `uScrollback`, version 1 snapshots, parameter transitions and presets.
-Install `cava` for audio response.
+PipeWire supplies system audio response automatically.
 Add `--light` to start with the light palette.
 
 The launcher creates temporary configuration, shader packs and scripts, then starts a separate Afterglow process.
@@ -76,7 +76,7 @@ The text effect adds a dark glyph outline for readability over highlights.
 ## Audio response
 
 Play audio in your normal player or browser.
-PhosphorAudio and CAVA analyze system playback, as in PlasmaZones.
+PhosphorAudio analyzes system playback through PipeWire.
 
 | Input | Effect |
 | --- | --- |
@@ -92,9 +92,9 @@ The lens adds bloom before text composition.
 
 `Shaders.params.phosphor-field.audioStrength` ranges from 0 to 2. Its default is 1.
 Set `Audio.enabled` to `false` to stop capture.
-`Audio.inputMethod` and `Audio.inputSource` select the backend and source. Both default to `auto`.
+`Audio.inputSource` selects the PipeWire target node or serial. It defaults to `auto`.
 Capture stops when no exposed audio-responsive window remains.
-Missing CAVA logs a warning. The scene continues to run.
+An unavailable PipeWire daemon logs a warning. The scene continues to run.
 
 ## Scrollback response
 

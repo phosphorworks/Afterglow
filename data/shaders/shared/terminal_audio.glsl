@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // System audio for TERMINAL packs. Including this module is the opt-in:
-// Afterglow captures playback through CAVA only while a visible window has a
+// Afterglow captures playback through PipeWire only while a visible window has a
 // pack that includes it. Without it, the levels and the spectrum read zero.
 //
 // The spectrum is 64 mono logarithmic bands from 50 Hz to 10 kHz. The levels

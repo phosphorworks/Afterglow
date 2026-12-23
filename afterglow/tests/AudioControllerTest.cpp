@@ -127,7 +127,6 @@ TEST_F(Audio, CoalescesVisibilityChangesAndLiveReloadsSettings)
     ASSERT_FALSE(spectrum.isEmpty());
     AudioSettings settings;
     settings.enabled = false;
-    settings.inputMethod = QStringLiteral("pulse");
     settings.inputSource = QStringLiteral("speakers.monitor");
     controller->configure(settings);
     flush();
@@ -140,7 +139,6 @@ TEST_F(Audio, CoalescesVisibilityChangesAndLiveReloadsSettings)
     controller->configure(settings);
     flush();
     EXPECT_EQ(source->starts, 2);
-    EXPECT_EQ(source->opts.inputMethod, QStringLiteral("pulse"));
     EXPECT_EQ(source->opts.inputSource, QStringLiteral("speakers.monitor"));
     controller->configure(settings);
     flush();
@@ -190,7 +188,7 @@ TEST_F(Audio, RestartsAfterTheAnalyzerFailsWhileAConsumerStays)
     controller->setActive(&window, true);
     flush();
     EXPECT_EQ(source->starts, 1);
-    // CAVA failed while the window stayed visible.
+    // Capture failed while the window stayed visible.
     Q_EMIT source->errorOccurred(QStringLiteral("test capture failure"));
     QObject other;
     controller->setActive(&other, true);

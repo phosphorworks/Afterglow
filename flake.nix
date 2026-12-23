@@ -63,7 +63,7 @@
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
           # The Phosphor libraries too: a configure in the shell builds the
-          # pinned tree, which needs libarchive.
+          # pinned tree, which needs libarchive and pipewire.
           inputsFrom = [
             (package pkgs)
             (package pkgs).passthru.phosphorLibs
