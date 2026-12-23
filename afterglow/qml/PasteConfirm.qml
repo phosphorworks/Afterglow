@@ -19,16 +19,10 @@ Item {
         card.forceActiveFocus();
     }
 
-    Scrim {
-        anchors.fill: parent
+    DialogScrim {
         shown: confirm.visible
-        dismissOnEscape: false
+        panels: [card]
         onDismissed: confirm.controller.answerPaste(false)
-    }
-
-    MouseArea {
-        anchors.fill: card
-        acceptedButtons: Qt.AllButtons
     }
 
     DialogCard {

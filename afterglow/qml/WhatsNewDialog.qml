@@ -16,17 +16,10 @@ Item {
         card.forceActiveFocus();
     }
 
-    Scrim {
-        anchors.fill: parent
+    DialogScrim {
         shown: true
-        dismissOnEscape: false
+        panels: [card]
         onDismissed: dialog.controller.closeWhatsNew()
-    }
-
-    // Absorb pointer clicks on the card so they do not fall through to the scrim.
-    MouseArea {
-        anchors.fill: card
-        acceptedButtons: Qt.AllButtons
     }
 
     DialogCard {

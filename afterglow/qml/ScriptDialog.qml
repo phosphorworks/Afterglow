@@ -121,10 +121,9 @@ Item {
             input.forceActiveFocus();
     }
 
-    Scrim {
-        anchors.fill: parent
+    DialogScrim {
         shown: true
-        dismissOnEscape: false
+        panels: [selectSurface, actionsSurface, actionsNote, inputCard]
         onDismissed: dialog.controller.answerScriptDialog(false, "", "")
     }
 
@@ -147,13 +146,6 @@ Item {
             padding: Metrics.pad
             radius: Metrics.radiusSurface
             clip: true
-
-            // A click on the surface outside its rows does not reach the scrim, which cancels the dialog.
-            MouseArea {
-                anchors.fill: parent
-                anchors.margins: -selectSurface.padding
-                acceptedButtons: Qt.AllButtons
-            }
 
             // The title of the select: what the list is.
             Text {
@@ -277,12 +269,6 @@ Item {
                 padding: Metrics.space8
                 radius: Metrics.radiusSurface
                 clip: true
-
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -actionsSurface.padding
-                    acceptedButtons: Qt.AllButtons
-                }
 
                 FocusScope {
                     id: actionsPanel
@@ -455,12 +441,6 @@ Item {
     }
 
     // Script text prompt.
-    MouseArea {
-        anchors.fill: inputCard
-        visible: inputCard.visible
-        acceptedButtons: Qt.AllButtons
-    }
-
     DialogCard {
         id: inputCard
 
@@ -498,12 +478,6 @@ Item {
 
     // The note of the script: plain text, muted, on as many lines as it needs.
     component DialogNote: Text {
-        // A click on the note does not reach the scrim.
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.AllButtons
-        }
-
         // The height that the note takes below the list, with its gap: none without a note.
         readonly property real space: visible ? implicitHeight + Metrics.gap : 0
 

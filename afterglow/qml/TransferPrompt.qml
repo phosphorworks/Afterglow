@@ -44,16 +44,10 @@ Item {
         }
     }
 
-    Scrim {
-        anchors.fill: parent
+    DialogScrim {
         shown: prompt.visible
-        dismissOnEscape: false
+        panels: [card]
         onDismissed: prompt.controller.answerTransferPrompt(prompt.promptId, 0)
-    }
-
-    MouseArea {
-        anchors.fill: card
-        acceptedButtons: Qt.AllButtons
     }
 
     DialogCard {

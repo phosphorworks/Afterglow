@@ -53,10 +53,9 @@ Item {
             controller.runAction(matches[index].id);
     }
 
-    Scrim {
-        anchors.fill: parent
+    DialogScrim {
         shown: commandPalette.visible
-        dismissOnEscape: false
+        panels: [panel]
         onDismissed: commandPalette.controller.paletteOpen = false
     }
 
@@ -68,13 +67,6 @@ Item {
         padding: Metrics.pad
         radius: Metrics.radiusSurface
         clip: true
-
-        // A click on the surface outside the rows does not reach the scrim, which closes the palette.
-        MouseArea {
-            anchors.fill: parent
-            anchors.margins: -panel.padding
-            acceptedButtons: Qt.AllButtons
-        }
 
         Text {
             id: label
