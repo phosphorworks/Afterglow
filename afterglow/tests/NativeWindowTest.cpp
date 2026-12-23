@@ -10,6 +10,7 @@
 #include "desktop/UploadArchive.h"
 #include <PhosphorIpc/IpcRouter.h>
 #include <QQmlEngine>
+#include <QQmlListReference>
 #if QT_VERSION < QT_VERSION_CHECK(6, 12, 2)
 #include <private/qv4engine_p.h>
 #include <private/qv4mm_p.h>
@@ -1725,6 +1726,67 @@ TEST_F(NativeWindow, ChromeTreatsTitlesAndMenuLabelsLiterally)
         }
         EXPECT_TRUE(drawn);
     }
+}
+
+// The backdrop of a dialog takes the clicks beside it. A click inside that no
+// control takes, and a right click, leave the dialog and its text alone.
+TEST_F(NativeWindow, OnlyALeftClickBesideADialogDismissesIt)
+{
+    auto* chrome = window->findChild<ChromeController*>();
+    auto* layer = window->findChild<ChromeLayer*>();
+    ASSERT_NE(chrome, nullptr);
+    ASSERT_NE(layer, nullptr);
+    // The visible backdrop, and the middle of the left edge of its panel.
+    QQuickItem* scrim = nullptr;
+    const auto edgeOfPanel = [&]() -> std::optional<QPointF> {
+        scrim = nullptr;
+        if (!layer->rootItem())
+            return std::nullopt;
+        for (auto* item : visualDescendants(layer->rootItem())) {
+            if (item->isVisible() && item->property("panels").isValid())
+                scrim = item;
+        }
+        if (!scrim)
+            return std::nullopt;
+        QQmlListReference panels(scrim, "panels");
+        for (qsizetype i = 0; i < panels.count(); ++i) {
+            auto* panel = qobject_cast<QQuickItem*>(panels.at(i));
+            if (panel && panel->isVisible() && panel->height() > 0)
+                return panel->mapToScene(QPointF(4, panel->height() / 2));
+        }
+        return std::nullopt;
+    };
+    const auto check = [&](const std::function<bool()>& open) {
+        ASSERT_TRUE(waitFor([&] {
+            return edgeOfPanel().has_value();
+        }));
+        const QPointF inside = *edgeOfPanel();
+        const QPointF beside = scrim->mapToScene(QPointF(4, scrim->height() - 4));
+        clickRight(window, inside);
+        EXPECT_TRUE(open());
+        clickLeft(window, inside);
+        EXPECT_TRUE(open());
+        clickRight(window, beside);
+        EXPECT_TRUE(open());
+        // A drag out of the dialog is no click beside it.
+        pressLeft(window, inside);
+        releaseLeft(window, beside);
+        EXPECT_TRUE(open());
+        clickLeft(window, beside);
+        EXPECT_FALSE(open());
+    };
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::RenameTab));
+    ASSERT_TRUE(chrome->titlePromptOpen());
+    check([&] {
+        return chrome->titlePromptOpen();
+    });
+    ASSERT_TRUE(waitFor([&] {
+        return !edgeOfPanel().has_value();
+    }));
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::CommandPalette));
+    check([&] {
+        return chrome->paletteOpen();
+    });
 }
 
 TEST_F(NativeWindow, FocusUpdatesTabTitleAndRetiresPreviousSearch)

@@ -276,6 +276,7 @@ qt_add_qml_module(${target}
         qml/ClipboardPrompt.qml
         qml/CommandPalette.qml
         qml/ConfirmPrompt.qml
+        qml/DialogScrim.qml
         qml/PasteConfirm.qml
         qml/ScriptDialog.qml
         qml/SearchBar.qml
