@@ -14,7 +14,7 @@ set -g __afterglow_actions swap_left swap_right swap_up swap_down rotate_panes_c
     detach_tab detach_tab_background save_project switch_project rename_session detach_session switch_session end_script_key_mode cancel_overlay split_right split_down split_left \
     split_up rename_pane close_pane close_other_panes new_window new_tab close_tab close_other_tabs close_tabs_left close_tabs_right open_file_manager rename_tab choose_tab_color rename_window move_tab_left move_tab_right \
     goto_tab_1 goto_tab_2 goto_tab_3 goto_tab_4 goto_tab_5 goto_tab_6 goto_tab_7 goto_tab_8 goto_tab_9 \
-    close_window toggle_fullscreen next_tab previous_tab last_tab show_hints show_last_output show_first_output_on_screen \
+    close_window toggle_fullscreen toggle_redaction next_tab previous_tab last_tab show_hints show_last_output show_first_output_on_screen \
     show_last_visited_output copy_mode copy copy_html paste \
     select_all clear_screen clear_scrollback save_scrollback reset notify_on_finish monitor_activity monitor_silence toggle_read_only focus_left focus_right focus_up focus_down equalize_splits \
     toggle_pane_zoom toggle_sync_input resize_left resize_right resize_up resize_down font_bigger font_smaller font_reset font_bigger_all font_smaller_all font_reset_all \
@@ -203,6 +203,7 @@ function __afterglow_ctl
                 send-key\t'Type keys by name' scroll\t'Scroll the pane' \
                 colors\t"Print the pane's colors" set-colors\t'Set colors of the pane' \
                 set-font-size\t'Set the font size' set-opacity\t"Set the window's background opacity" \
+                redaction\t'Query or change render-pass text redaction' \
                 set-profile\t"Give the pane's window a profile" set-user-var\t'Set user variables of the pane' \
                 signal-program\t'Send a signal to the program in the foreground' \
                 rename-session\t'Give the mux session of the pane a new name' window\t"Change the pane's window" \
@@ -271,6 +272,9 @@ function __afterglow_ctl
                 return
             case screenshot:0
                 __fish_complete_path "$cur"
+                return
+            case redaction:0
+                __afterglow_print on off toggle reset status
                 return
             case move-pane:1
                 __afterglow_print left right up down new-tab new-window
@@ -369,6 +373,7 @@ function __afterglow_ctl
         case screenshot
             string match -q -r -- '^--(tab|window)$' $argv
             or set -a offer --tab\t'The panes of its tab' --window\t'The whole window'
+            contains -- --redact $argv; or set -a offer --redact\t'Apply Privacy redaction rules for this capture'
         case split
             string match -q -r -- '^--(left|right|up|down)$' $argv
             or set -a offer --left --right --up --down
@@ -392,6 +397,8 @@ function __afterglow_ctl
         case set-opacity
             # --reset takes no opacity.
             test $positional -eq 0; and not contains -- --reset $argv; and set -a offer --reset\t'The configured opacity'
+        case redaction
+            contains -- --json $argv; or set -a offer --json\t'Print JSON'
         case set-profile
             # --none takes no profile name.
             test $positional -eq 0; and not contains -- --none $argv; and set -a offer --none\t'The config file alone'

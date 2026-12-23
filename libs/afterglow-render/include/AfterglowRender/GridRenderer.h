@@ -7,6 +7,7 @@
 #include <AfterglowRender/LruCache.h>
 #include <AfterglowRender/GraphTimePolicy.h>
 #include <AfterglowRender/PostChain.h>
+#include <AfterglowRender/Redaction.h>
 #include <AfterglowRender/ShaderProgram.h>
 #include <AfterglowRender/afterglowrender_export.h>
 
@@ -80,6 +81,8 @@ enum class InstanceKind : std::uint32_t {
     /// Gray atlas coverage drawn as is, without the text gamma: shade
     /// characters are fixed densities, not antialiased edges.
     LinearGlyph = 7,
+    /// Procedural frosted blur/mosaic over redacted cells.
+    RedactBlur = 8,
 };
 
 /// Turns pane snapshots into instances: background runs, shaped text,
@@ -153,6 +156,8 @@ public:
         int pulseEffect = 0;
         int pulseColor = 0;
         float pulseSeed = 0; ///< the seed in [0, 1) of the pulse
+        /// Render-pass regex redaction rules; null disables redaction.
+        const CompiledRedaction* redaction = nullptr;
     };
 
     /// Where each layer's instances start, relative to the pane's first:
@@ -184,12 +189,15 @@ public:
             std::uint32_t hoveredLink = 0;
             bool hoverRow = false; ///< was the hover row, drawn with hoverStart and hoverEnd
             int hoverStart = 0, hoverEnd = -1;
+            std::uint64_t redactionHash = 0; ///< hash of this row's redacted cell mask
             /// Its backgrounds, text and decorations: where they start in
             /// the last build, and how many instances.
             std::array<std::uint32_t, 3> start{};
             std::array<std::uint32_t, 3> count{};
         };
         std::vector<Row> rows;
+        /// Per-pane dirty-line redaction cache paired with this row cache.
+        RedactionCache redaction;
         /// What every row's instances depend on besides the row.
         struct Context
         {
@@ -199,6 +207,8 @@ public:
             float dpr = 1;
             bool allowSubpixel = true;
             std::uint8_t backgroundAlpha = 255;
+            std::uint64_t redactionRevision = 0;
+            RedactionMode redactionMode = RedactionMode::Block;
             bool operator==(const Context&) const = default;
         } context;
     };
@@ -286,6 +296,7 @@ private:
     std::vector<int> m_keepRows;
     std::vector<RowCache::Row> m_lastRows;
     std::vector<std::pair<std::uint64_t, int>> m_stampIndex;
+    RedactionCache m_redaction; ///< fallback when buildPane runs without Reuse
     hb_buffer_t* m_hbBuffer = nullptr;
 };
 
@@ -306,6 +317,7 @@ public:
         {
             const PaneSnapshot* snapshot = nullptr;
             QRect rect; ///< framebuffer pixels; cell (0,0) is its top left
+            const CompiledRedaction* redaction = nullptr;
         };
         /// Part of the pane: its chains, card, tab image and closing frame
         /// show them too.
@@ -507,6 +519,10 @@ public:
         float moveSeed = 0; ///< the seed in [0, 1) of the highlight's move
     };
     void setOverview(Overview overview);
+    const Overview& overview() const noexcept
+    {
+        return m_overview;
+    }
     /// Areas that scripts dock at the window's edges, drawn like panes in
     /// the last pass: after every shader chain and before the chrome. No
     /// shader chain (layer, pane, window, overview, tab transition or pane
@@ -533,6 +549,10 @@ public:
         float seed = 0; ///< the seed in [0, 1) of the switch
     };
     void setTabTransition(TabTransition transition);
+    const TabTransition& tabTransition() const noexcept
+    {
+        return m_transition;
+    }
     bool transitionShowing() const
     {
         return m_transition.active && !overviewShowing();
@@ -548,6 +568,10 @@ public:
         float closingSeed = 0; ///< the seed in [0, 1) of the close
     };
     void setPaneEffects(PaneEffects effects);
+    const PaneEffects& paneEffects() const noexcept
+    {
+        return m_effects;
+    }
     bool paneEffectsShowing() const
     {
         return m_effects.active && !overviewShowing() && !transitionShowing();
@@ -695,9 +719,16 @@ public:
     }
 
     /// Renders the panes into an image instead of the window, through the
-    /// same passes and post-processing. For tests and visual checks.
+    /// same passes and post-processing. For tests, visual checks, and
+    /// offscreen redacted screenshots. @p overlayTexture, if given, is a
+    /// premultiplied full-window texture (the chrome) drawn over everything,
+    /// after the chains; @p overlaySerial changes whenever that texture object
+    /// is replaced. When @p isolated is true (or on a renderer attached to a
+    /// window), the capture reads no live shader history or feedback targets
+    /// and leaves live window shader state untouched.
     QImage renderToImage(const QSize& size, const std::vector<Pane>& panes,
-                         const std::vector<std::pair<QRect, std::uint32_t>>& overlays, std::uint32_t clearColor);
+                         const std::vector<std::pair<QRect, std::uint32_t>>& overlays, std::uint32_t clearColor,
+                         QRhiTexture* overlayTexture = nullptr, std::uint64_t overlaySerial = 0, bool isolated = false);
 
 private:
     struct Capture
@@ -756,6 +787,9 @@ private:
         /// Recorded at the end of the last pass (an image readback).
         std::function<QRhiResourceUpdateBatch*()> finalUpdates;
         std::function<void()> end;
+        /// Offscreen capture that must neither read nor mutate live history or
+        /// shader timing state.
+        bool isolated = false;
     };
     void renderTo(const Target& target, const std::vector<Pane>& panes, const std::vector<Pane>& docks,
                   const std::vector<std::pair<QRect, std::uint32_t>>& overlays, std::uint32_t clearColor,
@@ -836,7 +870,7 @@ private:
     };
     /// The border of @p popup as a grid of @p cols by @p rows cells, the
     /// border's own cells included.
-    const PaneSnapshot& popupFrame(const Pane::Overlay& popup, int cols, int rows);
+    const PaneSnapshot& popupFrame(const Pane::Overlay& popup, int cols, int rows, bool isolated = false);
     std::unordered_map<std::uint64_t, PopupFrame> m_popupFrames;
     QRhiShaderResourceBindings* imageBindings(QRhiTexture* texture, std::uint64_t serial);
     /// The target of the docks that fade, made for @p size.
@@ -915,6 +949,7 @@ private:
     std::unique_ptr<QRhiBuffer> m_instances;
     struct ImageBinding
     {
+        const QRhiTexture* texture = nullptr;
         std::unique_ptr<QRhiShaderResourceBindings> srb;
         std::uint64_t lastUsed = 0;
     };
@@ -979,6 +1014,7 @@ private:
         int hoverRow = -1;
         int hoverColStart = 0;
         int hoverColEnd = -1;
+        std::uint64_t redactionRevision = 0;
         std::vector<Instance> instances;
         FrameBuilder::Ranges ranges;
         FrameBuilder::RowCache rows;

@@ -398,9 +398,10 @@ void TerminalWindow::addPaneDocks(Pane* pane, const QRect& shown,
     // the cells that the layout gave them, and move with it. The rectangles
     // reuse one vector: this runs for each pane drawn.
     paneDockArea(pane, shown, &m_paneDockRects);
+    const AfterglowRender::CompiledRedaction* chromeRedaction = activeChromeRedaction();
     for (std::size_t i = 0; i < m_paneDockRects.size(); ++i) {
         if (!m_paneDockRects[i].isEmpty())
-            out.push_back({&pane->docks()[i]->snapshot(), m_paneDockRects[i]});
+            out.push_back({&pane->docks()[i]->snapshot(), m_paneDockRects[i], chromeRedaction});
     }
 }
 

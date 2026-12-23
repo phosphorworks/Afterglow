@@ -204,6 +204,7 @@ const QSet<QString>& freeActions()
         QStringLiteral("goto_tab_9"),
         QStringLiteral("close_window"),
         QStringLiteral("toggle_fullscreen"),
+        QStringLiteral("toggle_redaction"),
         QStringLiteral("next_tab"),
         QStringLiteral("previous_tab"),
         QStringLiteral("last_tab"),

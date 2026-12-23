@@ -286,7 +286,7 @@ public:
     /// daemon passed on: the session's read access holds, which the daemon
     /// checked, and the window's Control.allowReadText is not asked.
     QString screenshot(quint32 pane, CaptureScope scope, ScreenshotReply reply, QString& code,
-                       bool agentSession = false);
+                       bool agentSession = false, bool redact = false);
     /// Screenshots from the call to the answer, of every client: each holds
     /// a frame and its PNG. A client that goes does not stop its frame or
     /// encode, so the count drops only as they end.
@@ -471,6 +471,10 @@ public:
     /// Ends setOpacity() for the window of @p pane: it takes the opacity of
     /// its profile and the config file again.
     QString resetOpacity(quint32 pane);
+    /// Current render-pass redaction state of the window of @p pane.
+    QString redaction(quint32 pane, QVariantMap& out) const;
+    /// Sets redaction on the window of @p pane: "on", "off", "toggle" or "reset".
+    QString setRedaction(quint32 pane, const QString& state, QVariantMap& out);
     /// Gives the window of @p pane profile @p profile at once, empty for
     /// the base config (TerminalWindow::setProfile). A profile must have a
     /// file. The window of a mux session gives the session the profile.
@@ -645,7 +649,8 @@ public:
     /// except with @p agentSession as screenshot() has it.
     /// A refusal returns its error at once, with @p code denied or no_pane.
     /// Else @p reply gets the image, or not_shown or failed.
-    QString capture(quint32 pane, CaptureScope scope, CaptureReply reply, QString& code, bool agentSession = false);
+    QString capture(quint32 pane, CaptureScope scope, CaptureReply reply, QString& code, bool agentSession = false,
+                    bool redact = false);
     /// Why a screenshot is refused now, with @p code denied, or empty. A
     /// picture shows more than getText reads (an overlay over the pane, the
     /// chrome, a paste preview), and it takes the same permission.

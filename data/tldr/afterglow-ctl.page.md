@@ -100,6 +100,14 @@
 
 `afterglow ctl screenshot {{out.png}}`
 
+- Save a redacted screenshot without toggling interactive redaction:
+
+`afterglow ctl screenshot --redact {{out.png}}`
+
+- Toggle render-pass privacy redaction in the window:
+
+`afterglow ctl redaction {{toggle}}`
+
 - Write a window screenshot to standard output:
 
 `afterglow ctl screenshot --window - > {{out.png}}`

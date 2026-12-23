@@ -4,10 +4,15 @@
 // of its panes, scrolls, its state and size, the font and the opacity, and
 // the frames that it captures.
 #include "TerminalWindow.h"
+#include "chrome/ChromeController.h"
+#include "chrome/ChromeLayer.h"
+#include "DockArea.h"
 #include "mux/MuxClient.h"
 
 #include <AfterglowRender/FontSet.h>
 #include <AfterglowRender/GpuDevice.h>
+
+#include <QScopeGuard>
 
 #include <algorithm>
 #include <cmath>
@@ -279,6 +284,112 @@ void TerminalWindow::resetOpacityOverride()
     applyWindowEffects();
 }
 
+bool TerminalWindow::redactionActive() const
+{
+    return m_redactionOverride.value_or(settings().privacy.enabled);
+}
+
+void TerminalWindow::setRedactionOverride(bool enabled)
+{
+    const bool was = redactionActive();
+    m_redactionOverride = enabled;
+    if (redactionActive() == was)
+        return;
+    updateTitle();
+    updateChrome();
+    scheduleRender();
+}
+
+void TerminalWindow::resetRedactionOverride()
+{
+    const bool was = redactionActive();
+    if (!std::exchange(m_redactionOverride, std::nullopt))
+        return;
+    if (redactionActive() == was)
+        return;
+    updateTitle();
+    updateChrome();
+    scheduleRender();
+}
+
+void TerminalWindow::toggleRedaction()
+{
+    setRedactionOverride(!redactionActive());
+}
+
+QVariantMap TerminalWindow::redactionState() const
+{
+    const PrivacySettings& p = settings().privacy;
+    const QString mode = p.mode == AfterglowRender::RedactionMode::Blur ? QStringLiteral("blur")
+        : p.mode == AfterglowRender::RedactionMode::Mask                ? QStringLiteral("mask")
+                                                                        : QStringLiteral("block");
+    return {{QStringLiteral("enabled"), redactionActive()},
+            {QStringLiteral("mode"), mode},
+            {QStringLiteral("redact_titles"), p.redactTitles},
+            {QStringLiteral("redact_chrome"), p.redactChrome},
+            {QStringLiteral("rules"), qint64(m_compiledRedaction ? m_compiledRedaction->ruleCount() : 0)}};
+}
+
+void TerminalWindow::rebuildRedaction()
+{
+    const PrivacySettings& p = settings().privacy;
+    AfterglowRender::RedactionConfig cfg;
+    cfg.enabled = p.enabled;
+    cfg.mode = p.mode;
+    cfg.maskChar = p.maskChar;
+    cfg.patterns = p.patterns;
+    cfg.presets = p.presets;
+    m_compiledRedaction = AfterglowRender::CompiledRedaction::compile(cfg);
+}
+
+bool TerminalWindow::frameRedacting() const
+{
+    return m_screenshotRedact || redactionActive();
+}
+
+const AfterglowRender::CompiledRedaction* TerminalWindow::activePaneRedaction() const
+{
+    return frameRedacting() && m_compiledRedaction && m_compiledRedaction->hasRules() ? m_compiledRedaction.get()
+                                                                                      : nullptr;
+}
+
+const AfterglowRender::CompiledRedaction* TerminalWindow::activeChromeRedaction() const
+{
+    return frameRedacting() && settings().privacy.redactChrome && m_compiledRedaction && m_compiledRedaction->hasRules()
+        ? m_compiledRedaction.get()
+        : nullptr;
+}
+
+QString TerminalWindow::displayTitle(const QString& text) const
+{
+    if (!frameRedacting() || !settings().privacy.redactTitles || !m_compiledRedaction
+        || !m_compiledRedaction->hasRules())
+        return text;
+    return m_compiledRedaction->redactText(text);
+}
+
+QString TerminalWindow::displayChromeText(const QString& text) const
+{
+    if (!frameRedacting() || !settings().privacy.redactChrome || !m_compiledRedaction
+        || !m_compiledRedaction->hasRules())
+        return text;
+    return m_compiledRedaction->redactText(text);
+}
+
+QVariantMap TerminalWindow::displayStatus(const QVariantMap& status) const
+{
+    if (!frameRedacting() || !settings().privacy.redactTitles || !m_compiledRedaction
+        || !m_compiledRedaction->hasRules() || status.isEmpty())
+        return status;
+    QVariantMap out = status;
+    if (const auto it = out.find(QStringLiteral("text")); it != out.end()) {
+        const QString text = it.value().toString();
+        if (!text.isEmpty())
+            it.value() = m_compiledRedaction->redactText(text);
+    }
+    return out;
+}
+
 QString TerminalWindow::setWindowState(const QString& state, int cols, int rows)
 {
     if (m_quick)
@@ -360,7 +471,7 @@ void TerminalWindow::setTabTitle(Pane* pane, const QString& title)
     Q_EMIT tabsChanged();
 }
 
-void TerminalWindow::captureFrame(Pane* pane, CaptureScope scope, CaptureReply reply)
+void TerminalWindow::captureFrame(Pane* pane, CaptureScope scope, CaptureReply reply, bool redact)
 {
     const QString windowHidden = QStringLiteral("the window is not on screen");
     if (!isExposed() || windowState() == Qt::WindowMinimized || (m_quick && !m_quickShown)) {
@@ -392,6 +503,7 @@ void TerminalWindow::captureFrame(Pane* pane, CaptureScope scope, CaptureReply r
     capture->target = host;
     capture->reply = std::move(reply);
     capture->deadline = QDeadlineTimer(CaptureTimeoutMs);
+    capture->redact = redact;
     m_pendingCaptures.push_back(capture);
     armCaptureTimer();
     scheduleRender();
@@ -414,11 +526,12 @@ bool TerminalWindow::captureWaits(const PendingCapture& capture) const
     return motion != m_motion.end() && motion->second->rect.isAnimating();
 }
 
-void TerminalWindow::prepareCaptures()
+void TerminalWindow::prepareCaptures(std::vector<std::shared_ptr<PendingCapture>>& tempRedacted)
 {
     // After the frame's animations advanced: what waits is decided on the
     // state that this frame draws.
     bool waiting = false;
+    const bool alreadyRedacted = redactionActive();
     for (const auto& capture : m_pendingCaptures) {
         // Asked already: the redraw after a Retry frame serves it.
         if (capture->ticket)
@@ -428,6 +541,10 @@ void TerminalWindow::prepareCaptures()
             // on the wait. No readback until then.
             capture->deadline.setRemainingTime(CaptureTimeoutMs);
             waiting = true;
+            continue;
+        }
+        if (capture->redact && !alreadyRedacted) {
+            tempRedacted.push_back(capture);
             continue;
         }
         // The renderer runs it inside this window's render(), and the window
@@ -440,6 +557,112 @@ void TerminalWindow::prepareCaptures()
     }
     if (waiting)
         armCaptureTimer();
+}
+
+void TerminalWindow::runRedactedCaptures(const std::vector<std::shared_ptr<PendingCapture>>& captures,
+                                         const std::vector<AfterglowRender::WindowRenderer::Pane>& basePanes,
+                                         const std::vector<std::pair<QRect, std::uint32_t>>& shading,
+                                         std::uint32_t clear, std::uint8_t backgroundAlpha,
+                                         const QVariantList& basePaneTitles)
+{
+    if (captures.empty())
+        return;
+    QImage image;
+    {
+        m_screenshotRedact = true;
+        AfterglowRender::WindowRenderer::Overview savedOverview = m_renderer->overview();
+        AfterglowRender::WindowRenderer::TabTransition savedTransition = m_renderer->tabTransition();
+        AfterglowRender::WindowRenderer::PaneEffects savedEffects = m_renderer->paneEffects();
+        const bool hadOverviewTabs = !savedOverview.otherTabs.empty();
+        const bool hadTransitionFrom = !savedTransition.from.panes.empty();
+        const bool hadClosingGhost = savedEffects.closing.has_value();
+
+        const auto restore = qScopeGuard([&] {
+            m_screenshotRedact = false;
+            if (hadOverviewTabs)
+                m_renderer->setOverview(std::move(savedOverview));
+            if (hadTransitionFrom)
+                m_renderer->setTabTransition(std::move(savedTransition));
+            if (hadClosingGhost)
+                m_renderer->setPaneEffects(std::move(savedEffects));
+            m_controller->setPaneTitles(basePaneTitles);
+            updateChrome();
+        });
+
+        const AfterglowRender::CompiledRedaction* paneRules = activePaneRedaction();
+        const AfterglowRender::CompiledRedaction* chromeRules = activeChromeRedaction();
+        auto redactPane = [&](AfterglowRender::WindowRenderer::Pane& wp) {
+            wp.params.redaction = paneRules;
+            for (auto& dock : wp.docks)
+                dock.redaction = chromeRules;
+            if (wp.overlay && wp.overlay->popup) {
+                wp.overlay->popup->title = displayTitle(QString::fromStdString(wp.overlay->popup->title)).toStdString();
+                wp.overlay->popup->footer =
+                    displayTitle(QString::fromStdString(wp.overlay->popup->footer)).toStdString();
+            }
+        };
+
+        std::vector<AfterglowRender::WindowRenderer::Pane> redactedPanes = basePanes;
+        for (auto& wp : redactedPanes)
+            redactPane(wp);
+
+        if (hadOverviewTabs) {
+            AfterglowRender::WindowRenderer::Overview redactedOverview = savedOverview;
+            for (auto& tab : redactedOverview.otherTabs) {
+                for (auto& wp : tab.panes)
+                    redactPane(wp);
+            }
+            m_renderer->setOverview(std::move(redactedOverview));
+        }
+        if (hadTransitionFrom) {
+            AfterglowRender::WindowRenderer::TabTransition redactedTransition = savedTransition;
+            for (auto& wp : redactedTransition.from.panes)
+                redactPane(wp);
+            m_renderer->setTabTransition(std::move(redactedTransition));
+        }
+        if (hadClosingGhost) {
+            AfterglowRender::WindowRenderer::PaneEffects redactedEffects = savedEffects;
+            redactPane(*redactedEffects.closing);
+            m_renderer->setPaneEffects(std::move(redactedEffects));
+        }
+
+        const float overviewFade = 1.0f - float(std::clamp(m_overview.amount.value(), 0.0, 1.0));
+        std::vector<AfterglowRender::WindowRenderer::Pane> redactedDocks;
+        for (const auto& dock : m_docks) {
+            if (dock->rect().isEmpty())
+                continue;
+            AfterglowRender::WindowRenderer::Pane wp;
+            wp.opacity = dock->hidesInOverview() ? overviewFade : 1.0f;
+            wp.snapshot = &dock->snapshot();
+            wp.params.rect = dock->rect();
+            wp.params.contentOrigin = dock->rect().topLeft();
+            wp.params.backgroundAlpha = backgroundAlpha;
+            wp.params.textBlinkOn = m_textBlinkOn;
+            wp.params.redaction = chromeRules;
+            redactedDocks.push_back(wp);
+        }
+        m_renderer->setDocks(std::move(redactedDocks));
+
+        const bool multiple = m_splits && m_splits->paneCount() > 1;
+        m_controller->setPaneTitles(buildPaneTitles(redactedPanes, multiple));
+        updateChrome();
+        QRhiTexture* chrome = nullptr;
+        if (chromeVisible()) {
+            m_chrome->renderIfNeeded(m_renderer->pixelSize());
+            chrome = m_chrome->texture();
+        }
+
+        try {
+            image = m_renderer->renderToImage(m_renderer->pixelSize(), redactedPanes, shading, clear, chrome,
+                                              m_chrome->serial(), true);
+        } catch (...) {
+            image = {};
+        }
+    }
+    for (const auto& capture : captures) {
+        if (std::find(m_pendingCaptures.begin(), m_pendingCaptures.end(), capture) != m_pendingCaptures.end())
+            captureDrawn(capture, image);
+    }
 }
 
 void TerminalWindow::captureDrawn(const std::shared_ptr<PendingCapture>& capture, const QImage& image)

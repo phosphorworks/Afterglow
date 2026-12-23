@@ -96,23 +96,46 @@ bool among(std::string_view fn, std::initializer_list<std::string_view> names)
 bool takesPane(std::string_view fn)
 {
     return among(fn,
-                 {"sendText",     "getText",       "split",          "newTab",         "focus",       "close",
-                  "setTitle",     "signal",        "notify",         "runAction",      "movePane",    "detachTab",
-                  "saveProject",  "overlay",       "screenshot",     "focusNeighbor",  "resizePane",  "sendKeys",
-                  "scroll",       "setTabTitle",   "getColors",      "setColors",      "setFontSize", "setOpacity",
-                  "resetOpacity", "setUserVar",    "signalProgram",  "setWindowState", "mark",        "shellRegions",
-                  "paste",        "renameSession", "setWindowTitle", "moveTab",        "setProfile"});
+                 {"sendText",     "getText",      "split",        "newTab",        "focus",          "close",
+                  "setTitle",     "signal",       "notify",       "runAction",     "movePane",       "detachTab",
+                  "saveProject",  "overlay",      "screenshot",   "focusNeighbor", "resizePane",     "sendKeys",
+                  "scroll",       "setTabTitle",  "getColors",    "setColors",     "setFontSize",    "setOpacity",
+                  "resetOpacity", "redaction",    "setRedaction", "setUserVar",    "signalProgram",  "setWindowState",
+                  "mark",         "shellRegions", "paste",        "renameSession", "setWindowTitle", "moveTab",
+                  "setProfile"});
 }
 
 /// The calls that only a window answers.
 bool windowCall(std::string_view fn)
 {
-    return among(
-        fn, {"setTitle",     "signal",     "notify",       "runAction",      "newWindow",         "openDirectory",
-             "projects",     "profiles",   "saveProject",  "openProject",    "scriptDiagnostics", "overlay",
-             "overlayInput", "screenshot", "resizePane",   "scroll",         "setTabTitle",       "setWindowTitle",
-             "setFontSize",  "setOpacity", "resetOpacity", "setWindowState", "moveTab",           "clearGraphStrikes",
-             "setProfile"});
+    return among(fn,
+                 {"setTitle",
+                  "signal",
+                  "notify",
+                  "runAction",
+                  "newWindow",
+                  "openDirectory",
+                  "projects",
+                  "profiles",
+                  "saveProject",
+                  "openProject",
+                  "scriptDiagnostics",
+                  "overlay",
+                  "overlayInput",
+                  "screenshot",
+                  "resizePane",
+                  "scroll",
+                  "setTabTitle",
+                  "setWindowTitle",
+                  "setFontSize",
+                  "setOpacity",
+                  "resetOpacity",
+                  "redaction",
+                  "setRedaction",
+                  "setWindowState",
+                  "moveTab",
+                  "clearGraphStrikes",
+                  "setProfile"});
 }
 
 /// The longest name of a user variable, in bytes: as OSC 1337 SetUserVar

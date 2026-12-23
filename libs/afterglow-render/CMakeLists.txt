@@ -22,6 +22,7 @@ qt_add_library(AfterglowRender SHARED
     src/PointerMap.cpp
     src/PointerMap.h
     src/PostChain.cpp
+    src/Redaction.cpp
     src/ShaderBindings.h
     src/ShaderProgram.cpp
     src/SpirvGuard.cpp
@@ -30,6 +31,7 @@ qt_add_library(AfterglowRender SHARED
     src/Bidi.cpp
     src/Sprites.cpp
     src/Sprites.h
+    include/AfterglowRender/Redaction.h
     include/AfterglowRender/RenderFrame.h
     include/AfterglowRender/GpuDevice.h
     include/AfterglowRender/GraphCompiler.h

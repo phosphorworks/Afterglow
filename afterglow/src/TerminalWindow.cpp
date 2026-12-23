@@ -333,6 +333,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     setFormat(surfaceFormat);
     setTitle(QStringLiteral("afterglow"));
     m_renderer = std::make_unique<AfterglowRender::WindowRenderer>(device, this);
+    rebuildRedaction();
     // No pointer over the window until it moves there (the shader contract's "outside").
     m_renderer->setMousePosition(QPointF(-1, -1));
     // The Font of the profile, before the first size is measured.
@@ -2698,7 +2699,7 @@ void TerminalWindow::requestCloseTabs(const QList<int>& indices)
     } else if (first != m_currentTab) {
         // Not the tab on screen: name it.
         const Tab& tab = *m_tabs[std::size_t(first)];
-        const QString title = tabTitle(tab, tab.focused.data());
+        const QString title = displayTitle(tabTitle(tab, tab.focused.data()));
         if (!title.isEmpty())
             what = QStringLiteral("the tab “%1”").arg(sanitizedText(title, 80));
     }
@@ -3000,7 +3001,7 @@ void TerminalWindow::startTabDrag(int index, const QPointF& grab, const QSize& s
         });
     if (!pane)
         return;
-    const QString title = tabTitle(tab, pane);
+    const QString title = displayTitle(tabTitle(tab, pane));
     QJsonObject payload;
     payload.insert(QStringLiteral("window"), qint64(id()));
     payload.insert(QStringLiteral("pane"), qint64(pane->id()));
@@ -3378,6 +3379,7 @@ void TerminalWindow::updateTitle()
         if (m_session && settings().mux.sessionInTitle)
             t += QStringLiteral(" \u2014 ") + sessionName();
     }
+    t = displayTitle(t);
     // An agent drives this window's session: first, before all else, also
     // before a title that the command line fixed. The tab bar, which can be
     // hidden, is not the only place that says so.
@@ -3657,29 +3659,7 @@ void TerminalWindow::renderNow()
             fade = m_overlayFades.erase(fade);
     }
     // Split labels, in logical pixels for the chrome.
-    QVariantList titles;
-    if (multiple && settings().window.paneTitles && !m_renderer->overviewShowing()) {
-        const qreal dpr = devicePixelRatio();
-        std::size_t index = 0;
-        m_splits->forEachPane([&](Pane* p, const QRect& area) {
-            if (area.isEmpty())
-                return;
-            // Below and beside the pane's docks.
-            const QRect r = paneDockArea(p, panes[index++].params.rect);
-            // A popup has its title in its border: the label keeps the
-            // pane's own, which shows around it.
-            const bool popup = p->overlay() && p->overlay()->popup();
-            titles.append(QVariantMap{{QStringLiteral("x"), r.x() / dpr},
-                                      {QStringLiteral("y"), r.y() / dpr},
-                                      {QStringLiteral("width"), r.width() / dpr},
-                                      {QStringLiteral("height"), r.height() / dpr},
-                                      {QStringLiteral("title"), popup ? p->title() : shownTitle(p)},
-                                      {QStringLiteral("focused"), p == m_focused},
-                                      {QStringLiteral("status"), statusSummary(p)},
-                                      {QStringLiteral("context"), p->contextLabel()},
-                                      {QStringLiteral("contextKind"), p->contextKind()}});
-        });
-    }
+    const QVariantList titles = buildPaneTitles(panes, multiple);
     m_controller->setPaneTitles(titles);
     QVariantMap history;
     const WindowSettings& windowSettings = settings().window;
@@ -3745,6 +3725,7 @@ void TerminalWindow::renderNow()
     // the renderer, at opacity 0: it draws nothing, and the renderer keeps
     // the texture that the dock fades in, for the close.
     const float overviewFade = 1.0f - float(std::clamp(m_overview.amount.value(), 0.0, 1.0));
+    const AfterglowRender::CompiledRedaction* chromeRedaction = activeChromeRedaction();
     std::vector<AfterglowRender::WindowRenderer::Pane> docks;
     for (const auto& dock : m_docks) {
         if (dock->rect().isEmpty())
@@ -3756,6 +3737,7 @@ void TerminalWindow::renderNow()
         wp.params.contentOrigin = dock->rect().topLeft();
         wp.params.backgroundAlpha = backgroundAlpha;
         wp.params.textBlinkOn = m_textBlinkOn;
+        wp.params.redaction = chromeRedaction;
         anyBlinkingText |= wp.opacity > 0.0f && wp.snapshot->hasBlinkingText;
         docks.push_back(wp);
     }
@@ -3765,10 +3747,18 @@ void TerminalWindow::renderNow()
     // is not retried, not even for an animation: every retry would fail the
     // same way and spin the loop.
     using FrameResult = AfterglowRender::WindowRenderer::FrameResult;
-    prepareCaptures();
+    std::vector<std::shared_ptr<PendingCapture>> tempRedacted;
+    prepareCaptures(tempRedacted);
     const FrameResult frame = m_renderer->render(panes, shading, clear, chrome, m_chrome->serial());
     if (frame == FrameResult::Retry)
         scheduleRender();
+    else if (frame == FrameResult::Failed && !tempRedacted.empty()) {
+        for (const auto& capture : tempRedacted) {
+            if (std::find(m_pendingCaptures.begin(), m_pendingCaptures.end(), capture) != m_pendingCaptures.end())
+                captureDrawn(capture, {});
+        }
+    } else if (frame != FrameResult::Failed && !tempRedacted.empty())
+        runRedactedCaptures(tempRedacted, panes, shading, clear, backgroundAlpha, titles);
     // A lost device: the scripts whose graphs ran in the frames in flight
     // possibly hung the GPU, and get a strike that outlasts this run.
     if (frame == FrameResult::Failed) {
@@ -3927,6 +3917,36 @@ void TerminalWindow::preparePane(Pane* pane, const QRect& layoutRect, AfterglowR
     params.signals = pane->shaderSignals();
     params.shaderParameters = m_shaderControls.values(pane->id());
     params.id = pane->id();
+    params.redaction = activePaneRedaction();
+}
+
+QVariantList TerminalWindow::buildPaneTitles(const std::vector<AfterglowRender::WindowRenderer::Pane>& panes,
+                                             bool multiple) const
+{
+    QVariantList titles;
+    if (multiple && settings().window.paneTitles && !m_renderer->overviewShowing()) {
+        const qreal dpr = devicePixelRatio();
+        std::size_t index = 0;
+        m_splits->forEachPane([&](Pane* p, const QRect& area) {
+            if (area.isEmpty() || index >= panes.size())
+                return;
+            // Below and beside the pane's docks.
+            const QRect r = paneDockArea(p, panes[index++].params.rect);
+            // A popup has its title in its border: the label keeps the
+            // pane's own, which shows around it.
+            const bool popup = p->overlay() && p->overlay()->popup();
+            titles.append(QVariantMap{{QStringLiteral("x"), r.x() / dpr},
+                                      {QStringLiteral("y"), r.y() / dpr},
+                                      {QStringLiteral("width"), r.width() / dpr},
+                                      {QStringLiteral("height"), r.height() / dpr},
+                                      {QStringLiteral("title"), displayTitle(popup ? p->title() : shownTitle(p))},
+                                      {QStringLiteral("focused"), p == m_focused},
+                                      {QStringLiteral("status"), displayStatus(statusSummary(p))},
+                                      {QStringLiteral("context"), displayTitle(p->contextLabel())},
+                                      {QStringLiteral("contextKind"), p->contextKind()}});
+        });
+    }
+    return titles;
 }
 
 void TerminalWindow::followViewport(Pane* pane, PaneMotion& m)
@@ -4602,6 +4622,7 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
                                               Action::ManagePackages,
                                               Action::ReloadConfig,
                                               Action::ToggleFullscreen,
+                                              Action::ToggleRedaction,
                                               Action::TogglePaneZoom,
                                               Action::ToggleReadOnly,
                                               Action::ToggleSyncInput,
@@ -4921,6 +4942,9 @@ bool TerminalWindow::performAction(Action action)
         m_focused->setReadOnly(!m_focused->readOnly());
         updateChrome();
         scheduleRender();
+        return true;
+    case Action::ToggleRedaction:
+        toggleRedaction();
         return true;
     case Action::ClosePane:
         if (m_focused) {
@@ -5265,18 +5289,19 @@ void TerminalWindow::updateChrome()
     QStringList scriptStatus;
     for (const auto& item : m_scriptAppearance)
         if (item.pane == m_focused && !item.status.isEmpty())
-            scriptStatus << item.status;
+            scriptStatus << displayChromeText(item.status);
     m_controller->setScriptStatus(scriptStatus.join(QStringLiteral(" · ")));
     QVariantList tabStatus;
     QVariantList tabContexts;
     QStringList tabColors;
     for (const auto& tab : m_tabs) {
         Pane* focused = tab->splits.get() == m_splits ? m_focused : tab->focused;
-        titles.append(tabTitle(*tab, focused));
+        titles.append(displayTitle(tabTitle(*tab, focused)));
         const QColor color = tabColor(tab->color);
         tabColors.append(color.isValid() ? color.name() : QString());
-        tabContexts.append(QVariantMap{{QStringLiteral("label"), focused ? focused->contextLabel() : QString()},
-                                       {QStringLiteral("kind"), focused ? focused->contextKind() : QString()}});
+        tabContexts.append(
+            QVariantMap{{QStringLiteral("label"), displayTitle(focused ? focused->contextLabel() : QString())},
+                        {QStringLiteral("kind"), focused ? focused->contextKind() : QString()}});
         // The tab shows the most pressing status among its panes.
         QVariantMap best;
         tab->splits->forEachPane([&](Pane* p, const QRect&) {
@@ -5285,7 +5310,7 @@ void TerminalWindow::updateChrome()
                 best = s;
             }
         });
-        tabStatus.append(best);
+        tabStatus.append(displayStatus(best));
     }
     m_controller->setChromeScheme(chromeSchemeName(settings().window.colorScheme));
     m_controller->setTabs(titles, m_currentTab, tabBarHeight() > 0 ? settings().window.tabBarHeight : 0);
@@ -6140,6 +6165,8 @@ std::optional<bool> TerminalWindow::actionChecked(Action action, const Pane* pan
         return pane && pane->monitorsSilence();
     case Action::ToggleReadOnly:
         return pane && pane->readOnly();
+    case Action::ToggleRedaction:
+        return redactionActive();
     case Action::ToggleSyncInput:
         return syncsInput(pane);
     case Action::ToggleFullscreen:
@@ -6847,6 +6874,10 @@ void TerminalWindow::applySettings(const Settings& previous)
     followProfileFont();
     if (now.shaders != previous.shaders || now.shaderParams != previous.shaderParams) {
         applyShaders();
+    }
+    if (now.privacy != previous.privacy) {
+        rebuildRedaction();
+        updateTitle();
     }
     // A held key or the pointer over a link: the hover follows the new rules.
     if (now.modifierRemap != previous.modifierRemap || now.links.modifier != previous.links.modifier

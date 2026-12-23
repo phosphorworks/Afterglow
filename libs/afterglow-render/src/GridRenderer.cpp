@@ -430,6 +430,16 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
                                                 : cell.bg;
     };
 
+    const bool redactingInput = p.redaction != nullptr && p.redaction->hasRules();
+    RedactionCache& redactCache = reuse ? reuse->rows.redaction : m_redaction;
+    redactCache.update(s, redactingInput ? p.redaction : nullptr);
+    const bool redacting = redactCache.active();
+    const RedactionMode redactMode = redacting ? p.redaction->mode() : RedactionMode::Block;
+    const std::uint64_t redactRev = redacting ? p.redaction->revision() : 0;
+    auto isRedacted = [&](int col, int row) {
+        return redacting && redactCache.isRedacted(row, col);
+    };
+
     // The rows that did not change since the last build, and the cache of
     // this build's rows. A row keeps its instances while its cells
     // (rowStamp()) and what else it shows are the same: the pane's place and
@@ -441,7 +451,8 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
     // copies that row's instances, moved by whole rows. On a pane whose top
     // is not on a whole pixel, the moved positions could round differently,
     // so moved rows build again there.
-    RowCache::Context context{ox, oy, s.cols, cw, ch, m.baseline, dpr, p.allowSubpixel, p.backgroundAlpha};
+    RowCache::Context context{ox,        oy,        s.cols, cw, ch, m.baseline, dpr, p.allowSubpixel, p.backgroundAlpha,
+                              redactRev, redactMode};
     const bool reusing = reuse && reuse->rows.context == context && reuse->rows.rows.size() == std::size_t(drawRows);
     const bool moveRows = reusing && oy == std::floor(oy);
     m_keepRows.assign(std::size_t(drawRows), -1);
@@ -487,11 +498,13 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
                 volatileRow = volatileRow || (it != extraBlocks.end() && it->first < first + std::size_t(s.cols));
             }
             const bool hoverRow = y == p.hoverRow;
+            const std::uint64_t rowRedactHash = redacting ? redactCache.rowMaskHash(y) : 0;
             if (const int source = reusing && stamp != 0 && !volatileRow ? lastRowOf(y, stamp) : -1; source >= 0) {
                 const RowCache::Row& last = m_lastRows[std::size_t(source)];
                 if ((!last.blinks || last.hideBlinking == hideBlinking)
                     && (!last.links || last.hoveredLink == p.hoveredLink) && last.hoverRow == hoverRow
-                    && (!hoverRow || (last.hoverStart == p.hoverColStart && last.hoverEnd == p.hoverColEnd))) {
+                    && (!hoverRow || (last.hoverStart == p.hoverColStart && last.hoverEnd == p.hoverColEnd))
+                    && last.redactionHash == rowRedactHash) {
                     m_keepRows[std::size_t(y)] = source;
                     if (source != y)
                         shift = source - y;
@@ -512,6 +525,7 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
             row.hoverRow = hoverRow;
             row.hoverStart = p.hoverColStart;
             row.hoverEnd = p.hoverColEnd;
+            row.redactionHash = rowRedactHash;
         }
     }
     // One row of one layer (0 backgrounds, 1 text, 2 decorations): copied
@@ -582,14 +596,100 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
         const float baseline = oy + float(y * ch + m.baseline);
         const float rowTop = oy + float(y * ch);
         const AfterglowVt::LineSize lineSize = s.lineSize(y);
+        auto redactColorAt = [&](int col) {
+            const SnapshotCell& cell = s.at(col, y);
+            if (cell.width == 0 && col > 0) {
+                const SnapshotCell& head = s.at(col - 1, y);
+                return alphaOf(head.fg) != 0 ? head.fg : s.defaultFg;
+            }
+            return alphaOf(cell.fg) != 0 ? cell.fg : s.defaultFg;
+        };
+        const std::uint32_t rowSeed = std::uint32_t((s.firstAbsoluteRow + std::uint64_t(y)) & 0xFFFFu);
+        auto drawMaskGlyph = [&](int col, int span, char32_t cp, StyleSlot slot, std::uint32_t color) {
+            const bool preferColor = span == 2 && AfterglowVt::Unicode::props(cp).extendedPictographic;
+            const int face = fonts.faceFor(cp, slot, preferColor);
+            m_runText.assign(1, cp);
+            const auto& shaped = shape(fonts, face, int(slot), m_runText);
+            for (const ShapedGlyph& g : shaped) {
+                const GlyphEntry* e = glyphs.glyph(fonts, face, g.glyphId, span, 16, p.allowSubpixel);
+                if (e->empty)
+                    continue;
+                const float cellX = ox + float(col * cw);
+                if (e->color) {
+                    out.push_back({cellX + float(e->left), baseline - float(e->top), float(e->width), float(e->height),
+                                   float(e->u), float(e->v), float(e->u + e->width), float(e->v + e->height),
+                                   withAlpha(0xFFFFFFu, alphaOf(color)), std::uint32_t(InstanceKind::ColorGlyph),
+                                   e->page});
+                } else {
+                    const float gx = std::round(cellX + float(m.glyphOffsetX) + g.xOffset + float(e->left));
+                    const float gy = std::round(baseline - float(e->top) - g.yOffset);
+                    out.push_back({gx, gy, float(e->width), float(e->height), float(e->u), float(e->v),
+                                   float(e->u + e->width), float(e->v + e->height), color,
+                                   std::uint32_t(e->subpixel ? InstanceKind::SubpixelGlyph : InstanceKind::GrayGlyph),
+                                   e->page});
+                }
+            }
+        };
         if (lineSize != AfterglowVt::LineSize::Single) {
             // DECDWL/DECDHL: each cell twice as wide; double height shows
             // the top or bottom half of characters twice as tall.
             const bool tall = lineSize != AfterglowVt::LineSize::DoubleWidth;
             const float bandTop = lineSize == AfterglowVt::LineSize::DoubleBottom ? rowTop - float(ch) : rowTop;
-            for (int x = 0; x < s.cols / 2; ++x) {
+            const int halfCols = s.cols / 2;
+            int x = 0;
+            while (x < halfCols) {
+                if (isRedacted(x, y)) {
+                    const std::uint32_t color = colorAt(x, y, redactColorAt(x));
+                    const float cx = ox + float(2 * x * cw);
+                    if (redactMode == RedactionMode::Block) {
+                        int end = x + 1;
+                        while (end < halfCols && isRedacted(end, y) && colorAt(end, y, redactColorAt(end)) == color)
+                            ++end;
+                        const int inset = ch >= 6 ? std::max(1, ch / 12) : 0;
+                        const float blockTop =
+                            lineSize == AfterglowVt::LineSize::DoubleBottom ? rowTop : rowTop + float(inset);
+                        const float blockH =
+                            lineSize == AfterglowVt::LineSize::DoubleWidth ? float(ch - 2 * inset) : float(ch - inset);
+                        solid(cx, blockTop, float(2 * (end - x) * cw), blockH, color);
+                        x = end;
+                        continue;
+                    }
+                    if (redactMode == RedactionMode::Blur) {
+                        int end = x + 1;
+                        while (end < halfCols && isRedacted(end, y) && colorAt(end, y, redactColorAt(end)) == color)
+                            ++end;
+                        out.push_back({cx, rowTop, float(2 * (end - x) * cw), float(ch), float(2 * cw), float(ch),
+                                       float((x + 1) * 37 + int(rowSeed + 1) * 131), 0.0f, color,
+                                       std::uint32_t(InstanceKind::RedactBlur), 0});
+                        x = end;
+                        continue;
+                    }
+                    int end = x + 1;
+                    while (end < halfCols && isRedacted(end, y))
+                        ++end;
+                    const char32_t maskCp = p.redaction->maskCodepoint();
+                    const int maskW = p.redaction->maskWidth();
+                    const float lineBaseline = tall ? bandTop + float(2 * m.baseline) : baseline;
+                    for (int col = x; col < end;) {
+                        const SnapshotCell& mc = s.at(col, y);
+                        const StyleSlot slot = slotFor(mc.attrs);
+                        const std::uint32_t colColor = colorAt(col, y, redactColorAt(col));
+                        const bool drawWide = maskW == 2 && col + 1 < end;
+                        const char32_t cp = drawWide ? maskCp : (maskW == 1 ? maskCp : U'\u2022');
+                        const int span = drawWide ? 2 : 1;
+                        const bool preferColor = span == 2 && AfterglowVt::Unicode::props(cp).extendedPictographic;
+                        const int face = fonts.faceFor(cp, slot, preferColor);
+                        m_runText.assign(1, cp);
+                        drawScaled(face, slot, m_runText, ox + float(2 * col * cw), lineBaseline, 32,
+                                   tall ? 1.0f : 0.5f, colColor, span, rowTop, rowTop + float(ch));
+                        col += span;
+                    }
+                    x = end;
+                    continue;
+                }
                 const SnapshotCell& c = s.at(x, y);
                 if (c.width == 0 || c.cp == 0 || alphaOf(c.fg) == 0 || hidden(c)) {
+                    ++x;
                     continue;
                 }
                 const float cx = ox + float(2 * x * cw);
@@ -601,6 +701,7 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
                                      spriteKind(c.cp), e->page},
                                     rowTop, rowTop + float(ch));
                     }
+                    ++x;
                     continue;
                 }
                 const StyleSlot slot = slotFor(c.attrs);
@@ -608,11 +709,55 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
                 const float lineBaseline = tall ? bandTop + float(2 * m.baseline) : baseline;
                 drawScaled(face, slot, cellText(c), cx, lineBaseline, 32, tall ? 1.0f : 0.5f, c.fg,
                            std::max<int>(1, c.width), rowTop, rowTop + float(ch));
+                ++x;
             }
             return;
         }
         int x = 0;
         while (x < s.cols) {
+            if (isRedacted(x, y)) {
+                const std::uint32_t color = colorAt(x, y, redactColorAt(x));
+                if (redactMode == RedactionMode::Block) {
+                    int end = x + 1;
+                    while (end < s.cols && isRedacted(end, y) && colorAt(end, y, redactColorAt(end)) == color)
+                        ++end;
+                    const int inset = ch >= 6 ? std::max(1, ch / 12) : 0;
+                    solid(ox + float(x * cw), rowTop + float(inset), float((end - x) * cw), float(ch - 2 * inset),
+                          color);
+                    x = end;
+                    continue;
+                }
+                if (redactMode == RedactionMode::Blur) {
+                    int end = x + 1;
+                    while (end < s.cols && isRedacted(end, y) && colorAt(end, y, redactColorAt(end)) == color)
+                        ++end;
+                    out.push_back({ox + float(x * cw), rowTop, float((end - x) * cw), float(ch), float(cw), float(ch),
+                                   float((x + 1) * 37 + int(rowSeed + 1) * 131), 0.0f, color,
+                                   std::uint32_t(InstanceKind::RedactBlur), 0});
+                    x = end;
+                    continue;
+                }
+                // RedactionMode::Mask: fill every redacted column with the mask glyph.
+                int end = x + 1;
+                while (end < s.cols && isRedacted(end, y))
+                    ++end;
+                const char32_t maskCp = p.redaction->maskCodepoint();
+                const int maskW = p.redaction->maskWidth();
+                for (int col = x; col < end;) {
+                    const SnapshotCell& mc = s.at(col, y);
+                    const StyleSlot slot = slotFor(mc.attrs);
+                    const std::uint32_t colColor = colorAt(col, y, redactColorAt(col));
+                    if (maskW == 2 && col + 1 < end) {
+                        drawMaskGlyph(col, 2, maskCp, slot, colColor);
+                        col += 2;
+                    } else {
+                        drawMaskGlyph(col, 1, maskW == 1 ? maskCp : U'\u2022', slot, colColor);
+                        ++col;
+                    }
+                }
+                x = end;
+                continue;
+            }
             const SnapshotCell& c = s.at(x, y);
             if (c.width == 0 || c.cp == 0 || hidden(c)) {
                 ++x;
@@ -679,6 +824,8 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
             };
             auto script = strongScript(c.cp);
             for (int probe = x + 1; !script && probe < s.cols; ++probe) {
+                if (isRedacted(probe, y))
+                    break;
                 const auto& next = s.at(probe, y);
                 if (next.width == 0)
                     continue;
@@ -692,6 +839,8 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
             int end = x;
             m_columns.clear();
             while (end < s.cols) {
+                if (isRedacted(end, y))
+                    break;
                 const SnapshotCell& n = s.at(end, y);
                 if (n.width == 0) {
                     ++end;
@@ -814,6 +963,8 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
         const int cols = lineSize == AfterglowVt::LineSize::Single ? s.cols : s.cols / 2;
         const float cellW = float(xs * cw);
         auto underlineOf = [&](int x) {
+            if (isRedacted(x, y))
+                return UnderlineStyle::None;
             const SnapshotCell& c = s.at(x, y);
             return c.mcScale != 0 || hidden(c) ? UnderlineStyle::None : c.underline;
         };
@@ -861,6 +1012,9 @@ void FrameBuilder::buildPane(const PaneSnapshot& s, const PaneParams& p, FontSet
             x = end;
         }
         for (int cx = 0; cx < cols; ++cx) {
+            if (isRedacted(cx, y)) {
+                continue;
+            }
             const SnapshotCell& c = s.at(cx, y);
             if (c.mcScale != 0 || hidden(c)) {
                 continue;
@@ -1588,7 +1742,7 @@ std::unique_ptr<QRhiGraphicsPipeline> WindowRenderer::makeImagePipeline(QRhiRend
 QRhiShaderResourceBindings* WindowRenderer::imageBindings(QRhiTexture* texture, std::uint64_t serial)
 {
     ImageBinding& b = m_imageBindings[serial];
-    if (!b.srb) {
+    if (!b.srb || b.texture != texture) {
         b.srb.reset(m_device.rhi()->newShaderResourceBindings());
         b.srb->setBindings({
             QRhiShaderResourceBinding::uniformBuffer(
@@ -1598,6 +1752,7 @@ QRhiShaderResourceBindings* WindowRenderer::imageBindings(QRhiTexture* texture, 
         });
         if (!b.srb->create())
             throw std::runtime_error("image binding allocation failed");
+        b.texture = texture;
     }
     b.lastUsed = m_frameCounter;
     return b.srb.get();
@@ -1769,11 +1924,12 @@ void forEachAround(const QRect& area, const QRect& hole, Fn&& fn)
 
 } // namespace
 
-const PaneSnapshot& WindowRenderer::popupFrame(const Pane::Overlay& overlay, int cols, int rows)
+const PaneSnapshot& WindowRenderer::popupFrame(const Pane::Overlay& overlay, int cols, int rows, bool isolated)
 {
     const Pane::Overlay::Popup& popup = *overlay.popup;
     PopupFrame& frame = m_popupFrames[overlay.snapshot->identity.value()];
-    frame.seenFrame = m_frameCounter + 1;
+    if (!isolated)
+        frame.seenFrame = m_frameCounter + 1;
     const std::uint32_t background = overlay.snapshot->defaultBg;
     if (frame.snapshot && frame.cols == cols && frame.rows == rows && frame.title == popup.title
         && frame.footer == popup.footer && frame.roundedCorners == popup.roundedCorners && frame.bidi == popup.bidi
@@ -2113,7 +2269,8 @@ WindowRenderer::FrameResult WindowRenderer::render(const std::vector<Pane>& pane
 
 QImage WindowRenderer::renderToImage(const QSize& size, const std::vector<Pane>& panes,
                                      const std::vector<std::pair<QRect, std::uint32_t>>& overlays,
-                                     std::uint32_t clearColor)
+                                     std::uint32_t clearColor, QRhiTexture* overlayTexture, std::uint64_t overlaySerial,
+                                     bool isolated)
 {
     const std::vector<Pane> docks = std::exchange(m_docks, {}); // as render() takes them
     QRhi* rhi = m_device.rhi(m_window);
@@ -2163,7 +2320,8 @@ QImage WindowRenderer::renderToImage(const QSize& size, const std::vector<Pane>&
     target.end = [rhi] {
         rhi->endOffscreenFrame();
     };
-    renderTo(target, panes, docks, overlays, clearColor, nullptr, 0);
+    target.isolated = isolated || m_window != nullptr;
+    renderTo(target, panes, docks, overlays, clearColor, overlayTexture, overlaySerial);
     GraphFrame recorded = takeGraphFrame();
     if (frameSlot >= 0)
         m_offscreenGraphFrames[std::size_t(frameSlot) % m_offscreenGraphFrames.size()] = std::move(recorded);
@@ -2208,7 +2366,7 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
     // Readbacks of pointer maps complete when a frame begins: take them in
     // every frame, also one whose chains have no map any more, so that the
     // maps stop asking for frames (animating()).
-    if (m_pointerMaps)
+    if (m_pointerMaps && !target.isolated)
         m_pointerMaps->collect();
     // A new font set clears the shape cache (FrameBuilder::shape()) and
     // builds each pane's rows again (PaneCache::fontIdentity).
@@ -2308,16 +2466,18 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
         m_post->setOverlayTransitionShowing(!overlayHosts.empty());
     }
     const bool post = m_post && m_post->active();
-    if (m_post && !post && m_postWasActive) {
-        // The last event ended: free what only the chains used (window-sized
-        // textures, buffers, copies). Pipelines stay for the next one.
-        m_post->releaseIdle();
-    }
-    m_postWasActive = post;
-    if (!post || !m_post->readsScrollback()) {
-        // Nothing eases the count while no chain reads it.
-        m_scrollbackSettling = false;
-        m_scrollbackInitialized = false;
+    if (!target.isolated) {
+        if (m_post && !post && m_postWasActive) {
+            // The last event ended: free what only the chains used (window-sized
+            // textures, buffers, copies). Pipelines stay for the next one.
+            m_post->releaseIdle();
+        }
+        m_postWasActive = post;
+        if (!post || !m_post->readsScrollback()) {
+            // Nothing eases the count while no chain reads it.
+            m_scrollbackSettling = false;
+            m_scrollbackInitialized = false;
+        }
     }
     // A pane's instances, from its cache when nothing it shows has changed.
     // Subpixel text needs an opaque target that no chain resamples.
@@ -2340,10 +2500,26 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
             pp.cursorBlinkOn = true;
         if (!pane.snapshot->hasBlinkingText)
             pp.textBlinkOn = true;
+        if (target.isolated) {
+            m_scratch.clear();
+            FrameBuilder::Ranges ranges;
+            m_builder.buildPane(*pane.snapshot, pp, *res.fonts, res.glyphs, m_scratch, ranges, nullptr);
+            m_frame.insert(m_frame.end(), m_scratch.begin(), m_scratch.end());
+            return {first,
+                    first + std::uint32_t(ranges.textStart),
+                    first + std::uint32_t(ranges.cursorStart),
+                    first + std::uint32_t(ranges.cursorOtherStart),
+                    std::uint32_t(m_frame.size()),
+                    ranges.cursorBelowText,
+                    pp.rect,
+                    pp.rect,
+                    {}};
+        }
         const std::uint64_t identity = pane.snapshot->identity.value();
         const auto seen = m_paneCache.find(identity);
         const bool twice = overlayHost && seen != m_paneCache.end() && seen->second.seenFrame == m_frameCounter + 1;
         PaneCache& cache = (twice ? m_hostPaneCache : m_paneCache)[identity];
+        const std::uint64_t redactRev = pp.redaction && pp.redaction->hasRules() ? pp.redaction->revision() : 0;
         const bool reusable = cache.snapshotVersion == pane.snapshot->version && cache.glyphEpoch == res.glyphs.epoch()
             && cache.fontIdentity == res.fonts->identity() && cache.rect == pp.rect && cache.origin == pp.contentOrigin
             && cache.focused == pp.focused && cache.blinkOn == pp.cursorBlinkOn && cache.textBlinkOn == pp.textBlinkOn
@@ -2351,7 +2527,7 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
             && cache.scrollShift == pp.scrollShift && cache.backgroundAlpha == pp.backgroundAlpha
             && cache.allowSubpixel == pp.allowSubpixel && cache.hoveredLink == pp.hoveredLink
             && cache.hoverRow == pp.hoverRow && cache.hoverColStart == pp.hoverColStart
-            && cache.hoverColEnd == pp.hoverColEnd;
+            && cache.hoverColEnd == pp.hoverColEnd && cache.redactionRevision == redactRev;
         // Of the pane's instances, how many lead the same as at its last build.
         std::size_t paneSame = cache.instances.size();
         if (!reusable) {
@@ -2392,6 +2568,7 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
             cache.hoverRow = pp.hoverRow;
             cache.hoverColStart = pp.hoverColStart;
             cache.hoverColEnd = pp.hoverColEnd;
+            cache.redactionRevision = redactRev;
         }
         cache.seenFrame = m_frameCounter + 1;
         // Drawn at the same place in the last frame: the instance buffer
@@ -2412,10 +2589,17 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
                 {}};
     };
     // The last frame's instances, which the instance buffer holds when that
-    // frame uploaded them.
-    m_lastFrame.swap(m_frame);
-    m_lastFrameHeld = std::exchange(m_frameUploaded, false);
-    m_stats = {};
+    // frame uploaded them. An isolated capture overwrites the shared GPU
+    // instance buffer without touching m_lastFrame, so clear m_frameUploaded
+    // and m_lastFrameHeld to force the next live frame to upload cleanly.
+    if (target.isolated) {
+        m_lastFrameHeld = false;
+        m_frameUploaded = false;
+    } else {
+        m_lastFrame.swap(m_frame);
+        m_lastFrameHeld = std::exchange(m_frameUploaded, false);
+        m_stats = {};
+    }
     m_frame.clear();
     m_sameRanges.clear();
     m_ranges.clear();
@@ -2433,6 +2617,7 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
                 dockPane.snapshot = dock.snapshot;
                 dockPane.params.rect = dock.rect;
                 dockPane.params.contentOrigin = dock.rect.topLeft();
+                dockPane.params.redaction = dock.redaction;
                 DrawRange inner = appendPane(dockPane, !m_translucent && !post);
                 inner.scissor = inner.content = inner.scissor.intersected(range.scissor);
                 range.docks.push_back(std::move(inner));
@@ -2447,8 +2632,8 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
             if (popup->popup->border && m.cellWidth > 0 && m.cellHeight > 0) {
                 whole = whole.adjusted(-m.cellWidth, -m.cellHeight, m.cellWidth, m.cellHeight);
                 Pane border;
-                border.snapshot =
-                    &popupFrame(*popup, inside.width() / m.cellWidth + 2, inside.height() / m.cellHeight + 2);
+                border.snapshot = &popupFrame(*popup, inside.width() / m.cellWidth + 2,
+                                              inside.height() / m.cellHeight + 2, target.isolated);
                 border.params.rect = whole;
                 border.params.contentOrigin = whole.topLeft();
                 border.params.backgroundAlpha = pane.params.backgroundAlpha;
@@ -2587,7 +2772,8 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
         m_device.prepareAudio(updates);
     }
     // Image textures upload in this frame's batch, before the pass begins.
-    ++m_frameCounter;
+    if (!target.isolated)
+        ++m_frameCounter;
     m_pendingImages.clear();
     // A range, then its pane's docks, which have no docks of their own.
     auto forEachDrawn = [](const DrawRange& range, const auto& fn) {
@@ -2669,16 +2855,18 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
         updates->updateDynamicBuffer(m_instances.get(), quint32(same * sizeof(Instance)),
                                      bytes - quint32(same * sizeof(Instance)), m_frame.data() + same);
     }
-    m_frameUploaded = true;
-    m_stats.instances = m_frame.size();
-    m_stats.instancesUploaded = m_frame.size() - std::min(same, m_frame.size());
+    if (!target.isolated) {
+        m_frameUploaded = true;
+        m_stats.instances = m_frame.size();
+        m_stats.instancesUploaded = m_frame.size() - std::min(same, m_frame.size());
+    }
 
     // With shaders, the grid goes to an offscreen texture first.
     QRhiRenderTarget* gridTarget = target.renderTarget();
     QRhiRenderPassDescriptor* gridPass = target.renderPass;
     PipelineSet* gridPipelines = target.pipelines;
     if (post) {
-        gridTarget = m_post->prepare(px);
+        gridTarget = m_post->prepare(px, target.isolated);
         gridPass = m_post->renderPass();
         if (m_postPipelinePass != m_post->renderPassGeneration()) {
             m_postPipelines = {};
@@ -2787,21 +2975,28 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
     };
     if (post) {
         const double now = m_clockOverride.value_or(double(m_clock.nsecsElapsed()) / 1e9);
-        // The first frame after frames without shaders (between events, or
-        // while hidden) has no meaningful delta, and the cursor and focus
-        // history is stale: start both again.
-        const bool resumed = m_lastPostFrame + 1 != m_frameCounter;
-        m_lastPostFrame = m_frameCounter;
-        if (resumed)
-            m_cursorTracks.clear();
-        double delta = m_shaderFrame > 0 && !resumed ? now - m_lastFrameTime : 0.0;
-        // The wall clock can stall (a hidden window, a slow frame); preview
-        // clocks step exactly as asked.
-        if (!m_clockOverride)
-            delta = std::clamp(delta, 0.0, 0.1);
-        time = ShaderFrameTime{now, float(delta), m_shaderFrame};
-        if (m_shaderFrame < INT_MAX)
-            ++m_shaderFrame;
+        if (target.isolated) {
+            const double frameTime = m_shaderFrame > 0 ? m_lastFrameTime : now;
+            const int frameIndex = m_shaderFrame > 0 ? m_shaderFrame - 1 : 0;
+            time = ShaderFrameTime{frameTime, 0.0f, frameIndex};
+        } else {
+            // The first frame after frames without shaders (between events, or
+            // while hidden) has no meaningful delta, and the cursor and focus
+            // history is stale: start both again.
+            const bool resumed = m_lastPostFrame + 1 != m_frameCounter;
+            m_lastPostFrame = m_frameCounter;
+            if (resumed)
+                m_cursorTracks.clear();
+            double delta = m_shaderFrame > 0 && !resumed ? now - m_lastFrameTime : 0.0;
+            // The wall clock can stall (a hidden window, a slow frame); preview
+            // clocks step exactly as asked.
+            if (!m_clockOverride)
+                delta = std::clamp(delta, 0.0, 0.1);
+            time = ShaderFrameTime{now, float(delta), m_shaderFrame};
+            if (m_shaderFrame < INT_MAX)
+                ++m_shaderFrame;
+            m_lastFrameTime = now;
+        }
         if (m_dateOverride) {
             time.date = *m_dateOverride;
         } else {
@@ -2809,9 +3004,9 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
             time.date = {float(date.date().year()), float(date.date().month()), float(date.date().day()),
                          float(date.time().msecsSinceStartOfDay()) / 1000.0f};
         }
-        m_lastFrameTime = now;
         const FontMetrics& m = res.fonts->metrics();
         double combinedLines = 0;
+        double easedScrollback = m_easedScrollbackLines;
         if (m_post->readsScrollback()) {
             if (m_scrollbackLinesOverride) {
                 combinedLines = double(*m_scrollbackLinesOverride);
@@ -2821,20 +3016,39 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
                     combinedLines += double(pane.snapshot->scrollbackLines);
                 }
             }
-            if (!m_scrollbackInitialized || time.delta < 0) {
-                m_easedScrollbackLines = combinedLines;
-                m_scrollbackInitialized = true;
+            if (target.isolated) {
+                easedScrollback = m_scrollbackInitialized ? m_easedScrollbackLines : combinedLines;
             } else {
-                // A burst of logs or a history clear eases over 1.25 seconds.
-                // Limit the step after a hidden window returns, avoiding a jump.
-                const double blend = -std::expm1(-std::clamp(double(time.delta), 0.0, 0.1) / 1.25);
-                m_easedScrollbackLines += (combinedLines - m_easedScrollbackLines) * blend;
+                if (!m_scrollbackInitialized || time.delta < 0) {
+                    m_easedScrollbackLines = combinedLines;
+                    m_scrollbackInitialized = true;
+                } else {
+                    // A burst of logs or a history clear eases over 1.25 seconds.
+                    // Limit the step after a hidden window returns, avoiding a jump.
+                    const double blend = -std::expm1(-std::clamp(double(time.delta), 0.0, 0.1) / 1.25);
+                    m_easedScrollbackLines += (combinedLines - m_easedScrollbackLines) * blend;
+                }
+                m_scrollbackSettling = std::abs(combinedLines - m_easedScrollbackLines) > 0.5;
+                if (!m_scrollbackSettling)
+                    m_easedScrollbackLines = combinedLines;
+                easedScrollback = m_easedScrollbackLines;
             }
-            m_scrollbackSettling = std::abs(combinedLines - m_easedScrollbackLines) > 0.5;
-            if (!m_scrollbackSettling)
-                m_easedScrollbackLines = combinedLines;
         }
         windowState.rect = QRect(QPoint(0, 0), px);
+        auto mixRevision = [](std::uint64_t acc, std::uint64_t value) {
+            return (acc ^ value) * 1099511628211ull;
+        };
+        auto paneRedactionRevision = [&mixRevision](const Pane& pane) -> std::uint64_t {
+            std::uint64_t rev =
+                pane.params.redaction && pane.params.redaction->hasRules() ? pane.params.redaction->revision() : 0;
+            for (const Pane::Dock& dock : pane.docks) {
+                const std::uint64_t dockRev =
+                    dock.redaction && dock.redaction->hasRules() ? dock.redaction->revision() : 0;
+                if (dockRev != 0)
+                    rev = mixRevision(rev, dockRev);
+            }
+            return rev;
+        };
         // A pane's inputs, and its cursor's history: empty off the target.
         // @p scrollback: the pane's own snapshot, also under an overlay.
         std::optional<float> frameFocusSeed; ///< drawn by the first focus change of this frame
@@ -2851,10 +3065,11 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
             st.snapshot = &snap;
             if (const Pane::Overlay* popup = popupOver(pane))
                 st.popup = popup->popup->rect;
-            st.scrollback = {float(scrollback.scrollbackLines), float(combinedLines), float(m_easedScrollbackLines)};
+            st.scrollback = {float(scrollback.scrollbackLines), float(combinedLines), float(easedScrollback)};
             st.cellSize = QSizeF(m.cellWidth, m.cellHeight);
             st.backgroundOpacity = float(pane.params.backgroundAlpha) / 255.0f;
             st.mouse = m_mouse;
+            st.redactionRevision = paneRedactionRevision(pane);
             // The cursor is a popup's while one has the pane's keyboard.
             const Pane::Overlay* over = popupOver(pane);
             const Pane::Overlay* popup = over && over->running ? over : nullptr;
@@ -2868,41 +3083,57 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
                 : typed.cursorShape == AfterglowVt::CursorShape::Bar       ? 2
                 : typed.cursorShape == AfterglowVt::CursorShape::Underline ? 3
                                                                            : 0;
-            CursorTrack& track = m_cursorTracks[typed.identity.value()];
             const QColor color = toColor(typed.cursorColor);
-            if (track.seenFrame == 0) {
-                track.cursor = track.previous = cursor;
-                track.color = track.previousColor = color;
-                track.style = track.previousStyle = style;
-                track.focused = pane.params.focused;
+            CursorTrack isolatedTrack;
+            CursorTrack* trackPtr = nullptr;
+            if (target.isolated) {
+                if (const auto it = m_cursorTracks.find(typed.identity.value()); it != m_cursorTracks.end()) {
+                    isolatedTrack = it->second;
+                } else {
+                    isolatedTrack.cursor = isolatedTrack.previous = cursor;
+                    isolatedTrack.color = isolatedTrack.previousColor = color;
+                    isolatedTrack.style = isolatedTrack.previousStyle = style;
+                    isolatedTrack.focused = pane.params.focused;
+                }
+                trackPtr = &isolatedTrack;
+            } else {
+                CursorTrack& live = m_cursorTracks[typed.identity.value()];
+                if (live.seenFrame == 0) {
+                    live.cursor = live.previous = cursor;
+                    live.color = live.previousColor = color;
+                    live.style = live.previousStyle = style;
+                    live.focused = pane.params.focused;
+                }
+                // Only a move sets the previous rectangle and the age: a shape or
+                // color change right after a jump keeps "where it was before it
+                // last moved". Color and shape keep their own previous values.
+                if (cursor != live.cursor) {
+                    live.previous = live.cursor;
+                    live.cursor = cursor;
+                    live.changeTime = now;
+                    live.changeSeed = drawEventSeed();
+                }
+                if (color != live.color) {
+                    live.previousColor = live.color;
+                    live.color = color;
+                }
+                if (style != live.style) {
+                    live.previousStyle = live.style;
+                    live.style = style;
+                }
+                if (pane.params.focused != live.focused) {
+                    live.focused = pane.params.focused;
+                    live.focusTime = now;
+                    // The pane that takes the focus and the pane that gives it
+                    // up in this frame see one change: one seed.
+                    if (!frameFocusSeed)
+                        frameFocusSeed = drawEventSeed();
+                    live.focusSeed = *frameFocusSeed;
+                }
+                live.seenFrame = m_frameCounter;
+                trackPtr = &live;
             }
-            // Only a move sets the previous rectangle and the age: a shape or
-            // color change right after a jump keeps "where it was before it
-            // last moved". Color and shape keep their own previous values.
-            if (cursor != track.cursor) {
-                track.previous = track.cursor;
-                track.cursor = cursor;
-                track.changeTime = now;
-                track.changeSeed = drawEventSeed();
-            }
-            if (color != track.color) {
-                track.previousColor = track.color;
-                track.color = color;
-            }
-            if (style != track.style) {
-                track.previousStyle = track.style;
-                track.style = style;
-            }
-            if (pane.params.focused != track.focused) {
-                track.focused = pane.params.focused;
-                track.focusTime = now;
-                // The pane that takes the focus and the pane that gives it
-                // up in this frame see one change: one seed.
-                if (!frameFocusSeed)
-                    frameFocusSeed = drawEventSeed();
-                track.focusSeed = *frameFocusSeed;
-            }
-            track.seenFrame = m_frameCounter;
+            const CursorTrack& track = *trackPtr;
             // Where the cursor is drawn: the same shift as the text.
             st.cursor = track.cursor.translated(shift);
             st.previousCursor = track.previous.translated(shift);
@@ -2920,7 +3151,7 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
             for (std::size_t i = 0; i < st.signals.size(); ++i) {
                 const FrameBuilder::PaneParams::Signal& sig = pane.params.signals[i];
                 const double age = sig.at ? std::chrono::duration<double>(wall - *sig.at).count() : 1e6;
-                st.signals[i] = {sig.value, now - age, sig.at ? sig.seed : 0.0f};
+                st.signals[i] = {sig.value, time.time - age, sig.at ? sig.seed : 0.0f};
             }
             st.shaderParameters = pane.params.shaderParameters;
             st.pane = pane.params.id;
@@ -2929,13 +3160,14 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
         // The pointer maps of what this frame draws: each pane at its
         // rectangle with its values, and the window with the window chain's.
         PointerMaps* maps = nullptr;
-        if (hasPointerMaps()) {
+        if (!target.isolated && hasPointerMaps()) {
             if (!m_pointerMaps)
                 m_pointerMaps = std::make_unique<PointerMaps>(m_device);
             maps = m_pointerMaps.get();
         }
         // The hosts are in the order of their panes, and have their rectangles.
         auto nextHost = overlayHosts.cbegin();
+        std::uint64_t windowRedactRev = 0;
         for (std::size_t index = 0; index < panes.size(); ++index) {
             const Pane& pane = panes[index];
             const ShaderRegionState st = regionOf(pane, *givenPanes[index].snapshot);
@@ -2947,6 +3179,8 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
             }
             if (st.rect.isEmpty())
                 continue;
+            if (st.redactionRevision != 0)
+                windowRedactRev = mixRevision(windowRedactRev, st.redactionRevision);
             cards.push_back({m_overview.currentTab, int(regions.size()), st.rect, 0, toUv(st.rect), pane.params.focused,
                              pane.params.highlighted, pane.params.highlightOrigin, pane.params.openProgress,
                              pane.params.openEdge, pane.params.context, pane.params.previousContext,
@@ -2975,6 +3209,12 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
                 windowState.grid = QRect();
             }
         }
+        for (const Pane& dock : docks) {
+            const std::uint64_t dockRev = paneRedactionRevision(dock);
+            if (dockRev != 0)
+                windowRedactRev = mixRevision(windowRedactRev, dockRev);
+        }
+        windowState.redactionRevision = windowRedactRev;
         if (maps) {
             maps->show(std::nullopt, windowState.rect, m_post->chains().window, windowState.shaderParameters);
             maps->endRegions();
@@ -2985,12 +3225,15 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
             slice.window.rect = QRect(QPoint(0, 0), px);
             slice.window.offscreenTab = true;
             int chosenPriority = 0;
+            std::uint64_t sliceRedactRev = 0;
             for (std::size_t i = slice.begin; i < slice.end; ++i) {
                 const Pane& pane = drawn[i];
                 ShaderRegionState st = regionOf(pane, *pane.snapshot);
                 st.offscreenTab = true;
                 if (st.rect.isEmpty())
                     continue;
+                if (st.redactionRevision != 0)
+                    sliceRedactRev = mixRevision(sliceRedactRev, st.redactionRevision);
                 const int localIndex = int(i - slice.begin);
                 const int priority = pane.params.focused ? 4
                     : pane.params.highlighted            ? 3
@@ -3005,10 +3248,13 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
                 }
                 slice.regions.push_back(std::move(st));
             }
+            slice.window.redactionRevision = sliceRedactRev;
         }
-        std::erase_if(m_cursorTracks, [this](const auto& kv) {
-            return kv.second.seenFrame != m_frameCounter;
-        });
+        if (!target.isolated) {
+            std::erase_if(m_cursorTracks, [this](const auto& kv) {
+                return kv.second.seenFrame != m_frameCounter;
+            });
+        }
         for (const TabSlice& slice : slices) {
             if (!slice.card)
                 continue;
@@ -3414,28 +3660,31 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
         m_post->finishFrame(cb);
         // After the frame's passes, at the point that the host asked for: the
         // pane block that this frame uploaded is the one it reads.
-        m_post->recordOverviewCardPick(frame, windowState, time);
+        if (!target.isolated)
+            m_post->recordOverviewCardPick(frame, windowState, time);
     }
     // After the frame's passes: grids that this frame asked for.
-    if (m_pointerMaps)
+    if (m_pointerMaps && !target.isolated)
         m_pointerMaps->record(frame);
     frame.finish();
 
-    // Panes not drawn this frame (closed, or in another tab) drop their cache.
-    std::erase_if(m_paneCache, [this](const auto& kv) {
-        return kv.second.seenFrame != m_frameCounter;
-    });
-    std::erase_if(m_hostPaneCache, [this](const auto& kv) {
-        return kv.second.seenFrame != m_frameCounter;
-    });
-    std::erase_if(m_popupFrames, [this](const auto& kv) {
-        return kv.second.seenFrame != m_frameCounter;
-    });
-    // Bindings of textures not drawn for a while (deleted or scrolled away).
-    std::erase_if(m_imageBindings, [this](const auto& kv) {
-        return kv.second.lastUsed + 120 < m_frameCounter;
-    });
-    m_device.pruneUnused();
+    if (!target.isolated) {
+        // Panes not drawn this frame (closed, or in another tab) drop their cache.
+        std::erase_if(m_paneCache, [this](const auto& kv) {
+            return kv.second.seenFrame != m_frameCounter;
+        });
+        std::erase_if(m_hostPaneCache, [this](const auto& kv) {
+            return kv.second.seenFrame != m_frameCounter;
+        });
+        std::erase_if(m_popupFrames, [this](const auto& kv) {
+            return kv.second.seenFrame != m_frameCounter;
+        });
+        // Bindings of textures not drawn for a while (deleted or scrolled away).
+        std::erase_if(m_imageBindings, [this](const auto& kv) {
+            return kv.second.lastUsed + 120 < m_frameCounter;
+        });
+        m_device.pruneUnused();
+    }
 }
 
 } // namespace AfterglowRender

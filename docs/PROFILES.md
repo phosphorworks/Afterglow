@@ -30,10 +30,10 @@ A window with a profile reads its settings in this order. Each one replaces the 
 1. The configuration file.
 2. The profile file.
 3. The `-o` options of the process.
-4. The changes of the window at run time: `afterglow ctl set-colors`, `set-opacity` and `set-font-size`, and the font size actions.
+4. The changes of the window at run time: `afterglow ctl set-colors`, `set-opacity`, `redaction` and `set-font-size`, and the font size and redaction actions.
 
-A reload of the configuration file or of the profile keeps the opacity of `set-opacity`.
-`afterglow ctl set-colors --reset`, `set-opacity --reset` and `font_reset` give back the values of the profile.
+A reload of the configuration file or of the profile keeps the opacity of `set-opacity` and the redaction override of `redaction`.
+`afterglow ctl set-colors --reset`, `set-opacity --reset`, `redaction reset` and `font_reset` give back the values of the profile.
 
 A map or a list in a profile replaces the value of the configuration file. It does not merge with it.
 A profile that sets `Terminal.env`, `Shaders.params` or `Keybinds.bindings` must repeat the entries of the configuration file that it keeps.
@@ -157,7 +157,7 @@ Afterglow saves the profile of each window in a project and in the restore after
 | Control socket | `setProfile(pane, profile)`, with `""` for no profile (see [CONTROL.md](CONTROL.md)) |
 
 The window takes the settings of the new profile at once: colors, font, shaders, key bindings and packages.
-The opacity of `afterglow ctl set-opacity`, the font size of the font size actions and the colors that programs set stay, as for a reload of the profile.
+The opacity of `afterglow ctl set-opacity` and the redaction override of `afterglow ctl redaction` stay, as for a reload of the profile. The font size of the font size actions and the colors that programs set stay too.
 The programs that run in the window keep their environment, also `AFTERGLOW_PROFILE`. New panes get the new profile.
 `afterglow ctl set-profile` fails when the profile has no file, and the message lists the profiles.
 Each change sends `on_window_profile_changed` to the scripts that serve the window after the change (see [events and lifecycle](SCRIPTING.md#events-and-lifecycle)).

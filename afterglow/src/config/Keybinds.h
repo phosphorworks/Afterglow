@@ -129,6 +129,7 @@ enum class Action {
     OpenFileManager, ///< opens the focused pane's local directory in the desktop file manager
     CloseTabsLeft, ///< closes the tabs to the left of the current tab
     CloseTabsRight, ///< closes the tabs to the right of the current tab
+    ToggleRedaction, ///< toggles render-pass privacy text redaction on the window
     Count, ///< not an action: the number of the values before it, for a test that goes through them
 };
 

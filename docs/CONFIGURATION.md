@@ -209,6 +209,18 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `rateWindow` | `10` | 1–3600 | app | Seconds over which Notifications.rateLimit counts the notifications of one pane. |
 | `statusInterval` | `3000` | 0–600000 | app | Shortest time in milliseconds between two program status notifications (OSC 7501) of one pane. A value of 0 shows each one. |
 
+## Privacy
+
+| Key | Default | Range or choices | Scope | Meaning |
+| --- | --- | --- | --- | --- |
+| `enabled` | `false` |  | window | Start windows with text redaction active. Toggle it at any time with the toggle_redaction action or afterglow ctl redaction. Redaction changes only what Afterglow draws and keeps terminal buffers and clipboard text unchanged. |
+| `maskChar` | `"•"` |  | window | Set one visible character that replaces redacted cells when Privacy.mode is mask. Empty, whitespace, control, zero-width or multi-character values use the bullet character. |
+| `mode` | `"block"` | `"block"`, `"blur"`, `"mask"` | window | Set how Afterglow hides redacted text. block draws a solid bar. blur draws a frosted mosaic. mask replaces each cell with Privacy.maskChar. Unknown values use block. |
+| `patterns` | `[]` |  | window | List up to 256 PCRE2 regular expressions whose matches Afterglow redacts in panes, titles and script docks. Afterglow ignores empty, non-string or invalid patterns and reports them as configuration problems. Afterglow ignores entries past 256 and reports the limit as a configuration problem. |
+| `presets` | `["username", "home", "email", "ip", "tokens"]` |  | window | List built-in redaction rule sets to apply with Privacy.patterns. Known presets are username, home, email, ip and tokens. Afterglow ignores unknown presets and reports them as configuration problems. Set an empty list to use only Privacy.patterns. |
+| `redactChrome` | `true` |  | window | Apply redaction rules to script dock cells while redaction is active. |
+| `redactTitles` | `true` |  | window | Apply redaction rules to window titles, tab labels, split titles and popup borders while redaction is active. |
+
 ## QuickTerminal
 
 | Key | Default | Range or choices | Scope | Meaning |
@@ -446,6 +458,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `toggle_fullscreen` | `"F11"` |
 | `toggle_pane_zoom` | `"Ctrl+Shift+Return"` |
 | `toggle_read_only` | `[]` |
+| `toggle_redaction` | `[]` |
 | `toggle_sync_input` | `[]` |
 | `unicode_input` | `"Ctrl+Shift+U"` |
 | `use_package_shaders` | `[]` |

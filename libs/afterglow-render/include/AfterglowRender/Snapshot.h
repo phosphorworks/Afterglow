@@ -45,6 +45,7 @@ struct SnapshotCell
     std::uint16_t attrs = 0;
     AfterglowVt::UnderlineStyle underline = AfterglowVt::UnderlineStyle::None;
     std::uint8_t width = 1; ///< 0 for the tail of a wide character
+    bool spacerHead = false; ///< blank left at the end of a wrapped row before a wide character
     // Multicell blocks (OSC 66): scale 0 when the cell is not in one.
     std::uint8_t mcScale = 0;
     std::uint8_t mcWidth = 0; ///< cells per scale step
@@ -114,6 +115,9 @@ struct AFTERGLOWRENDER_EXPORT PaneSnapshot
     int rows = 0;
     /// Retained primary-screen history, even while an alternate screen is active.
     std::uint64_t scrollbackLines = 0;
+    /// Stable absolute row index of captured row 0 (Screen::rowsDropped() + viewportTop()),
+    /// so scroll-invariant render effects (such as RedactBlur) move with the text.
+    std::uint64_t firstAbsoluteRow = 0;
     /// Rows captured below the viewport, drawn while scrolling by a fraction of a row.
     int extraRows = 0;
     std::vector<SnapshotCell> cells;
@@ -173,7 +177,18 @@ struct AFTERGLOWRENDER_EXPORT PaneSnapshot
 
     /// DEC line size per captured row.
     std::vector<AfterglowVt::LineSize> lineSizes;
+    /// Soft-wrap flag per captured row (1 when the logical line continues on the next row).
+    std::vector<std::uint8_t> rowWrapped;
+    /// Logical text from wrapped rows immediately above/below the viewport so
+    /// regex redaction detects matches split across the viewport boundary.
+    std::u32string wrappedPrefix;
+    std::u32string wrappedSuffix;
     std::vector<int> logicalToVisual;
+
+    bool isRowWrapped(int y) const noexcept
+    {
+        return y >= 0 && std::size_t(y) < rowWrapped.size() && rowWrapped[std::size_t(y)] != 0;
+    }
 
     int visualColumn(int logical, int row) const;
     int logicalColumn(int visual, int row) const;

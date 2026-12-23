@@ -270,11 +270,17 @@ McpTool screenshotTool()
             "Takes a PNG image of a pane, its tab or its window, as the window that shows the session draws it. It "
             "needs a window: the user opens one with afterglow mux attach and the session name. With no window, "
             "use read. A large image is scaled down to the setting Mcp.screenshotMaxSize."))
-        .setInputSchema(schema({{L("pane"), paneArgument()},
-                                {L("scope"),
-                                 choice({QStringLiteral("pane"), QStringLiteral("tab"), QStringLiteral("window")},
-                                        QStringLiteral("The default is pane."))}},
-                               {QStringLiteral("pane")}))
+        .setInputSchema(
+            schema({{L("pane"), paneArgument()},
+                    {L("scope"),
+                     choice({QStringLiteral("pane"), QStringLiteral("tab"), QStringLiteral("window")},
+                            QStringLiteral("The default is pane."))},
+                    {L("redact"),
+                     QJsonObject{{L("type"), L("boolean")},
+                                 {L("description"),
+                                  QStringLiteral("Apply Privacy redaction rules for this screenshot without "
+                                                 "changing the window's interactive redaction mode.")}}}},
+                   {QStringLiteral("pane")}))
         .setOutputSchema(
             result({{L("width"), typed("integer")}, {L("height"), typed("integer")}, {L("scaled"), typed("boolean")}},
                    {QStringLiteral("width"), QStringLiteral("height"), QStringLiteral("scaled")}))
@@ -710,10 +716,12 @@ void McpTools::screenshot(McpCall call)
     const QJsonObject args = call.arguments();
     const quint32 pane = paneOf(call);
     const QString scope = args.value(L("scope")).toString(QStringLiteral("pane"));
+    const bool redact = args.value(L("redact")).toBool();
     const int maxSize = m_settings.mcp.screenshotMaxSize;
     auto shared = std::make_shared<McpCall>(std::move(call));
+    const QJsonArray callArgs = redact ? QJsonArray{qint64(pane), scope, true} : QJsonArray{qint64(pane), scope};
     m_link.call(
-        QStringLiteral("screenshot"), {qint64(pane), scope},
+        QStringLiteral("screenshot"), callArgs,
         [this, shared, maxSize](const QJsonValue& value, const DaemonLink::Error* error) {
             if (error) {
                 if (hasCode(error, AfterglowMux::Error::NotAttached)) {

@@ -129,7 +129,7 @@ Each result has a short text and the same data as structured content.
 | `wait` | `pane`, `until` (`finished`, `text`, `quiet` or `closed`), `pattern`, `quiet_ms`, `timeout_ms`, `tail_lines` | As `run`, and `matched` and `match` |
 | `send` | `pane`, `text`, `paste`, `keys`, `signal` | None |
 | `read` | `pane`, `scope` (`screen`, `scrollback` or `last_output`), `tail_lines`, `max_bytes` | `text`, `truncated` |
-| `screenshot` | `pane`, `scope` (`pane`, `tab` or `window`) | A PNG image, and `width`, `height` and `scaled` |
+| `screenshot` | `pane`, `scope` (`pane`, `tab` or `window`), `redact` (optional) | A PNG image, and `width`, `height` and `scaled` |
 | `close_pane` | `pane`, `end_session` | None |
 | `open_project` | `name` | `name`, `panes` and `warnings` |
 | `save_project` | `name`, `overwrite` | `name`, `path`, `panes` and `warnings` |
@@ -313,6 +313,7 @@ The daemon also keeps the end when the text is larger than its 1 MiB.
 `screenshot` needs a window that shows the session.
 Without one, it fails, and tells the agent to ask you to run `afterglow mux attach NAME`.
 The image is as the window draws it, with the shader packs.
+With `redact` true, the window applies its configured `Privacy` redaction rules for that capture without toggling interactive redaction.
 The server scales down an image with a side longer than `Mcp.screenshotMaxSize`. `scaled` is then true.
 
 ### close_pane

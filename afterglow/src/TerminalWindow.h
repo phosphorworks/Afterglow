@@ -219,6 +219,16 @@ public:
     /// Ends what `afterglow ctl set-opacity` chose: the window takes
     /// Window.backgroundOpacity of its profile and the config file again.
     void resetOpacityOverride();
+    /// Whether render-pass text redaction is active on this window.
+    bool redactionActive() const;
+    /// Sets a runtime override for text redaction, surviving config reloads until reset.
+    void setRedactionOverride(bool enabled);
+    /// Ends setRedactionOverride: the window follows Privacy.enabled again.
+    void resetRedactionOverride();
+    /// Flips render-pass text redaction on this window.
+    void toggleRedaction();
+    /// Current redaction state of this window for control clients.
+    QVariantMap redactionState() const;
     /// The font size of this window in points, as font_bigger and
     /// font_smaller change it: @p points itself, or added to the window's
     /// size with @p relative. The other windows keep theirs, and
@@ -475,7 +485,9 @@ public:
     /// readback while they wait. A window that leaves the screen or closes
     /// first gives not_shown. A frame that cannot be read gives failed, and
     /// so does no frame for CaptureTimeoutMs (each frame of a wait restarts it).
-    void captureFrame(Pane* pane, CaptureScope scope, CaptureReply reply);
+    /// With @p redact, applies Privacy redaction rules for this capture even
+    /// when interactive redaction is off, without changing the window's toggle.
+    void captureFrame(Pane* pane, CaptureScope scope, CaptureReply reply, bool redact = false);
     /// Plays effect @p effect over the pane in Shaders.paneEffects.
     QString pulsePane(Pane* pane, int effect, int durationMs, int color);
     /// Where a pane split from, and the edge it shares with that pane
@@ -1751,6 +1763,7 @@ private:
         CaptureReply reply;
         std::uint64_t ticket = 0; ///< the renderer's, once the frame is asked for
         QDeadlineTimer deadline; ///< for the next frame
+        bool redact = false; ///< apply Privacy redaction for this screenshot only
     };
     /// A bound on a failure, not a value to tune: a frame takes milliseconds,
     /// and a window that cannot draw (its surface is lost, the compositor
@@ -1764,7 +1777,13 @@ private:
     QTimer m_transferCardTimer;
     /// Before a frame: asks the renderer to read it back for the captures
     /// that wait no more, and restarts the deadline of those that wait.
-    void prepareCaptures();
+    /// Captures requesting temporary redaction while interactive redaction is
+    /// off are returned in @p tempRedacted to render offscreen after the frame.
+    void prepareCaptures(std::vector<std::shared_ptr<PendingCapture>>& tempRedacted);
+    void runRedactedCaptures(const std::vector<std::shared_ptr<PendingCapture>>& captures,
+                             const std::vector<AfterglowRender::WindowRenderer::Pane>& basePanes,
+                             const std::vector<std::pair<QRect, std::uint32_t>>& shading, std::uint32_t clear,
+                             std::uint8_t backgroundAlpha, const QVariantList& basePaneTitles);
     /// @p capture waits for the end of a tab switch, or of a move of its pane.
     bool captureWaits(const PendingCapture& capture) const;
     /// Cuts @p image, the frame drawn for @p capture.
@@ -2295,7 +2314,19 @@ private:
     /// The opacity that `afterglow ctl set-opacity` chose for this window,
     /// kept over a reload of the config file or the profile, until
     /// resetOpacityOverride() (backgroundOpacity()).
+    void rebuildRedaction();
+    bool frameRedacting() const;
+    const AfterglowRender::CompiledRedaction* activePaneRedaction() const;
+    const AfterglowRender::CompiledRedaction* activeChromeRedaction() const;
+    QString displayTitle(const QString& text) const;
+    QString displayChromeText(const QString& text) const;
+    QVariantMap displayStatus(const QVariantMap& status) const;
+    QVariantList buildPaneTitles(const std::vector<AfterglowRender::WindowRenderer::Pane>& panes, bool multiple) const;
+
     std::optional<double> m_opacityOverride;
+    std::optional<bool> m_redactionOverride;
+    bool m_screenshotRedact = false;
+    std::shared_ptr<const AfterglowRender::CompiledRedaction> m_compiledRedaction;
     /// The size in pixels that setWindowState gives with the normal state,
     /// once the compositor makes the window normal.
     std::optional<QSize> m_sizeWhenNormal;

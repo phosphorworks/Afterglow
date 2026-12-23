@@ -99,9 +99,11 @@ any target of the socket. They take no --session or --pane:
                                         its colors and links as escape sequences (--ansi),
                                         the cursor's place, shape and visibility at the end
                                         (--cursor), and a CR where a row wraps (--wrap-markers)
-  screenshot [--tab|--window] FILE      save the pane, its tab or its window as shown, as a
+  screenshot [--tab|--window] [--redact] FILE
+                                        save the pane, its tab or its window as shown, as a
                                         PNG FILE or on standard output with - (needs
-                                        Control.allowReadText)
+                                        Control.allowReadText). --redact applies Privacy
+                                        redaction rules for this capture only
   split [--left|--right|--up|--down] [LAUNCH...] [-- CMD...]
                                         split, run CMD or the shell, and print the new pane
   move-pane TARGET PLACEMENT            move beside pane TARGET (left, right, up or down),
@@ -156,6 +158,9 @@ any target of the socket. They take no --session or --pane:
   set-opacity N | --reset               set the window's background opacity (0 to 1). A
                                         reload of the config or the profile keeps it.
                                         --reset gives back the configured opacity
+  redaction [on|off|toggle|reset|status] [--json]
+                                        query or change render-pass text redaction on the
+                                        pane's window without modifying terminal buffers
   set-profile NAME | --none             give the pane's window profile NAME, or with --none
                                         the config file alone, at once. In a mux session,
                                         the session keeps the profile
@@ -847,6 +852,7 @@ const QStringList Commands = {
     QStringLiteral("set-colors"),
     QStringLiteral("set-font-size"),
     QStringLiteral("set-opacity"),
+    QStringLiteral("redaction"),
     QStringLiteral("set-profile"),
     QStringLiteral("set-user-var"),
     QStringLiteral("signal-program"),
@@ -1599,6 +1605,7 @@ int runCtl(int argc, char** argv)
     } else if (command == QLatin1String("screenshot")) {
         const bool tab = takeFlag(QStringLiteral("--tab"));
         const bool window = takeFlag(QStringLiteral("--window"));
+        const bool redact = takeFlag(QStringLiteral("--redact"));
         if (tab && window)
             return usage(QStringLiteral("screenshot takes --tab or --window, not both"));
         if (const auto error = extra(1))
@@ -1631,8 +1638,9 @@ int runCtl(int argc, char** argv)
             }
         }
         const QString scope = window ? QStringLiteral("window") : tab ? QStringLiteral("tab") : QStringLiteral("pane");
-        act = [&client, scope, path = args.first()](qint64 pane) {
-            const auto result = client.call(QStringLiteral("screenshot"), {pane, scope}, ScreenshotTimeoutMs);
+        act = [&client, scope, redact, path = args.first()](qint64 pane) {
+            const QJsonArray callArgs = redact ? QJsonArray{pane, scope, true} : QJsonArray{pane, scope};
+            const auto result = client.call(QStringLiteral("screenshot"), callArgs, ScreenshotTimeoutMs);
             if (!result)
                 return 1;
             const QByteArray png =
@@ -1974,6 +1982,29 @@ int runCtl(int argc, char** argv)
                 return run(QStringLiteral("setOpacity"), {pane, opacity});
             };
         }
+    } else if (command == QLatin1String("redaction")) {
+        const bool json = takeFlag(QStringLiteral("--json"));
+        if (const auto error = extra(1))
+            return usage(*error);
+        const QString state = args.isEmpty() ? QStringLiteral("status") : args.first();
+        if (state != QLatin1String("status") && state != QLatin1String("on") && state != QLatin1String("off")
+            && state != QLatin1String("toggle") && state != QLatin1String("reset")) {
+            return usage(QStringLiteral("redaction takes on, off, toggle, reset or status"));
+        }
+        act = [&client, state, json](qint64 pane) {
+            const auto result = state == QLatin1String("status")
+                ? client.call(QStringLiteral("redaction"), {pane})
+                : client.call(QStringLiteral("setRedaction"), {pane, state});
+            if (!result)
+                return 1;
+            const QJsonObject obj = result->toObject();
+            if (json) {
+                printJson(QJsonDocument(obj), QJsonDocument::Indented);
+            } else {
+                std::printf("%s\n", obj.value(QLatin1String("enabled")).toBool() ? "on" : "off");
+            }
+            return 0;
+        };
     } else if (command == QLatin1String("set-profile")) {
         const bool none = takeFlag(QStringLiteral("--none"));
         if (const auto error = extra(1))

@@ -12,6 +12,7 @@
 #include "../shaders/ShaderRefs.h"
 
 #include <AfterglowRender/FontSet.h>
+#include <AfterglowRender/Redaction.h>
 #include <AfterglowRender/Snapshot.h>
 #include <AfterglowVt/Terminal.h>
 
@@ -435,6 +436,20 @@ struct MediaSettings
     bool operator==(const MediaSettings&) const = default;
 };
 
+/// Render-pass text redaction settings (`Privacy.*`).
+struct PrivacySettings
+{
+    bool enabled = false; ///< start windows with text redaction active
+    AfterglowRender::RedactionMode mode = AfterglowRender::RedactionMode::Block;
+    QString maskChar = QStringLiteral("\u2022"); ///< replacement character in mask mode
+    QStringList patterns; ///< user regular expressions (PCRE2) whose matches are redacted
+    /// Built-in preset rule sets: username, home, email, ip and tokens.
+    QStringList presets = AfterglowRender::knownRedactionPresets();
+    bool redactTitles = true; ///< redact window titles, tab labels, split titles and popup borders
+    bool redactChrome = true; ///< redact script dock chrome cells
+    bool operator==(const PrivacySettings&) const = default;
+};
+
 /// Everything afterglow reads from its config file.
 struct Settings
 {
@@ -641,6 +656,8 @@ struct Settings
     int shaderGraphMemory = 256;
     /// Sideband media transport settings (`afterglow.media.v1`).
     MediaSettings media;
+    /// Render-pass text redaction settings (`Privacy.*`).
+    PrivacySettings privacy;
     bool operator==(const Settings&) const = default;
 };
 
