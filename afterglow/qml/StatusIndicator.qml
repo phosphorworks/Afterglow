@@ -59,6 +59,6 @@ Item {
     QQC.ToolTip {
         parent: root
         visible: root.hoverable && hover.hovered && text.length > 0
-        text: root.status && root.status.text ? "<span>" + root.status.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</span>" : ""
+        text: root.status && root.status.text ? root.status.text : ""
     }
 }

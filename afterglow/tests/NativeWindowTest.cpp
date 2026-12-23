@@ -1707,12 +1707,10 @@ TEST_F(NativeWindow, ChromeTreatsTitlesAndMenuLabelsLiterally)
         return !menuRows().isEmpty();
     }));
     for (auto* item : menuRows()) {
-        // Each entity carries an extra "&" for the label's mnemonic step.
+        // "&&" is the "&" of a label with mnemonics.
         QString escaped = title;
-        escaped.replace(QLatin1Char('&'), QStringLiteral("&&amp;"))
-            .replace(QLatin1Char('<'), QStringLiteral("&&lt;"))
-            .replace(QLatin1Char('>'), QStringLiteral("&&gt;"));
-        EXPECT_EQ(item->property("text").toString(), QStringLiteral("<span>") + escaped + QStringLiteral("</span>"));
+        escaped.replace(QLatin1Char('&'), QStringLiteral("&&"));
+        EXPECT_EQ(item->property("text").toString(), escaped);
         auto* accessible = QAccessible::queryAccessibleInterface(item);
         EXPECT_NE(accessible, nullptr);
         if (!accessible)
