@@ -1193,6 +1193,12 @@ TEST_F(ConfigTest, PlasmaThemeTakesTheDesktopColorsOverTheNamedTheme)
               AfterglowRender::packRgba(half(20, 230), half(22, 231), half(24, 232)));
     // The focus frame does not depend on the background: the color of the theme stays.
     EXPECT_EQ(boxed.settings().window.focusFrameColor, AfterglowRender::packRgba(0x88, 0x00, 0xff));
+    // The config's color wins there too, and a theme without one keeps the accent.
+    SettingsStore green(
+        write(QStringLiteral("green.json"), R"({"Colors": {"theme": "plasma:boxed", "focusFrame": "#12c834"}})"));
+    EXPECT_EQ(green.settings().window.focusFrameColor, AfterglowRender::packRgba(0x12, 0xc8, 0x34));
+    SettingsStore plain(write(QStringLiteral("plain.json"), R"({"Colors": {"theme": "plasma:nord"}})"));
+    EXPECT_FALSE(plain.settings().window.focusFrameColor);
 }
 
 TEST_F(ConfigTest, PlasmaColorsReadHexValuesTheViewSectionAndTheSystemFile)

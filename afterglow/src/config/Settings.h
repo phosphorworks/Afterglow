@@ -67,7 +67,7 @@ struct WindowSettings
     /// The frame around the active pane of a split, RGBA8 in memory order.
     /// Unset, the accent of the window chrome (ChromeController::focusFrameColor):
     /// for a theme without one, and for colors that the config changes.
-    /// Here the default colors have theirs.
+    /// The initializer is the frame of the default colors.
     std::optional<std::uint32_t> focusFrameColor = AfterglowRender::packRgba(Themes::defaultFocusFrame());
     /// Logical pixels, 0 for no frame. The frame is in the padding, so it
     /// is never wider than that.
