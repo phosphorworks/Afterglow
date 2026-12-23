@@ -3362,8 +3362,6 @@ std::uint32_t firstPane(ControlClient& ctl)
     return paneIds(*listed).front();
 }
 
-/// Waits until the screen of pane @p pane, as getText reads it, holds
-/// @p part, up to @p wait.
 /// The screen text of @p pane, or the error of the call, for a failure message.
 std::string screenText(ControlClient& ctl, std::int64_t pane)
 {
@@ -3371,6 +3369,8 @@ std::string screenText(ControlClient& ctl, std::int64_t pane)
     return text ? "screen:\n" + (*text)["text"].toString() : "getText failed: " + ctl.error.message;
 }
 
+/// Waits until the screen of pane @p pane, as getText reads it, holds
+/// @p part, up to @p wait.
 bool screenShows(ControlClient& ctl, std::int64_t pane, const std::string& part,
                  std::chrono::milliseconds wait = TestWait)
 {
@@ -3378,6 +3378,26 @@ bool screenShows(ControlClient& ctl, std::int64_t pane, const std::string& part,
         [&] {
             const auto text = ctl.call("getText", Json::Array{pane, "screen"});
             return text && contains((*text)["text"].toString(), part);
+        },
+        wait);
+}
+
+/// Waits until the last non-empty line of pane @p pane is the "$ " prompt
+/// alone. A shell that initializes readline on a PTY can flush early input.
+/// BusyBox ash echoes early input before the prompt and prints output on the
+/// prompt line.
+bool waitForPrompt(ControlClient& ctl, std::int64_t pane, std::chrono::milliseconds wait = TestWait)
+{
+    return waitFor(
+        [&] {
+            const auto text = ctl.call("getText", Json::Array{pane, "screen"});
+            if (!text)
+                return false;
+            std::string screen = (*text)["text"].toString();
+            while (!screen.empty() && (screen.back() == '\n' || screen.back() == ' '))
+                screen.pop_back();
+            const std::size_t start = screen.rfind('\n');
+            return screen.substr(start == std::string::npos ? 0 : start + 1) == "$";
         },
         wait);
 }
@@ -4250,8 +4270,9 @@ TEST(MuxControl, TheSessionFollowsTheSettingsOfItsWindow)
     ASSERT_TRUE(split) << ctl.error.message;
     const auto later = split->toInteger();
     ASSERT_TRUE(later) << Json::write(*split);
+    ASSERT_TRUE(waitForPrompt(ctl, *later)) << screenText(ctl, *later);
     ASSERT_TRUE(ctl.call("sendText", Json::Array{*later, "echo \"[$UPDATED][${GONE-unset}]\"\n"})) << ctl.error.message;
-    EXPECT_TRUE(screenShows(ctl, *later, "\n[new][unset]")) << ctl.error.message;
+    EXPECT_TRUE(screenShows(ctl, *later, "\n[new][unset]")) << screenText(ctl, *later);
     Window next;
     ASSERT_EQ(next.attach(daemon, "s"), "");
     ASSERT_TRUE(next.until([&] {
@@ -4323,8 +4344,9 @@ TEST(MuxControl, TheDaemonAnswersWithoutAWindow)
     };
     EXPECT_EQ(focused(), std::int64_t(first));
     // Text in, text out. Pane 0 is the focused pane.
+    ASSERT_TRUE(waitForPrompt(ctl, std::int64_t(first))) << screenText(ctl, std::int64_t(first));
     ASSERT_TRUE(ctl.call("sendText", Json::Array{0, "echo hel''lo\n"})) << ctl.error.message;
-    EXPECT_TRUE(screenShows(ctl, std::int64_t(first), "\nhello"));
+    EXPECT_TRUE(screenShows(ctl, std::int64_t(first), "\nhello")) << screenText(ctl, std::int64_t(first));
     // A split takes the focus, and a tab shows.
     const auto split = ctl.call("split", Json::Array{std::int64_t(first), "down", Json::Array{}});
     ASSERT_TRUE(split) << ctl.error.message;
@@ -4381,24 +4403,8 @@ TEST(MuxAttach, TheNextWindowGetsTheBellAndTheNewestNotificationsOfADetachedSess
     ASSERT_NE(pane, 0u);
     // The program's text after the sequences: the daemon parsed them all
     // once it shows. The quotes keep the word off the command line.
-    // The shell waits at an empty prompt: its last line that is not blank is
-    // the prompt alone. A command typed before its prompt is echoed at once,
-    // and a shell that does not draw the line again (BusyBox ash) prints its
-    // prompt on the line of the output.
-    const auto atPrompt = [&] {
-        return waitFor([&] {
-            const auto text = ctl.call("getText", Json::Array{std::int64_t(pane), "screen"});
-            if (!text)
-                return false;
-            std::string screen = (*text)["text"].toString();
-            while (!screen.empty() && (screen.back() == '\n' || screen.back() == ' '))
-                screen.pop_back();
-            const std::size_t start = screen.rfind('\n');
-            return screen.substr(start == std::string::npos ? 0 : start + 1) == "$";
-        });
-    };
     const auto run = [&](const std::string& command, const std::string& word) {
-        if (!atPrompt())
+        if (!waitForPrompt(ctl, std::int64_t(pane)))
             return false;
         if (!ctl.call("sendText",
                       Json::Array{std::int64_t(pane),
@@ -4514,6 +4520,7 @@ TEST(MuxControl, TheDirectoryOfAShellIsAPathOfThisMachine)
     const auto report = [&](const std::string& url) {
         return ctl.call("sendText", Json::Array{0, "printf '\\033]7;%s\\007' '" + url + "'\n"}).has_value();
     };
+    ASSERT_TRUE(waitForPrompt(ctl, 0)) << screenText(ctl, 0);
     ASSERT_TRUE(report("file://" + std::string(host.data()) + encoded)) << ctl.error.message;
     ASSERT_TRUE(waitFor([&] {
         return cwd(0) == directory;
@@ -4588,17 +4595,19 @@ TEST(MuxControl, TheDaemonTypesKeysAndTellsThePanesFacts)
         return screenShows(ctl, std::int64_t(first), word);
     };
     // The quotes keep the word off the command line.
+    ASSERT_TRUE(waitForPrompt(ctl, std::int64_t(first))) << screenText(ctl, std::int64_t(first));
     ASSERT_TRUE(ctl.call(
         "sendKeys",
         Json::Array{std::int64_t(first), Json::Array{"e", "c", "h", "o", "space", "k", "'", "'", "e", "y", "Return"}}))
         << ctl.error.message;
-    EXPECT_TRUE(screen("\nkey"));
+    EXPECT_TRUE(screen("\nkey")) << screenText(ctl, std::int64_t(first));
     // A name that names no key sends none of the keys: no x before the
     // command that follows.
     EXPECT_FALSE(ctl.call("sendKeys", Json::Array{std::int64_t(first), Json::Array{"x", "nope"}}));
     EXPECT_EQ(ctl.error.message, "no key is named 'nope'");
+    ASSERT_TRUE(waitForPrompt(ctl, std::int64_t(first))) << screenText(ctl, std::int64_t(first));
     ASSERT_TRUE(ctl.call("sendText", Json::Array{std::int64_t(first), "echo no''ne\n"}));
-    EXPECT_TRUE(screen("\nnone"));
+    EXPECT_TRUE(screen("\nnone")) << screenText(ctl, std::int64_t(first));
     EXPECT_FALSE(ctl.call("sendKeys", Json::Array{std::int64_t(first), Json::Array{}}));
     EXPECT_EQ(ctl.error.message, "sendKeys needs a key");
     Json::Array many;
@@ -4609,18 +4618,21 @@ TEST(MuxControl, TheDaemonTypesKeysAndTellsThePanesFacts)
               "sendKeys sends at most " + std::to_string(AfterglowVt::MaxKeysAtOnce) + " keys at once");
     // In the program's keyboard mode: Up is ESC O A with application cursor
     // keys (DECCKM), not ESC [ A.
+    ASSERT_TRUE(waitForPrompt(ctl, std::int64_t(first))) << screenText(ctl, std::int64_t(first));
     ASSERT_TRUE(ctl.call("sendText",
                          Json::Array{std::int64_t(first),
                                      "stty raw -echo; printf '\\033[?1hre''ady'; head -c3 | od -An -tx1 | tr -s ' '; "
-                                     "printf '\\033[?1l'; stty sane\n"}));
+                                     "printf '\\033[?1l'; stty sane; echo\n"}));
     ASSERT_TRUE(screen("ready"));
     ASSERT_TRUE(ctl.call("sendKeys", Json::Array{std::int64_t(first), Json::Array{"Up"}})) << ctl.error.message;
     EXPECT_TRUE(screen(" 1b 4f 41"));
     // A user variable, in base64 as iTerm2 sends it.
+    ASSERT_TRUE(waitForPrompt(ctl, std::int64_t(first))) << screenText(ctl, std::int64_t(first));
     ASSERT_TRUE(ctl.call(
         "sendText", Json::Array{std::int64_t(first), "printf '\\033]1337;SetUserVar=mode=%s\\a' djE=; echo s''et\n"}));
-    ASSERT_TRUE(screen("\nset"));
+    ASSERT_TRUE(screen("\nset")) << screenText(ctl, std::int64_t(first));
     // The shell at its prompt (OSC 133 A), as shell integration marks it.
+    ASSERT_TRUE(waitForPrompt(ctl, std::int64_t(first))) << screenText(ctl, std::int64_t(first));
     ASSERT_TRUE(ctl.call("sendText", Json::Array{std::int64_t(first), "printf '\\033]133;A\\a'\n"}));
     EXPECT_TRUE(waitFor([&] {
         const auto listed = ctl.call("listPanes", {});
@@ -4628,10 +4640,11 @@ TEST(MuxControl, TheDaemonTypesKeysAndTellsThePanesFacts)
     }));
     // A program status (OSC 7501), with "ask" in base64. After the prompt
     // mark, which ends the activity of the records before it.
+    ASSERT_TRUE(waitForPrompt(ctl, std::int64_t(first))) << screenText(ctl, std::int64_t(first));
     ASSERT_TRUE(
         ctl.call("sendText",
                  Json::Array{std::int64_t(first), "printf '\\033]7501;state=blocked:msg=%s\\a' YXNr; echo st''at\n"}));
-    ASSERT_TRUE(screen("\nstat"));
+    ASSERT_TRUE(screen("\nstat")) << screenText(ctl, std::int64_t(first));
     const auto split = ctl.call("split", Json::Array{std::int64_t(first), "down", Json::Array{}});
     ASSERT_TRUE(split) << ctl.error.message;
     const auto splitId = split->toInteger();
@@ -4694,6 +4707,7 @@ TEST(MuxAttach, AnUploadRequestGoesToTheWindowOrGetsNothing)
         const auto text = ctl.call("getText", Json::Array{pane, "screen"});
         return text && !contains((*text)["text"].toString(), " 03") && !contains((*text)["text"].toString(), " 78");
     };
+    ASSERT_TRUE(waitForPrompt(ctl, pane)) << screenText(ctl, pane);
     ASSERT_TRUE(ctl.call("sendText", Json::Array{pane, request("1")})) << ctl.error.message;
     ASSERT_TRUE(screenShows(ctl, pane, "end"));
     EXPECT_TRUE(readNothing());
@@ -4750,8 +4764,8 @@ TEST(MuxAttach, TheNextWindowAsksForAnUploadThatTheLastOneDidNotAnswer)
     auto first = std::make_unique<Window>();
     ASSERT_EQ(first->attach(daemon, "q"), "");
     ASSERT_TRUE(first->until([&] {
-        return first->pane != 0;
-    }));
+        return first->pane != 0 && contains(first->screen(), "$ ");
+    })) << first->screen();
     // One job asks and reads: the subshell leads its process group. What it
     // reads shows in hexadecimal, then "end" (the quotes keep it off the
     // command line). It still holds the terminal after: an answer, not the
@@ -4830,8 +4844,8 @@ TEST(MuxAttach, AResetKeepsTheQuestionOfAnUpload)
     auto first = std::make_unique<Window>();
     ASSERT_EQ(first->attach(daemon, "r"), "");
     ASSERT_TRUE(first->until([&] {
-        return first->pane != 0;
-    }));
+        return first->pane != 0 && contains(first->screen(), "$ ");
+    })) << first->screen();
     // The job asks, resets the terminal, then reads a byte and shows it in
     // hexadecimal, then "end".
     ASSERT_TRUE(
@@ -4873,8 +4887,8 @@ TEST(MuxAttach, OnlyTheWindowAskedLastAnswersAnUpload)
     Window first;
     ASSERT_EQ(first.attach(daemon, "q"), "");
     ASSERT_TRUE(first.until([&] {
-        return first.pane != 0;
-    }));
+        return first.pane != 0 && contains(first.screen(), "$ ");
+    })) << first.screen();
     // The job reads two bytes and shows them in hexadecimal, then "end".
     ASSERT_TRUE(
         first.type("stty raw -echo; (printf '\\033]1337;RequestUpload=format=tgz\\a'; head -c2 | od -An -tx1 | tr -s ' "
@@ -5054,6 +5068,7 @@ TEST(MuxControl, TheDaemonSetsColoursVariablesAndSignals)
     EXPECT_TRUE(ctl.call("setUserVar", Json::Array{pane, "role", "test"})) << ctl.error.message;
 
     // INT ends the sleep in the foreground: the next command runs at once.
+    ASSERT_TRUE(waitForPrompt(ctl, pane)) << screenText(ctl, pane);
     ASSERT_TRUE(ctl.call("sendText", Json::Array{pane, "sleep 60\n"}));
     ASSERT_TRUE(waitFor([&] {
         const auto listed = ctl.call("listPanes", {});
@@ -5134,13 +5149,14 @@ TEST(MuxControl, TheDaemonWritesTextWithItsStyles)
     ASSERT_NE(pane, 0);
     // A command with OSC 133 marks and red output; the quotes keep the word
     // off the command line.
+    ASSERT_TRUE(waitForPrompt(ctl, pane)) << screenText(ctl, pane);
     ASSERT_TRUE(ctl.call(
         "sendText",
         Json::Array{
             pane,
             "printf '\\033]133;A\\a$ \\033]133;B\\acmd\\033]133;C\\a\\n\\033[31mre''d\\033[m\\n\\033]133;D;0\\a'\n"}))
         << ctl.error.message;
-    ASSERT_TRUE(screenShows(ctl, pane, "\nred"));
+    ASSERT_TRUE(screenShows(ctl, pane, "\nred")) << screenText(ctl, pane);
     const auto styled = ctl.call("getText", Json::Array{pane, "screen", Json::Object{{"ansi", true}}});
     ASSERT_TRUE(styled) << ctl.error.message;
     EXPECT_TRUE(contains((*styled)["text"].toString(), "\x1b[0;31mred\x1b[m")) << (*styled)["text"].toString();
@@ -5722,6 +5738,7 @@ TEST(MuxControl, WatchHearsATitleAloneMergesAndEndsWithItsSession)
 
     // Three titles at once: the first goes, and the last waits for the
     // interval; the one between is merged away.
+    ASSERT_TRUE(waitForPrompt(ctl, pane)) << screenText(ctl, pane);
     ASSERT_TRUE(ctl.call("sendText", Json::Array{pane, "printf '\\033]2;a\\007\\033]2;b\\007\\033]2;c\\007'\n"}))
         << ctl.error.message;
     EXPECT_EQ(watcher.next(), "titleChanged [" + id + ",\"a\"]");
@@ -7944,6 +7961,7 @@ TEST(MuxControl, TheDaemonTellsTheShellsStateRegionsAndTextSinceAMark)
     EXPECT_TRUE(facts()["last_exit"].isNull()) << Json::write(facts());
     // sh's own prompt would come after the B mark of the prompt that the
     // test prints, as typed text: the marks are the prompt.
+    ASSERT_TRUE(waitForPrompt(ctl, pane)) << screenText(ctl, pane);
     ASSERT_TRUE(ctl.call("sendText", Json::Array{pane, "PS1=''\n"})) << ctl.error.message;
     Watcher watcher(daemon, "s");
     EXPECT_EQ(watcher.subscribe(2, "shellChanged")["type"].toString(), "reply");
@@ -8110,10 +8128,7 @@ TEST(MuxControl, TextChangedIsMergedAndComesOnlyForAChange)
     const std::int64_t pane = firstPane(ctl);
     ASSERT_NE(pane, 0);
     const std::string event = "textChanged [" + std::to_string(pane) + "]";
-    ASSERT_TRUE(waitFor([&] {
-        const auto text = ctl.call("getText", Json::Array{pane, "screen"});
-        return text && contains((*text)["text"].toString(), "$");
-    }));
+    ASSERT_TRUE(waitForPrompt(ctl, pane)) << screenText(ctl, pane);
     Watcher watcher(daemon, "t");
     EXPECT_EQ(watcher.subscribe(2, "textChanged")["type"].toString(), "reply");
     // A pane whose text stays tells nothing.
@@ -8145,6 +8160,7 @@ TEST(MuxControl, TextChangedIsMergedAndComesOnlyForAChange)
     ASSERT_TRUE(daemon.newSession(now)) << daemon.lastError();
     ASSERT_EQ(eager.select("n"), "");
     const std::int64_t other = firstPane(eager);
+    ASSERT_TRUE(waitForPrompt(eager, other)) << screenText(eager, other);
     Watcher fast(daemon, "n");
     EXPECT_EQ(fast.subscribe(2, "textChanged")["type"].toString(), "reply");
     ASSERT_TRUE(eager.call("sendText", Json::Array{other, "timeout 2 yes; echo d''one\n"})) << eager.error.message;
@@ -8183,6 +8199,7 @@ TEST(MuxControl, ThePasteCallBracketsAsTheProgramAsks)
     const auto pane = std::int64_t(firstPane(ctl));
     ASSERT_NE(pane, 0);
     // A program that prints the bytes that it reads, in hexadecimal.
+    ASSERT_TRUE(waitForPrompt(ctl, pane)) << screenText(ctl, pane);
     ASSERT_TRUE(ctl.call("sendText",
                          Json::Array{pane,
                                      "stty raw -echo; printf '\\033[?2004hre''ady'; head -c15 | od "
@@ -8253,6 +8270,7 @@ TEST(MuxControl, TheDaemonChecksTheArgumentsOfItsControlCalls)
     EXPECT_EQ(other["message"].toString(), "the control target answers calls, not 'event'");
 
     // The scopes of a pane's text. A selection is a window's: refused without one.
+    ASSERT_TRUE(waitForPrompt(ctl, pane)) << screenText(ctl, pane);
     ASSERT_TRUE(ctl.call("sendText", Json::Array{pane, "echo mar''k\n"})) << ctl.error.message;
     EXPECT_TRUE(waitFor([&] {
         const auto text = ctl.call("getText", Json::Array{pane, "scrollback"});
@@ -8435,6 +8453,7 @@ TEST(MuxControl, WatchHearsStatusesMergesUserVariablesByNameAndKeepsTheOrderOfAP
 
     // The second title waits for the interval of the first; the start of a
     // command, which is never merged, sends it first.
+    ASSERT_TRUE(waitForPrompt(ctl, pane)) << screenText(ctl, pane);
     ASSERT_TRUE(ctl.call(
         "sendText",
         Json::Array{pane, "printf '\\033]2;x\\007\\033]2;y\\007\\033]133;A;cmdline=run\\007\\033]133;C\\007'\n"}))
@@ -8469,12 +8488,14 @@ TEST(MuxControl, AWatcherThatGoesWhileItsEventsWaitLeavesTheOthersTheirs)
     TestDaemon daemon;
     ASSERT_TRUE(daemon.start()) << daemon.errors();
     SessionOptions options = shellOptions(daemon, "f");
+    options.control.allowReadText = true;
     options.control.eventInterval = 2000;
     ASSERT_TRUE(daemon.newSession(options)) << daemon.lastError();
     ControlClient ctl(daemon);
     ASSERT_EQ(ctl.select("f"), "");
     const std::int64_t pane = firstPane(ctl);
     ASSERT_NE(pane, 0);
+    ASSERT_TRUE(waitForPrompt(ctl, pane)) << screenText(ctl, pane);
     const std::string id = std::to_string(pane);
     Watcher stays(daemon, "f");
     EXPECT_EQ(stays.subscribe(10, "titleChanged")["type"].toString(), "reply");
@@ -8979,9 +9000,8 @@ TEST(MuxAttach, TheCallsThatAWindowDidNotGetGoToTheNextOneInTheirOrder)
             return w.pane != 0;
         }));
         // The shell reads what the test types only once it is at its prompt,
-        // as every other test here waits for. getText trims the space after
-        // the "$".
-        ASSERT_TRUE(screenShows(ctl, std::int64_t(pane), "$")) << screenText(ctl, std::int64_t(pane));
+        // as every other test here waits for.
+        ASSERT_TRUE(waitForPrompt(ctl, std::int64_t(pane))) << screenText(ctl, std::int64_t(pane));
         w.readEvents = false;
         // An OSC 99 notification first, its close last, and between them
         // notifications of 1 KiB. A call waits in the pane's queue until the
@@ -9347,6 +9367,7 @@ TEST(MuxControl, APasteAtThePromptGoesOnlyToAnEmptyPrompt)
         const auto listed = ctl.call("listPanes", {});
         return listed && listed->toArray().size() == 1 ? listed->toArray()[0]["shell"].toString() : std::string();
     };
+    ASSERT_TRUE(waitForPrompt(ctl, pane)) << screenText(ctl, pane);
     ASSERT_TRUE(ctl.call("sendText", Json::Array{pane, "PS1=''\n"})) << ctl.error.message;
     ASSERT_TRUE(ctl.call("sendText", Json::Array{pane, "printf '\\033]133;A\\007$ \\033]133;B\\007'\n"}))
         << ctl.error.message;
