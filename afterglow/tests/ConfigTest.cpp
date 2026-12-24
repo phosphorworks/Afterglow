@@ -632,6 +632,18 @@ TEST_F(ConfigTest, ThePaletteIsReadableWithADarkFileInPlaceOfTheLightTheme)
     SettingsStore inks(write(QStringLiteral("inks.json"), R"({"Window": {"colorScheme": "light"}})"));
     EXPECT_EQ(inks.settings().terminal.defaultBackground, AfterglowVt::TerminalOptions{}.defaultBackground);
     expectReadablePalette(inks.settings(), true);
+
+    // Only a background, or only a text: the built-in other one need not suit it.
+    for (const char* theme : {R"({"background": "#ffffff"})", R"({"foreground": "#2b2b2f"})"}) {
+        write(QStringLiteral("themes/afterglow-light.json"), theme);
+        SettingsStore half(write(QStringLiteral("half.json"), R"({"Window": {"colorScheme": "light"}})"));
+        const AfterglowVt::TerminalOptions& t = half.settings().terminal;
+        EXPECT_GE(contrastOf(t.defaultForeground, t.defaultBackground), 4.5) << theme;
+        // The same file as a choice of the user keeps its exact colors.
+        SettingsStore named(write(QStringLiteral("named.json"), R"({"Colors": {"theme": "afterglow-light"}})"));
+        const AfterglowVt::TerminalOptions& exact = named.settings().terminal;
+        EXPECT_LT(contrastOf(exact.defaultForeground, exact.defaultBackground), 4.5) << theme;
+    }
 }
 
 // A bell color that is no color leaves the bell the color of the chrome.

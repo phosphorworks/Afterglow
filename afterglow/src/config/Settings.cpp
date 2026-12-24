@@ -2730,14 +2730,18 @@ Settings SettingsStore::read()
         s.window.shellColors = true;
     } else if (desktopColors && theme) {
         // The light colors with no shell. A theme file of the user with this
-        // name can be dark, or leave the background to the built-in one.
+        // name can be dark, or leave the background or the text to the
+        // built-in one, which need not suit the other.
         Theme readable = *theme;
         using ThemeRoles::Color;
         const AfterglowVt::Rgb background = readable.background.value_or(t.defaultBackground);
         const Color ground = ThemeRoles::fromRgb(background);
-        Themes::makePaletteReadable(readable, background,
-                                    ThemeRoles::contrast(ground, Color{255, 255, 255})
-                                        > ThemeRoles::contrast(ground, Color{0, 0, 0}));
+        const bool darkGround =
+            ThemeRoles::contrast(ground, Color{255, 255, 255}) > ThemeRoles::contrast(ground, Color{0, 0, 0});
+        Themes::makePaletteReadable(readable, background, darkGround);
+        // The text has the contrast of entry 7, the white of text.
+        readable.foreground =
+            ThemeRoles::readableEntry(readable.foreground.value_or(t.defaultForeground), 7, background, darkGround);
         theme = std::make_shared<const Theme>(readable);
     }
     if (desktopColors && theme) {
