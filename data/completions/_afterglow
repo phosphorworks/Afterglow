@@ -325,13 +325,18 @@ _afterglow_ctl() {
         fi
         ;;
     esac
-    local socket='--socket[talk to this socket]:socket:_files'
+    local socket='--socket=[talk to this socket]:socket:_files' compact='--compact[print the JSON on one line]'
+    local quiet='--quiet[print only errors]'
+    local -a output=('--field=[print one part of the JSON]:path:' "$quiet")
     case $words[1] in
-    call) _arguments '*--arg[an argument]:NAME=VALUE:' '--timeout[seconds to wait for the answer]:seconds:' "$socket" \
-            '1:TARGET.FN:' ;;
-    list) _arguments "$socket" ;;
-    schema) _arguments "$socket" '1:target:' ;;
-    subscribe) _arguments "$socket" '1:TARGET.SIGNAL:' ;;
+    call) _arguments -S '*--arg=[an argument]:NAME=VALUE:' '*--string=[an argument that is text]:NAME=VALUE:' \
+            '--timeout=[seconds to wait for the answer]:seconds:' "$compact" "${output[@]}" "$socket" \
+            '1:TARGET.FN:' '*:value:' ;;
+    list) _arguments -S "$quiet" "$socket" ;;
+    schema) _arguments -S "$compact" "${output[@]}" "$socket" '1:target:' ;;
+    subscribe) _arguments -S '--count=[end after this many events]:number:' '--timeout=[end after this time]:seconds:' \
+            '--initial[print the state first]' '--reconnect[wait for the socket and subscribe again]' \
+            "${output[@]}" "$socket" '*:TARGET.SIGNAL:' ;;
     ls) _arguments '--json[print JSON]' ;;
     run) _arguments -S $pane "${limits[@]}" '--json[print every field as JSON]' '*:command:' ;;
     wait)

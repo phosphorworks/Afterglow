@@ -231,7 +231,7 @@ function __afterglow_ctl
                     complete -C (string join ' ' -- $rest "$cur")
                 end
                 return
-            case --pane --cwd --layout --direction --cells --pages --prompt --env --var --stdin-text --size --timeout --tail --until --pattern --quiet-ms --wait-text --arg --socket --profile --capture --title --footer -w --width -h --height --max-width --max-height --position
+            case --pane --cwd --layout --direction --cells --pages --prompt --env --var --stdin-text --size --timeout --tail --until --pattern --quiet-ms --wait-text --arg --string --field --count --socket --profile --capture --title --footer -w --width -h --height --max-width --max-height --position
                 # The options after --layout are those of overlay. Elsewhere they are no option of ctl.
                 if test $command = overlay; or not contains -- $argv[$i] --capture --title --footer -w --width -h --height --max-width --max-height --position
                     if test $i -eq $n
@@ -264,6 +264,13 @@ function __afterglow_ctl
                 set positional (math $positional + 1)
         end
         set i (math $i + 1)
+    end
+    # The generic commands take --socket=PATH too.
+    if string match -q -- '--socket=*' "$cur"; and contains -- $command call list schema subscribe
+        for path in (__fish_complete_path (string replace -- --socket= '' "$cur"))
+            echo -- --socket=$path
+        end
+        return
     end
     if not string match -q -- '-*' "$cur"
         switch $command:$positional
@@ -317,18 +324,30 @@ function __afterglow_ctl
         end
     end
     set -l offer
-    # The options of the generic commands: --arg comes again.
-    switch $command
-        case call
-            set -a offer --arg\t'An argument, NAME=VALUE'
-            contains -- --timeout $argv; or set -a offer --timeout\t'Seconds to wait for the answer'
-            contains -- --socket $argv; or set -a offer --socket\t'Talk to this socket'
-            __afterglow_print $offer
-            return
-        case list schema subscribe
-            contains -- --socket $argv; or set -a offer --socket\t'Talk to this socket'
-            __afterglow_print $offer
-            return
+    # The options of the generic commands: --arg and --string come again.
+    if contains -- $command call list schema subscribe
+        # The options without their values, for --timeout=3.
+        set -l given (string replace -r -- '=.*' '' $argv)
+        switch $command
+            case call
+                set -a offer --arg\t'An argument, NAME=VALUE' --string\t'An argument that is text, NAME=VALUE'
+                contains -- --timeout $given; or set -a offer --timeout\t'Seconds to wait for the answer'
+            case subscribe
+                contains -- --count $given; or set -a offer --count\t'End after this many events'
+                contains -- --timeout $given; or set -a offer --timeout\t'End after this many seconds'
+                contains -- --initial $given; or set -a offer --initial\t'Print the state first'
+                contains -- --reconnect $given; or set -a offer --reconnect\t'Wait for the socket and subscribe again'
+        end
+        if contains -- $command call schema
+            contains -- --compact $given; or set -a offer --compact\t'Print the JSON on one line'
+        end
+        if test $command != list
+            contains -- --field $given; or set -a offer --field\t'Print one part of the JSON'
+        end
+        contains -- --quiet $given; or set -a offer --quiet\t'Print only errors'
+        contains -- --socket $given; or set -a offer --socket\t'Talk to this socket'
+        __afterglow_print $offer
+        return
     end
     # set-colors --all sets every pane: no --pane with it.
     if not contains -- $command ls watch scripts projects profiles open-directory open-project new-window

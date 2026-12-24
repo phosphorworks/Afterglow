@@ -80,12 +80,18 @@ its focused pane.
 
 The generic commands of the suite's clients (lambentctl, phosphorctl) reach
 any target of the socket. They take no --session or --pane:
-  call TARGET.FN [--arg NAME=VALUE...] [--timeout SECONDS]
-                                        call FN of TARGET and print what it returns
+  call TARGET.FN [VALUE...] [--arg NAME=VALUE...] [--string NAME=VALUE...] [--timeout SECONDS]
+                                        call FN of TARGET and print what it returns.
+                                        --string takes VALUE as text
   list                                  list the targets of the socket
   schema TARGET                         print the JSON Schema of TARGET
-  subscribe TARGET.SIGNAL               print the events of SIGNAL as JSON lines
-                                        until interrupted
+  subscribe TARGET.SIGNAL... [--count N] [--timeout SECONDS] [--initial] [--reconnect]
+                                        print the events of each SIGNAL (* for all) as
+                                        JSON lines until interrupted, for N events or for
+                                        SECONDS. --initial prints the state first, and
+                                        --reconnect waits for the socket and goes on
+They print only errors with --quiet. --compact prints the JSON of call and
+schema on one line, and --field PATH prints one part, such as items.0.name.
 
   ls [--json]                           list panes
   send-text [--raw] TEXT...             type TEXT (\n, \r, \t, \e, \\ and \xHH for U+00HH unless --raw)
@@ -894,15 +900,22 @@ int runGenericCommand(const QString& command, const QStringList& args, const std
     // schema it does not take, and a call must name a pane first.
     if (sessionName)
         return usage(QStringLiteral("%1 takes no --session").arg(command));
-    if (args.contains(QStringLiteral("--pane")))
+    // The words after "--" are values of the call.
+    const qsizetype end = args.indexOf(QStringLiteral("--"));
+    const QStringList options = end < 0 ? args : args.first(end);
+    if (options.contains(QStringLiteral("--pane")))
         return usage(QStringLiteral("%1 takes no --pane").arg(command));
+    const bool namesSocket = std::any_of(options.cbegin(), options.cend(), [](const QString& word) {
+        return word == QLatin1String("--socket") || word == QLatin1String("-s")
+            || word.startsWith(QLatin1String("--socket="));
+    });
     const AfterglowProto::SocketLookup socket = lookUpSocket(socketOption);
-    if (socket.session && !args.contains(QStringLiteral("--socket")) && !args.contains(QStringLiteral("-s"))) {
+    if (socket.session && !namesSocket) {
         return fail(QStringLiteral("in a pane of a mux session, $AFTERGLOW_SOCKET is the mux daemon's, which takes "
                                    "no %1: give --socket PATH")
                         .arg(command));
     }
-    if (socket.path.empty() && !args.contains(QStringLiteral("--socket")) && !args.contains(QStringLiteral("-s")))
+    if (socket.path.empty() && !namesSocket)
         return fail(QString::fromStdString(socket.error));
     return PhosphorIpcCli::runCommand(QStringLiteral("afterglow ctl"), command, args,
                                       QFile::decodeName(QByteArray::fromStdString(socket.path)));

@@ -183,7 +183,7 @@ _afterglow_ctl()
             return
             ;;
         --pane | --cwd | --layout | --direction | --cells | --pages | --prompt | --env | --var | --stdin-text | --size | \
-            --timeout | --tail | --until | --pattern | --quiet-ms | --wait-text | --arg | --socket | --profile)
+            --timeout | --tail | --until | --pattern | --quiet-ms | --wait-text | --arg | --string | --field | --count | --socket | --profile)
             ((i++))
             ;;
         --capture | --title | --footer | -w | --width | -h | --height | --max-width | --max-height | --position)
@@ -212,9 +212,16 @@ _afterglow_ctl()
         -*) ;;
         esac
     done
+    # The generic commands take --socket=PATH too. Readline replaces only the
+    # part after the "=".
+    if [[ $cur == --socket=* && " $_afterglow_ctl_generic " == *" $command "* ]]; then
+        cur=${cur#*=}
+        _afterglow_files
+        return
+    fi
     case $prev in
     --pane | --layout | --cells | --pages | --prompt | --env | --var | --size | --timeout | --tail | --pattern | \
-        --quiet-ms | --wait-text | --arg) return ;;
+        --quiet-ms | --wait-text | --arg | --string | --field | --count) return ;;
     --profile)
         _afterglow_profiles
         return
@@ -322,14 +329,22 @@ _afterglow_ctl()
         esac
     fi
     case $command in
-    # The options of the generic commands: --arg comes again.
+    # The options of the generic commands: --arg and --string come again.
     call)
-        _afterglow_unused --timeout --socket
-        _afterglow_matching --arg
+        _afterglow_unused --timeout --compact --field --quiet --socket
+        _afterglow_matching --arg --string
         return
         ;;
-    list | schema | subscribe)
-        _afterglow_unused --socket
+    list)
+        _afterglow_unused --quiet --socket
+        return
+        ;;
+    schema)
+        _afterglow_unused --compact --field --quiet --socket
+        return
+        ;;
+    subscribe)
+        _afterglow_unused --count --timeout --initial --reconnect --field --quiet --socket
         return
         ;;
     ls) _afterglow_unused --json ;;

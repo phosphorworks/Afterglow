@@ -3288,20 +3288,38 @@ TEST_F(CtlGenericTest, SocketOptionNamesTheProcess)
 TEST_F(CtlGenericTest, RefusesWhatTheGenericCommandsDoNotTake)
 {
     ASSERT_TRUE(start());
-    // No socket: no $AFTERGLOW_SOCKET, and no Afterglow on the display.
+    // No Afterglow serves the socket of the display.
     Result r = ctl({QStringLiteral("list")}, false);
+    EXPECT_EQ(r.status, 3) << qPrintable(r.err);
+    // Without a runtime directory there is no socket to use.
+    r = ctl({QStringLiteral("list")}, false, {QStringLiteral("XDG_RUNTIME_DIR=")});
     EXPECT_EQ(r.status, 1) << qPrintable(r.err);
+    // A socket that nothing serves.
+    r = ctl({QStringLiteral("list"), QStringLiteral("--socket"), m_dir.filePath(QStringLiteral("none.sock"))}, false);
+    EXPECT_EQ(r.status, 3) << qPrintable(r.err);
     // Usage errors, with the status of the other commands.
     r = ctl({QStringLiteral("--session"), QStringLiteral("work"), QStringLiteral("list")});
     EXPECT_EQ(r.status, 2) << qPrintable(r.err);
     r = ctl({QStringLiteral("list"), QStringLiteral("--pane"), QStringLiteral("3")});
     EXPECT_EQ(r.status, 2) << qPrintable(r.err);
+    // A word after "--" is a value of the call, and no option.
+    r = ctl(
+        {QStringLiteral("call"), QStringLiteral("no-such-target.fn"), QStringLiteral("--"), QStringLiteral("--pane")});
+    EXPECT_EQ(r.status, 1) << qPrintable(r.err);
     r = ctl({QStringLiteral("frobnicate")});
     EXPECT_EQ(r.status, 2) << qPrintable(r.err);
     // In a pane of a mux session, $AFTERGLOW_SOCKET is the daemon's.
     r = ctl({QStringLiteral("list")}, true, {QStringLiteral("AFTERGLOW_SESSION=work")});
     EXPECT_EQ(r.status, 1);
     EXPECT_TRUE(r.err.contains(QStringLiteral("give --socket PATH"))) << qPrintable(r.err);
+    r = ctl({QStringLiteral("call"), QStringLiteral("a.b"), QStringLiteral("--"), QStringLiteral("-s")}, true,
+            {QStringLiteral("AFTERGLOW_SESSION=work")});
+    EXPECT_EQ(r.status, 1);
+    EXPECT_TRUE(r.err.contains(QStringLiteral("give --socket PATH"))) << qPrintable(r.err);
+    // Both forms of the option name the socket.
+    r = ctl({QStringLiteral("list"), QStringLiteral("--socket=") + socketPath()}, true,
+            {QStringLiteral("AFTERGLOW_SESSION=work")});
+    EXPECT_EQ(r.status, 0) << qPrintable(r.err);
 }
 
 int main(int argc, char** argv)
