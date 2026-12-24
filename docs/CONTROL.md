@@ -427,11 +427,19 @@ pane:
 | `call TARGET.FN [VALUE...] [--arg NAME=VALUE...] [--string NAME=VALUE...] [--timeout SECONDS]` | Calls `FN` of `TARGET` and prints what it returns. Give the arguments in their order, or by name with `--arg`. `--string` takes the value as text. The call waits for the time that the function sets, else 2 seconds. `--timeout 0` waits without a limit. Events of the call go to standard error. The words after `--` are values. |
 | `list` | Prints the targets of the socket, one on each line. |
 | `schema TARGET` | Prints the JSON Schema of `TARGET`. |
-| `subscribe TARGET.SIGNAL... [--count N] [--timeout SECONDS] [--initial] [--reconnect]` | Prints the events of each `SIGNAL` as JSON lines until it is interrupted. `TARGET.*` is each signal of the target. `--count` ends it after `N` events, and `--timeout` after that time. `--initial` prints the state first, for a signal whose schema names a query. Without such a query it is an error. `--reconnect` waits for the socket and subscribes again. |
+| `subscribe TARGET.SIGNAL... [--count N] [--timeout SECONDS] [--initial] [--reconnect]` | Prints the events of each `SIGNAL` as JSON lines until it is interrupted. `TARGET.*` is each signal of the target. `--count` ends it after `N` events, and `--timeout` after that time. `--initial` prints the state first, for a signal whose schema names a query. Without such a query it is an error, and no signal of Afterglow has one now. `--reconnect` waits for the socket and subscribes again. |
 
 `--timeout` takes 0 to 86400 seconds, and `--count` a whole number from 1.
 `--quiet` prints only errors. `--compact` prints the JSON of `call` and `schema` on one line.
 `--field PATH` prints one part of the JSON, such as `items.0.name`, for each command but `list`.
+
+`subscribe` prints each event in this form:
+
+```json
+{"target": "control", "event": "titleChanged", "args": [3, "vim"]}
+```
+
+`--field` reads from this form. It prints nothing for an event without that field.
 
 They use the socket that the other commands use, or `--socket PATH`, before or after the command.
 They take no `--session` and no `--pane`.

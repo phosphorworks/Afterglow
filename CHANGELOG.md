@@ -312,7 +312,6 @@ See [performance measurements](docs/PERFORMANCE.md) for workloads, conditions an
 - The `on_dock_click` event has a `source`. It is `pointer` for the mouse of the user, and `accessibility` for the press of an accessibility client. A command that a palette row ran with no key, mouse button or touch of the user has the source `accessibility`. A run of a docked area can give accessibility clients another text than its cells show, or none (`accessible_text`).
 - Accessibility clients can run the pane actions of the command palette, open the context menu of a pane and give a pane the focus. They can also press the items of a script's docked area. Pane actions do nothing while a prompt or a keyboard mode has the keys.
 - Input-method support with surrounding text for the cursor row.
-- Tabs, menus and prompts in the desktop Qt style.
 - The tabs, menus, prompts and search have the font Manrope, and their keys, code and paths have JetBrains Mono. Afterglow contains both, so they need no installed copy.
 - Settings in `~/.config/phosphor-works/afterglow/config.json` that reload when the file changes, and `-o` overrides for one launch.
 - With no settings file, every setting has its default. The first change of a setting creates the file, which holds only the values that differ from the defaults. Only its owner can read the file.

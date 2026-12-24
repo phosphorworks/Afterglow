@@ -3267,6 +3267,50 @@ TEST_F(CtlGenericTest, ListsAndDescribesTheTargetsOfTheSocket)
     EXPECT_TRUE(r.err.startsWith(QStringLiteral("afterglow ctl call: "))) << qPrintable(r.err);
 }
 
+TEST_F(CtlGenericTest, CallRunsACommandOfAScript)
+{
+    ASSERT_TRUE(start(R"({"Control": {"enabled": true}, "Scripts": {"enabled": true}})"));
+    // The name of the function has a dot: "cmds.greet" of the target "commands".
+    const QString call = QStringLiteral("commands.cmds.greet");
+    const QString arguments = QStringLiteral(R"(["ctl","0"])");
+    Result r = ctl({QStringLiteral("call"), call, arguments});
+    EXPECT_EQ(r.status, 0) << qPrintable(r.err);
+    EXPECT_TRUE(r.err.contains(QStringLiteral("hello ctl"))) << qPrintable(r.err);
+    // Options can come before the name.
+    r = ctl({QStringLiteral("call"), QStringLiteral("--quiet"), QStringLiteral("--socket"), socketPath(), call,
+             QStringLiteral("--arg"), QStringLiteral("args=") + arguments},
+            false);
+    EXPECT_EQ(r.status, 0) << qPrintable(r.err);
+    EXPECT_TRUE(r.err.isEmpty()) << qPrintable(r.err);
+    // An unknown command is an error of this call.
+    r = ctl({QStringLiteral("call"), QStringLiteral("commands.cmds.none")});
+    EXPECT_EQ(r.status, 1);
+    EXPECT_TRUE(r.err.startsWith(QStringLiteral("afterglow ctl call: "))) << qPrintable(r.err);
+    EXPECT_TRUE(r.err.contains(QStringLiteral("cmds.none"))) << qPrintable(r.err);
+}
+
+// SCRIPT.COMMAND has one dot, because no script and no command has one in its
+// name. So the first dot and the last dot of it are the same.
+TEST_F(CtlGenericTest, AScriptWithADotInItsNameHasNoCall)
+{
+    QFile file(scripts() + QStringLiteral("/dot.ted.luau"));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write(
+        "return {metadata = {commands = {hi = {summary = 'Hi'}, ['a.b'] = {summary = 'Dot'}}}, "
+        "run_command = function() end}");
+    file.close();
+    ASSERT_TRUE(start(R"({"Control": {"enabled": true}, "Scripts": {"enabled": true}})"));
+    QLocalSocket client;
+    ASSERT_TRUE(connect(client));
+    const QStringList functions = schemaNames(client, "functions");
+    EXPECT_TRUE(functions.contains(QStringLiteral("cmds.greet")));
+    for (const QString& name : functions)
+        EXPECT_LE(name.count(QLatin1Char('.')), 1) << qPrintable(name);
+    const Result r = ctl({QStringLiteral("call"), QStringLiteral("commands.dot.ted.hi")});
+    EXPECT_EQ(r.status, 1);
+    EXPECT_TRUE(r.err.contains(QStringLiteral("dot.ted.hi"))) << qPrintable(r.err);
+}
+
 TEST_F(CtlGenericTest, SocketOptionNamesTheProcess)
 {
     ASSERT_TRUE(start(R"({"Control": {"enabled": true}, "Scripts": {"enabled": true}})"));
