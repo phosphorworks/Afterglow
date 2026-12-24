@@ -148,6 +148,10 @@ struct WindowSettings
     /// the chrome follows it. Another platform theme can have other colors, and
     /// the chrome then takes its palette from the terminal.
     bool plasmaPalette = false;
+    /// Font family of the window chrome, not a setting: that of the shell,
+    /// else that of the desktop. Empty with neither: the bundled Manrope of
+    /// Phosphor.Design.
+    QString interfaceFont;
     /// Window.profile: the profile of a window that a launch from outside
     /// opens, and of a new mux session that names none (newSessionProfile),
     /// empty for the base config.
@@ -782,16 +786,13 @@ public:
     {
         return m_base ? *m_base : *this;
     }
-    /// Whether this store or the store of a live profile takes its default
-    /// colors from the desktop, so that the colors of a shell apply.
-    bool wantsShellColors() const
-    {
-        return m_wantsShellColors;
-    }
-    /// The colors that the shell of the session publishes, none without such
-    /// a shell. They apply at once, here and in the profiles, where the user
-    /// selected no theme and no ground colors. Call it on the base store.
-    void setShellColors(const std::optional<ShellColors>& colors);
+    /// The colors and the interface font that the shell of the session
+    /// publishes, none without such a shell. They apply at once, here and in
+    /// the profiles: the colors where the user selected no theme and no ground
+    /// colors, and the font (WindowSettings::interfaceFont) everywhere. A
+    /// family that is not installed, or that cannot draw the interface, counts
+    /// as none. Call it on the base store.
+    void setShell(const std::optional<ShellColors>& colors, const QString& interfaceFont = {});
     /// The file that write() writes @p group.@p key to: the profile file
     /// when the profile sets the key, else the config file.
     QString writePath(const QString& group, const QString& key) const;
@@ -905,8 +906,6 @@ Q_SIGNALS:
     /// Of the base store: the settings of a profile store changed, after
     /// its own changed().
     void profileChanged();
-    /// Of the base store: wantsShellColors() changed.
-    void wantsShellColorsChanged();
 
 private:
     /// A profile store: what profileStore() makes.
@@ -927,8 +926,6 @@ private:
     static bool ensureFileAt(const QString& path);
     /// The base store applied its document: a profile store takes it.
     void rebase();
-    /// Of the base store: finds wantsShellColors() again.
-    void updateWantsShellColors();
     /// The values that win over the config file: the profile's, then the
     /// command-line overrides over them.
     QJsonObject overlayOverrides() const;
@@ -942,6 +939,8 @@ private:
     void queueApply();
     void watch();
     Settings read();
+    /// The first usable family of the shell, KDE Plasma and the platform theme.
+    QString readInterfaceFont();
     /// Emits problemsChanged() if problems() differ from the last published
     /// (or the startup) list.
     void publishProblems();
@@ -962,11 +961,13 @@ private:
     /// and whether it laid the desktop's colors over it. watch() follows them.
     QString m_themeName;
     bool m_plasmaTheme = false;
-    /// The last read() had no colors of the user that keep the shell out.
-    bool m_followsShell = false;
-    /// The base store: what setShellColors() gave, and wantsShellColors().
+    /// The base store: what setShell() gave.
     std::optional<ShellColors> m_shellColors;
-    bool m_wantsShellColors = false;
+    QString m_shellFont;
+    /// The base store: the shell gives no usable interface font, so the last
+    /// read() asked the desktop, and also kdeglobals on KDE Plasma.
+    bool m_desktopInterfaceFont = false;
+    bool m_plasmaFont = false;
     /// Font.family or Font.size comes from the desktop's fixed-width font.
     bool m_desktopFont = false;
     /// An apply() for the desktop events is posted and has not run yet.

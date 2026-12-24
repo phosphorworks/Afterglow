@@ -48,6 +48,8 @@ class ChromeController : public QObject
     Q_PROPERTY(QVariantList urlHints READ urlHints NOTIFY urlHintsChanged)
     Q_PROPERTY(QVariantMap unicodeInput READ unicodeInput NOTIFY unicodeInputChanged)
     Q_PROPERTY(QString chromeScheme READ chromeScheme NOTIFY chromeSchemeChanged)
+    /// WindowSettings::interfaceFont, for Metrics.uiFont.
+    Q_PROPERTY(QString interfaceFont READ interfaceFont NOTIFY interfaceFontChanged)
     /// The colors of the window's terminal theme for the chrome, used while
     /// chromeScheme is "theme": whether the background is darker than the
     /// foreground, and the roles for Theme.palette (ThemeRoles::designPalette).
@@ -333,6 +335,17 @@ public:
         if (m_chromeScheme != scheme) {
             m_chromeScheme = scheme;
             Q_EMIT chromeSchemeChanged();
+        }
+    }
+    QString interfaceFont() const
+    {
+        return m_interfaceFont;
+    }
+    void setInterfaceFont(const QString& family)
+    {
+        if (m_interfaceFont != family) {
+            m_interfaceFont = family;
+            Q_EMIT interfaceFontChanged();
         }
     }
 
@@ -677,6 +690,7 @@ Q_SIGNALS:
     void clipboardPromptChanged();
     void clipboardAnswered(int answer);
     void chromeSchemeChanged();
+    void interfaceFontChanged();
     void chromeThemeChanged();
     void chromeTokensChanged();
     void actionsChanged();
@@ -746,6 +760,7 @@ private:
     QString m_clipboardPromptText;
     QString m_clipboardPromptName;
     QString m_chromeScheme = QStringLiteral("theme");
+    QString m_interfaceFont;
     bool m_chromeThemeDark = true;
     QVariantMap m_chromeThemePalette;
     QColor m_chromeDividerColor;

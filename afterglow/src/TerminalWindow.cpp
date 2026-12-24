@@ -21,6 +21,7 @@
 #include "mux/MuxSessions.h"
 
 #include "app/NotificationCenter.h"
+#include <PhosphorDesign/Fonts.h>
 #include <PhosphorFsLoader/ReleaseNotes.h>
 #include "control/Control.h"
 
@@ -361,6 +362,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
 
     m_controller = new ChromeController(this);
     m_controller->setChromeScheme(chromeSchemeName(ws));
+    m_controller->setInterfaceFont(ws.interfaceFont);
     m_controller->setFocusFrameColor(focusFrameColor(ws));
     // Before the scene, so that its first frame has the theme's colors.
     const AfterglowVt::TerminalOptions& terminal = settings().terminal;
@@ -3042,7 +3044,8 @@ void TerminalWindow::startTabDrag(int index, const QPointF& grab, const QSize& s
         painter.setPen(QPen(border, 1));
         painter.setBrush(palette.button());
         painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 5, 5);
-        const QFont font = QGuiApplication::font();
+        QFont font = QGuiApplication::font();
+        font.setFamily(PhosphorDesign::uiFontFamily(settings().window.interfaceFont));
         painter.setFont(font);
         painter.setPen(palette.buttonText().color());
         const QString shown = QFontMetrics(font).elidedText(title, Qt::ElideRight, width - 20);
@@ -5334,6 +5337,7 @@ void TerminalWindow::updateChrome()
         tabStatus.append(displayStatus(best));
     }
     m_controller->setChromeScheme(chromeSchemeName(settings().window));
+    m_controller->setInterfaceFont(settings().window.interfaceFont);
     m_controller->setFocusFrameColor(focusFrameColor(settings().window));
     m_controller->setTabs(titles, m_currentTab, tabBarHeight() > 0 ? settings().window.tabBarHeight : 0);
     m_controller->setSyncInput(m_currentTab < int(m_tabs.size()) && m_tabs[std::size_t(m_currentTab)]->syncInput);

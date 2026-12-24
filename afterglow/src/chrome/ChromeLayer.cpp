@@ -163,19 +163,19 @@ void ChromeLayer::componentStatusChanged()
         sceneCreated(ready);
     });
     m_incubator->setInitialProperties({{QStringLiteral("controller"), QVariant::fromValue(m_controller)}});
-    followDesktopBeforeTheScene();
+    setTokensBeforeTheScene();
     m_component.create(*m_incubator);
     if (m_wanted && m_incubator->isLoading()) {
         m_incubator->forceCompletion();
     }
 }
 
-void ChromeLayer::followDesktopBeforeTheScene()
+void ChromeLayer::setTokensBeforeTheScene()
 {
     // The theme follows the desktop shell only in the "auto" scheme. The
     // Binding of Chrome.qml sets this too, but only at the end of an
     // incubation that can take several turns. A theme that followed until
-    // then would connect to the shell for a window with colors of its own.
+    // then could show the colors of the shell in a window with its own.
     // The singleton is the engine's, made here once and used by the scene.
     QObject* theme = m_engine.singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"), QStringLiteral("Theme"));
     if (!theme) {
@@ -183,6 +183,10 @@ void ChromeLayer::followDesktopBeforeTheScene()
         return;
     }
     theme->setProperty("followDesktop", m_controller->chromeScheme() == QLatin1String("auto"));
+    // As above for the font: Chrome.qml follows a later change.
+    if (QObject* metrics =
+            m_engine.singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"), QStringLiteral("Metrics")))
+        metrics->setProperty("uiFont", m_controller->interfaceFont());
 }
 
 void ChromeLayer::sceneCreated(bool ready)

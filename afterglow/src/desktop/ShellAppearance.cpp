@@ -27,7 +27,7 @@ namespace {
 Q_LOGGING_CATEGORY(lcShellAppearance, "afterglow.shellappearance")
 
 /// The properties of Theme that read() takes.
-constexpr const char* Sources[] = {"desktopActive", "dark", "surface", "text", "accent", "focus"};
+constexpr const char* Sources[] = {"desktopActive", "dark", "surface", "text", "accent", "focus", "desktopFont"};
 } // namespace
 
 ShellAppearance::ShellAppearance(SettingsStore& settings, std::chrono::milliseconds patience, QObject* parent)
@@ -38,7 +38,6 @@ ShellAppearance::ShellAppearance(SettingsStore& settings, std::chrono::milliseco
     m_read.setSingleShot(true);
     m_read.setInterval(0);
     connect(&m_read, &QTimer::timeout, this, &ShellAppearance::read);
-    connect(&m_settings, &SettingsStore::wantsShellColorsChanged, this, &ShellAppearance::follow);
     follow();
 }
 
@@ -46,13 +45,11 @@ ShellAppearance::~ShellAppearance() = default;
 
 void ShellAppearance::follow()
 {
-    if (!m_settings.wantsShellColors() || m_engine)
-        return; // not needed, or it follows (or failed) already
     m_engine = std::make_unique<QQmlEngine>();
     collectInOnePiece(*m_engine);
     m_theme = m_engine->singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"), QStringLiteral("Theme"));
     if (!m_theme) {
-        qCWarning(lcShellAppearance) << "no Theme of Phosphor.Design: the colors of the shell are not used";
+        qCWarning(lcShellAppearance) << "no Theme of Phosphor.Design: the look of the shell is not used";
         return;
     }
     const QMetaObject* const meta = m_theme->metaObject();
@@ -65,7 +62,7 @@ void ShellAppearance::follow()
             qCWarning(lcShellAppearance) << "Theme has no property" << source << "that tells its changes";
     }
     m_theme->setProperty("followDesktop", true);
-    if (awaitColors()) {
+    if (awaitShell()) {
         m_read.stop();
         read();
     } else {
@@ -73,7 +70,7 @@ void ShellAppearance::follow()
     }
 }
 
-bool ShellAppearance::awaitColors()
+bool ShellAppearance::awaitShell()
 {
     const QDeadlineTimer deadline(m_patience);
     // The reader tries again when a connection is refused and does not tell
@@ -97,18 +94,19 @@ bool ShellAppearance::awaitColors()
 void ShellAppearance::read()
 {
     if (!m_theme || !m_theme->property("desktopActive").toBool()) {
-        m_settings.setShellColors(std::nullopt);
+        m_settings.setShell(std::nullopt);
         return;
     }
     const auto color = [this](const char* name) {
         const QColor c = m_theme->property(name).value<QColor>();
         return AfterglowVt::Rgb{std::uint8_t(c.red()), std::uint8_t(c.green()), std::uint8_t(c.blue())};
     };
-    m_settings.setShellColors(ShellColors{.dark = m_theme->property("dark").toBool(),
-                                          .background = color("surface"),
-                                          .foreground = color("text"),
-                                          .accent = color("accent"),
-                                          .focus = color("focus")});
+    m_settings.setShell(ShellColors{.dark = m_theme->property("dark").toBool(),
+                                    .background = color("surface"),
+                                    .foreground = color("text"),
+                                    .accent = color("accent"),
+                                    .focus = color("focus")},
+                        m_theme->property("desktopFont").toString());
 }
 
 } // namespace Afterglow
