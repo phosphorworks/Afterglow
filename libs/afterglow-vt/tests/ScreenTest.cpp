@@ -595,10 +595,11 @@ TEST(Reflow, LongWrappedLinesMatchOutputWrittenAtTheNewWidth)
         const int lines = 4 + int(rng() % 12);
         for (int l = 0; l < lines; ++l) {
             const int cells = rng() % 3 == 0 ? int(rng() % 40) : 80 + int(rng() % 900);
-            data += mixedLine(rng, cells, false) + "\r\n";
+            // Not a space at the end: those wrap only as the program writes them.
+            data += mixedLine(rng, cells, false) + ".\r\n";
         }
         // A short last line: a cursor at a pending wrap is not part of this check.
-        data += mixedLine(rng, int(rng() % 200), false) + "\r\n$ ";
+        data += mixedLine(rng, int(rng() % 200), false) + ".\r\n$ ";
         const int rows = 3 + int(rng() % 6);
         RecordingHost host;
         Terminal t(10 + int(rng() % 90), rows, host);
@@ -698,6 +699,142 @@ TEST(Reflow, StyleAndLinkRunAcrossWrapsKeepItsReferences)
         EXPECT_EQ(s.styles().liveCount(), styles) << "cols " << cols;
         EXPECT_EQ(s.styles().liveLinks(), links) << "cols " << cols;
     }
+}
+
+// With a terminal type that cannot clear a line, a shell clears its prompt line
+// with spaces when the size changes, and writes the prompt again. The
+// spaces are not text that wraps: the next command and its output are lines
+// of their own, which a wider screen does not join.
+TEST(Reflow, SpacesThatClearAPromptDoNotJoinTheOutputAfterIt)
+{
+    const auto prompt = [](int cols) {
+        return "\r" + std::string(std::size_t(cols - 1), ' ') + "\r$ ";
+    };
+    Term t(100, 10);
+    t.t.feed("$ " + prompt(100));
+    t.t.resize(49, 10, 8, 16);
+    EXPECT_FALSE(t.t.screen().row(0).wrapped);
+    t.t.feed(prompt(49) + "echo st''ill\r\nstill\r\n$ ");
+    EXPECT_EQ(screenText(t.t), "$ echo st''ill\nstill\n$");
+    t.t.resize(100, 10, 8, 16);
+    EXPECT_EQ(screenText(t.t), "$ echo st''ill\nstill\n$");
+    t.t.feed(prompt(100));
+    EXPECT_EQ(screenText(t.t), "$ echo st''ill\nstill\n$");
+    EXPECT_EQ(t.t.screen().cursor.y, 2);
+    EXPECT_EQ(t.t.screen().cursor.x, 2);
+}
+
+// The cursor stays after the spaces that the user typed, and spaces between
+// two words of a line still wrap.
+TEST(Reflow, SpacesAtTheEndOfALineKeepTheCursorAndTheWordsAfterThem)
+{
+    Term t(20, 4);
+    t.t.feed("ab" + std::string(10, ' '));
+    t.t.resize(5, 4, 8, 16);
+    EXPECT_EQ(t.t.screen().cursor.y, 2);
+    EXPECT_EQ(t.t.screen().cursor.x, 2);
+    t.t.feed("c");
+    t.t.resize(20, 4, 8, 16);
+    EXPECT_EQ(rowText(t.t, 0), "ab          c");
+    EXPECT_EQ(t.t.screen().cursor.y, 0);
+    EXPECT_EQ(t.t.screen().cursor.x, 13);
+}
+
+// The cursor, the saved cursor and an image stand after spaces at the edge of
+// the narrower screen: the next text does not go over the text before them.
+TEST(Reflow, SpacesUpToAPositionKeepIt)
+{
+    { // A character that the terminal's line mode erased: the cursor is on its space.
+        Term t(20, 4);
+        t.t.feed("abcdef\b \b");
+        t.t.resize(5, 4, 8, 16);
+        t.t.feed("X");
+        EXPECT_EQ(screenText(t.t), "abcde\nX");
+    }
+    { // The saved cursor, with the cursor somewhere else.
+        Term t(20, 4);
+        t.t.feed(
+            "abcde   \x1b"
+            "7\r");
+        t.t.resize(5, 4, 8, 16);
+        t.t.feed(
+            "\x1b"
+            "8X");
+        EXPECT_EQ(screenText(t.t), "abcde\n   X");
+    }
+    { // A wrap that waits after the last space.
+        Term t(20, 4);
+        t.t.feed("ab" + std::string(18, ' '));
+        t.t.resize(5, 4, 8, 16);
+        EXPECT_EQ(t.t.screen().historySize(), 0u);
+        EXPECT_EQ(rowText(t.t, 0), "ab");
+        EXPECT_EQ(t.t.screen().cursor.y, 3);
+        EXPECT_EQ(t.t.screen().cursor.x, 4);
+        EXPECT_TRUE(t.t.screen().cursor.pendingWrap);
+    }
+    { // An erased wide character: the mark of its first row is no cell.
+        Term t(10, 4);
+        t.t.feed("abcdefghi\xe4\xb8\xad\b\b  \b\b");
+        t.t.resize(9, 4, 8, 16);
+        EXPECT_EQ(t.t.screen().cursor.y, 1);
+        EXPECT_EQ(t.t.screen().cursor.x, 0);
+    }
+    { // A position after an indent, as an image has it.
+        Term t(20, 4);
+        t.t.feed(std::string(20, ' ') + "\r\n$ ");
+        std::vector<std::size_t> rows{0};
+        std::vector<int> columns{10};
+        for (const auto& [cols, row, column] : {std::tuple{6, 1, 4}, std::tuple{20, 0, 10}}) {
+            t.t.screen().resize(cols, 4, true, std::nullopt, &rows, &columns);
+            EXPECT_EQ(rows[0], std::size_t(row));
+            EXPECT_EQ(columns[0], column);
+        }
+    }
+}
+
+// Spaces with a color are a bar that the user sees, and spaces before a word
+// are its indent: both wrap as text.
+TEST(Reflow, AColoredBarAndAnIndentWrapAsText)
+{
+    Term t(20, 10);
+    t.t.feed("\x1b[44m" + std::string(18, ' ') + "\x1b[0m\r\n" + std::string(12, ' ') + "word\r\n$ ");
+    t.t.resize(5, 10, 8, 16);
+    const auto colored = [&t](int y) {
+        int n = 0;
+        for (int x = 0; x < t.t.cols(); ++x) {
+            n += t.t.screen().row(y).at(x).styleId() != StyleTable::DefaultId;
+        }
+        return n;
+    };
+    EXPECT_EQ(colored(0) + colored(1) + colored(2) + colored(3), 18);
+    EXPECT_EQ(rowText(t.t, 6), "  wor");
+    EXPECT_EQ(rowText(t.t, 7), "d");
+    t.t.resize(20, 10, 8, 16);
+    EXPECT_EQ(colored(0), 18);
+    EXPECT_EQ(rowText(t.t, 1), "            word");
+    EXPECT_EQ(rowText(t.t, 2), "$");
+}
+
+// The same prompt line in the scrollback: each command and its output keep
+// their lines there too, at each width.
+TEST(Reflow, SpacesThatClearAPromptKeepTheLinesOfTheScrollback)
+{
+    Term t(100, 4);
+    std::string expected;
+    int n = 0;
+    for (const int cols : {49, 100, 30, 80, 100}) {
+        const std::string prompt = "\r" + std::string(std::size_t(cols - 1), ' ') + "\r$ ";
+        t.t.resize(cols, 4, 8, 16);
+        t.t.feed(prompt);
+        for (int i = 0; i < 3; ++i, ++n) {
+            t.t.feed("run " + std::to_string(n) + "\r\nout " + std::to_string(n) + "\r\n$ ");
+            expected += "$ run " + std::to_string(n) + "\nout " + std::to_string(n) + "\n";
+        }
+        t.t.resize(cols, 5, 8, 16); // a new height: the shell writes the prompt line again
+        t.t.feed(prompt);
+    }
+    const std::string all = t.t.text(Terminal::TextScope::All);
+    EXPECT_NE(all.find(expected + "$"), std::string::npos) << all;
 }
 
 TEST(Reflow, CursorAndTrackedPositionsFollowLongWrappedLine)

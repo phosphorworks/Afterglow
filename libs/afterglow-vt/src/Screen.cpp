@@ -10,6 +10,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -26,6 +27,14 @@ namespace {
 constexpr bool isBlank(const Cell& c)
 {
     return c.isEmpty() && c.styleId() == StyleTable::DefaultId && !c.hasGrapheme() && c.width() == 1;
+}
+
+/// A cell that shows nothing: blank, or a space with no style.
+constexpr bool isSpace(const Cell& c)
+{
+    return isBlank(c)
+        || (c.codepoint() == U' ' && c.styleId() == StyleTable::DefaultId && !c.hasGrapheme() && !c.isMulticell()
+            && c.width() == 1);
 }
 
 bool rowIsBlank(const Row& row)
@@ -1594,7 +1603,10 @@ void Screen::resizeReflow(int cols, int rows, std::optional<std::size_t> promptS
 
     // Rewrap one logical line at a time, straight from the old rows into the
     // new ones. A line's cells are the cells of its rows without spacer heads
-    // and without the blank cells that end the line. Cells keep their style
+    // and without the blank cells that end the line. The spaces that end the
+    // line wrap to no new row: a shell whose terminal type cannot clear a line
+    // writes them over its prompt at each resize, and the rows that they take
+    // would join the output after them to the prompt. Cells keep their style
     // references, and graphemes move with their cells. The old rows of a
     // line are freed as soon as the line is rewrapped.
     std::deque<Row> out;
@@ -1721,6 +1733,35 @@ void Screen::resizeReflow(int cols, int rows, std::optional<std::size_t> promptS
             col += w;
         };
 
+        // Where the spaces that end the line start. Those up to the cursor or
+        // a tracked position are the distance to it, and wrap as text.
+        std::size_t spacesRow = i;
+        while (m_rows[spacesRow].wrapped && spacesRow + 1 < reflowEnd) {
+            ++spacesRow;
+        }
+        const std::size_t lastRow = spacesRow;
+        int spacesCol = 0;
+        for (;; --spacesRow) {
+            m_rows[spacesRow].copyCells(textCells);
+            spacesCol = int(std::min(textCells.size(), std::size_t(m_cols)));
+            while (spacesCol > 0 && isSpace(textCells[std::size_t(spacesCol - 1)])) {
+                --spacesCol;
+            }
+            if (spacesCol > 0 || spacesRow == i) {
+                break;
+            }
+        }
+        const auto keepUpTo = [&](std::size_t row, int column) {
+            std::tie(spacesRow, spacesCol) =
+                std::max(std::pair(spacesRow, spacesCol), std::pair(row, std::min(column + 1, m_cols)));
+        };
+        for (std::size_t k = trackedNext; k < trackedOrder.size() && trackedOrder[k].first <= lastRow; ++k) {
+            keepUpTo(trackedOrder[k].first, trackedColumns ? (*trackedColumns)[trackedOrder[k].second] : 0);
+        }
+        if (trackCursor && cursorAbs >= i && cursorAbs <= lastRow) {
+            keepUpTo(cursorAbs, cursor.x);
+        }
+
         std::size_t j = i;
         for (;; ++j) {
             Row& r = m_rows[j];
@@ -1753,6 +1794,9 @@ void Screen::resizeReflow(int cols, int rows, std::optional<std::size_t> promptS
             }
             int x = 0;
             while (x < end) {
+                if (col == cols && (j > spacesRow || (j == spacesRow && x >= spacesCol))) {
+                    break;
+                }
                 // Copy narrow plain cells in one run. A run stops at the end
                 // of the new row, at a tracked position or after a wide head.
                 int limit = headCol >= 0 ? 0 : std::min(end - x, cols - col);
@@ -1778,6 +1822,9 @@ void Screen::resizeReflow(int cols, int rows, std::optional<std::size_t> promptS
                 off += std::size_t(n);
                 if (x >= end) {
                     break;
+                }
+                if (n > 0 && col == cols) {
+                    continue; // the row is full: what follows wraps or ends here
                 }
                 const Cell c = r.at(x);
                 if (c.isSpacerHead()) {
