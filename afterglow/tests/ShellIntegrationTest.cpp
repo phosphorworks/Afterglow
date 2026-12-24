@@ -21,6 +21,7 @@
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#include <iostream>
 #include <optional>
 #include <pwd.h>
 #include <sys/wait.h>
@@ -510,21 +511,25 @@ protected:
         }
         return s;
     }
-    // Ctrl+C at a secondary prompt. Readline's SIGINT handler only sets a
-    // flag that its loop checks: a signal between that check and the
-    // blocking read() waits for the next key (1 run in 30 for bash here). A
-    // user's next key draws the prompt; a second Ctrl+C, at a prompt or not,
-    // is that key here. Zle has no such window.
+    // Ctrl+C at a secondary prompt. The SIGINT handlers of Readline and zle
+    // only set a flag that their loop checks: a signal between that check and
+    // the blocking read() waits for the next key (1 run in 30 for bash here,
+    // 1 in 400 for zsh). A user's next key draws the prompt; a second Ctrl+C,
+    // at a prompt or not, is that key here. The shell draws nothing in that
+    // time: a primary prompt without its mark is a fault of the integration.
     void interrupt(Started& s)
     {
-        ASSERT_TRUE(s.pty->write("\x03"));
-        if (GetParam() != "bash")
-            return;
         std::unique_lock lock(s.output->mutex);
+        const size_t from = s.output->text.size();
+        lock.unlock();
+        ASSERT_TRUE(s.pty->write("\x03"));
+        lock.lock();
         if (!s.output->changed.wait_for(lock, std::chrono::seconds(3), [&s] {
                 return s.output->terminal.shellState() == AfterglowVt::ShellState::Prompt;
             })) {
+            EXPECT_EQ(s.output->text.find("AG_READY>", from), std::string::npos) << s.output->text;
             lock.unlock();
+            std::cout << "The shell missed the first Ctrl+C.\n";
             ASSERT_TRUE(s.pty->write("\x03"));
         }
     }
