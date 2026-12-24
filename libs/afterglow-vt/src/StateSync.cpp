@@ -2318,6 +2318,9 @@ bool StateReader::apply(Terminal& t, std::string_view frame, std::string* error)
             t.m_palette = palette;
             t.m_defaultFg = fg;
             t.m_defaultBg = bg;
+            // A frame does not tell which colors a program set: only the
+            // writer needs that, and it takes the options of the window.
+            t.m_programColors = {};
             // The getters of the replica then give what the writer's gave:
             // a dynamic flag stands for "none", whatever the options say.
             t.m_protocolColors.cursorDynamic = !cursor;

@@ -1181,10 +1181,79 @@ TEST(Terminal, ForgetProgramKeepsTheTextAlone)
     EXPECT_FALSE(t.t.transparentColors()[0]);
     t.feed("\x1b[#Q"); // no saved color either
     EXPECT_EQ(t.t.defaultBackground(), o.defaultBackground);
+    // The colors belong to the configuration again and change with it.
+    o.basePalette[1] = {0x21, 0x22, 0x23};
+    o.defaultForeground = {0x24, 0x25, 0x26};
+    o.defaultBackground = {0x27, 0x28, 0x29};
+    t.t.setOptions(o);
+    EXPECT_EQ(t.t.paletteColor(1), o.basePalette[1]);
+    EXPECT_EQ(t.t.defaultForeground(), o.defaultForeground);
+    EXPECT_EQ(t.t.defaultBackground(), o.defaultBackground);
     EXPECT_EQ(t.t.primaryScreen().historySize(), 1u);
     EXPECT_EQ(rowText(t.t, 0), "two");
     EXPECT_EQ(rowText(t.t, 2), "four");
     EXPECT_EQ(t.t.screen().cursor.x, 4);
+}
+
+// A color that a program set is its own, also when it equals the configured
+// one at that moment. A reset gives it back to the configuration, however the
+// program sets and resets it, and the color stack keeps which is which.
+TEST(Terminal, AProgramsColorThatEqualsTheConfiguredOneIsItsOwn)
+{
+    const TerminalOptions first;
+    TerminalOptions second = first;
+    second.basePalette[1] = {0x11, 0x11, 0x11};
+    second.basePalette[2] = {0x22, 0x22, 0x22};
+    second.defaultForeground = {0x33, 0x33, 0x33};
+    second.defaultBackground = {0x44, 0x44, 0x44};
+    const auto hex = [](Rgb c) {
+        char text[8];
+        std::snprintf(text, sizeof text, "#%02x%02x%02x", c.r, c.g, c.b);
+        return std::string(text);
+    };
+    const std::string red = hex(first.basePalette[1]);
+    const std::string text = hex(first.defaultForeground);
+    const std::string ground = hex(first.defaultBackground);
+    const auto expectColors = [](const Terminal& t, const TerminalOptions& o, const std::string& what) {
+        EXPECT_EQ(t.paletteColor(1), o.basePalette[1]) << what;
+        EXPECT_EQ(t.defaultForeground(), o.defaultForeground) << what;
+        EXPECT_EQ(t.defaultBackground(), o.defaultBackground) << what;
+    };
+    const std::string osc = "\x1b]4;1;" + red + "\x07\x1b]10;" + text + ";" + ground + "\x07";
+    const std::string kitty = "\x1b]21;1=" + red + ";foreground=" + text + ";background=" + ground + "\x07";
+    for (const std::string& set : {osc, kitty}) {
+        for (const char* reset : {"\x1b]104\x07\x1b]110\x07\x1b]111\x07", "\x1b]104;1\x07\x1b]110\x07\x1b]111\x07",
+                                  "\x1b]21;1;foreground;background\x07", "\x1b]21;1;foreground=;background=\x07",
+                                  "\x1b"
+                                  "c"}) {
+            Term t(10, 2);
+            t.t.setOptions(first);
+            t.feed(set);
+            t.t.setOptions(second);
+            expectColors(t.t, first, set);
+            EXPECT_EQ(t.t.paletteColor(2), second.basePalette[2]);
+            t.feed(reset);
+            expectColors(t.t, second, reset);
+            t.t.setOptions(first); // no program's any more
+            expectColors(t.t, first, reset);
+        }
+        // Saved as the program's, reset, and brought back by a pop.
+        Term t(10, 2);
+        t.t.setOptions(first);
+        t.feed(set + "\x1b[#P\x1b]104\x07\x1b]110\x07\x1b]111\x07");
+        t.t.setOptions(second);
+        expectColors(t.t, second, "reset");
+        t.feed("\x1b[#Q");
+        expectColors(t.t, first, "popped");
+        t.t.setOptions(second);
+        expectColors(t.t, first, "popped, then a reload");
+        // Saved as the configuration's, set, and gone with a pop.
+        Term own(10, 2);
+        own.t.setOptions(first);
+        own.feed("\x1b[#P" + set + "\x1b[#Q");
+        own.t.setOptions(second);
+        expectColors(own.t, second, "the program's went with the pop");
+    }
 }
 
 // The state of the shell follows its marks: A and B a prompt, C a command,
