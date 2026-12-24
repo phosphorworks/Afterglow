@@ -19735,16 +19735,16 @@ TEST_F(NativeWindow, TheOtherPanesFadeTowardTheGroundOfTheChrome)
     // A chrome of the same mode: its ground tints the pane.
     look("afterglow-dark", "dark");
     ASSERT_TRUE(chromeGround(darkGround));
-    EXPECT_TRUE(shows(dark, mixed(dark, darkGround, 0.45)));
+    EXPECT_TRUE(shows(dark, mixed(dark, darkGround, Afterglow::ThemeRoles::DefaultFade)));
     look("afterglow-light", "light");
     ASSERT_TRUE(chromeGround(lightGround));
-    EXPECT_TRUE(shows(light, mixed(light, lightGround, 0.45)));
+    EXPECT_TRUE(shows(light, mixed(light, lightGround, Afterglow::ThemeRoles::DefaultFade)));
     // The chrome of the theme itself.
     look("afterglow-light", "theme");
     ASSERT_TRUE(waitFor([&] {
         return chromeShowsItsTheme(window) && chrome->chromeDesktopColor() != lightGround;
     }));
-    EXPECT_TRUE(shows(light, mixed(light, chrome->chromeDesktopColor(), 0.45)));
+    EXPECT_TRUE(shows(light, mixed(light, chrome->chromeDesktopColor(), Afterglow::ThemeRoles::DefaultFade)));
     look("afterglow-dark", "theme");
     ASSERT_TRUE(chromeGround(dark));
     EXPECT_TRUE(shows(dark, dark));
@@ -19759,7 +19759,7 @@ TEST_F(NativeWindow, TheOtherPanesFadeTowardTheGroundOfTheChrome)
     // The text still fades: the first row, in the color of the text.
     feedFromReader(other, "\x1b[2J\x1b[H\x1b[48;2;43;43;47m\x1b[K\x1b[0m");
     EXPECT_TRUE(waitFor([&] {
-        return near(pixel(other, 0.03), mixed(QColor(43, 43, 47), light, 0.45));
+        return near(pixel(other, 0.03), mixed(QColor(43, 43, 47), light, Afterglow::ThemeRoles::DefaultFade));
     }));
 
     // A theme with a low contrast fades less, until the user sets the fade.
@@ -19788,7 +19788,7 @@ TEST_F(NativeWindow, TheOtherPanesFadeTowardTheGroundOfTheChrome)
 
     // Colors that a program gives its pane: the chrome is of its mode again.
     feedFromReader(other, "\x1b]10;#e0e0e0\x1b\\\x1b]11;#102030\x1b\\");
-    EXPECT_TRUE(shows(light, mixed(QColor(0x10, 0x20, 0x30), darkGround, 0.45)));
+    EXPECT_TRUE(shows(light, mixed(QColor(0x10, 0x20, 0x30), darkGround, Afterglow::ThemeRoles::DefaultFade)));
 
     setLive(window, config, QStringLiteral("Colors"), QStringLiteral("unfocusedDim"), 0);
     EXPECT_TRUE(shows(light, QColor(0x10, 0x20, 0x30)));
@@ -19803,7 +19803,7 @@ TEST_F(NativeWindow, TheOtherPanesFadeTowardTheGroundOfTheChrome)
     ASSERT_NE(other->overlay(), nullptr);
     ASSERT_TRUE(overlaySettled(window, other));
     window->revealPane(active);
-    EXPECT_TRUE(shows(light, mixed(QColor(0x10, 0x20, 0x30), darkGround, 0.45)));
+    EXPECT_TRUE(shows(light, mixed(QColor(0x10, 0x20, 0x30), darkGround, Afterglow::ThemeRoles::DefaultFade)));
     window->closeOverlays(QStringLiteral("test@1"), QString(), QString());
     ASSERT_TRUE(waitFor([&] {
         return !other->overlay();

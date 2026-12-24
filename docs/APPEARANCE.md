@@ -378,7 +378,7 @@ In a tab that shows two or more panes, two marks show which pane takes the keys.
 | --- | --- | --- |
 | `Window.focusFrameWidth` | 2 | Width of the frame in logical pixels, from 0 to 20. A value of 0 shows no frame. |
 | `Colors.focusFrame` | `""` | Color of the frame. It replaces the color of the theme. |
-| `Colors.unfocusedDim` | -1 | Opacity of the layer that fades the other panes, from 0 to 1. The default of -1 uses 0.45 with a limit. A value of 0 turns the fade off. |
+| `Colors.unfocusedDim` | -1 | Opacity of the layer that fades the other panes, from 0 to 1. The default of -1 uses 0.25 with a limit. A value of 0 turns the fade off. |
 
 With an empty `Colors.focusFrame`, the colors of the terminal decide the color of the frame:
 

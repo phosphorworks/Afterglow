@@ -611,8 +611,8 @@ PhosphorConfig::Schema buildSchema()
                      "a frame color use the accent color of the window chrome (see "
                      "Window.colorScheme). Window.focusFrameWidth sets the width.")),
         // The default is a value of its own below the range. The file holds no
-        // value equal to the default, so 0.45 as the default could not tell a
-        // 0.45 of the user, which has no limit, from none.
+        // value equal to the default, so 0.25 as the default could not tell a
+        // 0.25 of the user, which has no limit, from none.
         {QStringLiteral("unfocusedDim"), AutomaticDim, QMetaType::Double,
          QStringLiteral(
              "Opacity of the layer that fades unfocused panes, from 0 to 1. The default, -1 or less, uses %1, or a "

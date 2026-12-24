@@ -128,8 +128,9 @@ QColor toQColor(Color c);
 Color fromRgb(AfterglowVt::Rgb rgb);
 
 /// The opacity of the layer that fades a pane without the keys, when the user
-/// sets none. fadeLayer() makes it weaker for a theme with a low contrast.
-inline constexpr double DefaultFade = 0.45;
+/// sets none. The palette colors of the default colors keep about 3 to 1 under
+/// it. fadeLayer() makes it weaker for a theme with a low contrast.
+inline constexpr double DefaultFade = 0.25;
 
 /// The layer that fades a pane without the keys: a color over all of the pane.
 struct FadeLayer
