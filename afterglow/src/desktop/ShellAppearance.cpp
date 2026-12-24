@@ -80,9 +80,9 @@ bool ShellAppearance::awaitColors()
     // it, so look here: a shell that crashed leaves its socket file.
     const QString socket = PhosphorIpc::IpcRouter::socketPathForApp(QStringLiteral("phosphor-appearance"));
     const bool served = QFileInfo::exists(socket) && !refusesConnections(socket);
-    while (!m_theme->property("desktopActive").toBool()) {
+    while (!m_theme->property("desktopAnswered").toBool()) {
         if (!served || deadline.hasExpired())
-            return false;
+            return m_theme->property("desktopActive").toBool();
         QThread::msleep(1);
         // The reader of the Theme, its child, connects from a call that it
         // queues, in a thread of its own, and queues the answer. Nothing else
