@@ -291,31 +291,6 @@ struct PostChain::GraphState
     }
 };
 
-PostChain::PostChain(GpuDevice& device)
-    : m_device(device)
-{
-    QFile f(QStringLiteral(":/afterglow/shaders/post.vert.qsb"));
-    if (!f.open(QIODevice::ReadOnly)) {
-        throw std::runtime_error("missing post.vert.qsb");
-    }
-    m_vertex = QShader::fromSerialized(f.readAll());
-    QFile composite(QStringLiteral(":/afterglow/shaders/layers.frag.qsb"));
-    if (!composite.open(QIODevice::ReadOnly)) {
-        throw std::runtime_error("missing layers.frag.qsb");
-    }
-    m_compositeShader = QShader::fromSerialized(composite.readAll());
-    QFile clear(QStringLiteral(":/afterglow/shaders/graph_clear.comp.qsb"));
-    if (!clear.open(QIODevice::ReadOnly)) {
-        throw std::runtime_error("missing graph_clear.comp.qsb");
-    }
-    m_clearShader = QShader::fromSerialized(clear.readAll());
-    QFile resolve(QStringLiteral(":/afterglow/shaders/mesh_resolve.frag.qsb"));
-    if (!resolve.open(QIODevice::ReadOnly)) {
-        throw std::runtime_error("missing mesh_resolve.frag.qsb");
-    }
-    m_resolveShader = QShader::fromSerialized(resolve.readAll());
-}
-
 /// One overview card pick: the point that waits for its frame, the readback
 /// in flight, and the result that the host has not taken. The readback lives
 /// on the heap: Qt holds its address until a frame completes it, also after a
@@ -348,6 +323,31 @@ struct PostChain::Pick
     std::unique_ptr<QRhiTextureRenderTarget> target;
     std::unique_ptr<QRhiRenderPassDescriptor> pass; ///< before the targets that use it
 };
+
+PostChain::PostChain(GpuDevice& device)
+    : m_device(device)
+{
+    QFile f(QStringLiteral(":/afterglow/shaders/post.vert.qsb"));
+    if (!f.open(QIODevice::ReadOnly)) {
+        throw std::runtime_error("missing post.vert.qsb");
+    }
+    m_vertex = QShader::fromSerialized(f.readAll());
+    QFile composite(QStringLiteral(":/afterglow/shaders/layers.frag.qsb"));
+    if (!composite.open(QIODevice::ReadOnly)) {
+        throw std::runtime_error("missing layers.frag.qsb");
+    }
+    m_compositeShader = QShader::fromSerialized(composite.readAll());
+    QFile clear(QStringLiteral(":/afterglow/shaders/graph_clear.comp.qsb"));
+    if (!clear.open(QIODevice::ReadOnly)) {
+        throw std::runtime_error("missing graph_clear.comp.qsb");
+    }
+    m_clearShader = QShader::fromSerialized(clear.readAll());
+    QFile resolve(QStringLiteral(":/afterglow/shaders/mesh_resolve.frag.qsb"));
+    if (!resolve.open(QIODevice::ReadOnly)) {
+        throw std::runtime_error("missing mesh_resolve.frag.qsb");
+    }
+    m_resolveShader = QShader::fromSerialized(resolve.readAll());
+}
 
 PostChain::~PostChain()
 {
