@@ -3468,6 +3468,38 @@ TEST(StateSync, RowsMoveAfterAReflowOnAResize)
     }
 }
 
+// A shell that clears its prompt line with spaces at each resize: the window
+// of a session shows the lines of the daemon, and saved text that comes back
+// keeps them when the new pane is wider.
+TEST(StateSync, SpacesThatClearAPromptDoNotJoinTheLinesOfAReplica)
+{
+    const auto prompt = [](int cols) {
+        return "\r" + std::string(std::size_t(cols - 1), ' ') + "\r$ ";
+    };
+    const std::string lines = "$ echo st''ill\nstill\n$";
+    Pair p(100, 6, 100);
+    std::string error;
+    p.source.feed("$ " + prompt(100));
+    ASSERT_TRUE(p.sync(&error)) << error;
+    p.source.resize(49, 6, 0, 0);
+    p.source.feed(prompt(49) + "echo st''ill\r\nstill\r\n$ ");
+    ASSERT_TRUE(p.sync(&error)) << error;
+    EXPECT_EQ(differs(p.source, p.replica), "");
+    EXPECT_EQ(screenText(p.replica), lines);
+
+    p.replica.forgetProgram();
+    p.replica.resize(100, 6, 0, 0);
+    EXPECT_EQ(screenText(p.replica), lines);
+    p.replica.resize(49, 6, 0, 0);
+
+    p.source.resize(100, 6, 0, 0);
+    p.source.feed(prompt(100));
+    p.writer.reset();
+    ASSERT_TRUE(p.sync(&error)) << error;
+    EXPECT_EQ(differs(p.source, p.replica), "");
+    EXPECT_EQ(screenText(p.replica), lines);
+}
+
 TEST(StateSync, AReplicaThatAttachesAgainGetsEverythingThenOnlyTheNewRows)
 {
     Pair p(60, 20, 500);

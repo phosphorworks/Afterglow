@@ -503,7 +503,7 @@ protected:
             EXPECT_TRUE(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
         }
         SpawnOptions o = isolatedShell(executable, home, std::move(extra));
-        EXPECT_TRUE(prepare(o, switches, root(), nullptr, false));
+        EXPECT_EQ(prepare(o, switches, root(), nullptr, false), switches != QLatin1String("disabled"));
         s.output = std::make_unique<Output>();
         s.pty = startShell(o, *s.output);
         if (s.pty) {
@@ -534,6 +534,50 @@ protected:
         }
     }
 };
+// Without the shell integration, as on another host: what a narrower pane
+// showed stays on its own lines when the pane gets wider. A terminal type that
+// cannot clear a line makes Bash and zsh clear their prompt line with spaces
+// at each resize.
+TEST_P(ShellFeatures, AWiderPaneKeepsWhatANarrowOneShowed)
+{
+    if (QStandardPaths::findExecutable(QString::fromStdString(GetParam())).isEmpty())
+        GTEST_SKIP() << GetParam() << " not installed";
+    for (const char* term : {"xterm-256color", "dumb"}) {
+        SCOPED_TRACE(term);
+        QTemporaryDir home(QDir::tempPath() + QStringLiteral("/afterglow features-XXXXXX"));
+        ASSERT_TRUE(home.isValid());
+        Started s = start(home.path(), QStringLiteral("disabled"), {{"TERM", term}});
+        ASSERT_TRUE(s.pty);
+        Output& o = *s.output;
+        // The shell answers a resize when it can: its prompt line comes again.
+        const auto resize = [&o](int cols) {
+            std::unique_lock lock(o.mutex);
+            const std::size_t before = o.text.size();
+            lock.unlock();
+            o.resize(cols, 24);
+            lock.lock();
+            o.changed.wait_for(lock, std::chrono::seconds(1), [&] {
+                return o.text.find("AG_READY>", before) != std::string::npos;
+            });
+        };
+        const auto shows = [&o](const std::string& text) {
+            std::unique_lock lock(o.mutex);
+            const bool shown = o.changed.wait_for(lock, std::chrono::seconds(8), [&] {
+                return o.terminal.text(AfterglowVt::Terminal::TextScope::Screen).find(text) != std::string::npos;
+            });
+            EXPECT_TRUE(shown) << o.terminal.text(AfterglowVt::Terminal::TextScope::Screen);
+        };
+        resize(100);
+        resize(49);
+        ASSERT_TRUE(s.pty->write("echo st''ill\r"));
+        shows("\nstill\nAG_READY>");
+        resize(100);
+        ASSERT_TRUE(s.pty->write("echo wi''der\r"));
+        shows("AG_READY> echo st''ill\nstill\nAG_READY> echo wi''der\nwider\nAG_READY>");
+        o.exit();
+    }
+}
+
 // The terminal reads what the shell does from its marks: its prompt, a
 // command that runs, the exit code after it, and the secondary prompt of a
 // command that goes on (bash and zsh: Fish edits such a command in place).

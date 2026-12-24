@@ -22142,6 +22142,47 @@ TEST_F(NativeWindow, ClosingAPaneOfASessionsWindowEndsOnlyItsProgram)
         5000));
 }
 
+// The shell of this session has no TERM, so it clears its prompt line with
+// spaces at each resize: a command that ran while the pane was narrow stays on
+// its own lines when a split beside it closes.
+TEST_F(NativeWindow, AWiderSessionPaneKeepsWhatItShowed)
+{
+    MuxTest::TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+    ASSERT_TRUE(shellSession(daemon, "wider")) << daemon.lastError();
+    QString error;
+    auto [shown, pane] = showSessionAtPrompt(*application, daemon, QStringLiteral("wider"), &error);
+    ASSERT_NE(pane, nullptr) << error.toStdString();
+    const int wide = pane->cols();
+    const QPointer<Pane> split =
+        shown->splitPane(pane, SplitTree::Direction::Right, launchIn(daemon.dir(), {QStringLiteral("cat")}), &error);
+    ASSERT_NE(split, nullptr) << error.toStdString();
+    ASSERT_TRUE(waitFor([&] {
+        return pane && pane->cols() < wide;
+    }));
+    const auto shows = [&pane](const QString& text) {
+        EXPECT_TRUE(waitFor(
+            [&] {
+                return pane && screenOf(pane).contains(text);
+            },
+            5000))
+            << (pane ? screenOf(pane).toStdString() : std::string("the pane closed"));
+    };
+    ASSERT_TRUE(pane->sendInput("echo st''ill\n"));
+    shows(QStringLiteral("\nstill\n$"));
+    ASSERT_TRUE(split->sendInput("\x04"));
+    ASSERT_TRUE(waitDeleting(
+        [&] {
+            return !split;
+        },
+        5000));
+    ASSERT_TRUE(waitFor([&] {
+        return pane && pane->cols() == wide;
+    }));
+    ASSERT_TRUE(pane->sendInput("echo wi''der\n"));
+    shows(QStringLiteral("$ echo st''ill\nstill\n$ echo wi''der\nwider\n$"));
+}
+
 // A tab that leaves a session's window (a drag, a key, the menu) goes to a
 // new session, which the Application shows in a new window: its programs
 // run on, with what the old window kept for them. So does one pane. The new
