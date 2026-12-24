@@ -42,6 +42,11 @@ public:
     };
 
     Value() = default;
+    ~Value();
+    Value(const Value&);
+    Value(Value&&) noexcept;
+    Value& operator=(const Value&);
+    Value& operator=(Value&&) noexcept;
     Value(std::nullptr_t)
     {
     }
