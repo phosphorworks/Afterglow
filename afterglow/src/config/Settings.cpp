@@ -1926,11 +1926,13 @@ bool SettingsStore::loadFile()
         // at the start: the text that comes may turn them off.
         problem = m_path + QStringLiteral(" is empty") + NeverReadNote
             + QStringLiteral(", until it holds a JSON object. Delete it for the defaults");
-    } else if (m_backend->blankFile() && heldSettings) {
+    } else if (m_backend->blankFile() && (heldSettings || m_backend->loadFailed())) {
         // An editor that saves in place empties the file before it writes
         // it. A file that held settings and holds nothing now is such a
         // save: keep the settings until its text comes. An empty file that
-        // held none, as after a touch, is every default.
+        // held none, as after a touch, is every default. After a file that
+        // could not be read, the backend refuses each write until the text
+        // comes, so that is a problem too.
         m_backend->replaceRoot(before);
         m_backend->clearDirty();
         problem = QStringLiteral("%1 is empty. Keeping the current settings. Delete it for the defaults").arg(m_path);
@@ -3858,9 +3860,11 @@ void SettingsStore::loadProfile()
         document = {};
         problems << QStringLiteral("Profile %1 has no file %2. Its windows use the base config until the file is there")
                         .arg(m_profile, m_profilePath);
-    } else if (!problem.isEmpty() || (m_profileBackend->blankFile() && heldSettings)) {
+    } else if (!problem.isEmpty()
+               || (m_profileBackend->blankFile() && (heldSettings || m_profileBackend->loadFailed()))) {
         // As the config file: the last good values stay, also through the
-        // empty file of an editor that saves in place.
+        // empty file of an editor that saves in place. An empty file after
+        // one that could not be read takes no write until the text comes.
         m_profileBackend->replaceRoot(before);
         m_profileBackend->clearDirty();
         document = before;

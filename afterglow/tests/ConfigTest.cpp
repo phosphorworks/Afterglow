@@ -5253,6 +5253,28 @@ TEST_F(ConfigTest, AFileThatStopsParsingAfterAnEmptySaveKeepsTheSettings)
     EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
 }
 
+// No file at the start, then one that does not parse, then an empty one. The
+// backend refuses each write until the text comes, so the user must see why.
+TEST_F(ConfigTest, AnEmptyFileAfterOneThatDoesNotParseIsAProblem)
+{
+    const QString path = m_home.filePath(QStringLiteral("config.json"));
+    SettingsStore store(path);
+    ASSERT_TRUE(store.problems().isEmpty());
+    write(QStringLiteral("config.json"), R"({"Window": )");
+    store.reload();
+    ASSERT_TRUE(mentions(store.problems(), QStringLiteral("does not parse")));
+    write(QStringLiteral("config.json"), "");
+    store.reload();
+    EXPECT_TRUE(mentions(store.problems(), QStringLiteral("is empty")));
+    EXPECT_FALSE(store.write(QStringLiteral("Window"), QStringLiteral("padding"), 12));
+    EXPECT_TRUE(read(path).isEmpty());
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": 11}})");
+    store.reload();
+    EXPECT_EQ(store.settings().window.padding, 11);
+    EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
+    EXPECT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("padding"), 12));
+}
+
 // The version stamp that a save adds is no setting: a file that held only it
 // and is empty now is a file with no settings, not a save in progress.
 TEST_F(ConfigTest, AnEmptiedFileThatHeldOnlyTheVersionIsEveryDefault)
@@ -6004,6 +6026,18 @@ TEST_F(ConfigTest, APackageWriteOfAProfileKeepsEditsAndRefusesABrokenFile)
     ASSERT_TRUE(t);
     EXPECT_TRUE(t->setPackageEnabled(QStringLiteral("b"), true, {}, true));
     EXPECT_TRUE(t->settings().scriptPackages.value(QStringLiteral("b")));
+
+    // An empty file after one that does not parse takes none, and says why.
+    write(QStringLiteral("profiles/u.json"), "{}");
+    const auto u = base.profileStore(QStringLiteral("u"));
+    ASSERT_TRUE(u);
+    write(QStringLiteral("profiles/u.json"), "{not json");
+    u->reload();
+    EXPECT_TRUE(mentions(u->problems(), QStringLiteral("does not parse")));
+    write(QStringLiteral("profiles/u.json"), "");
+    u->reload();
+    EXPECT_TRUE(mentions(u->problems(), QStringLiteral("is empty")));
+    EXPECT_FALSE(u->setPackageEnabled(QStringLiteral("b"), true, {}, true));
 
     write(QStringLiteral("profiles/p.json"), "{not json");
     const QByteArray before = read(path);

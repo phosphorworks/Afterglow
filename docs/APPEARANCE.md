@@ -20,6 +20,8 @@ A file that holds `Terminal.fileTransferPassword` and that other users can read 
 A deleted file gives every setting its default.
 An empty file gives the defaults too, when it held no settings before, for example after `touch`.
 A file that held settings and becomes empty keeps them, because an editor that saves in place empties the file first.
+A file that could not be read, did not parse or did not hold a JSON object keeps the current settings too when it becomes empty.
+Afterglow does not save to it until it holds a JSON object or you delete it.
 Delete the file to go back to the defaults.
 Afterglow shows a notice and logs a warning for unknown keys and for values that it replaces with a default.
 
