@@ -466,6 +466,80 @@ TEST(StateSync, TextStylesLinksAndText)
     EXPECT_EQ(p.replica.title(), "the title");
 }
 
+// The saved text of a pane comes back in a new terminal, and another shell
+// starts under it: at the cursor of the main screen, also when a full-screen
+// program ran, and with nothing of the old shell and its programs.
+TEST(StateSync, AnotherProgramStartsUnderTheTextOfAReplica)
+{
+    Pair p(20, 6, 100);
+    p.source.feed("\x1b]3008;start=far;type=remote;targethost=far\x1b\\\x1b]7;file:///tmp\x1b\\\x1b]2;old\x1b\\");
+    p.source.feed(
+        "\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07"
+        "a b\r\n\x1b]133;D;0\x07");
+    p.source.feed("\x1b]133;A;click_events=1\x07$ \x1b]133;B\x07vim\r\n\x1b]133;C\x07");
+    p.source.feed("\x1b_Ga=T,f=24,s=1,v=1,i=7,C=1;AAAA\x1b\\");
+    p.source.feed("\x1b]9;4;2;50\x07\x1b]11;#010203\x07\x1b[>40;2:1:2:3 q");
+    p.source.feed("\x1b[?1049h\x1b[?1000h\x1b[5;9Hfull");
+    std::string error;
+    ASSERT_TRUE(p.sync(&error)) << error;
+    Terminal& t = p.replica;
+    ASSERT_EQ(t.shellState(), ShellState::Running);
+    ASSERT_FALSE(t.programStatus().records().empty());
+    ASSERT_FALSE(t.contexts().stack().empty());
+    t.programExited(); // as a held pane has it
+    ASSERT_FALSE(t.programStatus().records().empty());
+    ASSERT_NE(t.extraCursorColor(), ExtraCursorColor{});
+    p.replicaHost.written.clear();
+    const int contexts = p.replicaHost.contextChanges;
+    t.forgetProgram();
+    EXPECT_EQ(p.replicaHost.written, "");
+    EXPECT_EQ(p.replicaHost.contextChanges, contexts + 1);
+    EXPECT_FALSE(t.modes().altScreen);
+    EXPECT_EQ(t.modes().mouseTracking, MouseTracking::None);
+    EXPECT_EQ(rowText(t, 2), "$ vim");
+    EXPECT_EQ(t.screen().cursor.x, 0);
+    EXPECT_EQ(t.screen().cursor.y, 3);
+    EXPECT_EQ(t.shellState(), ShellState::None);
+    EXPECT_FALSE(t.lastExitCode());
+    EXPECT_TRUE(t.programStatus().records().empty());
+    EXPECT_TRUE(t.contexts().stack().empty());
+    EXPECT_EQ(t.title(), "");
+    EXPECT_EQ(t.workingDirectory(), "");
+    EXPECT_EQ(t.defaultBackground(), t.options().defaultBackground);
+    EXPECT_EQ(t.extraCursorColor(), ExtraCursorColor{});
+    // The image and the commands of the text stay, and the new shell is in
+    // none of them.
+    EXPECT_EQ(t.graphics().placements().size(), 1u);
+    ASSERT_FALSE(t.semanticRegions().empty());
+    EXPECT_FALSE(t.semanticRegions().back().open);
+    EXPECT_TRUE(t.screen().row(2).promptStart);
+    // The new shell: its own first report of the same directory is told, and
+    // its prompt counts.
+    const int directories = p.replicaHost.cwdChanges;
+    t.feed("\x1b]7;file:///tmp\x1b\\note\r\n\x1b]133;A\x07% \x1b]133;B\x07");
+    EXPECT_EQ(p.replicaHost.cwdChanges, directories + 1);
+    EXPECT_EQ(rowText(t, 3), "note");
+    EXPECT_EQ(t.shellState(), ShellState::Prompt);
+    EXPECT_TRUE(p.replicaHost.commandsFinished.empty());
+}
+
+// A pane that was at its prompt: a narrower size reflows the old command line
+// as any text, where a live shell would draw it again.
+TEST(StateSync, ThePromptOfAReplicaReflowsUnderAnotherProgram)
+{
+    Pair p(30, 4, 100);
+    p.source.feed(
+        "\x1b]133;A\x07$ \x1b]133;B\x07"
+        "abcdefghijklmnopqrst");
+    std::string error;
+    ASSERT_TRUE(p.sync(&error)) << error;
+    p.replica.forgetProgram();
+    p.replica.resize(12, 4, 0, 0);
+    EXPECT_FALSE(p.replica.promptRedrawPending());
+    EXPECT_EQ(rowText(p.replica, 0), "$ abcdefghij");
+    EXPECT_EQ(rowText(p.replica, 1), "klmnopqrst");
+}
+
 TEST(StateSync, ViewOptionsLeaveTheReplicaAsItsWriter)
 {
     Pair p(20, 4, 10);

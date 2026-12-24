@@ -943,6 +943,14 @@ public:
 
     /// The user's reset: back to the initial state, as RIS.
     void reset();
+    /// The program that drew the text is gone, and another one starts under
+    /// it, at the cursor of the main screen, which shows, or at the end of the
+    /// text after that cursor. The text, its history, the images, and the
+    /// marks and regions of the commands stay. The rest is as in a new
+    /// terminal: the modes, the colors, the state of the shell and its prompt,
+    /// the contexts, the status records, the title and the reported directory.
+    /// Nothing is written to the new program.
+    void forgetProgram();
     /// The user's clear: the screen and its history emptied, the cursor home.
     /// While a full-screen program has the alternate screen, only the main
     /// screen's history goes, as the program owns what is shown. The screen
@@ -1049,6 +1057,11 @@ private:
     void setAltScreen(bool on, bool saveRestoreCursor, bool clear);
     void setSynchronizedOutput(bool on);
     void fullReset();
+    /// What a program set, apart from the modes and the screens, as in a new
+    /// terminal: for fullReset() and forgetProgram().
+    void resetProgramState();
+    /// Every color back to the options, and no saved one.
+    void resetColors();
     void decaln();
     void insertColumns(int n);
     void deleteColumns(int n);

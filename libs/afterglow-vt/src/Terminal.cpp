@@ -2747,6 +2747,135 @@ void Terminal::reset()
     touch();
 }
 
+void Terminal::forgetProgram()
+{
+    m_heldInput.clear();
+    m_parser.reset();
+    // The cursor under the text is the main screen's own: a terminal that
+    // StateReader filled has no saved one, and the alternate screen's is of
+    // another text.
+    const Cursor under = m_primary->cursor;
+    setAltScreen(false, false, true);
+    m_primary->cursor.x = under.x;
+    m_primary->cursor.y = under.y;
+    m_primary->cursor.pendingWrap = under.pendingWrap;
+    // A program can leave rows below its cursor, such as a status line: the
+    // next one starts after them too.
+    const auto textEnd = [this](int y) {
+        const Row& row = m_primary->row(y);
+        int x = m_primary->cols();
+        for (; x > 0; --x) {
+            const Cell& c = row.at(x - 1);
+            if (c.isMulticell() || (!c.isEmpty() && c.codepoint() != U' '))
+                break;
+        }
+        return x;
+    };
+    for (int y = m_primary->rows() - 1; y >= under.y; --y) {
+        const int end = textEnd(y);
+        if (end == 0)
+            continue;
+        if (y > under.y || end > under.x) {
+            m_primary->cursor.x = std::min(end, m_primary->cols() - 1);
+            m_primary->cursor.y = y;
+            m_primary->cursor.pendingWrap = end == m_primary->cols();
+        }
+        break;
+    }
+    // What comes next is no part of the last line, which a resize would join.
+    // The rows below it hold no text, but a wrap over blanks can stay there.
+    for (int y = m_primary->cursor.y; y < m_primary->rows(); ++y)
+        m_primary->row(y).wrapped = false;
+    if (m_primary->cursor.x == 0)
+        m_primary->startLineAt(m_primary->cursor.y);
+    m_modes = Modes{};
+    m_modes.cursorBlink = m_options.cursorBlink;
+    resetProgramState();
+    softReset(); // the pen and the saved cursor
+    // The last command ends where the text does.
+    closeSemanticRegion();
+    if (std::exchange(m_commandRunning, false)) {
+        m_outputEnd = cursorMark();
+    }
+    m_inputStart = {};
+    m_promptRegionId = m_outputRegionId = 0;
+    m_commandSincePrompt = false;
+    m_programExited = false;
+    // Unlike a reset, the end of the processes ends their contexts too.
+    if (!m_contexts.stack().empty()) {
+        m_contexts.clear();
+        m_host.contextChanged();
+    }
+    m_cwd.clear(); // so that the next report of the same one is told
+    if (!m_title.empty()) {
+        m_title.clear();
+        m_host.titleChanged({});
+    }
+    touch();
+}
+
+void Terminal::resetProgramState()
+{
+    m_host.terminalProtocol(0, {});
+    m_extraCursors.clear();
+    m_extraCursorColor = m_extraCursorTextColor = {};
+    endITerm2Multipart();
+    m_explicitCommand.reset();
+    m_promptClicks = PromptClicks::Keys;
+    m_promptSpecialKey = false;
+    m_secondaryPrompt = {};
+    m_continuation = false;
+    m_semanticZone = SemanticZone::Output;
+    m_shellRedrawsPrompt = true;
+    m_promptRedrawPending = false;
+    // The shell's next prompt is a new one, and until it comes there is no
+    // shell to tell of.
+    m_shellMarked = false;
+    m_endSincePrompt = false;
+    m_lastExitCode.reset();
+    m_sixelPaletteReady = false;
+    m_conformance = 5;
+    m_savedDecModes.clear();
+    m_savedQuietModes.clear();
+    m_haveSavedQuietModes = false;
+    m_reportedDark = -1;
+    resetColors();
+    m_vt52Address = 0;
+    m_protection = Protection::Off;
+    m_attributeChangeExtent = 0;
+    m_kittyStack[0].clear();
+    m_kittyStack[1].clear();
+    m_pointerStacks[0].clear();
+    m_pointerStacks[1].clear();
+    syncPointerShape();
+    m_notifications.reset();
+    m_clipboard.reset();
+    const bool status = !m_programStatus.records().empty();
+    m_programStatus.reset();
+    if (status) {
+        m_host.programStatusChanged();
+    }
+    m_cursorShape = m_options.cursorShape;
+    m_margins = Region{0, rows() - 1, 0, cols() - 1};
+    resetTabStops();
+    std::fill(std::begin(m_charsets), std::end(m_charsets), Charset::Ascii);
+    m_gl = 0;
+    m_singleShift = 0;
+    m_titleStack.clear();
+    m_lastPrinted = 0;
+    m_lastX = -1;
+}
+
+void Terminal::resetColors()
+{
+    m_palette = buildPalette(m_options.basePalette);
+    m_defaultFg = m_options.defaultForeground;
+    m_defaultBg = m_options.defaultBackground;
+    m_hasCursorColor = m_hasSelectionFg = m_hasSelectionBg = false;
+    m_protocolColors = {};
+    clearColorStack();
+}
+
 void Terminal::clearScreenAndHistory()
 {
     m_lastX = -1; // the cells a mark could join are gone
@@ -2785,16 +2914,6 @@ void Terminal::resetTabStops()
 
 void Terminal::fullReset()
 {
-    m_host.terminalProtocol(0, {});
-    m_extraCursors.clear();
-    m_extraCursorColor = m_extraCursorTextColor = {};
-    endITerm2Multipart();
-    m_explicitCommand.reset();
-    m_promptClicks = PromptClicks::Keys;
-    m_promptSpecialKey = false;
-    m_secondaryPrompt = {};
-    m_continuation = false;
-    m_sixelPaletteReady = false;
     // The context stack (OSC 3008) belongs to the processes, not the terminal
     // state: the uapi spec keeps it through resets.
     if (m_modes.altScreen) {
@@ -2809,12 +2928,10 @@ void Terminal::fullReset()
     // DECRQM 3 reports the width the page has, as after DECCOLM: the host
     // may refuse to go back to 80 columns.
     m_modes.columns132 = wide && cols() == 132;
-    m_conformance = 5;
-    m_savedDecModes.clear();
-    m_savedQuietModes.clear();
-    m_haveSavedQuietModes = false;
+    resetProgramState();
     // A command still running stays so: the shell owns the OSC 133 cycle, and
-    // its D (or next A) finishes the command after a reset in the middle.
+    // its D (or next A) finishes the command after a reset in the middle. Its
+    // D still gives its code.
     m_inputStart = m_outputEnd = {};
     if (!m_commandRunning) {
         m_outputStart = {};
@@ -2822,51 +2939,11 @@ void Terminal::fullReset()
     m_semanticRegions.clear();
     m_semanticRegionsLastRow = 0;
     m_promptRegionId = m_outputRegionId = 0;
-    // The shell's next prompt is a new one, and until it comes there is no
-    // shell to tell of. A command that ran before the reset still ends with
-    // its D, which gives its code.
-    m_shellMarked = false;
-    m_endSincePrompt = false;
-    m_lastExitCode.reset();
     // The screen and its history are erased: the ids of the rows that come
     // name new text.
     ++m_rowRenewals;
-    m_hasSelectionFg = m_hasSelectionBg = false;
-    m_reportedDark = -1;
-    clearColorStack();
-    m_protocolColors = {};
-    m_vt52Address = 0;
-    m_protection = Protection::Off;
-    m_attributeChangeExtent = 0;
-    m_kittyStack[0].clear();
-    m_kittyStack[1].clear();
-    m_pointerStacks[0].clear();
-    m_pointerStacks[1].clear();
-    syncPointerShape();
-    m_notifications.reset();
-    m_clipboard.reset();
-    if (!m_programStatus.records().empty()) {
-        m_programStatus.reset();
-        m_host.programStatusChanged();
-    } else {
-        m_programStatus.reset();
-    }
     m_graphics[0].clear();
     m_graphics[1].clear();
-    m_cursorShape = m_options.cursorShape;
-    m_margins = Region{0, rows() - 1, 0, cols() - 1};
-    resetTabStops();
-    std::fill(std::begin(m_charsets), std::end(m_charsets), Charset::Ascii);
-    m_gl = 0;
-    m_singleShift = 0;
-    m_palette = buildPalette(m_options.basePalette);
-    m_defaultFg = m_options.defaultForeground;
-    m_defaultBg = m_options.defaultBackground;
-    m_hasCursorColor = false;
-    m_titleStack.clear();
-    m_semanticZone = SemanticZone::Output;
-    m_shellRedrawsPrompt = true;
-    m_promptRedrawPending = false;
     for (Screen* scr : {m_primary.get(), m_alternate.get()}) {
         scr->setPen(Style{});
         for (int y = 0; y < scr->rows(); ++y) {
@@ -2879,8 +2956,6 @@ void Terminal::fullReset()
         scr->savedCursor.penId = StyleTable::DefaultId;
         scr->hasSavedCursor = false;
     }
-    m_lastPrinted = 0;
-    m_lastX = -1;
 }
 
 void Terminal::decaln()

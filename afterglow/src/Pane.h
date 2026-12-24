@@ -677,8 +677,8 @@ public:
     }
     /// Puts the text that Window.restoreAfterLogout saved (encodePaneState)
     /// in the terminal, before its program starts, then @p note on a line of
-    /// its own. The modes of the program that drew it go: the alternate
-    /// screen, the mouse and the keys. False, with @p error, when the text
+    /// its own. The state of the program that drew it goes: the alternate
+    /// screen, the modes, the colors and the prompt of the shell. False, with @p error, when the text
     /// does not read: the terminal then shows only the note.
     bool restoreText(const QByteArray& state, const QString& note, QString* error = nullptr);
     /// Keeps the pane open after an unsuccessful exit, until a key is

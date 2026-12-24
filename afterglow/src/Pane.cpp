@@ -239,15 +239,16 @@ bool Pane::start(AfterglowPty::SpawnOptions opts, const QString& term, int cols,
 bool Pane::restoreText(const QByteArray& state, const QString& note, QString* error)
 {
     const auto lock = lockTerminal();
-    bool read = true;
-    if (!state.isEmpty() && !applyPaneState(m_terminal, state, error)) {
-        // A part that read is no text to keep: the note alone, on a clean screen.
+    const bool read = state.isEmpty() || applyPaneState(m_terminal, state, error);
+    // The program that drew the text is gone, with its modes, its colors and
+    // the state of its shell. The colors are also those of a theme that can be
+    // another one now.
+    m_terminal.forgetProgram();
+    // A part that read is no text to keep: the note alone, on a clean screen.
+    if (!read)
         m_terminal.feed("\x1b[H\x1b[2J\x1b[3J");
-        read = false;
-    }
-    // The main screen, and no mode of the program that drew the text (DECSTR
-    // keeps the text): the shell starts on the next line.
-    std::string after = "\x1b[?1049l\x1b[!p";
+    // The shell starts on the next line.
+    std::string after;
     if (m_terminal.screen().cursor.x != 0)
         after += "\r\n";
     if (!note.isEmpty())

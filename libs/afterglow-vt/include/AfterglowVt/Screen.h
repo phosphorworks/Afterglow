@@ -234,6 +234,9 @@ public:
     bool scrollDown(const Region& region, int n, std::uint32_t fillStyleId);
 
     void clearHistory();
+    /// Makes row @p y the start of a line: the row before it, which can be
+    /// the newest history row, no longer continues on it.
+    void startLineAt(int y);
     /// Changes the history limit, trimming the oldest rows if needed.
     void setMaxScrollback(std::size_t rows);
 
