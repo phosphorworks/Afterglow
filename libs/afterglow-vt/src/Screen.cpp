@@ -900,6 +900,16 @@ void Screen::settlePacking(bool cancel)
     adoptPacked();
 }
 
+void Screen::startLineAt(int y)
+{
+    if (y > 0) {
+        row(y - 1).wrapped = false;
+    } else if (storedHistory() > 0) {
+        settlePacking(true);
+        m_rows[storedHistory() - 1].wrapped = false;
+    }
+}
+
 void Screen::flushPacking()
 {
     if (m_packBusy && m_packJob->done())

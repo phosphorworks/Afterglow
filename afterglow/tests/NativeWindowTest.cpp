@@ -27224,10 +27224,12 @@ TEST_F(NativeWindow, RestoreAfterALogoutOpensTheTabsTheTextAndTheDirectories)
     quint32 tab = 0, split = 0, program = 0;
     ASSERT_EQ(control.newTab(first->id(), two, {}, tab), QString());
     ASSERT_EQ(control.split(tab, QStringLiteral("right"), {}, {}, split), QString());
-    ASSERT_EQ(control.newTab(
-                  first->id(), gone,
-                  {QStringLiteral("sh"), QStringLiteral("-c"), QStringLiteral("echo MARK-PROGRAM; exec cat")}, program),
-              QString());
+    ASSERT_EQ(
+        control.newTab(first->id(), gone,
+                       {QStringLiteral("sh"), QStringLiteral("-c"),
+                        QStringLiteral("printf '\\033]11;#123456\\007\\033[?1000h'; echo MARK-PROGRAM; exec cat")},
+                       program),
+        QString());
     Pane* inTwo = nullptr;
     for (Pane* p : window->panes()) {
         if (p->id() == tab)
@@ -27276,6 +27278,12 @@ TEST_F(NativeWindow, RestoreAfterALogoutOpensTheTabsTheTextAndTheDirectories)
     EXPECT_EQ(ran->launchDirectory(), QDir::homePath());
     // The program did not run again: a shell takes input there.
     EXPECT_TRUE(ran->launchCommand().isEmpty());
+    // The background and the mouse mode of the program went with it.
+    const auto [background, tracking] = ran->withTerminal([](AfterglowVt::Terminal& t) {
+        return std::pair(t.defaultBackground(), t.modes().mouseTracking);
+    });
+    EXPECT_EQ(background, restored->settings().terminal.defaultBackground);
+    EXPECT_EQ(tracking, AfterglowVt::MouseTracking::None);
     EXPECT_TRUE(printIn(ran, QStringLiteral("SHELL-HERE")));
     // The snapshot went: a second start opens no window from it.
     EXPECT_TRUE(restoreSnapshots().isEmpty());

@@ -1078,6 +1078,115 @@ TEST(Terminal, ReloadKeepsTheProgramsCursorAndColours)
     EXPECT_EQ(t.t.paletteColor(3), (Rgb{0xab, 0xcd, 0xef}));
 }
 
+// The next program starts after all the text, also when the cursor of the last
+// one is above or before a part of it.
+TEST(Terminal, ForgetProgramPutsTheCursorAfterTheText)
+{
+    const auto cursorAfter = [](const char* text) {
+        Term t(6, 5);
+        t.feed(text);
+        t.t.forgetProgram();
+        return std::pair(t.t.screen().cursor.x, t.t.screen().cursor.y);
+    };
+    EXPECT_EQ(cursorAfter("a\r\nb\r\nccc\x1b[1;2H"), std::pair(3, 2)); // rows below
+    EXPECT_EQ(cursorAfter("a\r\nccc\r"), std::pair(3, 1)); // the start of the last row
+    EXPECT_EQ(cursorAfter("a\r\nabcdef\x1b[1;2H"), std::pair(5, 1)); // a full row
+    EXPECT_EQ(cursorAfter("a\r\n$ "), std::pair(2, 1)); // after a blank
+    EXPECT_EQ(cursorAfter("a\r\n"), std::pair(0, 1));
+    EXPECT_EQ(cursorAfter(""), std::pair(0, 0));
+
+    // A full row is the output of its command to its last character.
+    Term full(6, 5);
+    full.feed(
+        "\x1b]133;A\x07$ \x1b]133;B\x07x\r\n\x1b]133;C\x07"
+        "abcdef");
+    full.t.forgetProgram();
+    ASSERT_FALSE(full.t.semanticRegions().empty());
+    EXPECT_EQ(full.t.semanticRegions().back().end.col, 6);
+
+    // A line editor that wrapped at the end of a full row: a wider pane does
+    // not join the next text to it.
+    for (const char* text : {"abcdef \r", "abcdef \r\x1b[A"}) {
+        Term t(6, 5);
+        t.feed(text);
+        t.t.forgetProgram();
+        t.feed(t.t.screen().cursor.x == 0 ? "note" : "\r\nnote");
+        t.t.resize(12, 5, 0, 0);
+        EXPECT_EQ(rowText(t.t, 0), "abcdef");
+        EXPECT_EQ(rowText(t.t, 1), "note");
+    }
+
+    // The same when the full row is the last of the history, over a screen
+    // that the program cleared.
+    Term cleared(6, 2);
+    cleared.feed("abcdefghijklmnopqr\x1b[H\x1b[2J");
+    ASSERT_EQ(cleared.t.screen().historySize(), 1u);
+    cleared.t.forgetProgram();
+    cleared.feed("note");
+    cleared.t.resize(12, 2, 0, 0);
+    EXPECT_EQ(cleared.t.text(Terminal::TextScope::All), "abcdef\nnote");
+
+    // Blank rows under the text that a program filled up to the wrap.
+    Term blank(6, 5);
+    blank.feed(
+        "abcdef"
+        "      "
+        " \x1b[2A");
+    blank.t.forgetProgram();
+    blank.feed("\r\nnote\r\n$ ");
+    blank.t.resize(12, 5, 0, 0);
+    EXPECT_EQ(rowText(blank.t, 0), "abcdef");
+    EXPECT_EQ(rowText(blank.t, 1), "note");
+    EXPECT_EQ(rowText(blank.t, 2), "$");
+}
+
+// The next program starts under the text of one that is gone: none of its
+// modes and colors stays, and the text and its history do.
+TEST(Terminal, ForgetProgramKeepsTheTextAlone)
+{
+    Term t(20, 3);
+    TerminalOptions o = t.t.options();
+    o.cursorShape = CursorShape::Underline;
+    o.cursorBlink = false;
+    t.t.setOptions(o);
+    t.feed("one\r\ntwo\r\nthree\r\nfour\x1b]4;1;#010203\x07\x1b]10;#040506;#070809;#0a0b0c\x07\x1b[#P");
+    t.feed("\x1b]21;cursor_text=#0d0e0f;visual_bell=#101112;transparent_background_color1=#131415\x07");
+    t.feed("\x1b]17;#161718\x07\x1b]19;#191a1b\x07\x1b[?1000;1006;2004;2031;2048h\x1b[>4;2m\x1b[4h\x1b[5 q");
+    t.feed("\x1b[?1049hfull screen\x1b[?2l"); // and VT52, which reads no CSI
+    ASSERT_EQ(t.t.cursorShape(), CursorShape::Bar);
+    ASSERT_TRUE(t.t.modes().cursorBlink);
+    t.host.written.clear();
+    t.t.forgetProgram();
+    EXPECT_EQ(t.host.written, "");
+    const Modes modes;
+    EXPECT_FALSE(t.t.modes().altScreen);
+    EXPECT_FALSE(t.t.modes().vt52);
+    EXPECT_FALSE(t.t.modes().insert);
+    EXPECT_FALSE(t.t.modes().bracketedPaste);
+    EXPECT_FALSE(t.t.modes().themeReports);
+    EXPECT_FALSE(t.t.modes().sizeReports);
+    EXPECT_EQ(t.t.modes().modifyOtherKeys, 0);
+    EXPECT_EQ(t.t.modes().mouseTracking, modes.mouseTracking);
+    EXPECT_EQ(t.t.modes().mouseFormat, modes.mouseFormat);
+    EXPECT_FALSE(t.t.modes().cursorBlink);
+    EXPECT_EQ(t.t.cursorShape(), CursorShape::Underline);
+    EXPECT_EQ(t.t.paletteColor(1), o.basePalette[1]);
+    EXPECT_EQ(t.t.defaultForeground(), o.defaultForeground);
+    EXPECT_EQ(t.t.defaultBackground(), o.defaultBackground);
+    EXPECT_EQ(t.t.cursorColor(), nullptr);
+    EXPECT_EQ(t.t.cursorTextColor(), nullptr);
+    EXPECT_EQ(t.t.selectionForeground(), nullptr);
+    EXPECT_EQ(t.t.selectionBackground(), nullptr);
+    EXPECT_EQ(t.t.visualBellColor(), nullptr);
+    EXPECT_FALSE(t.t.transparentColors()[0]);
+    t.feed("\x1b[#Q"); // no saved color either
+    EXPECT_EQ(t.t.defaultBackground(), o.defaultBackground);
+    EXPECT_EQ(t.t.primaryScreen().historySize(), 1u);
+    EXPECT_EQ(rowText(t.t, 0), "two");
+    EXPECT_EQ(rowText(t.t, 2), "four");
+    EXPECT_EQ(t.t.screen().cursor.x, 4);
+}
+
 // The state of the shell follows its marks: A and B a prompt, C a command,
 // D and the next A a prompt again; a secondary prompt while a command goes
 // on; nothing before the first mark and after a reset.
