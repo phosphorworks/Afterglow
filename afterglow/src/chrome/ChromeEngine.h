@@ -13,6 +13,10 @@
 
 namespace Afterglow {
 
+/// Has the garbage collector of @p engine work in one piece where Qt needs
+/// it (QTBUG-152364), as for each QML engine of Afterglow.
+void collectInOnePiece(QQmlEngine& engine);
+
 /// Drives the asynchronous incubators of one engine from the event loop, one
 /// slice for each turn while any are pending. Without a controller the
 /// engine makes every incubated scene synchronously.

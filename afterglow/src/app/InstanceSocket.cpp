@@ -64,10 +64,8 @@ SocketFile socketFile(const QString& path)
     return S_ISSOCK(info.st_mode) && info.st_uid == ::getuid() ? SocketFile::Ours : SocketFile::Other;
 }
 
-// A listener can hold no lock file: one that something removed while the
-// listener ran (a cleaner of the runtime directory) lets the next process
-// take a new lock. It still answers: only a refused connection proves that
-// none is there. A busy listener times out.
+} // namespace
+
 bool refusesConnections(const QString& path)
 {
     QLocalSocket probe;
@@ -78,8 +76,6 @@ bool refusesConnections(const QString& path)
     }
     return probe.error() == QLocalSocket::ConnectionRefusedError;
 }
-
-} // namespace
 
 InstanceSocket::InstanceSocket()
     : m_router(std::make_unique<PhosphorIpc::IpcRouter>())

@@ -84,6 +84,8 @@ qt_add_library(afterglow_app STATIC
     src/desktop/Download.h
     src/desktop/PhosphorFocusHandoff.cpp
     src/desktop/PhosphorFocusHandoff.h
+    src/desktop/ShellAppearance.cpp
+    src/desktop/ShellAppearance.h
     src/control/Capture.h
     src/control/ControlCapture.cpp
     src/control/ControlLaunch.cpp
@@ -310,7 +312,7 @@ if(BUILD_TESTING)
     target_link_libraries(afterglow_test_media_client PUBLIC Afterglow::Proto)
     # MediaClient uses no Qt.
     set_target_properties(afterglow_test_media_client PROPERTIES AUTOMOC OFF AUTOUIC OFF)
-    qt_add_executable(afterglow_native_tests tests/NativeWindowTest.cpp)
+    qt_add_executable(afterglow_native_tests tests/NativeWindowTest.cpp tests/FakeDesktopAppearance.h)
     target_link_libraries(afterglow_native_tests PRIVATE afterglow_app afterglow_test_media_client GTest::gtest)
     # The mux tests run a daemon of their own (mux/tests/TestDaemon.h).
     target_include_directories(afterglow_native_tests PRIVATE ${PROJECT_SOURCE_DIR}/mux/tests)
@@ -333,7 +335,8 @@ if(BUILD_TESTING)
 
     # The chrome with each of its overlays, with no GPU: the CI has none, and
     # does not run the native tests.
-    qt_add_executable(afterglow_chrome_tests tests/ChromeSceneTest.cpp)
+    qt_add_executable(afterglow_chrome_tests tests/ChromeSceneTest.cpp tests/ShellAppearanceTest.cpp
+        tests/FakeDesktopAppearance.h)
     target_link_libraries(afterglow_chrome_tests PRIVATE afterglow_app GTest::gtest)
     afterglow_add_chrome(afterglow_chrome_tests)
     phosphor_gtest_discover_tests(afterglow_chrome_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)

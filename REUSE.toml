@@ -55,6 +55,8 @@ path = [
     "examples/projects/*.json",
     "data/themes/afterglow-dark.json",
     "data/themes/afterglow-light.json",
+    "data/themes/phosphor-dark.json",
+    "data/themes/phosphor-light.json",
     "data/whatsnew.json",
 ]
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"

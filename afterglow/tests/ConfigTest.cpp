@@ -446,7 +446,7 @@ TEST(Themes, BundledThemesLoad)
     const QStringList names =
         QDir(QStringLiteral(AFTERGLOW_THEME_DIR)).entryList({QStringLiteral("*.json")}, QDir::Files);
     // CHANGELOG.md counts them.
-    ASSERT_EQ(names.size(), 33);
+    ASSERT_EQ(names.size(), 35);
     for (const QString& file : names) {
         const QString name = QFileInfo(file).completeBaseName();
         const QString path = Themes::locate(name, {QStringLiteral(AFTERGLOW_THEME_DIR)});
@@ -515,6 +515,279 @@ TEST_F(ConfigTest, ThemeColoursReplaceTheConfigs)
     EXPECT_TRUE(same(s.terminal.defaultBackground, {0xf6, 0xf5, 0xf2}));
     EXPECT_TRUE(s.terminal.selectionBackground == Rgb(0xc9, 0xd6, 0xee));
     EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
+}
+
+namespace {
+// What the built-in palette of Phosphor.Design gives in its two modes.
+const ShellColors DarkShell{true, Rgb(0x07, 0x0f, 0x22), Rgb(0xe6, 0xed, 0xff), Rgb(0x3b, 0x82, 0xf6),
+                            Rgb(0x22, 0xd3, 0xee)};
+const ShellColors LightShell{false, Rgb(0xf8, 0xfa, 0xfc), Rgb(0x0b, 0x17, 0x30), Rgb(0x25, 0x63, 0xeb),
+                             Rgb(0x0e, 0x74, 0x90)};
+
+bool hasColorsOf(const Settings& s, const ShellColors& shell)
+{
+    return s.window.shellColors && s.terminal.defaultBackground == shell.background
+        && s.terminal.defaultForeground == shell.foreground && s.terminal.cursorColor == shell.focus
+        && s.window.focusFrameColor == AfterglowRender::packRgba(shell.accent) && s.accent == shell.accent;
+}
+
+bool hasBuiltInColors(const Settings& s)
+{
+    const AfterglowVt::TerminalOptions d;
+    return !s.window.shellColors && s.terminal.defaultBackground == d.defaultBackground
+        && s.terminal.defaultForeground == d.defaultForeground && s.terminal.basePalette == d.basePalette
+        && s.terminal.cursorColor == d.cursorColor && !s.accent;
+}
+
+double contrastOf(Rgb a, Rgb b)
+{
+    return ThemeRoles::contrast(ThemeRoles::fromRgb(a), ThemeRoles::fromRgb(b));
+}
+
+// Each entry can be read on the background: 4.5 to 1, and 3 to 1 for the gray
+// of the hints. Black on a dark ground is a ground itself.
+void expectReadablePalette(const Settings& s, bool dark)
+{
+    for (std::size_t i = dark ? 1 : 0; i < 16; ++i) {
+        const double least = i == (dark ? 8u : 15u) ? 3.0 : 4.5;
+        EXPECT_GE(contrastOf(s.terminal.basePalette[i], s.terminal.defaultBackground), least) << i;
+    }
+}
+} // namespace
+
+// With no colors of the user, the terminal has the colors that the shell
+// publishes and changes with them. Without them it goes back to its own.
+TEST_F(ConfigTest, TheDefaultColorsFollowTheShell)
+{
+    SettingsStore store(write(QStringLiteral("config.json"), "{}"));
+    EXPECT_TRUE(store.wantsShellColors());
+    EXPECT_TRUE(hasBuiltInColors(store.settings()));
+    int changes = 0;
+    QObject::connect(&store, &SettingsStore::changed, &store, [&changes] {
+        ++changes;
+    });
+    store.setShellColors(DarkShell);
+    EXPECT_TRUE(hasColorsOf(store.settings(), DarkShell));
+    expectReadablePalette(store.settings(), true);
+    EXPECT_EQ(store.settings().terminal.selectionForeground, DarkShell.foreground);
+    EXPECT_GE(
+        contrastOf(*store.settings().terminal.selectionForeground, *store.settings().terminal.selectionBackground),
+        4.5);
+    EXPECT_FALSE(store.settings().window.dividerColorExplicit);
+    // No theme of the user gives the colors.
+    EXPECT_EQ(store.themeName(), QString());
+    store.setShellColors(LightShell);
+    EXPECT_TRUE(hasColorsOf(store.settings(), LightShell));
+    expectReadablePalette(store.settings(), false);
+    EXPECT_EQ(changes, 2);
+    store.setShellColors(LightShell);
+    EXPECT_EQ(changes, 2);
+    store.setShellColors(std::nullopt);
+    EXPECT_TRUE(hasBuiltInColors(store.settings()));
+    EXPECT_EQ(store.settings().window.focusFrameColor, AfterglowRender::packRgba(Themes::defaultFocusFrame()));
+    EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
+}
+
+// A shell can take its grounds from a wallpaper: the palette moves until it
+// can be read there too.
+TEST_F(ConfigTest, ThePaletteIsReadableOnEachGroundOfAShell)
+{
+    SettingsStore store(write(QStringLiteral("config.json"), "{}"));
+    for (const Rgb ground : {Rgb(0x2a, 0x24, 0x38), Rgb(0x30, 0x38, 0x30), Rgb(0x00, 0x00, 0x00)}) {
+        store.setShellColors(
+            ShellColors{true, ground, Rgb(0xf0, 0xf0, 0xf0), Rgb(0xd0, 0xa0, 0x60), Rgb(0xa0, 0xd0, 0x60)});
+        expectReadablePalette(store.settings(), true);
+    }
+    for (const Rgb ground : {Rgb(0xe8, 0xdc, 0xd0), Rgb(0xd8, 0xe4, 0xd8), Rgb(0xff, 0xff, 0xff)}) {
+        store.setShellColors(
+            ShellColors{false, ground, Rgb(0x20, 0x18, 0x10), Rgb(0x80, 0x40, 0x10), Rgb(0x30, 0x60, 0x10)});
+        expectReadablePalette(store.settings(), false);
+    }
+}
+
+// A user can have a theme file with the name of a supplied theme and only some
+// colors in it. The rest is readable on the ground of the shell too.
+TEST_F(ConfigTest, ThePaletteIsReadableWithAPartOfTheThemeOnly)
+{
+    ASSERT_TRUE(QDir().mkpath(m_home.filePath(QStringLiteral("themes"))));
+    write(QStringLiteral("themes/phosphor-light.json"), R"({"background": "#ffffff"})");
+    SettingsStore store(write(QStringLiteral("config.json"), "{}"));
+    store.setShellColors(LightShell);
+    EXPECT_TRUE(hasColorsOf(store.settings(), LightShell));
+    expectReadablePalette(store.settings(), false);
+}
+
+// The same without a shell, with a dark file in the place of the light theme.
+TEST_F(ConfigTest, ThePaletteIsReadableWithADarkFileInPlaceOfTheLightTheme)
+{
+    ASSERT_TRUE(QDir().mkpath(m_home.filePath(QStringLiteral("themes"))));
+    write(QStringLiteral("themes/afterglow-light.json"), R"({"background": "#1e1e2e", "foreground": "#e0e0e0"})");
+    SettingsStore store(write(QStringLiteral("config.json"), R"({"Window": {"colorScheme": "light"}})"));
+    EXPECT_EQ(store.settings().terminal.defaultBackground, Rgb(0x1e, 0x1e, 0x2e));
+    expectReadablePalette(store.settings(), true);
+
+    // Dark inks and no background: the ground is the built-in dark one.
+    write(QStringLiteral("themes/afterglow-light.json"),
+          R"({"palette": ["#000000", "#400000", "#004000", "#404000", "#000040", "#400040", "#004040", "#404040"]})");
+    SettingsStore inks(write(QStringLiteral("inks.json"), R"({"Window": {"colorScheme": "light"}})"));
+    EXPECT_EQ(inks.settings().terminal.defaultBackground, AfterglowVt::TerminalOptions{}.defaultBackground);
+    expectReadablePalette(inks.settings(), true);
+}
+
+// A bell color that is no color leaves the bell the color of the chrome.
+TEST_F(ConfigTest, ABellColorOfAnotherTypeIsNoChoice)
+{
+    SettingsStore store(write(QStringLiteral("config.json"), R"({"Colors": {"visualBell": 5}})"));
+    EXPECT_FALSE(store.settings().colors.visualBellExplicit);
+}
+
+// The two supplied themes are the colors that the terminal has with the
+// built-in palette of the shell.
+TEST_F(ConfigTest, ThePhosphorThemesAreTheColorsOfTheBuiltInShellPalette)
+{
+    for (const auto& [name, shell] : {std::pair("phosphor-dark", DarkShell), std::pair("phosphor-light", LightShell)}) {
+        SettingsStore follows(write(QStringLiteral("follows.json"), "{}"));
+        follows.setShellColors(shell);
+        SettingsStore named(
+            write(QStringLiteral("named.json"), QByteArray(R"({"Colors": {"theme": ")") + name + R"("}})"));
+        EXPECT_EQ(named.settings().terminal, follows.settings().terminal) << name;
+        EXPECT_EQ(named.settings().window.focusFrameColor, follows.settings().window.focusFrameColor) << name;
+    }
+}
+
+// A theme that the user selected gives every color, whatever the shell
+// publishes: in the config file, in a profile and with -o. The shell gives no
+// frame color then, and Colors.focusFrame wins over both.
+TEST_F(ConfigTest, ASelectedThemeWinsOverTheShell)
+{
+    const QString themed = write(QStringLiteral("config.json"), R"({"Colors": {"theme": "nord"}})");
+    SettingsStore store(themed);
+    EXPECT_FALSE(store.wantsShellColors());
+    const Settings before = store.settings();
+    store.setShellColors(LightShell);
+    EXPECT_TRUE(store.settings() == before);
+    EXPECT_EQ(store.themeName(), QStringLiteral("nord"));
+    EXPECT_EQ(store.settings().window.focusFrameColor, std::nullopt);
+
+    QJsonObject overrides;
+    ASSERT_TRUE(SettingsStore::addOverride(overrides, QStringLiteral("Colors.theme=nord")));
+    SettingsStore over(write(QStringLiteral("plain.json"), "{}"), overrides);
+    EXPECT_FALSE(over.wantsShellColors());
+    over.setShellColors(LightShell);
+    EXPECT_EQ(over.settings().terminal, before.terminal);
+
+    for (const char* config : {R"({"Colors": {"focusFrame": "#010203"}})",
+                               R"({"Colors": {"focusFrame": "#010203", "theme": "afterglow-light"}})"}) {
+        SettingsStore framed(write(QStringLiteral("framed.json"), config));
+        framed.setShellColors(LightShell);
+        EXPECT_EQ(framed.settings().window.focusFrameColor, AfterglowRender::packRgba(1, 2, 3)) << config;
+    }
+}
+
+// A ground of the user (the background, the text or the palette) keeps the
+// colors of the shell out: they need not suit it. A value that equals the
+// default is a choice too, and one that is no color is none.
+TEST_F(ConfigTest, AGroundOfTheUserKeepsTheColorsOfTheShellOut)
+{
+    for (const char* colors :
+         {R"("background": "#000000")", R"("foreground": "#ffffff")", R"("palette": ["#000000", "#ff0000"])",
+          R"("background": "#1c1c1c")", R"("background": "#101010", "cursor": "#ff0000")"}) {
+        SettingsStore store(write(QStringLiteral("config.json"), QByteArray(R"({"Colors": {)") + colors + "}}"));
+        EXPECT_FALSE(store.wantsShellColors()) << colors;
+        const Settings before = store.settings();
+        store.setShellColors(LightShell);
+        EXPECT_TRUE(store.settings() == before) << colors;
+    }
+    for (const char* colors : {R"("background": "")", R"("background": "no color")", R"("palette": [])",
+                               R"("background": 123)", R"("palette": "red")"}) {
+        SettingsStore store(write(QStringLiteral("config.json"), QByteArray(R"({"Colors": {)") + colors + "}}"));
+        EXPECT_TRUE(store.wantsShellColors()) << colors;
+        store.setShellColors(LightShell);
+        EXPECT_TRUE(hasColorsOf(store.settings(), LightShell)) << colors;
+    }
+}
+
+// Another color of the user wins, and the rest follows the shell. The colors
+// of a cursor, or of a selection, belong together.
+TEST_F(ConfigTest, OtherColorsOfTheUserWinOverTheShell)
+{
+    SettingsStore store(write(QStringLiteral("config.json"),
+                              R"({"Colors": {"cursor": "#ff0000", "selectionBackground": "#ffff00",
+                                  "divider": "#112233", "popupBorder": "#445566", "searchMatch": "#0a0b0c",
+                                  "visualBell": "#778899"}})"));
+    EXPECT_TRUE(store.wantsShellColors());
+    store.setShellColors(LightShell);
+    const Settings& s = store.settings();
+    EXPECT_TRUE(s.window.shellColors);
+    EXPECT_EQ(s.terminal.defaultBackground, LightShell.background);
+    EXPECT_EQ(s.terminal.cursorColor, Rgb(0xff, 0, 0));
+    EXPECT_EQ(s.terminal.cursorTextColor, std::nullopt);
+    EXPECT_EQ(s.terminal.selectionBackground, Rgb(0xff, 0xff, 0));
+    EXPECT_EQ(s.terminal.selectionForeground, std::nullopt);
+    EXPECT_EQ(s.window.dividerColor, AfterglowRender::packRgba(0x11, 0x22, 0x33));
+    EXPECT_EQ(s.window.popupBorderColor, AfterglowRender::packRgba(0x44, 0x55, 0x66));
+    EXPECT_EQ(s.colors.searchMatch, Rgb(0x0a, 0x0b, 0x0c));
+    EXPECT_EQ(s.colors.visualBell, Rgb(0x77, 0x88, 0x99));
+}
+
+// A profile decides for its own windows, and the store asks for the colors of
+// the shell while one of them can use them.
+TEST_F(ConfigTest, AProfileFollowsTheShellOrItsOwnTheme)
+{
+    const QString path = write(QStringLiteral("config.json"), R"({"Colors": {"theme": "nord"}})");
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("profiles/shell.json"), R"({"Colors": {"theme": ""}})");
+    write(QStringLiteral("profiles/own.json"), R"({"Colors": {"theme": "dracula"}})");
+    SettingsStore base(path);
+    int asked = 0;
+    QObject::connect(&base, &SettingsStore::wantsShellColorsChanged, &base, [&asked] {
+        ++asked;
+    });
+    const auto own = base.profileStore(QStringLiteral("own"));
+    EXPECT_FALSE(base.wantsShellColors());
+    auto follows = base.profileStore(QStringLiteral("shell"));
+    EXPECT_TRUE(base.wantsShellColors());
+    EXPECT_EQ(asked, 1);
+    const Settings nord = base.settings();
+    const Settings dracula = own->settings();
+    base.setShellColors(LightShell);
+    EXPECT_TRUE(hasColorsOf(follows->settings(), LightShell));
+    EXPECT_TRUE(base.settings() == nord);
+    EXPECT_TRUE(own->settings() == dracula);
+    // A profile that opens later has them from its start.
+    write(QStringLiteral("profiles/late.json"), R"({"Colors": {"theme": ""}})");
+    EXPECT_TRUE(hasColorsOf(base.settingsOfProfile(QStringLiteral("late")), LightShell));
+    // The user goes back to the default.
+    ASSERT_TRUE(base.write(QStringLiteral("Colors"), QStringLiteral("theme"), QString()));
+    EXPECT_TRUE(base.wantsShellColors());
+    EXPECT_TRUE(hasColorsOf(base.settings(), LightShell));
+}
+
+// A color scheme of the chrome that does not follow the shell keeps the
+// terminal from it too. "dark" and "light" are the mode of the default colors.
+TEST_F(ConfigTest, TheColorSchemeDecidesWhetherTheDefaultColorsFollowTheShell)
+{
+    const auto storeWith = [this](const char* scheme) {
+        return std::make_unique<SettingsStore>(
+            write(QStringLiteral("config.json"), QByteArray(R"({"Window": {"colorScheme": ")") + scheme + R"("}})"));
+    };
+    for (const char* scheme : {"theme", "auto"}) {
+        const auto store = storeWith(scheme);
+        EXPECT_TRUE(store->wantsShellColors()) << scheme;
+        store->setShellColors(LightShell);
+        EXPECT_TRUE(hasColorsOf(store->settings(), LightShell)) << scheme;
+    }
+    const auto dark = storeWith("dark");
+    EXPECT_FALSE(dark->wantsShellColors());
+    dark->setShellColors(LightShell);
+    EXPECT_TRUE(hasBuiltInColors(dark->settings()));
+    const auto light = storeWith("light");
+    EXPECT_FALSE(light->wantsShellColors());
+    light->setShellColors(DarkShell);
+    EXPECT_EQ(light->settings().terminal.defaultBackground, Rgb(0xf6, 0xf5, 0xf2));
+    expectReadablePalette(light->settings(), false);
+    EXPECT_FALSE(light->settings().window.shellColors);
+    EXPECT_EQ(light->themeName(), QString());
 }
 
 // Scripts get the theme of a window (Window.theme) by its name and its colors

@@ -355,7 +355,7 @@ When a program clears its last status, or the terminal resets, `ev.state` is `id
 
 | Theme field | Value |
 | --- | --- |
-| `name` | The theme as `Colors.theme` names it for the color scheme of the desktop: a theme name, a path, `plasma` or `plasma:NAME`. Empty when no theme gives the colors, and the configuration file gives them. |
+| `name` | The theme as `Colors.theme` names it for the color scheme of the desktop: a theme name, a path, `plasma` or `plasma:NAME`. Empty when no theme of the user gives the colors: they then come from the configuration file or [the desktop](APPEARANCE.md#the-default-colors). |
 | `foreground` | The default text color, `"#rrggbb"` in lowercase |
 | `background` | The default background color, `"#rrggbb"` in lowercase |
 | `palette` | The 16 theme colors, each `"#rrggbb"` in lowercase. `palette[1]` is color 0 and `palette[16]` is color 15. |
@@ -377,7 +377,7 @@ its foreground.
 | `text_subtle` | 50% of the way from the background to the foreground, for hints and secondary text |
 | `sidebar_bg`, `bar_bg`, `header_bg`, `surface`, `surface_hi`, `hover_bg` | 3%, 4.5%, 7%, 11%, 17% and 22% of the way from the background to the foreground |
 | `border`, `rule` | 20% and 13% of the way from the background to the foreground |
-| `accent`, the `working` state | Blue (color 4 or 12) |
+| `accent`, the `working` state | Blue (color 4 or 12). With the [colors of the shell](APPEARANCE.md#the-default-colors), the accent color of the shell takes the place of the blue here and in the rows below. |
 | `accent_bg` | 16% of the way from the background to the blue, after the blue is readable on the grounds |
 | `accent_dim` | 35% of the way from the background to `accent` |
 | `accent_ink` | Text on a fill of `accent`: the background or the foreground, the one with more contrast |

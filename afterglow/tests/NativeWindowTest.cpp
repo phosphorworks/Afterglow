@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "FakeDesktopAppearance.h"
 #include "app/Application.h"
 #include <PhosphorPaths/SuiteDirectories.h>
 #include "app/InstanceSocket.h"
@@ -8976,40 +8977,11 @@ TEST_F(NativeWindow, ChromeFollowsWindowColorSchemeAndSystemPalette)
     }));
 }
 
-namespace {
-
-// The target `appearance` of a desktop shell, for a router on a socket of the test.
-class FakeDesktopAppearance : public QObject
-{
-    Q_OBJECT
-public:
-    QJsonObject current;
-    Q_INVOKABLE QJsonObject get()
-    {
-        return current;
-    }
-Q_SIGNALS:
-    void changed(const QJsonObject& appearance);
-};
-
-} // namespace
-
 // In the "auto" scheme the chrome takes the roles, the mode and the focus choice that a desktop
 // shell publishes on the appearance socket, and follows a change. Every other scheme keeps its own
 // colors beside the same shell.
 TEST_F(NativeWindow, ChromeFollowsTheDesktopShellInTheAutoSchemeOnly)
 {
-    auto* layer = window->findChild<ChromeLayer*>();
-    ASSERT_NE(layer, nullptr);
-    auto* chrome = window->findChild<ChromeController*>();
-    ASSERT_NE(chrome, nullptr);
-    ASSERT_TRUE(waitFor([&] {
-        return layer->rootItem() != nullptr;
-    }));
-    QObject* theme = qmlEngine(layer->rootItem())
-                         ->singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"), QStringLiteral("Theme"));
-    ASSERT_NE(theme, nullptr);
-
     // A desktop shell with a light appearance, on a socket of this test.
     const bool hadSocket = qEnvironmentVariableIsSet("PHOSPHOR_APPEARANCE_SOCKET");
     const QByteArray savedSocket = qgetenv("PHOSPHOR_APPEARANCE_SOCKET");
@@ -9041,13 +9013,32 @@ TEST_F(NativeWindow, ChromeFollowsTheDesktopShellInTheAutoSchemeOnly)
     ASSERT_TRUE(shell.registerTarget(QStringLiteral("appearance"), &desktop));
     ASSERT_TRUE(shell.start(socket));
 
+    // With a theme of the user from the start: without one, the "theme" scheme follows the shell too.
     auto writeScheme = [&](const QString& scheme) {
         QFile file(directory.filePath(QStringLiteral("afterglow.conf")));
-        const QByteArray payload = QStringLiteral("{\"Window\": {\"colorScheme\": \"%1\"}}").arg(scheme).toUtf8();
+        const QByteArray payload =
+            QStringLiteral(R"({"Window": {"colorScheme": "%1"}, "Colors": {"theme": "afterglow-dark"}})")
+                .arg(scheme)
+                .toUtf8();
         return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(payload) == payload.size();
     };
 
-    // The default scheme, "theme", has the colors of the terminal: no connection to the shell.
+    // The default scheme, "theme", has the colors of the terminal theme: no connection to the shell.
+    ASSERT_TRUE(writeScheme(QStringLiteral("theme")));
+    restartApplication(QStringLiteral("afterglow.conf"), testSettings({}), catWithoutEcho());
+    if (HasFatalFailure())
+        return;
+    ASSERT_EQ(window->settings().themeName, QStringLiteral("afterglow-dark"));
+    auto* layer = window->findChild<ChromeLayer*>();
+    ASSERT_NE(layer, nullptr);
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    ASSERT_TRUE(waitFor([&] {
+        return layer->rootItem() != nullptr;
+    }));
+    QObject* theme = qmlEngine(layer->rootItem())
+                         ->singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"), QStringLiteral("Theme"));
+    ASSERT_NE(theme, nullptr);
     EXPECT_EQ(chrome->chromeScheme(), QStringLiteral("theme"));
     EXPECT_FALSE(theme->property("followDesktop").toBool());
     EXPECT_FALSE(theme->property("desktopActive").toBool());
@@ -9111,6 +9102,78 @@ TEST_F(NativeWindow, ChromeFollowsTheDesktopShellInTheAutoSchemeOnly)
     }));
 }
 
+// By default the terminal and its chrome have the colors that the shell publishes, and change with
+// them while programs run. The colors that `afterglow ctl set-colors` or a program gave a pane stay.
+// A theme of the user wins at once, and the frame of the active pane then has the accent of that theme.
+TEST_F(NativeWindow, TheDefaultColorsAreThoseOfTheShellAndASelectedThemeWins)
+{
+    const QString socket = directory.filePath(QStringLiteral("appearance.sock"));
+    const Afterglow::Test::Saved saved("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
+    const auto appearance = [](const char* mode, const char* surface, const char* text) {
+        const QString ground = QLatin1String(surface);
+        return QJsonObject{
+            {QStringLiteral("version"), 1},
+            {QStringLiteral("mode"), QLatin1String(mode)},
+            {QStringLiteral("focusStop"), -1},
+            {QStringLiteral("roles"),
+             QJsonObject{{QStringLiteral("background"), ground},
+                         {QStringLiteral("surface_container"), ground},
+                         {QStringLiteral("surface_container_high"), ground},
+                         {QStringLiteral("on_surface"), QLatin1String(text)},
+                         {QStringLiteral("primary"), QStringLiteral("#ff336699")}}},
+        };
+    };
+    FakeDesktopAppearance desktop;
+    desktop.current = appearance("light", "#fff4f6fa", "#ff10203a");
+    PhosphorIpc::IpcRouter shell;
+    ASSERT_TRUE(shell.registerTarget(QStringLiteral("appearance"), &desktop));
+    ASSERT_TRUE(shell.start(socket));
+    restartApplication(QStringLiteral("shell.conf"), testSettings({}), catWithoutEcho());
+    if (HasFatalFailure())
+        return;
+    Pane* pane = window->focusedPane();
+    const auto background = [](Pane* p) {
+        return p->colors().value(QStringLiteral("background")).toString();
+    };
+    const auto chromeSurface = [this] {
+        QObject* theme = chromeThemeOf(window);
+        return theme ? theme->property("surface").value<QColor>().name() : QString();
+    };
+    const auto shows = [&](const QString& color) {
+        return background(pane) == color && chromeSurface() == color;
+    };
+    EXPECT_TRUE(waitFor([&] {
+        return shows(QStringLiteral("#f4f6fa"));
+    })) << background(pane).toStdString()
+        << ' ' << chromeSurface().toStdString();
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    EXPECT_EQ(chrome->focusFrameColor(), QColor(0x33, 0x66, 0x99));
+
+    PaneLaunchOptions launch;
+    launch.command = catWithoutEcho();
+    Pane* colored = window->splitPane(pane, SplitTree::Direction::Right, launch, nullptr);
+    ASSERT_NE(colored, nullptr);
+    ASSERT_EQ(application->control().setColors(colored->id(),
+                                               {{QStringLiteral("background"), QStringLiteral("#203040")}}, false),
+              QString());
+    desktop.current = appearance("dark", "#ff12161c", "#ffe2e8f4");
+    shell.broadcastEvent(QStringLiteral("appearance"), QStringLiteral("changed"), QJsonArray{desktop.current});
+    EXPECT_TRUE(waitFor([&] {
+        return shows(QStringLiteral("#12161c"));
+    })) << background(pane).toStdString()
+        << ' ' << chromeSurface().toStdString();
+    EXPECT_EQ(background(colored), QStringLiteral("#203040"));
+
+    ASSERT_TRUE(
+        window->settingsStore().write(QStringLiteral("Colors"), QStringLiteral("theme"), QStringLiteral("nord")));
+    EXPECT_TRUE(waitFor([&] {
+        return background(pane) == QLatin1String("#2e3440") && chromeShowsItsTheme(window);
+    })) << background(pane).toStdString();
+    EXPECT_EQ(chrome->focusFrameColor(), chrome->chromeAccentColor());
+    EXPECT_NE(chrome->focusFrameColor(), QColor(0x33, 0x66, 0x99));
+}
+
 // A window in a scheme of its own never connects to the shell, also while its chrome scene
 // incubates: the scheme turns the follow of the theme off before the reader of the theme opens
 // its first connection.
@@ -9141,11 +9204,14 @@ TEST_F(NativeWindow, AWindowWithColorsOfItsOwnOpensNoConnectionToTheShell)
 
     for (const QString& scheme :
          {QStringLiteral("theme"), QStringLiteral("dark"), QStringLiteral("light"), QStringLiteral("system")}) {
-        restartApplication(QStringLiteral("own-%1.conf").arg(scheme),
-                           testSettings({{QStringLiteral("Window"),
-                                          QJsonObject{{QStringLiteral("paneTitles"), true},
-                                                      {QStringLiteral("colorScheme"), scheme}}}}),
-                           catWithoutEcho());
+        restartApplication(
+            QStringLiteral("own-%1.conf").arg(scheme),
+            testSettings({{QStringLiteral("Window"),
+                           QJsonObject{{QStringLiteral("paneTitles"), true}, {QStringLiteral("colorScheme"), scheme}}},
+                          {QStringLiteral("Colors"),
+                           QJsonObject{{QStringLiteral("theme"),
+                                        scheme == QLatin1String("theme") ? QStringLiteral("nord") : QString()}}}}),
+            catWithoutEcho());
         auto* layer = window->findChild<ChromeLayer*>();
         ASSERT_NE(layer, nullptr);
         ASSERT_TRUE(waitFor([&] {
@@ -19215,7 +19281,14 @@ TEST_F(NativeWindow, ChooseThemeWritesTheChosenThemeToTheConfigFile)
             marked = map.value(QStringLiteral("title")).toString() == QLatin1String("chooser-test (current)");
     }
     EXPECT_TRUE(marked);
-    chrome->answerScriptDialog(false, {});
+    // The first entry goes back to the default, the colors of the desktop.
+    const QString desktop = itemIds().first();
+    EXPECT_FALSE(Themes::available(Themes::searchDirs(directory.path())).contains(desktop));
+    chrome->answerScriptDialog(true, desktop);
+    EXPECT_EQ(themeOfFile(), QString());
+    EXPECT_TRUE(waitFor([pane] {
+        return pane->colors().value(QStringLiteral("background")).toString() != QLatin1String("#102030");
+    }));
 }
 
 // Each window's chrome takes the colors of its own terminal theme, through
@@ -19532,7 +19605,9 @@ TEST_F(NativeWindow, TheFocusFrameTakesTheColorOfTheConfigTheThemeOrTheAccent)
         setLive(window, config, QStringLiteral("Colors"), QStringLiteral("theme"), QLatin1String(name));
     };
     EXPECT_TRUE(marks(FocusFrames::blue()));
-    // The colors of the terminal decide, not the scheme of the chrome.
+    // The colors of the terminal decide, not the scheme of the chrome. The
+    // default colors would be light with the "light" scheme.
+    theme("afterglow-dark");
     setLive(window, config, QStringLiteral("Window"), QStringLiteral("colorScheme"), QStringLiteral("light"));
     ASSERT_TRUE(waitFor([&] {
         QObject* design = chromeThemeOf(window);

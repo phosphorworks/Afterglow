@@ -13,6 +13,12 @@ class IpcRouter;
 
 namespace Afterglow {
 
+/// Whether the socket file @p path has no listener, as a process that crashed
+/// leaves it. Only a refused connection proves that: a listener can hold no
+/// lock file, when something removed the file while the listener ran (a cleaner
+/// of the runtime directory). A busy listener times out, after 100 ms at most.
+bool refusesConnections(const QString& path);
+
 /// The process's Unix socket: one phosphor-ipc router for launches (target
 /// "launch"), external control (target "control") and the commands of
 /// scripts (target "commands", CommandSocket). Only the user can open it.

@@ -68,6 +68,7 @@ A development build or a replacement executable starts a separate process.
 
 Tabs, menus, prompts and search use `Phosphor.Style` with colors from `Window.colorScheme`.
 By default (`theme`), the window chrome takes the colors of the terminal theme of each window. The chrome and the terminal look like one piece.
+When the terminal has the [colors of the shell](#the-default-colors), the chrome takes the same palette from the shell, also with `theme`.
 Two windows with two themes or profiles show two looks at the same time, and a change of the theme changes the chrome at once.
 The chrome starts from the [theme roles](SCRIPTING.md#theme-roles) that Agent Fleet uses too. Each text has a contrast of at least 4.5 to 1 on the surface or the row that it sits on.
 The focus ring is the cyan of the theme. It has a contrast of at least 3 to 1 on each ground, and it moves until it looks different from the accent and from the red of errors. A tab that you drag over a window shows a color that starts from the magenta of the theme and moves until it looks different from the accent and the focus.
@@ -75,7 +76,7 @@ In a dark theme each ground in front is lighter. In a light theme a card is the 
 In a theme whose foreground has little contrast on its background, the muted text can have the color of the text.
 Set `Window.colorScheme` to `system` to follow the active Qt platform palette, which updates when the desktop color scheme changes.
 Set it to `auto` to follow the shell of the session. Lambent is a shell that publishes its colors. Under such a shell the chrome takes the palette, the mode and the focus color of the shell. It changes when you apply a new appearance there. With no such shell it follows the dark or light preference of the system with the built-in Phosphor palettes.
-Set it to `dark` or `light` to use a built-in palette directly. The `theme`, `system`, `dark` and `light` values do not follow the shell.
+Set it to `dark` or `light` to use a built-in palette directly. The `system`, `dark` and `light` values do not follow the shell, and they keep the default colors of the terminal from it too.
 Choose Color Scheme (`choose_color_scheme`) lets you pick one from the command palette and writes `Window.colorScheme` to the configuration file.
 What is new (`whats_new`) opens the bundled release notes (`data/whatsnew.json`) in a dialog. On the first start after an update, a non-modal toast announces the new version without taking keyboard focus. `What is new` keeps a `New` detail in the command palette until you open it. Afterglow stores seen and notified versions in `$XDG_STATE_HOME/phosphor-works/afterglow/whatsnew.json`.
 Terminal fonts and colors have separate settings.
@@ -161,13 +162,60 @@ Qt Quick renders the controls separately from terminal cells.
 
 ## Themes
 
+### The default colors
+
+With an empty `Colors.theme`, the colors of the terminal follow the desktop. Afterglow uses the first of these sources that is available:
+
+1. The colors that the shell of the session publishes, such as Lambent. The terminal changes when the shell changes between light and dark, and programs keep running.
+2. The light or dark preference of the system. The colors are those of `afterglow-light`, with a palette that is easier to read, or of `afterglow-dark`. A system with no preference gets the dark colors.
+
+These are the colors that come from the shell:
+
+| Color | From the shell |
+| --- | --- |
+| Background, text | The background and the text of a window, as in the title bars of Phosphor |
+| Cursor | The focus color |
+| Selection | A tint of the accent color, with the text color |
+| Frame of the active pane | The accent color |
+| Palette entries 0 to 15 | The palette of `phosphor-dark` or `phosphor-light` |
+
+A palette color that has too little contrast on the background of the shell moves toward white or black. The light default colors with no shell get the same change.
+Each color then has a contrast of at least 4.5 to 1. The gray for hints has 3 to 1. This gray is bright black on a dark background, and bright white on a light one.
+Black stays as it is on a dark background, because programs use it as a background.
+When the shell takes its colors from the wallpaper, the terminal has those colors too.
+
+Your choices win over the desktop, in this order:
+
+1. The colors that a program or `afterglow ctl set-colors` gives a pane. One that is equal to the present default color follows the desktop.
+2. `Colors.focusFrame`, for the frame of the active pane. It also wins over a theme.
+3. The theme in `Colors.theme`, from the command line, the [profile](PROFILES.md) or the configuration file. Nothing comes from the shell then.
+4. Your own `background`, `foreground` or `palette` in `Colors`. One of them turns off the colors of the desktop, because the other colors need not suit yours. The built-in dark colors fill the rest.
+5. Your other colors in `Colors`, one by one. The two cursor colors go together. The two selection colors do too, and so do the three search colors.
+6. The shell.
+7. The light or dark preference of the system.
+
+`Window.colorScheme` also decides about the default colors:
+
+| Value | Default colors of the terminal |
+| --- | --- |
+| `theme`, `auto` | The shell, then the preference of the system |
+| `system` | The preference of the system |
+| `dark`, `light` | The dark or the light colors |
+
+To keep the dark colors on each desktop, set `Colors.theme` to `afterglow-dark`.
+To go back to the default colors, choose Desktop colors in Choose Theme, or remove `Colors.theme`.
+A profile with an empty `Colors.theme` uses the default colors, also when the configuration file has a theme.
+A [mux session](MUX.md) that `afterglow mux new` or `afterglow mcp` starts has the dark colors until a window shows it. It then takes the colors of the window.
+
+### Theme files
+
 `Colors.theme` selects a theme. A theme replaces each color that it sets, except `Colors.focusFrame`.
 Colors that it leaves out keep their `Colors` values, except the divider and popup border colors.
 A theme without a divider color gets one a fifth of the way from its background color to its text color.
 A theme without a popup border color gets the color halfway from its background color to its text color.
-A theme that sets `focusFrame` gives the [active pane](#the-active-pane) that color. Only `afterglow-dark` and `afterglow-light` of the supplied themes set it.
+A theme that sets `focusFrame` gives the [active pane](#the-active-pane) that color. Of the supplied themes, only the Afterglow and Phosphor themes set it.
 With a theme, `Colors.divider` and `Colors.popupBorder` are not used.
-Without a theme, Afterglow derives an empty `Colors.divider` and `Colors.popupBorder` in the same way, from `Colors.background` and `Colors.foreground`.
+Without a theme file, Afterglow derives an empty `Colors.divider` and `Colors.popupBorder` in the same way, from `Colors.background` and `Colors.foreground`.
 
 Afterglow first searches the `themes` directory beside the configuration file, normally `$XDG_CONFIG_HOME/phosphor-works/afterglow/themes`.
 With `--config DIR/config.json`, it searches `DIR/themes` instead.
@@ -184,7 +232,7 @@ Last, it searches the themes that other terminals installed:
 An installed theme works by its name alone, for example `"Catppuccin Mocha"` from Ghostty or `Breeze` from Konsole.
 An Afterglow theme with the same name comes first.
 
-Choose Theme (`choose_theme`) lists the themes of these directories by name, with the current one marked, and you can type to filter the list.
+Choose Theme (`choose_theme`) lists Desktop colors, the [default](#the-default-colors), and then the themes of these directories by name. The current one is marked, and you can type to filter the list.
 It is in the Config submenu of the context menu and in the command palette, and it has no default key.
 The theme that you choose replaces `Colors.theme` in the configuration file, also a `light:NAME,dark:NAME` value, and every window takes it.
 A `-o Colors.theme=NAME` option on the command line keeps winning over the file.
@@ -194,6 +242,7 @@ An `afterglow` binary in a build directory searches the themes of its source tre
 | Family | Themes |
 | --- | --- |
 | Afterglow | `afterglow-dark`, `afterglow-light` |
+| Phosphor | `phosphor-dark`, `phosphor-light` |
 | Ayu | `ayu-dark`, `ayu-mirage`, `ayu-light` |
 | Catppuccin | `catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte` |
 | Dracula | `dracula` |
@@ -221,7 +270,7 @@ An example is `popup-border` in a Ghostty theme.
 Afterglow logs other keys in a JSON theme.
 The colors in a theme have the forms of [color values](#color-values).
 
-Use this value to follow the desktop preference:
+Use a value like this to follow the desktop preference with two themes of your own:
 
 ```json
 {"Colors": {"theme": "light:afterglow-light,dark:nord"}}
@@ -335,8 +384,9 @@ With an empty `Colors.focusFrame`, the colors of the terminal decide the color o
 
 | Colors | Frame |
 | --- | --- |
-| Default colors without a theme, or the theme `afterglow-dark` | `#3b82f6` |
-| Theme `afterglow-light` | `#2563eb` |
+| The colors of the shell | The accent color of the shell |
+| The dark default colors, `afterglow-dark` or `phosphor-dark` | `#3b82f6` |
+| The light default colors, `afterglow-light` or `phosphor-light` | `#2563eb` |
 | Another theme that sets `focusFrame` | The color of the theme |
 | Another theme without `focusFrame`, or no theme and your own `background`, `foreground` or `palette` in `Colors` | The accent color of the window chrome, which `Window.colorScheme` selects |
 
