@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(Afterglow VERSION 0.1.0 LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -67,7 +67,7 @@ function(afterglow_test_uses_jthread test)
     if(NOT DEFINED AFTERGLOW_JTHREAD_FLAG)
         include(CheckCXXSourceCompiles)
         set(source "#include <thread>\nint main() { std::jthread t([] {}); }")
-        set(CMAKE_REQUIRED_FLAGS "-std=c++20 -pthread")
+        set(CMAKE_REQUIRED_FLAGS "-std=c++23 -pthread")
         set(CMAKE_REQUIRED_LINK_OPTIONS -pthread)
         check_cxx_source_compiles("${source}" AFTERGLOW_JTHREAD_PLAIN)
         set(flag "")
@@ -111,7 +111,7 @@ set(AFTERGLOW_MUX_PRIVATE_LIBS AfterglowVt AfterglowPty)
 
 # aglow and aglow-mux alone, for a computer that runs no Afterglow: a remote
 # host, where the --ssh option of afterglow mux runs aglow-mux proxy, or
-# packages of their own. It needs CMake, the C and C++20 compilers and the
+# packages of their own. It needs CMake, the C and C++23 compilers and the
 # static C and C++ runtime libraries, but no Qt. zlib-ng, xxHash, the image
 # codecs and Little CMS come from their pinned archives, as in the whole
 # build. aglow-mux needs PCRE2, which pkg-config finds, and phosphor-channel,

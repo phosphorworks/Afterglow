@@ -11,4 +11,4 @@ find_package(ghostty-vt 1.0 CONFIG REQUIRED)
 
 add_executable(afterglow_vtdiff vtdiff.cpp)
 target_link_libraries(afterglow_vtdiff PRIVATE Afterglow::Vt ghostty-vt::ghostty-vt)
-target_compile_features(afterglow_vtdiff PRIVATE cxx_std_20)
+target_compile_features(afterglow_vtdiff PRIVATE cxx_std_23)

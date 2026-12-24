@@ -20,8 +20,8 @@ fit each prompt.
 
 ## Overview
 
-Afterglow is a Linux terminal for Wayland: Qt 6, C++20, a Vulkan renderer through QRhi, tabs and splits, shader
-packs that react to the terminal, shell integration and Luau scripts.
+Afterglow is a Linux terminal for Wayland in Qt 6 and C++23. It provides a Vulkan renderer through QRhi, tabs and
+splits, reactive shader packs, shell integration and Luau scripts.
 
 Afterglow is the terminal of the phosphor-works suite. Its application ID is `org.phosphor_works.Afterglow` (the
 `.desktop` file and the AppStream metadata in `data/`). Its user files are in `~/.config/phosphor-works/afterglow/`:
@@ -119,7 +119,7 @@ targets:
   `AfterglowImage`, `AfterglowMux` (`mux/`: the daemon and the protocol that the application shares with it), and
   `Aglow` (`tools/aglow`, with `Aglow::Cli` and `Aglow::Mime`).
 - `libs/afterglow-vt`, `libs/afterglow-proto`, `libs/afterglow-pty`, `libs/afterglow-image` and `mux/` use no Qt.
-  Keep them plain C++20.
+  Keep them plain C++23.
 - Libraries that the build compiles in (zlib-ng, xxHash, libpng, libjpeg-turbo, libwebp, Little CMS) come from
   archives that `cmake/AfterglowDependencies.cmake` pins by URL and SHA-256, and link statically. `aglow` is one
   static program. Do not link a system copy instead.
