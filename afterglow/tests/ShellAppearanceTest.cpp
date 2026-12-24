@@ -89,6 +89,16 @@ QJsonObject appearance(const char* mode, const char* surface, const char* text, 
                          {QStringLiteral("primary"), color(accent)}}}};
 }
 
+QJsonObject withFont(QJsonObject look, const QString& family)
+{
+    look[QStringLiteral("uiFont")] = family;
+    return look;
+}
+
+// The bundled fonts, which are on each computer.
+const QString mono = QStringLiteral("JetBrains Mono");
+const QString manrope = QStringLiteral("Manrope");
+
 /// A shell is another process: here it has a thread of its own.
 class ThreadShell
 {
@@ -154,13 +164,6 @@ TEST(ShellAppearance, GivesTheSettingsTheColorsAndTheFontOfTheShell)
     const Afterglow::Test::Saved saved("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
 
     FakeDesktopAppearance desktop;
-    // The bundled fonts, which are on each computer.
-    const QString mono = QStringLiteral("JetBrains Mono");
-    const QString manrope = QStringLiteral("Manrope");
-    const auto withFont = [](QJsonObject look, const QString& family) {
-        look[QStringLiteral("uiFont")] = family;
-        return look;
-    };
     desktop.current = withFont(appearance("light", "f4f6fa", "10203a", "336699"), mono);
     PhosphorIpc::IpcRouter shell;
     ASSERT_TRUE(shell.registerTarget(QStringLiteral("appearance"), &desktop));
@@ -235,7 +238,8 @@ TEST(ShellAppearance, GivesTheSettingsTheColorsAndTheFontOfTheShell)
 }
 
 // The first program starts before the event loop runs, and can ask for the
-// background at once. The settings then have the colors of the shell already.
+// background at once. The settings then have the colors and the font of the
+// shell already.
 TEST(ShellAppearance, TheFirstColorsAreThereBeforeTheEventLoopRuns)
 {
     QTemporaryDir directory;
@@ -243,7 +247,7 @@ TEST(ShellAppearance, TheFirstColorsAreThereBeforeTheEventLoopRuns)
     const QString socket = directory.filePath(QStringLiteral("first.sock"));
     const Afterglow::Test::Saved saved("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
     ThreadShell shell;
-    ASSERT_TRUE(shell.start(socket, appearance("light", "f4f6fa", "10203a", "336699")));
+    ASSERT_TRUE(shell.start(socket, withFont(appearance("light", "f4f6fa", "10203a", "336699"), mono)));
 
     SettingsStore settings(directory.filePath(QStringLiteral("config.json")));
     const AfterglowVt::Rgb surface{0xf4, 0xf6, 0xfa};
@@ -251,6 +255,7 @@ TEST(ShellAppearance, TheFirstColorsAreThereBeforeTheEventLoopRuns)
         const ShellAppearance follower(settings, std::chrono::seconds(10));
         EXPECT_TRUE(settings.settings().window.shellColors);
         EXPECT_EQ(settings.settings().terminal.defaultBackground, surface);
+        EXPECT_EQ(settings.settings().window.interfaceFont, mono);
     }
 
     // The first window of a profile that follows the shell over a theme.
@@ -262,6 +267,7 @@ TEST(ShellAppearance, TheFirstColorsAreThereBeforeTheEventLoopRuns)
     SettingsStore themed(directory.filePath(QStringLiteral("themed.json")));
     ASSERT_TRUE(themed.write(QStringLiteral("Colors"), QStringLiteral("theme"), QStringLiteral("nord")));
     const ShellAppearance follower(themed, std::chrono::seconds(10));
+    EXPECT_EQ(themed.settings().window.interfaceFont, mono); // also with a theme of the user
     EXPECT_EQ(themed.profileStore(QStringLiteral("shell"))->settings().terminal.defaultBackground, surface);
 
     // No window of the profile is open, and the shell changes. The next one
@@ -301,7 +307,7 @@ TEST(ShellAppearance, TheFirstColorsAreNotTheLastOnesOfAnEarlierConnection)
     const QString socket = directory.filePath(QStringLiteral("again.sock"));
     const Afterglow::Test::Saved saved("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
     ThreadShell shell;
-    ASSERT_TRUE(shell.start(socket, appearance("light", "f4f6fa", "10203a", "336699")));
+    ASSERT_TRUE(shell.start(socket, withFont(appearance("light", "f4f6fa", "10203a", "336699"), mono)));
     SettingsStore settings(directory.filePath(QStringLiteral("config.json")));
     const auto noConnection = [&shell] {
         return waitFor([&shell] {
@@ -311,12 +317,14 @@ TEST(ShellAppearance, TheFirstColorsAreNotTheLastOnesOfAnEarlierConnection)
     {
         const ShellAppearance follower(settings, std::chrono::seconds(10));
         EXPECT_EQ(settings.settings().terminal.defaultBackground, AfterglowVt::Rgb(0xf4, 0xf6, 0xfa));
+        EXPECT_EQ(settings.settings().window.interfaceFont, mono);
     }
     ASSERT_TRUE(noConnection());
-    shell.publish(appearance("dark", "12161c", "e2e8f4", "6699cc"));
+    shell.publish(withFont(appearance("dark", "12161c", "e2e8f4", "6699cc"), manrope));
     {
         const ShellAppearance follower(settings, std::chrono::seconds(10));
         EXPECT_EQ(settings.settings().terminal.defaultBackground, AfterglowVt::Rgb(0x12, 0x16, 0x1c));
+        EXPECT_EQ(settings.settings().window.interfaceFont, manrope);
     }
     ASSERT_TRUE(noConnection());
     shell.publish({});
@@ -338,10 +346,11 @@ TEST(ShellAppearance, TheLastColorsStayWhenTheShellDoesNotAnswer)
     SettingsStore settings(directory.filePath(QStringLiteral("config.json")));
     {
         ThreadShell shell;
-        ASSERT_TRUE(shell.start(socket, appearance("light", "f4f6fa", "10203a", "336699")));
+        ASSERT_TRUE(shell.start(socket, withFont(appearance("light", "f4f6fa", "10203a", "336699"), mono)));
         {
             const ShellAppearance follower(settings, std::chrono::seconds(10));
             EXPECT_EQ(settings.settings().terminal.defaultBackground, AfterglowVt::Rgb(0xf4, 0xf6, 0xfa));
+            EXPECT_EQ(settings.settings().window.interfaceFont, mono);
         }
         ASSERT_TRUE(waitFor([&shell] {
             return shell.connections() == 0;
@@ -353,6 +362,7 @@ TEST(ShellAppearance, TheLastColorsStayWhenTheShellDoesNotAnswer)
     ASSERT_TRUE(hangs.listen(socket));
     const ShellAppearance follower(settings, std::chrono::milliseconds(200));
     EXPECT_EQ(settings.settings().terminal.defaultBackground, AfterglowVt::Rgb(0xf4, 0xf6, 0xfa));
+    EXPECT_EQ(settings.settings().window.interfaceFont, mono);
 }
 
 // A shell that crashed leaves its socket file. Nothing listens there, so the
