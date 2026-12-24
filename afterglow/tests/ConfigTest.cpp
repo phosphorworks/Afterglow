@@ -961,12 +961,12 @@ TEST(ThemeRoles, TheFadeLayerTakesTheGroundOnTheSideOfTheBackground)
                           std::optional<double> opacity = std::nullopt) {
         return ThemeRoles::fadeLayer(background, text, ground, opacity).at(1);
     };
-    EXPECT_EQ(shown(dark, light, darkGround), packRgba(5, 9, 22, 115));
-    EXPECT_EQ(shown(light, dark, lightGround), packRgba(0xdd, 0xe4, 0xef, 115));
+    EXPECT_EQ(shown(dark, light, darkGround), packRgba(5, 9, 22, 64));
+    EXPECT_EQ(shown(light, dark, lightGround), packRgba(0xdd, 0xe4, 0xef, 64));
     // A ground of the other mode, also with a text beyond it, and none yet.
-    EXPECT_EQ(shown(light, black, darkGround), packRgba(0xf6, 0xf5, 0xf2, 115));
-    EXPECT_EQ(shown(dark, white, lightGround), packRgba(0x1c, 0x1c, 0x1c, 115));
-    EXPECT_EQ(shown(dark, light, std::nullopt), packRgba(0x1c, 0x1c, 0x1c, 115));
+    EXPECT_EQ(shown(light, black, darkGround), packRgba(0xf6, 0xf5, 0xf2, 64));
+    EXPECT_EQ(shown(dark, white, lightGround), packRgba(0x1c, 0x1c, 0x1c, 64));
+    EXPECT_EQ(shown(dark, light, std::nullopt), packRgba(0x1c, 0x1c, 0x1c, 64));
     // The overview takes the layer away.
     EXPECT_EQ(ThemeRoles::fadeLayer(dark, light, darkGround, 0.8).at(0.5), packRgba(5, 9, 22, 102));
     EXPECT_EQ(ThemeRoles::fadeLayer(dark, light, darkGround, 0.8).at(0) >> 24, 0u);
@@ -1030,18 +1030,18 @@ TEST_F(ConfigTest, TheDefaultFadeKeepsNormalTextReadable)
         const Settings s = windowOf(QLatin1String(theme), {});
         for (const Color& ground : grounds(s)) {
             const auto layer = layerOf(s, ground);
-            EXPECT_EQ(layer.opacity, 0.45) << theme;
-            EXPECT_EQ(layer.at(1) >> 24, 115u) << theme;
-            EXPECT_GE(contrastUnder(s, layer, 115), 3.0) << theme;
+            EXPECT_EQ(layer.opacity, 0.25) << theme;
+            EXPECT_EQ(layer.at(1) >> 24, 64u) << theme;
+            EXPECT_GE(contrastUnder(s, layer, 64), 3.0) << theme;
         }
     }
-    for (const char* theme : {"solarized-light", "solarized-dark", "tokyonight-day"}) {
+    for (const char* theme : {"solarized-light", "everforest-light", "tokyonight-day"}) {
         const Settings s = windowOf(QLatin1String(theme), {});
         for (const Color& ground : grounds(s)) {
             const auto layer = layerOf(s, ground);
             const int alpha = int(layer.at(1) >> 24);
             EXPECT_GT(alpha, 0) << theme;
-            EXPECT_LT(alpha, 115) << theme;
+            EXPECT_LT(alpha, 64) << theme;
             // No weaker than it has to be.
             EXPECT_GE(contrastUnder(s, layer, alpha), 3.0) << theme;
             EXPECT_LT(contrastUnder(s, layer, alpha + 1), 3.0) << theme;
@@ -1060,7 +1060,7 @@ TEST_F(ConfigTest, TheDefaultFadeKeepsNormalTextReadable)
               0.0);
     // The value of the user has no limit, also when it is that of the default.
     for (const char* theme : {"solarized-light", "faint", "afterglow-dark"}) {
-        for (const double dim : {0.0, 0.45, 0.8, 1.0}) {
+        for (const double dim : {0.0, 0.25, 0.8, 1.0}) {
             const Settings s = windowOf(QLatin1String(theme), QString::number(dim));
             for (const Color& ground : grounds(s))
                 EXPECT_EQ(layerOf(s, ground).opacity, dim) << theme;
@@ -1068,13 +1068,34 @@ TEST_F(ConfigTest, TheDefaultFadeKeepsNormalTextReadable)
     }
 }
 
-// A 0.45 of the user is exact, so the store must keep it apart from no value.
+// The text in the palette colors of the default colors can be read in a pane
+// without the keys too. The gray of the hints and white on a light ground have
+// less contrast before the fade.
+TEST_F(ConfigTest, TheDefaultFadeKeepsThePaletteOfTheShellReadable)
+{
+    for (const auto& [shell, ground] : {std::pair(DarkShell, ThemeRoles::Color{5, 9, 22}),
+                                        std::pair(LightShell, ThemeRoles::Color{0xdd, 0xe4, 0xef})}) {
+        SettingsStore store(write(QStringLiteral("config.json"), "{}"));
+        store.setShellColors(shell);
+        const AfterglowVt::TerminalOptions& t = store.settings().terminal;
+        const auto layer = ThemeRoles::fadeLayer(AfterglowRender::packRgba(t.defaultBackground),
+                                                 AfterglowRender::packRgba(t.defaultForeground), ground, std::nullopt);
+        const auto under = [&](Rgb color) {
+            return ThemeRoles::rounded(ThemeRoles::mix(ThemeRoles::fromRgb(color), ground, layer.opacity));
+        };
+        for (const std::size_t i : {1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14})
+            EXPECT_GE(ThemeRoles::contrast(under(t.basePalette[i]), under(t.defaultBackground)), 3.0)
+                << shell.dark << ' ' << i;
+    }
+}
+
+// A value of the user that equals the default is exact, so the store must keep it apart from no value.
 TEST_F(ConfigTest, TheFadeOfTheUserIsNeverTakenForTheDefault)
 {
     const QString dim = QStringLiteral("unfocusedDim"), colors = QStringLiteral("Colors");
     const QString path = write(QStringLiteral("config.json"), "{}");
     EXPECT_EQ(SettingsStore(path).settings().window.unfocusedDim, std::nullopt);
-    for (const double value : {0.45, 0.0, 1.0}) {
+    for (const double value : {0.25, 0.0, 1.0}) {
         SettingsStore store(path);
         ASSERT_TRUE(store.write(colors, dim, value));
         EXPECT_EQ(store.settings().window.unfocusedDim, value);
@@ -1085,20 +1106,20 @@ TEST_F(ConfigTest, TheFadeOfTheUserIsNeverTakenForTheDefault)
     EXPECT_EQ(store.settings().window.unfocusedDim, std::nullopt);
     // A profile takes the default again over the file, or sets the fade.
     ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
-    write(QStringLiteral("config.json"), R"({"Colors": {"unfocusedDim": 0.45}})");
+    write(QStringLiteral("config.json"), R"({"Colors": {"unfocusedDim": 0.25}})");
     write(QStringLiteral("profiles/p.json"), R"({"Colors": {"unfocusedDim": -1}})");
-    write(QStringLiteral("profiles/q.json"), R"({"Colors": {"unfocusedDim": 0.45}})");
+    write(QStringLiteral("profiles/q.json"), R"({"Colors": {"unfocusedDim": 0.25}})");
     {
         SettingsStore base(path);
         EXPECT_EQ(base.settingsOfProfile(QStringLiteral("p")).window.unfocusedDim, std::nullopt);
         write(QStringLiteral("config.json"), "{}");
         base.reload();
-        EXPECT_EQ(base.settingsOfProfile(QStringLiteral("q")).window.unfocusedDim, 0.45);
+        EXPECT_EQ(base.settingsOfProfile(QStringLiteral("q")).window.unfocusedDim, 0.25);
     }
     // Of the command line, and out of range.
     QJsonObject overrides;
-    ASSERT_TRUE(SettingsStore::addOverride(overrides, QStringLiteral("Colors.unfocusedDim=0.45")));
-    EXPECT_EQ(SettingsStore(path, overrides).settings().window.unfocusedDim, 0.45);
+    ASSERT_TRUE(SettingsStore::addOverride(overrides, QStringLiteral("Colors.unfocusedDim=0.25")));
+    EXPECT_EQ(SettingsStore(path, overrides).settings().window.unfocusedDim, 0.25);
     write(QStringLiteral("config.json"), R"({"Colors": {"unfocusedDim": 7}})");
     EXPECT_EQ(SettingsStore(path).settings().window.unfocusedDim, 1.0);
     write(QStringLiteral("config.json"), R"({"Colors": {"unfocusedDim": -0.5}})");
