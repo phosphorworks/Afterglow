@@ -799,8 +799,9 @@ NAMED = PROFILES - {'-dark'}
 
 # The options of the generic commands of afterglow ctl, which phosphor-ipc's PhosphorIpcCli reads
 # (libs/phosphor-ipc/src/cli in phosphor-libs). They take no --pane.
-GENERIC_OPTIONS = {'call': {'--arg', '--timeout', '--socket'}, 'list': {'--socket'}, 'schema': {'--socket'},
-                   'subscribe': {'--socket'}}
+GENERIC_OPTIONS = {'call': {'--arg', '--string', '--timeout', '--compact', '--field', '--quiet', '--socket'},
+                   'list': {'--quiet', '--socket'}, 'schema': {'--compact', '--field', '--quiet', '--socket'},
+                   'subscribe': {'--count', '--timeout', '--initial', '--reconnect', '--field', '--quiet', '--socket'}}
 
 
 def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mux, open_project, ctl_first, source,
@@ -864,10 +865,20 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow ctl --socket /s ls ', ctl('ls')
     for command, offered in GENERIC_OPTIONS.items():
         yield f'afterglow ctl {command} -', offered
+        yield f'afterglow ctl {command} -- -', set()
+        yield f'afterglow ctl {command} --socket ', files
+        yield f'afterglow ctl {command} --socket=', last_part('=', files)
+        yield f'afterglow ctl {command} --socket=a', last_part('=', files)
     yield 'afterglow ctl call --arg ', set()
-    yield 'afterglow ctl call --arg a=1 -', {'--arg', '--timeout', '--socket'}
-    yield 'afterglow ctl call --timeout 3 -', {'--arg', '--socket'}
-    yield 'afterglow ctl list --socket ', files
+    # --arg and --string come again.
+    yield 'afterglow ctl call --arg a=1 --string b=2 -', GENERIC_OPTIONS['call']
+    yield 'afterglow ctl call --timeout 3 -', GENERIC_OPTIONS['call'] - {'--timeout'}
+    yield 'afterglow ctl call --timeout=3 -', GENERIC_OPTIONS['call'] - {'--timeout'}
+    yield 'afterglow ctl call a.b -- -', set()
+    yield 'afterglow ctl call --string ', set()
+    yield 'afterglow ctl schema --field ', set()
+    yield 'afterglow ctl subscribe --count ', set()
+    yield 'afterglow ctl subscribe --count 3 --initial -', GENERIC_OPTIONS['subscribe'] - {'--count', '--initial'}
     # The word --session itself, at the cursor.
     yield 'afterglow ctl --session', {'--session'}
     # The name of a session, which nothing lists, then the command: the
