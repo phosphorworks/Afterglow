@@ -888,6 +888,20 @@ void keepStandardDescriptors()
     }
 }
 
+/// Where @p args, the words after `call`, name the call of a script command:
+/// commands.SCRIPT.COMMAND. -1 when they name another call.
+qsizetype scriptCommandWord(const QStringList& args)
+{
+    static const QStringList withValue{QStringLiteral("--socket"), QStringLiteral("-s"), QStringLiteral("--field")};
+    static const QString prefix = QLatin1String(AfterglowProto::Run::Target) + QLatin1Char('.');
+    qsizetype i = 0;
+    while (i < args.size() && args[i].startsWith(QLatin1Char('-')))
+        i += withValue.contains(args[i]) ? 2 : 1;
+    const bool named =
+        i < args.size() && args[i].startsWith(prefix) && args[i].indexOf(QLatin1Char('.'), prefix.size()) > 0;
+    return named ? i : -1;
+}
+
 } // namespace
 
 /// call, list, schema and subscribe: the generic commands of the suite's
@@ -917,8 +931,17 @@ int runGenericCommand(const QString& command, const QStringList& args, const std
     }
     if (socket.path.empty() && !namesSocket)
         return fail(QString::fromStdString(socket.error));
-    return PhosphorIpcCli::runCommand(QStringLiteral("afterglow ctl"), command, args,
-                                      QFile::decodeName(QByteArray::fromStdString(socket.path)));
+    const QString program = QStringLiteral("afterglow ctl");
+    const QString path = QFile::decodeName(QByteArray::fromStdString(socket.path));
+    if (const qsizetype word = command == QLatin1String("call") ? scriptCommandWord(args) : -1; word >= 0) {
+        // PhosphorIpcCli ends the target at the last dot, but the name of the
+        // function has a dot here. The form TARGET FUNCTION keeps it.
+        const QString target = QLatin1String(AfterglowProto::Run::Target);
+        QStringList words = args;
+        words[word].remove(0, target.size() + 1);
+        return PhosphorIpcCli::runCommand(program, target, words, path);
+    }
+    return PhosphorIpcCli::runCommand(program, command, args, path);
 }
 
 int runCtl(int argc, char** argv)
