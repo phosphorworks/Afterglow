@@ -69,13 +69,14 @@ A development build or a replacement executable starts a separate process.
 Tabs, menus, prompts and search use `Phosphor.Style` with colors from `Window.colorScheme`.
 By default (`theme`), the window chrome takes the colors of the terminal theme of each window. The chrome and the terminal look like one piece.
 When the terminal has the [colors of the shell](#the-default-colors), the chrome takes the same palette from the shell, also with `theme`.
+When the terminal has the default colors of KDE Plasma, the chrome follows the Qt platform palette, which has the same color scheme. When a Qt platform theme gives another background, the chrome takes the colors of the terminal.
 Two windows with two themes or profiles show two looks at the same time, and a change of the theme changes the chrome at once.
 The chrome starts from the [theme roles](SCRIPTING.md#theme-roles) that Agent Fleet uses too. Each text has a contrast of at least 4.5 to 1 on the surface or the row that it sits on.
 The focus ring is the cyan of the theme. It has a contrast of at least 3 to 1 on each ground, and it moves until it looks different from the accent and from the red of errors. A tab that you drag over a window shows a color that starts from the magenta of the theme and moves until it looks different from the accent and the focus.
 In a dark theme each ground in front is lighter. In a light theme a card is the background of the theme, and the grounds behind it are darker.
 In a theme whose foreground has little contrast on its background, the muted text can have the color of the text.
 Set `Window.colorScheme` to `system` to follow the active Qt platform palette, which updates when the desktop color scheme changes.
-Set it to `auto` to follow the shell of the session. Lambent is a shell that publishes its colors. Under such a shell the chrome takes the palette, the mode and the focus color of the shell. It changes when you apply a new appearance there. With no such shell it follows the dark or light preference of the system with the built-in Phosphor palettes.
+Set it to `auto` to follow the shell of the session. Lambent is a shell that publishes its colors. Under such a shell the chrome takes the palette, the mode and the focus color of the shell. It changes when you apply a new appearance there. With no such shell it takes the default colors of KDE Plasma, as `theme` does. Otherwise it follows the dark or light preference of the system with the built-in Phosphor palettes.
 Set it to `dark` or `light` to use a built-in palette directly. The `system`, `dark` and `light` values do not follow the shell, and they keep the default colors of the terminal from it too.
 Choose Color Scheme (`choose_color_scheme`) lets you pick one from the command palette and writes `Window.colorScheme` to the configuration file.
 What is new (`whats_new`) opens the bundled release notes (`data/whatsnew.json`) in a dialog. On the first start after an update, a non-modal toast announces the new version without taking keyboard focus. `What is new` keeps a `New` detail in the command palette until you open it. Afterglow stores seen and notified versions in `$XDG_STATE_HOME/phosphor-works/afterglow/whatsnew.json`.
@@ -167,7 +168,8 @@ Qt Quick renders the controls separately from terminal cells.
 With an empty `Colors.theme`, the colors of the terminal follow the desktop. Afterglow uses the first of these sources that is available:
 
 1. The colors that the shell of the session publishes, such as Lambent. The terminal changes when the shell changes between light and dark, and programs keep running.
-2. The light or dark preference of the system. The colors are those of `afterglow-light`, with a palette that is easier to read, or of `afterglow-dark`. A system with no preference gets the dark colors.
+2. The color scheme of KDE Plasma, such as Breeze Dark. The terminal changes when you select another scheme, and programs keep running.
+3. The light or dark preference of the system, on another desktop or when Afterglow cannot read the color scheme. The colors are those of `afterglow-light`, with a palette that is easier to read, or of `afterglow-dark`. A system with no preference gets the dark colors.
 
 These are the colors that come from the shell:
 
@@ -179,7 +181,17 @@ These are the colors that come from the shell:
 | Frame of the active pane | The accent color |
 | Palette entries 0 to 15 | The palette of `phosphor-dark` or `phosphor-light` |
 
-A palette color that has too little contrast on the background of the shell moves toward white or black. The light default colors with no shell get the same change.
+These are the colors that come from the color scheme of KDE Plasma:
+
+| Color | From the color scheme |
+| --- | --- |
+| Background, text, cursor, selection | The colors of a [`plasma` theme](#the-desktop-color-scheme) |
+| Frame of the active pane | The accent color |
+| Palette entries 0 to 15 | The palette of `afterglow-dark` or `afterglow-light`, after the brightness of the background |
+
+Afterglow takes them when `XDG_CURRENT_DESKTOP` names KDE and the color scheme sets a background and a text color.
+
+A palette color that has too little contrast on the background moves toward white or black. This applies to the colors of the shell, of KDE Plasma and to the light default colors.
 Each color then has a contrast of at least 4.5 to 1. The gray for hints has 3 to 1. This gray is bright black on a dark background, and bright white on a light one.
 Black stays as it is on a dark background, because programs use it as a background.
 When the shell takes its colors from the wallpaper, the terminal has those colors too.
@@ -192,14 +204,15 @@ Your choices win over the desktop, in this order:
 4. Your own `background`, `foreground` or `palette` in `Colors`. One of them turns off the colors of the desktop, because the other colors need not suit yours. The built-in dark colors fill the rest.
 5. Your other colors in `Colors`, one by one. The two cursor colors go together. The two selection colors do too, and so do the three search colors.
 6. The shell.
-7. The light or dark preference of the system.
+7. The color scheme of KDE Plasma.
+8. The light or dark preference of the system.
 
 `Window.colorScheme` also decides about the default colors:
 
 | Value | Default colors of the terminal |
 | --- | --- |
-| `theme`, `auto` | The shell, then the preference of the system |
-| `system` | The preference of the system |
+| `theme`, `auto` | The shell, then KDE Plasma, then the preference of the system |
+| `system` | KDE Plasma, then the preference of the system |
 | `dark`, `light` | The dark or the light colors |
 
 To keep the dark colors on each desktop, set `Colors.theme` to `afterglow-dark`.
@@ -298,7 +311,8 @@ Use `plasma:NAME` to take colors from the desktop color scheme:
 
 `plasma` without a name takes the palette and the frame color from `afterglow-dark` for a dark color scheme, and from `afterglow-light` for a light one.
 Afterglow reads `kdeglobals` in the XDG configuration directories, as Plasma does.
-On another desktop, or for a color that `kdeglobals` does not set, the colors come from the application palette.
+When `kdeglobals` names a color scheme and does not set a color, the color comes from the file `color-schemes/NAME.colors` in the XDG data directories.
+On another desktop, or for a color that neither file sets, the colors come from the application palette.
 `afterglow mux new` has no application palette. There, such a color stays the color of the theme (see [the mux daemon](MUX.md#environment)).
 Afterglow applies a new color scheme while it runs.
 Each half of a `light:` and `dark:` value can also be a `plasma:` value.
@@ -385,6 +399,7 @@ With an empty `Colors.focusFrame`, the colors of the terminal decide the color o
 | Colors | Frame |
 | --- | --- |
 | The colors of the shell | The accent color of the shell |
+| The colors of KDE Plasma, with an empty `Colors.theme` | The accent color of the color scheme |
 | The dark default colors, `afterglow-dark` or `phosphor-dark` | `#3b82f6` |
 | The light default colors, `afterglow-light` or `phosphor-light` | `#2563eb` |
 | Another theme that sets `focusFrame` | The color of the theme |

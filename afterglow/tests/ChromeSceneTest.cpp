@@ -546,6 +546,8 @@ int main(int argc, char** argv)
     PhosphorPaths::applyQmlRuntimeFixes();
     qputenv("QT_QPA_PLATFORM", "offscreen");
     qunsetenv("QT_QPA_PLATFORMTHEME");
+    // The default colors come from KDE Plasma in its session, a test that wants them says so.
+    qunsetenv("XDG_CURRENT_DESKTOP");
     QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
     QGuiApplication app(argc, argv);
     testing::InitGoogleTest(&argc, argv);

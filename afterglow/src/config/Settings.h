@@ -141,6 +141,13 @@ struct WindowSettings
     /// "theme" scheme then takes its palette, so that the chrome has the
     /// grounds of the title bar.
     bool shellColors = false;
+    /// The default colors of the terminal come from the color scheme of KDE
+    /// Plasma, and the "theme" and "auto" schemes take them too.
+    bool plasmaColors = false;
+    /// With plasmaColors: the Qt platform palette has the same color scheme, so
+    /// the chrome follows it. Another platform theme can have other colors, and
+    /// the chrome then takes its palette from the terminal.
+    bool plasmaPalette = false;
     /// Window.profile: the profile of a window that a launch from outside
     /// opens, and of a new mux session that names none (newSessionProfile),
     /// empty for the base config.
@@ -475,7 +482,8 @@ struct Settings
     /// desktop's color scheme. Empty when no theme gives the colors, and with
     /// the default colors, which follow the desktop.
     QString themeName;
-    /// The accent of the shell, with its colors. Unset, the blue of the palette.
+    /// The accent of the shell or of the color scheme of KDE Plasma, with the
+    /// default colors. Unset, the blue of the palette.
     std::optional<AfterglowVt::Rgb> accent;
     WindowSettings window;
     AnimationSettings animation;

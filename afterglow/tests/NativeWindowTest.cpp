@@ -63,6 +63,7 @@
 #include <QDesktopServices>
 #include <QDrag>
 #include <QPainter>
+#include <QPalette>
 #include <QProcess>
 #include <QRasterWindow>
 #include <PhosphorWayland/BackgroundEffect.h>
@@ -8857,8 +8858,8 @@ bool chromeShowsItsTheme(TerminalWindow* window)
     if (!theme || !chrome)
         return false;
     const AfterglowVt::TerminalOptions& terminal = window->settings().terminal;
-    const ThemeRoles::Roles roles =
-        ThemeRoles::derive(terminal.defaultForeground, terminal.defaultBackground, terminal.basePalette);
+    const ThemeRoles::Roles roles = ThemeRoles::derive(terminal.defaultForeground, terminal.defaultBackground,
+                                                       terminal.basePalette, window->settings().accent);
     const QVariantMap palette = ThemeRoles::designPalette(roles);
     if (theme->property("dark").toBool() != roles.dark)
         return false;
@@ -29791,6 +29792,73 @@ TEST_F(NativeWindow, ProfileTheRestoreOfASessionWindowKeepsItsProfile)
     }
 }
 
+// On KDE Plasma with no shell and no theme, a window has the colors of the
+// color scheme, its first program asks for them and gets them, and the chrome
+// has them too. A new scheme applies at once.
+TEST_F(NativeWindow, TheDefaultColorsOnPlasmaAreThoseOfTheColorScheme)
+{
+    const Saved desktop("XDG_CURRENT_DESKTOP", "KDE");
+    const Saved config("XDG_CONFIG_HOME", QFile::encodeName(directory.path()));
+    const auto choose = [this](const QByteArray& background, const QByteArray& text) {
+        QSaveFile file(directory.filePath(QStringLiteral("kdeglobals")));
+        return file.open(QIODevice::WriteOnly)
+            && file.write("[Colors:View]\nBackgroundNormal=" + background + "\nForegroundNormal=" + text
+                          + "\nDecorationFocus=61,174,233\n")
+            > 0
+            && file.commit();
+    };
+    ASSERT_TRUE(choose("250,248,240", "35,38,41"));
+    restartApplication(QStringLiteral("plasma.conf"), testSettings({}),
+                       {QStringLiteral("/bin/sh"), QStringLiteral("-c"),
+                        QStringLiteral("stty raw -echo; printf '\\033]11;?\\007'; "
+                                       "a=$(dd bs=1 count=24 2>/dev/null | tr -d '\\033\\007'); "
+                                       "echo \"GROUND $a\"; exec cat")});
+    if (HasFatalFailure())
+        return;
+    EXPECT_TRUE(waitFor([&] {
+        return paneShowing(window, QStringLiteral("GROUND ]11;rgb:fafa/f8f8/f0f0")) != nullptr;
+    }));
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    // The platform of the tests has another palette: the chrome starts from the terminal.
+    EXPECT_EQ(chrome->chromeScheme(), QStringLiteral("theme"));
+    EXPECT_TRUE(waitFor([&] {
+        return chromeShowsItsTheme(window);
+    }));
+    ASSERT_TRUE(choose("24,34,48", "232,240,255"));
+    EXPECT_TRUE(waitFor([&] {
+        return window->settings().terminal.defaultBackground == AfterglowVt::Rgb(24, 34, 48);
+    }));
+    // Plasma gives the application the palette of the scheme too.
+    const QPalette savedPalette = QGuiApplication::palette();
+    const auto restorePalette = qScopeGuard([&] {
+        QGuiApplication::setPalette(savedPalette);
+    });
+    QPalette scheme;
+    scheme.setColor(QPalette::Window, QColor(QStringLiteral("#111820")));
+    scheme.setColor(QPalette::Base, QColor(24, 34, 48));
+    scheme.setColor(QPalette::Button, QColor(QStringLiteral("#202c3d")));
+    scheme.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#141d28")));
+    scheme.setColor(QPalette::Mid, QColor(QStringLiteral("#304055")));
+    scheme.setColor(QPalette::WindowText, QColor(232, 240, 255));
+    scheme.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#9eb4d0")));
+    scheme.setColor(QPalette::Highlight, QColor(61, 174, 233));
+    scheme.setColor(QPalette::Accent, QColor(61, 174, 233));
+    scheme.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#ffffff")));
+    QGuiApplication::setPalette(scheme);
+    EXPECT_TRUE(waitFor([&] {
+        return chrome->chromeScheme() == QLatin1String("system") && chrome->chromeBellColor() == QColor(232, 240, 255);
+    })) << chrome->chromeScheme().toStdString()
+        << " " << chrome->chromeBellColor().name().toStdString();
+    // "auto" with no shell does the same.
+    ASSERT_TRUE(
+        window->settingsStore().write(QStringLiteral("Window"), QStringLiteral("colorScheme"), QStringLiteral("auto")));
+    EXPECT_TRUE(waitFor([&] {
+        return window->settings().window.colorScheme == WindowSettings::ColorScheme::Auto;
+    }));
+    EXPECT_EQ(chrome->chromeScheme(), QStringLiteral("system"));
+}
+
 int main(int argc, char** argv)
 {
     // These tests open windows and send desktop-wide D-Bus signals (the
@@ -29823,6 +29891,8 @@ int main(int argc, char** argv)
     prepareApplication();
     QApplication app(argc, argv);
     restoreEnvironment();
+    // The default colors are not those of the desktop that runs the tests.
+    qunsetenv("XDG_CURRENT_DESKTOP");
     if (argc > 1 && QByteArray(argv[1]) == "--drop-target")
         return runDropTarget(QCoreApplication::arguments());
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);

@@ -752,7 +752,7 @@ bool TerminalWindow::chooseTheme(Pane* pane)
     QVariantList items{
         QVariantMap{{QStringLiteral("id"), DesktopTheme},
                     {QStringLiteral("title"), current.isEmpty() ? tr("%1 (current)").arg(desktop) : desktop},
-                    {QStringLiteral("detail"), tr("Follows the shell, light and dark")}}};
+                    {QStringLiteral("detail"), tr("Follows the shell or KDE Plasma, light and dark")}}};
     for (const QString& name : names) {
         items << QVariantMap{{QStringLiteral("id"), name},
                              {QStringLiteral("title"), name == current ? tr("%1 (current)").arg(name) : name}};
@@ -800,7 +800,7 @@ bool TerminalWindow::chooseColorScheme(Pane* pane)
     const std::array<SchemeOption, 5> options{{
         {"theme", tr("Theme"), tr("Colors of the terminal theme"), "palette"},
         {"system", tr("System"), tr("Desktop palette"), "screen"},
-        {"auto", tr("Auto"), tr("Colors of the session shell"), "contrast"},
+        {"auto", tr("Auto"), tr("Colors of the shell or KDE Plasma"), "contrast"},
         {"dark", tr("Dark"), tr("Phosphor dark"), "moon"},
         {"light", tr("Light"), tr("Phosphor light"), "sun"},
     }};
