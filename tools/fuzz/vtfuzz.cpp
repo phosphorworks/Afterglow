@@ -15,7 +15,7 @@
 // record gives the rest of the input to the reader of the mux state codec
 // (StateSync.h), as a frame for a fresh replica.
 //
-//   clang++ -std=c++20 -g -O1 -fsanitize=fuzzer,address,undefined ...
+//   clang++ -std=c++23 -g -O1 -fsanitize=fuzzer,address,undefined ...
 
 #include <AfterglowVt/Input.h>
 #include <AfterglowVt/Selection.h>

@@ -16,7 +16,7 @@
 
 /// Sideband media transport wire codec (`afterglow.media.v1`) and the
 /// OSC 24569 media discovery / placement / removal sequences backed by
-/// GraphicsStore. Plain C++20 with no Qt dependency so afterglow, aglow-mux,
+/// GraphicsStore. Plain C++23 with no Qt dependency so afterglow, aglow-mux,
 /// afterglow-vt, and static aglow share one codec.
 namespace AfterglowProto::Media {
 
