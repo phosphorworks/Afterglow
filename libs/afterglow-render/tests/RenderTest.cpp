@@ -7860,7 +7860,7 @@ TEST_F(Render, ALoopThatNeverEndsStopsAtTheLoopLimitAndItsFrameCompletes)
         return spec;
     };
     const QPoint inside = cellCenter(2, 2);
-    for (const auto [limit, invocations] :
+    for (const auto& [limit, invocations] :
          {std::pair<std::uint32_t, std::uint32_t>{1000, 70}, {ShaderProgram::DefaultGraphLoopLimit, 4096}}) {
         PaneShaderChains chains;
         chains.pane = {guardedGraph(spec(invocations), 30, limit)};
