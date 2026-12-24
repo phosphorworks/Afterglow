@@ -9,7 +9,7 @@ To build `aglow` and `aglow-mux` alone, without Qt, see [build aglow and aglow-m
 
 ## Required software
 
-- CMake 3.21 or later, pkg-config, a C compiler and a C++23 compiler.
+- CMake 3.24 or later, pkg-config, a C compiler and a C++23 compiler.
 - Qt 6.11 or later. The Phosphor libraries need this version.
 - Qt Core, Gui, Widgets, Qml, Quick, QuickControls2, Concurrent, DBus, Network, Svg, WaylandClient and ShaderTools.
 - Qt CorePrivate, GuiPrivate, ShaderToolsPrivate, WaylandClientPrivate and QuickPrivate headers.
@@ -206,7 +206,7 @@ When `config.json` is a link into the Nix store, the file is read-only: the acti
 Build `aglow` and the [mux daemon](MUX.md) `aglow-mux` alone on a computer that does not run Afterglow, for example a remote host.
 The `--ssh DESTINATION` option of `afterglow mux` runs the `aglow-mux` of the remote host.
 A distribution can also package `aglow` and `aglow-mux` on their own from this build.
-This build needs CMake 3.21 or later, a C compiler, a C++23 compiler and the static C and C++ runtime libraries.
+This build needs CMake 3.24 or later, a C compiler, a C++23 compiler and the static C and C++ runtime libraries.
 NASM is optional, as in the full build.
 It does not need Qt.
 It compiles zlib-ng, xxHash, libpng, libjpeg-turbo, libwebp and Little CMS from their [source archives](#source-archives), as the full build does.
