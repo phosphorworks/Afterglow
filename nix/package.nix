@@ -286,6 +286,7 @@ stdenv.mkDerivation {
       ijg
       libpng2
       mit
+      ofl
     ];
     platforms = [
       "x86_64-linux"
