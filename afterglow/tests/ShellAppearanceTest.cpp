@@ -13,6 +13,7 @@
 
 #include <PhosphorIpc/IpcRouter.h>
 
+#include <QLocalServer>
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QDir>
@@ -79,6 +80,63 @@ QJsonObject appearance(const char* mode, const char* surface, const char* text, 
                          {QStringLiteral("on_surface"), color(text)},
                          {QStringLiteral("primary"), color(accent)}}}};
 }
+
+/// A shell is another process: here it has a thread of its own.
+class ThreadShell
+{
+public:
+    bool start(const QString& socket, const QJsonObject& first)
+    {
+        m_desktop->current = first;
+        m_desktop->moveToThread(&m_thread);
+        m_router->moveToThread(&m_thread);
+        QObject::connect(&m_thread, &QThread::finished, m_desktop, &QObject::deleteLater);
+        QObject::connect(&m_thread, &QThread::finished, m_router, &QObject::deleteLater);
+        m_thread.start();
+        return call([this, socket] {
+            return m_router->registerTarget(QStringLiteral("appearance"), m_desktop) && m_router->start(socket);
+        });
+    }
+    void publish(const QJsonObject& next)
+    {
+        call([this, next] {
+            m_desktop->current = next;
+            m_router->broadcastEvent(QStringLiteral("appearance"), QStringLiteral("changed"), QJsonArray{next});
+            return true;
+        });
+    }
+    int connections()
+    {
+        return call([this] {
+            return m_router->connectionCount();
+        });
+    }
+    ThreadShell() = default;
+    Q_DISABLE_COPY_MOVE(ThreadShell)
+    ~ThreadShell()
+    {
+        m_thread.quit();
+        m_thread.wait();
+    }
+
+private:
+    template<typename F>
+    auto call(F f) -> decltype(f())
+    {
+        decltype(f()) result{};
+        QMetaObject::invokeMethod(
+            m_router,
+            [&] {
+                result = f();
+            },
+            Qt::BlockingQueuedConnection);
+        return result;
+    }
+    QThread m_thread;
+    // Deleted at the end of the thread.
+    FakeDesktopAppearance* const m_desktop = new FakeDesktopAppearance;
+    PhosphorIpc::IpcRouter* const m_router = new PhosphorIpc::IpcRouter;
+};
 
 TEST(ShellAppearance, GivesTheSettingsTheColorsOfTheShellWhileTheyCanUseThem)
 {
@@ -156,28 +214,8 @@ TEST(ShellAppearance, TheFirstColorsAreThereBeforeTheEventLoopRuns)
     ASSERT_TRUE(directory.isValid());
     const QString socket = directory.filePath(QStringLiteral("first.sock"));
     const Afterglow::Test::Saved saved("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
-    // A shell is another process: here it has a thread of its own.
-    QThread thread;
-    auto* desktop = new FakeDesktopAppearance;
-    desktop->current = appearance("light", "f4f6fa", "10203a", "336699");
-    auto* shell = new PhosphorIpc::IpcRouter;
-    desktop->moveToThread(&thread);
-    shell->moveToThread(&thread);
-    QObject::connect(&thread, &QThread::finished, desktop, &QObject::deleteLater);
-    QObject::connect(&thread, &QThread::finished, shell, &QObject::deleteLater);
-    const auto end = qScopeGuard([&thread] {
-        thread.quit();
-        thread.wait();
-    });
-    thread.start();
-    bool serves = false;
-    QMetaObject::invokeMethod(
-        shell,
-        [&] {
-            serves = shell->registerTarget(QStringLiteral("appearance"), desktop) && shell->start(socket);
-        },
-        Qt::BlockingQueuedConnection);
-    ASSERT_TRUE(serves);
+    ThreadShell shell;
+    ASSERT_TRUE(shell.start(socket, appearance("light", "f4f6fa", "10203a", "336699")));
 
     SettingsStore settings(directory.filePath(QStringLiteral("config.json")));
     const AfterglowVt::Rgb surface{0xf4, 0xf6, 0xfa};
@@ -213,17 +251,75 @@ TEST(ShellAppearance, TheFirstColorsAreThereBeforeTheEventLoopRuns)
             milliseconds);
     };
     EXPECT_FALSE(wantedWithin(2500)); // longer than the shared reader keeps an unused connection
-    QMetaObject::invokeMethod(
-        shell,
-        [&] {
-            desktop->current = appearance("dark", "12161c", "e2e8f4", "6699cc");
-            shell->broadcastEvent(QStringLiteral("appearance"), QStringLiteral("changed"),
-                                  QJsonArray{desktop->current});
-        },
-        Qt::BlockingQueuedConnection);
+    shell.publish(appearance("dark", "12161c", "e2e8f4", "6699cc"));
     EXPECT_FALSE(wantedWithin(1000)); // the change arrives
     EXPECT_EQ(themed.settingsOfProfile(QStringLiteral("shell")).terminal.defaultBackground,
               AfterglowVt::Rgb(0x12, 0x16, 0x1c));
+}
+
+// A window whose chrome followed the shell closed, and then the shell changed.
+// The process still has the colors of then, and the next window that takes the
+// colors starts with those of now. A shell that publishes nothing says so at
+// once.
+TEST(ShellAppearance, TheFirstColorsAreNotTheLastOnesOfAnEarlierConnection)
+{
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const QString socket = directory.filePath(QStringLiteral("again.sock"));
+    const Afterglow::Test::Saved saved("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
+    ThreadShell shell;
+    ASSERT_TRUE(shell.start(socket, appearance("light", "f4f6fa", "10203a", "336699")));
+    SettingsStore settings(directory.filePath(QStringLiteral("config.json")));
+    const auto noConnection = [&shell] {
+        return waitFor([&shell] {
+            return shell.connections() == 0;
+        });
+    };
+    {
+        const ShellAppearance follower(settings, std::chrono::seconds(10));
+        EXPECT_EQ(settings.settings().terminal.defaultBackground, AfterglowVt::Rgb(0xf4, 0xf6, 0xfa));
+    }
+    ASSERT_TRUE(noConnection());
+    shell.publish(appearance("dark", "12161c", "e2e8f4", "6699cc"));
+    {
+        const ShellAppearance follower(settings, std::chrono::seconds(10));
+        EXPECT_EQ(settings.settings().terminal.defaultBackground, AfterglowVt::Rgb(0x12, 0x16, 0x1c));
+    }
+    ASSERT_TRUE(noConnection());
+    shell.publish({});
+    QElapsedTimer elapsed;
+    elapsed.start();
+    const ShellAppearance follower(settings, std::chrono::seconds(30));
+    EXPECT_LT(elapsed.elapsed(), 15000);
+    EXPECT_FALSE(settings.settings().window.shellColors);
+}
+
+// A shell that hangs takes the connection and does not answer. The window then
+// starts in the last colors that the process has, not in the default ones.
+TEST(ShellAppearance, TheLastColorsStayWhenTheShellDoesNotAnswer)
+{
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const QString socket = directory.filePath(QStringLiteral("hangs.sock"));
+    const Afterglow::Test::Saved saved("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
+    SettingsStore settings(directory.filePath(QStringLiteral("config.json")));
+    {
+        ThreadShell shell;
+        ASSERT_TRUE(shell.start(socket, appearance("light", "f4f6fa", "10203a", "336699")));
+        {
+            const ShellAppearance follower(settings, std::chrono::seconds(10));
+            EXPECT_EQ(settings.settings().terminal.defaultBackground, AfterglowVt::Rgb(0xf4, 0xf6, 0xfa));
+        }
+        ASSERT_TRUE(waitFor([&shell] {
+            return shell.connections() == 0;
+        }));
+    }
+    settings.setShellColors(std::nullopt);
+    QLocalServer::removeServer(socket);
+    QLocalServer hangs;
+    ASSERT_TRUE(hangs.listen(socket));
+    const ShellAppearance follower(settings, std::chrono::milliseconds(200));
+    EXPECT_EQ(settings.settings().terminal.defaultBackground, AfterglowVt::Rgb(0xf4, 0xf6, 0xfa));
 }
 
 // A shell that crashed leaves its socket file. Nothing listens there, so the

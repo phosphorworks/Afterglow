@@ -46,7 +46,10 @@ public:
 
 private:
     void follow();
-    /// Takes the colors at once, or waits for them. False with none.
+    /// Waits until the shell tells its colors, or that it has none. The
+    /// process can still have the last colors of an earlier connection: they
+    /// count only when no answer comes in time. True when read() can run now:
+    /// after an answer, or with such last colors.
     bool awaitColors();
     void read();
 
