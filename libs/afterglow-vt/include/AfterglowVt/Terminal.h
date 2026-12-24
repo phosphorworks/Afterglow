@@ -18,6 +18,7 @@
 #include <AfterglowProto/RemoteOsc.h>
 
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -512,10 +513,10 @@ public:
     /// Applies new defaults to a running terminal (live config reload, or
     /// the settings of a window that shows a session). The colors change
     /// under what programs set: a palette entry, the default foreground or
-    /// the default background that still has its configured value takes the
-    /// new one, also in the XTPUSHCOLORS stack, and one that a program set
-    /// (OSC 4/10/11/12/17/19, OSC 21) stays. A program's color that equals
-    /// the configured one counts as configured. The cursor shape and blink a
+    /// the default background that no program set takes the new value, also
+    /// in the XTPUSHCOLORS stack. One that a program set (OSC 4/10/11/12/17/19,
+    /// OSC 21) stays until a program resets it, also when it equals the
+    /// configured value. The cursor shape and blink a
     /// program chose stay unless the configured ones changed.
     void setOptions(const TerminalOptions& options);
     /// Applies only the options of @p options that a replica (StateSync)
@@ -1171,9 +1172,19 @@ private:
     int m_vt52Address = 0;
     int m_vt52Row = 0;
 
+    /// Which of the colors below a program set and did not reset. The others
+    /// have the configured value and follow it (setOptions). The cursor and
+    /// the selection have a flag of their own.
+    struct ProgramColors
+    {
+        std::bitset<256> palette;
+        bool foreground = false;
+        bool background = false;
+    };
     std::array<Rgb, 256> m_palette{};
     Rgb m_defaultFg;
     Rgb m_defaultBg;
+    ProgramColors m_programColors;
     Rgb m_cursorColor;
     Rgb m_selectionFg;
     Rgb m_selectionBg;
@@ -1258,6 +1269,7 @@ private:
         std::array<Rgb, 256> palette;
         Rgb foreground;
         Rgb background;
+        ProgramColors program;
         Rgb cursor;
         bool hasCursor;
         Rgb selectionFg, selectionBg;

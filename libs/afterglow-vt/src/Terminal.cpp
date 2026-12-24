@@ -928,26 +928,25 @@ void Terminal::setOptions(const TerminalOptions& options)
     const bool cursorChanged =
         options.cursorShape != m_options.cursorShape || options.cursorBlink != m_options.cursorBlink;
     // The colors a program set stay, as they do when a window with another
-    // theme shows a session: only those that still have the configured
-    // value move to the new one, in the stack too, so that a pop brings back
-    // no color of the old configuration. The cursor and selection colors
-    // that no program set read the options.
-    const auto before = buildPalette(m_options.basePalette);
-    const auto after = buildPalette(options.basePalette);
-    const auto rebase = [&](std::array<Rgb, 256>& palette, Rgb& fg, Rgb& bg) {
+    // theme shows a session: only those that no program set move to the new
+    // value, in the stack too, so that a pop brings back no color of the old
+    // configuration. The cursor and selection colors that no program set
+    // read the options.
+    const auto configured = buildPalette(options.basePalette);
+    const auto rebase = [&](const ProgramColors& program, std::array<Rgb, 256>& palette, Rgb& fg, Rgb& bg) {
         for (std::size_t i = 0; i < palette.size(); ++i) {
-            if (palette[i] == before[i])
-                palette[i] = after[i];
+            if (!program.palette[i])
+                palette[i] = configured[i];
         }
-        if (fg == m_options.defaultForeground)
+        if (!program.foreground)
             fg = options.defaultForeground;
-        if (bg == m_options.defaultBackground)
+        if (!program.background)
             bg = options.defaultBackground;
     };
-    rebase(m_palette, m_defaultFg, m_defaultBg);
+    rebase(m_programColors, m_palette, m_defaultFg, m_defaultBg);
     for (auto& slot : m_colorSlots) {
         if (slot)
-            rebase(slot->palette, slot->foreground, slot->background);
+            rebase(slot->program, slot->palette, slot->foreground, slot->background);
     }
     m_options = options;
     if (cursorChanged) {
@@ -2871,6 +2870,7 @@ void Terminal::resetColors()
     m_palette = buildPalette(m_options.basePalette);
     m_defaultFg = m_options.defaultForeground;
     m_defaultBg = m_options.defaultBackground;
+    m_programColors = {};
     m_hasCursorColor = m_hasSelectionFg = m_hasSelectionBg = false;
     m_protocolColors = {};
     clearColorStack();
@@ -5557,6 +5557,7 @@ void Terminal::oscCommand(std::string_view payload, bool bel)
         if (rest.empty()) {
             const auto fresh = buildPalette(m_options.basePalette);
             m_palette = fresh;
+            m_programColors.palette.reset();
         } else {
             const auto fresh = buildPalette(m_options.basePalette);
             std::size_t pos = 0;
@@ -5567,6 +5568,7 @@ void Terminal::oscCommand(std::string_view payload, bool bel)
                 if (std::from_chars(item.data(), item.data() + item.size(), idx).ec == std::errc{} && idx >= 0
                     && idx < 256) {
                     m_palette[std::size_t(idx)] = fresh[std::size_t(idx)];
+                    m_programColors.palette.reset(std::size_t(idx));
                 }
                 if (next == std::string_view::npos) {
                     break;
@@ -5613,9 +5615,11 @@ void Terminal::oscCommand(std::string_view payload, bool bel)
         break;
     case 110:
         m_defaultFg = m_options.defaultForeground;
+        m_programColors.foreground = false;
         break;
     case 111:
         m_defaultBg = m_options.defaultBackground;
+        m_programColors.background = false;
         break;
     case 112:
         m_hasCursorColor = false;
@@ -6437,7 +6441,7 @@ void Terminal::pushColors(int slot)
         return;
     }
     m_colorSlots[index] =
-        SavedColors{m_palette,     m_defaultFg,   m_defaultBg,      m_cursorColor,    m_hasCursorColor,
+        SavedColors{m_palette,     m_defaultFg,   m_defaultBg,      m_programColors,  m_cursorColor,   m_hasCursorColor,
                     m_selectionFg, m_selectionBg, m_hasSelectionFg, m_hasSelectionBg, m_protocolColors};
     if (slot <= 0) {
         ++m_colorLevel;
@@ -6459,6 +6463,7 @@ void Terminal::popColors(int slot)
     m_palette = from.palette;
     m_defaultFg = from.foreground;
     m_defaultBg = from.background;
+    m_programColors = from.program;
     m_cursorColor = from.cursor;
     m_hasCursorColor = from.hasCursor;
     m_selectionFg = from.selectionFg;
@@ -6595,19 +6600,24 @@ void Terminal::oscColorControl(std::string_view args, bool bel)
                 append(key, &m_palette[std::size_t(number)]);
             } else if (reset) {
                 m_palette[std::size_t(number)] = defaults[std::size_t(number)];
+                m_programColors.palette.reset(std::size_t(number));
             } else if (valid()) {
                 m_palette[std::size_t(number)] = parsed;
+                m_programColors.palette.set(std::size_t(number));
             }
             continue;
         }
         if (key == "foreground" || key == "background") {
             auto& target = key == "foreground" ? m_defaultFg : m_defaultBg;
+            bool& set = key == "foreground" ? m_programColors.foreground : m_programColors.background;
             if (query) {
                 append(key, &target);
             } else if (reset || value.empty()) {
                 target = key == "foreground" ? m_options.defaultForeground : m_options.defaultBackground;
+                set = false;
             } else if (valid()) {
                 target = parsed;
+                set = true;
             }
             continue;
         }
@@ -6691,7 +6701,11 @@ void Terminal::oscColor(int which, std::string_view spec, bool bel)
             reply(formatColorReply(std::string_view(prefix, std::size_t(n)), value, bel));
         } else if (Rgb c; parseColorSpec(item, c)) {
             *dst = c;
-            if (target == 12) {
+            if (target == 10) {
+                m_programColors.foreground = true;
+            } else if (target == 11) {
+                m_programColors.background = true;
+            } else {
                 m_hasCursorColor = true;
                 m_protocolColors.cursorDynamic = false;
             }
@@ -6729,6 +6743,7 @@ void Terminal::oscPalette(std::string_view args, bool bel)
                 }
             } else if (Rgb c; parseColorSpec(spec, c)) {
                 m_palette[std::size_t(idx)] = c;
+                m_programColors.palette.set(std::size_t(idx));
             }
         }
         if (s2 == std::string_view::npos) {

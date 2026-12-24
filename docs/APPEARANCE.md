@@ -186,7 +186,7 @@ When the shell takes its colors from the wallpaper, the terminal has those color
 
 Your choices win over the desktop, in this order:
 
-1. The colors that a program or `afterglow ctl set-colors` gives a pane. One that is equal to the present default color follows the desktop.
+1. The colors that a program or `afterglow ctl set-colors` gives a pane. Each one stays until a program, `afterglow ctl set-colors --reset` or a reset of the terminal gives back the configured color.
 2. `Colors.focusFrame`, for the frame of the active pane. It also wins over a theme.
 3. The theme in `Colors.theme`, from the command line, the [profile](PROFILES.md) or the configuration file. Nothing comes from the shell then.
 4. Your own `background`, `foreground` or `palette` in `Colors`. One of them turns off the colors of the desktop, because the other colors need not suit yours. The built-in dark colors fill the rest.
