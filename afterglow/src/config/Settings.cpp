@@ -22,6 +22,7 @@
 #include <PhosphorConfig/JsonBackend.h>
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorConfig/Store.h>
+#include <PhosphorDesign/Fonts.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -33,6 +34,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QKeySequence>
+#include <QLocale>
 #include <QLoggingCategory>
 #include <QRegularExpression>
 
@@ -435,6 +437,20 @@ QVariantList stringList(const QStringList& strings)
         out.append(s);
     }
     return out;
+}
+
+/// Whether the window chrome can use @p family. Fontconfig and Qt also know
+/// generic names, which only say that the desktop selected no font.
+bool drawsInterface(const QString& family)
+{
+    static constexpr QLatin1String Generic[] = {QLatin1String("sans serif"), QLatin1String("sans-serif"),
+                                                QLatin1String("sans"), QLatin1String("system-ui")};
+    const auto same = [&family](QLatin1String name) {
+        return family.compare(name, Qt::CaseInsensitive) == 0;
+    };
+    // The texts of Afterglow are English.
+    return !family.isEmpty() && std::ranges::none_of(Generic, same)
+        && PhosphorDesign::isInterfaceFont(family, QLocale(QLocale::English));
 }
 
 /// The desktop's fixed-width font, for Font.family "" and Font.size 0.
@@ -1864,22 +1880,19 @@ SettingsStore::SettingsStore(const QString& path, const QJsonObject& overrides, 
     loadFile();
     m_settings = read();
     m_publishedProblems = problems();
-    m_wantsShellColors = m_followsShell;
 
     connect(&m_files, &PhosphorFsLoader::WatchedFileSet::filesChanged, this, &SettingsStore::reload);
     if (hasGuiApplication()) {
         // "light:a,dark:b" themes follow the desktop, also while the file does not parse.
         connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &SettingsStore::queueApply);
+        // Fonts that the program adds or removes. Qt reads the fonts of the
+        // system once: one that the user installs counts at the next start.
+        connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, &SettingsStore::queueApply);
     }
     watch();
 }
 
-SettingsStore::~SettingsStore()
-{
-    // The last window of a profile closed: the base may want no colors now.
-    if (m_base)
-        QMetaObject::invokeMethod(m_base.data(), &SettingsStore::updateWantsShellColors, Qt::QueuedConnection);
-}
+SettingsStore::~SettingsStore() = default;
 
 namespace {
 /// What a file that has not been read since the start leaves on. A -o
@@ -2316,8 +2329,8 @@ void SettingsStore::watch()
     // a closer one counts.
     // A profile store hears of the config file from the base store.
     QStringList paths{isProfile() ? m_profilePath : m_path};
-    if (m_plasmaTheme) {
-        // A new desktop color scheme rewrites kdeglobals.
+    if (m_plasmaTheme || m_plasmaFont) {
+        // A new desktop color scheme or font rewrites kdeglobals.
         paths << Themes::plasmaSources();
     }
     // A new palette reaches the application as QEvent::ApplicationPaletteChange
@@ -2325,9 +2338,9 @@ void SettingsStore::watch()
     // font as a theme or font change. A plasma theme and a font from the
     // desktop follow them, and the desktop font is the default: every event
     // of the process passes here unless the config names both a font and a
-    // size and picks no plasma theme.
+    // size and picks no plasma theme, and the shell gives the interface font.
     if (QCoreApplication* app = QCoreApplication::instance()) {
-        if (m_plasmaTheme || m_desktopFont) {
+        if (m_plasmaTheme || m_desktopFont || m_desktopInterfaceFont) {
             app->installEventFilter(this);
         } else {
             app->removeEventFilter(this);
@@ -2346,7 +2359,7 @@ bool SettingsStore::eventFilter(QObject* watched, QEvent* event)
     const bool palette = m_plasmaTheme && application && event->type() == QEvent::ApplicationPaletteChange;
     // QFontDatabase::systemFont reads the platform theme, which is current
     // when either event arrives.
-    const bool font = m_desktopFont
+    const bool font = (m_desktopFont || m_desktopInterfaceFont)
         && ((application && event->type() == QEvent::ApplicationFontChange)
             || (event->type() == QEvent::ThemeChange && watched->isWindowType()));
     if (palette || font)
@@ -2420,26 +2433,36 @@ void SettingsStore::apply()
         for (const std::shared_ptr<SettingsStore>& store : liveProfiles())
             store->rebase();
     }
-    base().updateWantsShellColors();
 }
 
-void SettingsStore::updateWantsShellColors()
+void SettingsStore::setShell(const std::optional<ShellColors>& colors, const QString& interfaceFont)
 {
-    bool wanted = m_followsShell;
-    for (const std::shared_ptr<SettingsStore>& store : liveProfiles())
-        wanted = wanted || store->m_followsShell;
-    if (wanted == m_wantsShellColors)
-        return;
-    m_wantsShellColors = wanted;
-    Q_EMIT wantsShellColorsChanged();
-}
-
-void SettingsStore::setShellColors(const std::optional<ShellColors>& colors)
-{
-    if (m_shellColors == colors)
+    if (m_shellColors == colors && m_shellFont == interfaceFont)
         return;
     m_shellColors = colors;
+    m_shellFont = interfaceFont;
     apply(); // the profiles too
+}
+
+QString SettingsStore::readInterfaceFont()
+{
+    // The base store finds it, and watches for a change of it.
+    if (m_base)
+        return m_base->m_settings.window.interfaceFont;
+    m_desktopInterfaceFont = m_plasmaFont = false;
+    if (!hasGuiApplication())
+        return {};
+    if (drawsInterface(m_shellFont))
+        return m_shellFont;
+    m_desktopInterfaceFont = true;
+    m_plasmaFont = Themes::onPlasma();
+    // Also without the platform theme of KDE, which can be missing.
+    if (m_plasmaFont) {
+        if (const QString family = Themes::plasmaFont(Themes::plasmaSources()); drawsInterface(family))
+            return family;
+    }
+    const QString family = QFontDatabase::systemFont(QFontDatabase::GeneralFont).family().trimmed();
+    return drawsInterface(family) ? family : QString();
 }
 
 Settings SettingsStore::read()
@@ -2643,8 +2666,8 @@ Settings SettingsStore::read()
     // terminal from it too, and "dark" or "light" is the mode of both.
     using Scheme = WindowSettings::ColorScheme;
     const Scheme scheme = readEnum(st, Window, QStringLiteral("colorScheme"), ColorSchemeChoices, s.window.colorScheme);
-    m_followsShell = desktopColors && (scheme == Scheme::Theme || scheme == Scheme::Auto);
-    const std::optional<ShellColors> shell = m_followsShell ? base().m_shellColors : std::nullopt;
+    const bool followsShell = desktopColors && (scheme == Scheme::Theme || scheme == Scheme::Auto);
+    const std::optional<ShellColors> shell = followsShell ? base().m_shellColors : std::nullopt;
     // A session with no desktop (afterglow mux new) takes no color scheme.
     const bool plasma = desktopColors && !shell && scheme != Scheme::Dark && scheme != Scheme::Light
         && hasGuiApplication() && Themes::onPlasma();
@@ -3110,6 +3133,7 @@ Settings SettingsStore::read()
     s.window.restoreScrollback = st.read<int>(Window, QStringLiteral("restoreScrollback"));
     s.window.colorScheme =
         readEnum(st, Window, QStringLiteral("colorScheme"), ColorSchemeChoices, s.window.colorScheme);
+    s.window.interfaceFont = readInterfaceFont();
     // A name that no file can have names no profile: the windows use this
     // file alone. A valid name without a file is the profile store's problem.
     const auto profileName = [&st, &problem](const QString& group) {
@@ -3795,7 +3819,6 @@ std::shared_ptr<SettingsStore> SettingsStore::profileStore(const QString& name)
     std::shared_ptr<SettingsStore> made(new SettingsStore(*this, name));
     m_profiles.insert(name, made);
     connect(made.get(), &SettingsStore::changed, this, &SettingsStore::profileChanged);
-    updateWantsShellColors();
     return made;
 }
 

@@ -28,6 +28,7 @@
 #include <vector>
 #include <QColor>
 #include <QFont>
+#include <QFontDatabase>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
@@ -9024,7 +9025,7 @@ TEST_F(NativeWindow, ChromeFollowsTheDesktopShellInTheAutoSchemeOnly)
         return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(payload) == payload.size();
     };
 
-    // The default scheme, "theme", has the colors of the terminal theme: no connection to the shell.
+    // The default scheme, "theme", has the colors of the terminal theme.
     ASSERT_TRUE(writeScheme(QStringLiteral("theme")));
     restartApplication(QStringLiteral("afterglow.conf"), testSettings({}), catWithoutEcho());
     if (HasFatalFailure())
@@ -9070,20 +9071,13 @@ TEST_F(NativeWindow, ChromeFollowsTheDesktopShellInTheAutoSchemeOnly)
         return theme->property("dark").toBool() && chrome->chromeBellColor() == QColor(0xe2, 0xe8, 0xf4);
     }));
 
-    // "dark" is the user's own choice: the built-in palette, and no connection.
+    // "dark" is the user's own choice: the built-in palette.
     ASSERT_TRUE(writeScheme(QStringLiteral("dark")));
     EXPECT_TRUE(waitFor([&] {
         return chrome->chromeScheme() == QLatin1String("dark")
             && chrome->chromeBellColor() == QColor(QStringLiteral("#e6edff"));
     }));
     EXPECT_FALSE(theme->property("desktopActive").toBool());
-    // The connection of the process stays for the linger of the reader (2 s)
-    // after its last user, then closes: the linger plus the usual wait.
-    EXPECT_TRUE(waitFor(
-        [&] {
-            return shell.connectionCount() == 0;
-        },
-        2000 + 5000));
 
     // Back in "auto", then the shell shuts down: the built-in palette in the mode of the desktop.
     ASSERT_TRUE(writeScheme(QStringLiteral("auto")));
@@ -9175,10 +9169,9 @@ TEST_F(NativeWindow, TheDefaultColorsAreThoseOfTheShellAndASelectedThemeWins)
     EXPECT_NE(chrome->focusFrameColor(), QColor(0x33, 0x66, 0x99));
 }
 
-// A window in a scheme of its own never connects to the shell, also while its chrome scene
-// incubates: the scheme turns the follow of the theme off before the reader of the theme opens
-// its first connection.
-TEST_F(NativeWindow, AWindowWithColorsOfItsOwnOpensNoConnectionToTheShell)
+// A window in a scheme of its own never has the colors of the shell, also while its chrome scene
+// incubates: the scheme turns the follow of the theme off before the scene is made.
+TEST_F(NativeWindow, AWindowWithColorsOfItsOwnNeverShowsThoseOfTheShell)
 {
     const bool hadSocket = qEnvironmentVariableIsSet("PHOSPHOR_APPEARANCE_SOCKET");
     const QByteArray savedSocket = qgetenv("PHOSPHOR_APPEARANCE_SOCKET");
@@ -9191,36 +9184,47 @@ TEST_F(NativeWindow, AWindowWithColorsOfItsOwnOpensNoConnectionToTheShell)
     const QString socket = directory.filePath(QStringLiteral("appearance.sock"));
     qputenv("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
     FakeDesktopAppearance desktop;
-    desktop.current = QJsonObject{{QStringLiteral("version"), 1},
-                                  {QStringLiteral("mode"), QStringLiteral("light")},
-                                  {QStringLiteral("roles"), QJsonObject{}},
-                                  {QStringLiteral("focusStop"), -1}};
+    desktop.current =
+        QJsonObject{{QStringLiteral("version"), 1},
+                    {QStringLiteral("mode"), QStringLiteral("light")},
+                    {QStringLiteral("roles"), QJsonObject{{QStringLiteral("primary"), QStringLiteral("#ff336699")}}},
+                    {QStringLiteral("focusStop"), -1}};
     PhosphorIpc::IpcRouter shell;
-    int connections = 0;
-    QObject::connect(&shell, &PhosphorIpc::IpcRouter::connectionOpened, &shell, [&connections] {
-        ++connections;
-    });
     ASSERT_TRUE(shell.registerTarget(QStringLiteral("appearance"), &desktop));
     ASSERT_TRUE(shell.start(socket));
 
     for (const QString& scheme :
          {QStringLiteral("theme"), QStringLiteral("dark"), QStringLiteral("light"), QStringLiteral("system")}) {
-        restartApplication(
-            QStringLiteral("own-%1.conf").arg(scheme),
+        application.reset();
+        window = nullptr;
+        drainDeferredDeletes();
+        application = std::make_unique<Application>(
+            testSocket(), directory.filePath(QStringLiteral("own-%1.conf").arg(scheme)),
             testSettings({{QStringLiteral("Window"),
                            QJsonObject{{QStringLiteral("paneTitles"), true}, {QStringLiteral("colorScheme"), scheme}}},
                           {QStringLiteral("Colors"),
                            QJsonObject{{QStringLiteral("theme"),
                                         scheme == QLatin1String("theme") ? QStringLiteral("nord") : QString()}}}}),
-            catWithoutEcho());
-        auto* layer = window->findChild<ChromeLayer*>();
-        ASSERT_NE(layer, nullptr);
-        ASSERT_TRUE(waitFor([&] {
-            return layer->rootItem() != nullptr;
+            TestScripts);
+        WindowOptions options;
+        options.command = catWithoutEcho();
+        window = application->newWindow(options);
+        ASSERT_NE(window, nullptr);
+        auto* chrome = window->findChild<ChromeController*>();
+        ASSERT_NE(chrome, nullptr);
+        // Each accent that the scene gives the renderer, from the first one on.
+        QStringList accents;
+        QObject::connect(chrome, &ChromeController::chromeTokensChanged, chrome, [&accents, chrome] {
+            accents << chrome->chromeAccentColor().name();
+        });
+        window->show();
+        // Past the turn in which a theme that follows would read the shell.
+        ASSERT_TRUE(waitFor([&accents] {
+            return !accents.isEmpty();
         }));
-        // Past the turn in which the reader of a following theme would connect.
         QTest::qWait(300);
-        EXPECT_EQ(connections, 0) << scheme.toStdString();
+        EXPECT_FALSE(accents.contains(QLatin1String("#336699"))) << scheme.toStdString();
+        QObject::disconnect(chrome, &ChromeController::chromeTokensChanged, chrome, nullptr);
     }
 }
 
@@ -19932,6 +19936,88 @@ TEST_F(NativeWindow, ChooseColorSchemeWritesTheChosenSchemeToTheConfigFile)
     }
     EXPECT_TRUE(marked);
     chrome->answerScriptDialog(false, {});
+}
+
+namespace {
+
+/// The family of the window chrome's text, as each text of the chrome reads
+/// it, or an empty string while the scene is not made.
+QString chromeFontOf(TerminalWindow* window)
+{
+    auto* layer = window ? window->findChild<ChromeLayer*>() : nullptr;
+    QQmlEngine* engine = layer && layer->rootItem() ? qmlEngine(layer->rootItem()) : nullptr;
+    auto* metrics = engine
+        ? engine->singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"), QStringLiteral("Metrics"))
+        : nullptr;
+    return metrics ? metrics->property("fontUi").toString() : QString();
+}
+
+} // namespace
+
+// The font that the shell publishes reaches the engine of each window: a window
+// that is open, one that opens later, and with a theme of the user too.
+// JetBrains Mono is a bundled font, so it is on each computer.
+TEST_F(NativeWindow, TheInterfaceFontOfTheShellReachesTheChromeOfEachWindow)
+{
+    const Afterglow::Test::Saved saved("PHOSPHOR_APPEARANCE_SOCKET", {});
+    const QString socket = directory.filePath(QStringLiteral("font.sock"));
+    qputenv("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
+    const QString mono = QStringLiteral("JetBrains Mono");
+    const QString manrope = QStringLiteral("Manrope");
+    FakeDesktopAppearance desktop;
+    desktop.current = {{QStringLiteral("version"), 1},
+                       {QStringLiteral("mode"), QStringLiteral("dark")},
+                       {QStringLiteral("uiFont"), mono}};
+    PhosphorIpc::IpcRouter shell;
+    ASSERT_TRUE(shell.registerTarget(QStringLiteral("appearance"), &desktop));
+    ASSERT_TRUE(shell.start(socket));
+    restartApplication(QStringLiteral("afterglow.conf"), testSettings({}), catWithoutEcho());
+    if (HasFatalFailure())
+        return;
+    const auto shows = [](TerminalWindow* shown, const QString& family) {
+        return waitFor([&] {
+            return chromeFontOf(shown) == family;
+        });
+    };
+    EXPECT_TRUE(shows(window, mono)) << chromeFontOf(window).toStdString();
+    const auto terminalFont = window->settings().font.regular;
+    const auto cell = window->focusedPane()->cellSizePx();
+    WindowOptions options;
+    options.command = catWithoutEcho();
+    TerminalWindow* second = application->newWindow(options);
+    ASSERT_NE(second, nullptr);
+    second->show();
+    EXPECT_TRUE(shows(second, mono)) << chromeFontOf(second).toStdString();
+
+    desktop.current[QStringLiteral("uiFont")] = manrope;
+    shell.broadcastEvent(QStringLiteral("appearance"), QStringLiteral("changed"), QJsonArray{desktop.current});
+    EXPECT_TRUE(shows(window, manrope)) << chromeFontOf(window).toStdString();
+    EXPECT_TRUE(shows(second, manrope)) << chromeFontOf(second).toStdString();
+    // The terminal keeps its own font.
+    EXPECT_EQ(window->settings().font.regular, terminalFont);
+    EXPECT_EQ(window->focusedPane()->cellSizePx(), cell);
+    destroyWindow(second);
+}
+
+// The chrome registers JetBrains Mono with Qt, from the resources of the
+// program. The terminal takes only the installed fonts, so with that name it
+// uses the installed font or its substitute, and does not fail on the resource.
+TEST_F(NativeWindow, ATerminalFontWithTheNameOfABundledFontUsesTheInstalledFonts)
+{
+    ASSERT_TRUE(waitFor([this] {
+        return !chromeFontOf(window).isEmpty();
+    }));
+    const QString mono = QStringLiteral("JetBrains Mono");
+    ASSERT_TRUE(SettingsStore(directory.filePath(QStringLiteral("afterglow.conf")))
+                    .write(QStringLiteral("Font"), QStringLiteral("family"), mono));
+    ASSERT_TRUE(waitFor([&] {
+        return window->settings().font.regular.family == mono.toStdString();
+    }));
+    const auto cell = window->focusedPane()->cellSizePx();
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::FontBigger));
+    EXPECT_TRUE(waitFor([&] {
+        return window->focusedPane()->cellSizePx() != cell;
+    }));
 }
 
 TEST_F(NativeWindow, WhatsNewShowsStartupToastOnceAndClearsNewDetailWhenRead)

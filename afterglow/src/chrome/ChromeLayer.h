@@ -107,10 +107,11 @@ Q_SIGNALS:
 private:
     /// The component loaded (or failed): starts incubating the scene.
     void componentStatusChanged();
-    /// Sets followDesktop of the engine's Theme from the chrome scheme,
-    /// before the scene is made: no connection to the shell for a window
-    /// with colors of its own.
-    void followDesktopBeforeTheScene();
+    /// Sets the tokens of the engine that cost something to change once the
+    /// scene is made: followDesktop of Theme from the chrome scheme, so that
+    /// a window with colors of its own never shows those of the shell, and the
+    /// interface font of Metrics, so that the scene is laid out once.
+    void setTokensBeforeTheScene();
     /// The incubator finished (or failed): puts the scene in its window.
     void sceneCreated(bool ready);
     /// Gives the scene the keyboard focus, once it has a window.

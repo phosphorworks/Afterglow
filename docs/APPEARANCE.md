@@ -82,7 +82,18 @@ Set it to `auto` to follow the shell of the session. Lambent is a shell that pub
 Set it to `dark` or `light` to use a built-in palette directly. The `system`, `dark` and `light` values do not follow the shell, and they keep the default colors of the terminal from it too.
 Choose Color Scheme (`choose_color_scheme`) lets you pick one from the command palette and writes `Window.colorScheme` to the configuration file.
 What is new (`whats_new`) opens the bundled release notes (`data/whatsnew.json`) in a dialog. On the first start after an update, a non-modal toast announces the new version without taking keyboard focus. `What is new` keeps a `New` detail in the command palette until you open it. Afterglow stores seen and notified versions in `$XDG_STATE_HOME/phosphor-works/afterglow/whatsnew.json`.
-Terminal fonts and colors have separate settings.
+
+### Interface font
+
+The tabs, menus, prompts and search use the interface font of your desktop. Afterglow has no setting for it. The font comes from the first of these that gives one:
+
+1. The shell of the session. Lambent publishes its interface font.
+2. The desktop: the general font of KDE Plasma, or the font that the platform theme of Qt gives.
+3. Manrope, which Afterglow brings.
+
+Afterglow skips a family that is not installed or that has no letters, such as an icon font. All windows follow a change of the font at once, also with a color theme of your own. After you install a new font, start Afterglow again before it can use the font.
+
+The terminal has separate settings for its [fonts](#fonts) and colors.
 
 ## Fonts
 

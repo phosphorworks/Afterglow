@@ -167,7 +167,7 @@ std::optional<Theme> parse(const QByteArray& data, QString* error = nullptr, QSt
 /// "plasma" alone.
 bool isPlasma(const QString& name, QString* base = nullptr);
 
-/// The kdeglobals files that hold the desktop's color scheme, the system's
+/// The kdeglobals files that hold the desktop's color scheme and fonts, the system's
 /// first and the user's last, which overrides them. The user's is listed even
 /// when it does not exist yet, so that a watcher sees it appear.
 QStringList plasmaSources();
@@ -189,6 +189,10 @@ bool onPlasma();
 /// settings keep the theme's. @p readable tells whether the files gave the
 /// background and the text.
 Theme plasmaColors(const QStringList& sources, bool* readable = nullptr);
+
+/// The family of the interface font of KDE Plasma ([General] font) from
+/// @p sources, later files over earlier ones. Empty when no file sets one.
+QString plasmaFont(const QStringList& sources);
 
 /// The colors of @p shell over the theme @p base, which gives the palette.
 /// Each palette entry is readable on the background of the shell

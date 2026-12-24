@@ -123,3 +123,10 @@ path = "libs/afterglow-vt/src/UnicodeTables.inc"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "1991-2026 Unicode, Inc."
 SPDX-License-Identifier = "Unicode-3.0"
+
+# The fonts of the tests: one with digits and no letters, and one with letters.
+# phosphor-components writes them with libs/phosphor-design/tests/data/fonts/make_fonts.py.
+[[annotations]]
+path = ["afterglow/tests/data/PhosphorTestIcons-Regular.ttf", "afterglow/tests/data/PhosphorTestSans-Medium.ttf"]
+SPDX-FileCopyrightText = "2026 Phosphor Works Team"
+SPDX-License-Identifier = "GPL-3.0-or-later"

@@ -215,6 +215,8 @@ target_link_libraries(afterglow_config PUBLIC afterglow_paths afterglow_shaders 
 target_link_libraries(afterglow_config PRIVATE afterglow_mux_protocol Afterglow::Proto)
 # The defaults of the Audio settings are the analyzer's (AudioDefaults.h).
 target_link_libraries(afterglow_config PRIVATE PhosphorAudio::PhosphorAudio)
+# Which families can draw the interface (PhosphorDesign/Fonts.h).
+target_link_libraries(afterglow_config PRIVATE PhosphorDesign::PhosphorDesignQml)
 
 qt_add_library(afterglow_shell STATIC src/shell/Sibling.cpp src/shell/Sibling.h src/shell/ShellIntegration.cpp
     src/shell/ShellIntegration.h src/shell/Ssh.cpp src/shell/Ssh.h)
@@ -338,6 +340,8 @@ if(BUILD_TESTING)
     qt_add_executable(afterglow_chrome_tests tests/ChromeSceneTest.cpp tests/ShellAppearanceTest.cpp
         tests/FakeDesktopAppearance.h)
     target_link_libraries(afterglow_chrome_tests PRIVATE afterglow_app GTest::gtest)
+    target_compile_definitions(afterglow_chrome_tests PRIVATE
+        AFTERGLOW_TEST_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     afterglow_add_chrome(afterglow_chrome_tests)
     phosphor_gtest_discover_tests(afterglow_chrome_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 endif()

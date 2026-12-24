@@ -539,11 +539,12 @@ bool onPlasma()
 
 namespace {
 
-/// The colors of a KDE color scheme that a terminal uses.
+/// The colors of a KDE color scheme that a terminal uses, and the font.
 struct KdeScheme
 {
     std::optional<AfterglowVt::Rgb> background, foreground, accent, selectionBackground, selectionForeground;
     QString name; ///< [General] ColorScheme, the file name of the scheme
+    QString font; ///< the family of [General] font
 
     /// Lays the colors that the file @p path sets over these. A color scheme
     /// file (NAME.colors) has the groups of kdeglobals.
@@ -566,6 +567,8 @@ struct KdeScheme
             if (section == QLatin1String("General")) {
                 if (key == QLatin1String("ColorScheme"))
                     name = line.mid(eq + 1).trimmed();
+                else if (key == QLatin1String("font")) // QFont::toString(): the family, a comma, the rest
+                    font = line.mid(eq + 1).section(QLatin1Char(','), 0, 0).trimmed();
                 continue;
             }
             const bool view = section == QLatin1String("Colors:View");
@@ -596,6 +599,14 @@ QString kdeSchemeFile(const QString& name)
 
 } // namespace
 
+QString plasmaFont(const QStringList& sources)
+{
+    KdeScheme kde;
+    for (const QString& source : sources)
+        kde.read(source);
+    return kde.font;
+}
+
 Theme plasmaColors(const QStringList& sources, bool* readable)
 {
     KdeScheme set;
@@ -612,7 +623,7 @@ Theme plasmaColors(const QStringList& sources, bool* readable)
                 set.*color = named.*color;
         }
     }
-    const auto& [background, foreground, accent, selectionBackground, selectionForeground, name] = set;
+    const auto& [background, foreground, accent, selectionBackground, selectionForeground, name, font] = set;
     if (readable)
         *readable = background && foreground;
     // Without kdeglobals (another desktop, or a scheme that leaves a color

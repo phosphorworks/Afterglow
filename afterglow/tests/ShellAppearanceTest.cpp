@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The colors that a shell publishes on its socket reach the settings, with no
+// The colors and the font that a shell publishes on its socket reach the settings, with no
 // GPU and no display. ChromeSceneTest.cpp has the main() of these tests.
 
 #include "FakeDesktopAppearance.h"
@@ -19,6 +19,8 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFont>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QPalette>
 #include <QJsonArray>
@@ -27,6 +29,7 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QWindow>
 #include <gtest/gtest.h>
 #include <private/qguiapplication_p.h>
 #include <qpa/qplatformtheme.h>
@@ -62,7 +65,12 @@ public:
     {
         return scheme;
     }
+    const QFont* font(Font type) const override
+    {
+        return type == SystemFont ? &interface : nullptr;
+    }
     Qt::ColorScheme scheme = Qt::ColorScheme::Unknown;
+    QFont interface{QStringLiteral("Sans Serif")}; ///< the generic theme of Qt on Unix has it too
 };
 
 QJsonObject appearance(const char* mode, const char* surface, const char* text, const char* accent)
@@ -138,7 +146,7 @@ private:
     PhosphorIpc::IpcRouter* const m_router = new PhosphorIpc::IpcRouter;
 };
 
-TEST(ShellAppearance, GivesTheSettingsTheColorsOfTheShellWhileTheyCanUseThem)
+TEST(ShellAppearance, GivesTheSettingsTheColorsAndTheFontOfTheShell)
 {
     QTemporaryDir directory;
     ASSERT_TRUE(directory.isValid());
@@ -146,12 +154,15 @@ TEST(ShellAppearance, GivesTheSettingsTheColorsOfTheShellWhileTheyCanUseThem)
     const Afterglow::Test::Saved saved("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
 
     FakeDesktopAppearance desktop;
-    desktop.current = appearance("light", "f4f6fa", "10203a", "336699");
+    // The bundled fonts, which are on each computer.
+    const QString mono = QStringLiteral("JetBrains Mono");
+    const QString manrope = QStringLiteral("Manrope");
+    const auto withFont = [](QJsonObject look, const QString& family) {
+        look[QStringLiteral("uiFont")] = family;
+        return look;
+    };
+    desktop.current = withFont(appearance("light", "f4f6fa", "10203a", "336699"), mono);
     PhosphorIpc::IpcRouter shell;
-    int connections = 0;
-    QObject::connect(&shell, &PhosphorIpc::IpcRouter::connectionOpened, &shell, [&connections] {
-        ++connections;
-    });
     ASSERT_TRUE(shell.registerTarget(QStringLiteral("appearance"), &desktop));
     ASSERT_TRUE(shell.start(socket));
     const auto publish = [&](const QJsonObject& next) {
@@ -160,15 +171,27 @@ TEST(ShellAppearance, GivesTheSettingsTheColorsOfTheShellWhileTheyCanUseThem)
     };
 
     SettingsStore settings(directory.filePath(QStringLiteral("config.json")));
-    // A theme of the user: no connection to the shell.
+    // A theme of the user keeps the colors out, and the chrome has the font.
     ASSERT_TRUE(settings.write(QStringLiteral("Colors"), QStringLiteral("theme"), QStringLiteral("nord")));
     const AfterglowVt::Rgb nord = settings.settings().terminal.defaultBackground;
     ShellAppearance follower(settings);
-    EXPECT_FALSE(waitFor(
-        [&] {
-            return connections > 0;
-        },
-        300));
+    const auto font = [&settings] {
+        return settings.settings().window.interfaceFont;
+    };
+    EXPECT_TRUE(waitFor([&] {
+        return font() == mono;
+    }));
+    EXPECT_EQ(settings.settings().terminal.defaultBackground, nord);
+    publish(withFont(desktop.current, manrope));
+    EXPECT_TRUE(waitFor([&] {
+        return font() == manrope;
+    }));
+    // An older shell publishes no font.
+    publish(appearance("light", "f4f6fa", "10203a", "336699"));
+    EXPECT_TRUE(waitFor([&] {
+        return font() != manrope;
+    }));
+    publish(withFont(desktop.current, mono));
 
     // Back to the default: the colors of the shell, and each change of them.
     ASSERT_TRUE(settings.write(QStringLiteral("Colors"), QStringLiteral("theme"), QString()));
@@ -195,7 +218,11 @@ TEST(ShellAppearance, GivesTheSettingsTheColorsOfTheShellWhileTheyCanUseThem)
         },
         300));
 
-    // The shell ends: the built-in colors.
+    // The shell ends: the built-in colors, and the font of the desktop.
+    publish(withFont(desktop.current, mono));
+    EXPECT_TRUE(waitFor([&] {
+        return font() == mono;
+    }));
     ASSERT_TRUE(settings.write(QStringLiteral("Colors"), QStringLiteral("theme"), QString()));
     EXPECT_TRUE(waitFor([&] {
         return shows({0xf4, 0xf6, 0xfa}, {0x10, 0x20, 0x3a});
@@ -204,6 +231,7 @@ TEST(ShellAppearance, GivesTheSettingsTheColorsOfTheShellWhileTheyCanUseThem)
     EXPECT_TRUE(waitFor([&] {
         return !settings.settings().window.shellColors;
     }));
+    EXPECT_NE(font(), mono);
 }
 
 // The first program starts before the event loop runs, and can ask for the
@@ -234,27 +262,32 @@ TEST(ShellAppearance, TheFirstColorsAreThereBeforeTheEventLoopRuns)
     SettingsStore themed(directory.filePath(QStringLiteral("themed.json")));
     ASSERT_TRUE(themed.write(QStringLiteral("Colors"), QStringLiteral("theme"), QStringLiteral("nord")));
     const ShellAppearance follower(themed, std::chrono::seconds(10));
-    std::shared_ptr<SettingsStore> window = themed.profileStore(QStringLiteral("shell"));
-    EXPECT_EQ(window->settings().terminal.defaultBackground, surface);
+    EXPECT_EQ(themed.profileStore(QStringLiteral("shell"))->settings().terminal.defaultBackground, surface);
 
-    // It closes, and the shell changes. The next one starts with the new
-    // colors, not with the last that a window of the profile had.
-    window.reset();
-    ASSERT_TRUE(waitFor([&themed] {
-        return !themed.wantsShellColors();
-    }));
-    const auto wantedWithin = [&themed](int milliseconds) {
-        return waitFor(
-            [&themed] {
-                return themed.wantsShellColors();
-            },
-            milliseconds);
-    };
-    EXPECT_FALSE(wantedWithin(2500)); // longer than the shared reader keeps an unused connection
+    // No window of the profile is open, and the shell changes. The next one
+    // starts with the new colors.
     shell.publish(appearance("dark", "12161c", "e2e8f4", "6699cc"));
-    EXPECT_FALSE(wantedWithin(1000)); // the change arrives
-    EXPECT_EQ(themed.settingsOfProfile(QStringLiteral("shell")).terminal.defaultBackground,
-              AfterglowVt::Rgb(0x12, 0x16, 0x1c));
+    EXPECT_TRUE(waitFor([&themed] {
+        return themed.settingsOfProfile(QStringLiteral("shell")).terminal.defaultBackground
+            == AfterglowVt::Rgb(0x12, 0x16, 0x1c);
+    }));
+}
+
+// A shell can listen and publish nothing. Its answer ends the wait.
+TEST(ShellAppearance, AShellThatPublishesNothingCostsNoWait)
+{
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const QString socket = directory.filePath(QStringLiteral("nothing.sock"));
+    const Afterglow::Test::Saved saved("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
+    ThreadShell shell;
+    ASSERT_TRUE(shell.start(socket, {}));
+    SettingsStore settings(directory.filePath(QStringLiteral("config.json")));
+    QElapsedTimer elapsed;
+    elapsed.start();
+    const ShellAppearance follower(settings, std::chrono::seconds(30));
+    EXPECT_LT(elapsed.elapsed(), 15000);
+    EXPECT_FALSE(settings.settings().window.shellColors);
 }
 
 // A window whose chrome followed the shell closed, and then the shell changed.
@@ -314,7 +347,7 @@ TEST(ShellAppearance, TheLastColorsStayWhenTheShellDoesNotAnswer)
             return shell.connections() == 0;
         }));
     }
-    settings.setShellColors(std::nullopt);
+    settings.setShell(std::nullopt);
     QLocalServer::removeServer(socket);
     QLocalServer hangs;
     ASSERT_TRUE(hangs.listen(socket));
@@ -343,7 +376,6 @@ TEST(ShellAppearance, ASocketFileWithNoListenerCostsNoWait)
     ASSERT_TRUE(QFile::exists(QFile::decodeName(path)));
 
     SettingsStore settings(directory.filePath(QStringLiteral("config.json")));
-    ASSERT_TRUE(settings.wantsShellColors());
     QElapsedTimer elapsed;
     elapsed.start();
     const ShellAppearance follower(settings, std::chrono::seconds(30));
@@ -377,36 +409,15 @@ TEST(ShellAppearance, ThePreferenceOfTheDesktopGivesTheDefaultColorsWithNoShell)
     const AfterglowVt::Rgb light{0xf6, 0xf5, 0xf2};
     EXPECT_EQ(store.settings().terminal.defaultBackground, light);
     const ShellColors shell{true, {0x07, 0x0f, 0x22}, {0xe6, 0xed, 0xff}, {0x3b, 0x82, 0xf6}, {0x22, 0xd3, 0xee}};
-    store.setShellColors(shell);
+    store.setShell(shell);
     EXPECT_EQ(store.settings().terminal.defaultBackground, shell.background);
-    store.setShellColors(std::nullopt);
+    store.setShell(std::nullopt);
     EXPECT_EQ(store.settings().terminal.defaultBackground, light);
     prefer(Qt::ColorScheme::Dark);
     EXPECT_TRUE(waitFor([&store] {
         return store.settings().terminal.defaultBackground == AfterglowVt::TerminalOptions{}.defaultBackground;
     }));
     EXPECT_TRUE(themed.settings() == nord);
-}
-
-// The last window of a profile closes: nothing asks for the shell any more.
-TEST(ShellAppearance, AProfileThatClosesNoLongerAsksForTheShell)
-{
-    QTemporaryDir directory;
-    ASSERT_TRUE(directory.isValid());
-    ASSERT_TRUE(QDir(directory.path()).mkpath(QStringLiteral("profiles")));
-    QFile profile(directory.filePath(QStringLiteral("profiles/shell.json")));
-    ASSERT_TRUE(profile.open(QIODevice::WriteOnly));
-    profile.write(R"({"Colors": {"theme": ""}})");
-    profile.close();
-    SettingsStore base(directory.filePath(QStringLiteral("config.json")));
-    ASSERT_TRUE(base.write(QStringLiteral("Colors"), QStringLiteral("theme"), QStringLiteral("nord")));
-    EXPECT_FALSE(base.wantsShellColors());
-    std::shared_ptr<SettingsStore> follows = base.profileStore(QStringLiteral("shell"));
-    EXPECT_TRUE(base.wantsShellColors());
-    follows.reset();
-    EXPECT_TRUE(waitFor([&base] {
-        return !base.wantsShellColors();
-    }));
 }
 
 /// A Plasma session of a test, with configuration and data of its own.
@@ -478,10 +489,10 @@ TEST(PlasmaColors, AreTheDefaultOnPlasmaAndFollowTheScheme)
 
     // The shell comes first, and the scheme is there again when it goes.
     const ShellColors shell{true, {0x07, 0x0f, 0x22}, {0xe6, 0xed, 0xff}, {0x3b, 0x82, 0xf6}, {0x22, 0xd3, 0xee}};
-    store.setShellColors(shell);
+    store.setShell(shell);
     EXPECT_EQ(store.settings().terminal.defaultBackground, shell.background);
     EXPECT_FALSE(store.settings().window.plasmaColors);
-    store.setShellColors(std::nullopt);
+    store.setShell(std::nullopt);
     EXPECT_EQ(store.settings().terminal.defaultBackground, BreezeLightGround);
     EXPECT_TRUE(store.settings().window.plasmaColors);
     EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
@@ -604,6 +615,171 @@ TEST(PlasmaColors, YieldToAChoiceOfTheUserAndToAnotherDesktop)
     EXPECT_TRUE(waitFor([&store] {
         return store.settings().terminal.defaultBackground == BreezeDarkGround;
     }));
+}
+
+/// Puts a platform theme in place for a test.
+class PlatformTheme
+{
+public:
+    PlatformTheme()
+        : m_own(std::exchange(QGuiApplicationPrivate::platform_theme, &theme))
+    {
+    }
+    ~PlatformTheme()
+    {
+        QGuiApplicationPrivate::platform_theme = m_own;
+    }
+    Q_DISABLE_COPY_MOVE(PlatformTheme)
+    /// The user selects another font on the desktop.
+    void select(const QString& family)
+    {
+        theme.interface = QFont(family);
+        QWindowSystemInterface::handleThemeChange<QWindowSystemInterface::SynchronousDelivery>();
+    }
+    PreferenceTheme theme;
+
+private:
+    QWindow m_window; ///< Qt tells the change to the windows
+    QPlatformTheme* const m_own;
+};
+
+QByteArray plasmaFont(const char* family)
+{
+    return QByteArray("[General]\nfont=") + family + ",10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1\n";
+}
+
+const QString Mono = QStringLiteral("JetBrains Mono");
+const QString Manrope = QStringLiteral("Manrope");
+
+bool showsFont(const SettingsStore& store, const QString& family)
+{
+    return waitFor([&] {
+        return store.settings().window.interfaceFont == family;
+    });
+}
+
+// The shell, then KDE Plasma, then the platform theme, then the font that
+// Phosphor.Design brings (empty). Each step also while Afterglow runs.
+TEST(InterfaceFont, ComesFromTheShellThenFromTheDesktop)
+{
+    const int sans =
+        QFontDatabase::addApplicationFont(QStringLiteral(AFTERGLOW_TEST_FONTS "/PhosphorTestSans-Medium.ttf"));
+    ASSERT_GE(sans, 0);
+    const auto remove = qScopeGuard([sans] {
+        QFontDatabase::removeApplicationFont(sans);
+    });
+    const QString testSans = QStringLiteral("Phosphor Test Sans");
+    PlasmaSession session;
+    PlatformTheme platform;
+    SettingsStore store(session.path("config.json"));
+    EXPECT_EQ(store.settings().window.interfaceFont, QString());
+    platform.select(Manrope);
+    EXPECT_TRUE(showsFont(store, Manrope));
+    ASSERT_TRUE(session.write("config/kdeglobals", plasmaFont("JetBrains Mono")));
+    EXPECT_TRUE(showsFont(store, Mono));
+    store.setShell(std::nullopt, testSans);
+    EXPECT_EQ(store.settings().window.interfaceFont, testSans);
+    // The font of the terminal is another one.
+    EXPECT_NE(store.settings().font.regular.family, testSans.toStdString());
+
+    // A new start has them from the first read.
+    EXPECT_EQ(SettingsStore(session.path("config.json")).settings().window.interfaceFont, Mono);
+    {
+        const Afterglow::Test::Saved gnome("XDG_CURRENT_DESKTOP", "GNOME");
+        EXPECT_EQ(SettingsStore(session.path("config.json")).settings().window.interfaceFont, Manrope);
+    }
+
+    // The shell ends, KDE forgets its font, and then the platform theme.
+    store.setShell(std::nullopt);
+    EXPECT_EQ(store.settings().window.interfaceFont, Mono);
+    ASSERT_TRUE(session.write("config/kdeglobals", "[General]\nColorScheme=Harbor\n"));
+    EXPECT_TRUE(showsFont(store, Manrope));
+    platform.select(QStringLiteral("Sans Serif")); // a generic name selects no font
+    EXPECT_TRUE(showsFont(store, QString()));
+}
+
+// The colors have a condition of their own: a theme of the user keeps the
+// colors of the desktop out, and the font still follows KDE. The windows of a
+// profile have it too.
+TEST(InterfaceFont, FollowsKdeWithAThemeOfTheUser)
+{
+    PlasmaSession session;
+    ASSERT_TRUE(session.write("config/kdeglobals", BreezeLight + plasmaFont("JetBrains Mono")));
+    ASSERT_TRUE(
+        session.write("config.json", R"({"Colors": {"theme": "nord"}, "Font": {"family": "mono", "size": 11}})"));
+    ASSERT_TRUE(session.write("profiles/own.json", R"({"Colors": {"theme": "dracula"}})"));
+    SettingsStore store(session.path("config.json"));
+    const std::shared_ptr<SettingsStore> profile = store.profileStore(QStringLiteral("own"));
+    ASSERT_NE(profile, nullptr);
+    EXPECT_FALSE(store.settings().window.plasmaColors);
+    EXPECT_EQ(store.settings().window.interfaceFont, Mono);
+    EXPECT_EQ(profile->settings().window.interfaceFont, Mono);
+    const AfterglowVt::TerminalOptions nord = store.settings().terminal;
+    ASSERT_TRUE(session.write("config/kdeglobals", BreezeLight + plasmaFont("Manrope")));
+    EXPECT_TRUE(showsFont(store, Manrope));
+    EXPECT_EQ(profile->settings().window.interfaceFont, Manrope);
+    EXPECT_EQ(store.settings().terminal, nord);
+
+    // While the shell gives the font, a change of KDE waits for its end.
+    store.setShell(std::nullopt, Manrope);
+    ASSERT_TRUE(session.write("config/kdeglobals", BreezeLight + plasmaFont("JetBrains Mono")));
+    EXPECT_FALSE(waitFor(
+        [&store] {
+            return store.settings().window.interfaceFont != Manrope;
+        },
+        300));
+    store.setShell(std::nullopt);
+    EXPECT_EQ(store.settings().window.interfaceFont, Mono);
+}
+
+// The font of another desktop has a condition of its own too: a config with a
+// terminal font and a size follows no other font of the desktop.
+TEST(InterfaceFont, FollowsAnotherDesktopWithATerminalFontOfTheUser)
+{
+    PlasmaSession session;
+    const Afterglow::Test::Saved gnome("XDG_CURRENT_DESKTOP", "GNOME");
+    PlatformTheme platform;
+    platform.select(Manrope);
+    ASSERT_TRUE(session.write("config.json", R"({"Font": {"family": "mono", "size": 11}})"));
+    SettingsStore store(session.path("config.json"));
+    EXPECT_EQ(store.settings().window.interfaceFont, Manrope);
+    platform.select(Mono);
+    EXPECT_TRUE(showsFont(store, Mono));
+}
+
+// A family that is not installed, or that has no letters, gives way to the
+// next step, and it counts when the program adds it later.
+TEST(InterfaceFont, SkipsAFamilyThatCannotDrawTheInterface)
+{
+    const int icons =
+        QFontDatabase::addApplicationFont(QStringLiteral(AFTERGLOW_TEST_FONTS "/PhosphorTestIcons-Regular.ttf"));
+    ASSERT_GE(icons, 0);
+    const auto remove = qScopeGuard([icons] {
+        QFontDatabase::removeApplicationFont(icons);
+    });
+    PlasmaSession session;
+    PlatformTheme platform;
+    platform.select(Manrope);
+    ASSERT_TRUE(session.write("config/kdeglobals", plasmaFont("JetBrains Mono")));
+    SettingsStore store(session.path("config.json"));
+    for (const char* family : {"Afterglow No Such Font", "Phosphor Test Icons", "Sans"}) {
+        store.setShell(std::nullopt, QLatin1String(family));
+        EXPECT_EQ(store.settings().window.interfaceFont, Mono) << family;
+        ASSERT_TRUE(session.write("config/kdeglobals", plasmaFont(family)));
+        EXPECT_TRUE(showsFont(store, Manrope)) << family;
+        ASSERT_TRUE(session.write("config/kdeglobals", plasmaFont("JetBrains Mono")));
+        EXPECT_TRUE(showsFont(store, Mono)) << family;
+    }
+
+    const QString testSans = QStringLiteral("Phosphor Test Sans");
+    store.setShell(std::nullopt, testSans);
+    ASSERT_EQ(store.settings().window.interfaceFont, Mono);
+    const int sans =
+        QFontDatabase::addApplicationFont(QStringLiteral(AFTERGLOW_TEST_FONTS "/PhosphorTestSans-Medium.ttf"));
+    ASSERT_GE(sans, 0);
+    EXPECT_TRUE(showsFont(store, testSans));
+    QFontDatabase::removeApplicationFont(sans);
+    EXPECT_TRUE(showsFont(store, Mono));
 }
 
 } // namespace

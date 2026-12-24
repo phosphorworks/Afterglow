@@ -44,11 +44,19 @@ Item {
     // no shell it is the built-in palette in the mode of the system. Every
     // other scheme is a choice of the user, and keeps its colors. ChromeLayer
     // sets the same value before it makes the scene, so a window in another
-    // scheme never connects to the shell while the scene incubates.
+    // scheme never shows the colors of the shell while the scene incubates.
     Binding {
         target: Theme
         property: "followDesktop"
         value: root.controller.chromeScheme === "auto"
+        restoreMode: Binding.RestoreNone
+    }
+    // The font of the shell or of the desktop. For an empty value, Metrics
+    // gives its own font.
+    Binding {
+        target: Metrics
+        property: "uiFont"
+        value: root.controller.interfaceFont
         restoreMode: Binding.RestoreNone
     }
     // Feed token colors for chrome drawn by the terminal renderer (split

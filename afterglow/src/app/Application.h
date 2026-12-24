@@ -207,8 +207,8 @@ private:
     // chrome type here, with the style chosen (Startup.h). Each window keeps
     // its own engine.
     ChromeEngines m_chromeEngines;
-    // Before a window: it waits for the colors of the shell, so that the first
-    // program and the first frame have them.
+    // Before a window: it waits for the colors and the font of the shell, so
+    // that the first program and the first frame have them.
     ShellAppearance m_shellAppearance{m_settings};
     ShaderLibrary m_shaders;
     // Before the services, which hand the script host to windows.
