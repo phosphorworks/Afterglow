@@ -155,6 +155,9 @@ set(AFTERGLOW_DEPS_BUILD_DIR "${CMAKE_BINARY_DIR}/_afterglow_deps")
 # the .part file can be removed. A server that sends nothing for a minute
 # ends the download, so that a configure does not wait without end while it
 # holds the lock.
+#
+# Three tries, because a network fault is often short. A wrong hash or an HTTP
+# error such as 404 gets no second one. More arguments go to file(DOWNLOAD).
 function(_afterglow_download url file sha256)
     file(LOCK "${file}.lock" GUARD FUNCTION TIMEOUT 600)
     if(EXISTS "${file}")
@@ -163,8 +166,16 @@ function(_afterglow_download url file sha256)
             return()
         endif()
     endif()
-    file(DOWNLOAD "${url}" "${file}.part" INACTIVITY_TIMEOUT 60 STATUS status)
-    list(GET status 0 code)
+    foreach(try RANGE 1 3)
+        file(DOWNLOAD "${url}" "${file}.part" INACTIVITY_TIMEOUT 60 ${ARGN} STATUS status LOG log)
+        list(GET status 0 code)
+        if(code EQUAL 0 OR try EQUAL 3
+           OR (code EQUAL 22 AND NOT log MATCHES "returned error: (408|429|5[0-9][0-9])"))
+            break()
+        endif()
+        message(STATUS "Could not download ${url} (${status}). Trying again in 5 seconds")
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 5)
+    endforeach()
     if(NOT code EQUAL 0)
         file(REMOVE "${file}.part")
         list(GET status 1 why)
@@ -257,7 +268,7 @@ if(NOT PHOSPHOR_DEPS_ARCHIVES AND NOT COMMAND CPMAddPackage)
         file(MAKE_DIRECTORY "${_afterglow_cpm_dir}")
         _afterglow_download(
             "https://github.com/cpm-cmake/CPM.cmake/releases/download/v${AFTERGLOW_CPM_VERSION}/CPM.cmake"
-            "${_afterglow_cpm_file}" "${AFTERGLOW_CPM_SHA256}")
+            "${_afterglow_cpm_file}" "${AFTERGLOW_CPM_SHA256}" TIMEOUT 60)
     endif()
     include("${_afterglow_cpm_file}")
 endif()
