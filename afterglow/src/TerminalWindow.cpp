@@ -132,15 +132,16 @@ QColor focusFrameColor(const Afterglow::WindowSettings& window)
 }
 QString chromeSchemeName(const Afterglow::WindowSettings& window)
 {
+    const QString plasma = window.plasmaPalette ? QStringLiteral("system") : QStringLiteral("theme");
     switch (window.colorScheme) {
     case Afterglow::WindowSettings::ColorScheme::Theme:
         // The colors of the shell are not a terminal theme to derive a
         // chrome from: the chrome takes the palette of the shell itself.
-        return window.shellColors ? QStringLiteral("auto") : QStringLiteral("theme");
+        return window.shellColors ? QStringLiteral("auto") : window.plasmaColors ? plasma : QStringLiteral("theme");
     case Afterglow::WindowSettings::ColorScheme::System:
         return QStringLiteral("system");
     case Afterglow::WindowSettings::ColorScheme::Auto:
-        return QStringLiteral("auto");
+        return window.plasmaColors ? plasma : QStringLiteral("auto");
     case Afterglow::WindowSettings::ColorScheme::Dark:
         return QStringLiteral("dark");
     case Afterglow::WindowSettings::ColorScheme::Light:

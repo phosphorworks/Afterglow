@@ -29,6 +29,7 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QPalette>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QKeySequence>
@@ -556,8 +557,9 @@ PhosphorConfig::Schema buildSchema()
             QStringLiteral("theme"), {},
             QStringLiteral(
                 "Theme name or file path. With an empty value, the colors follow the desktop: the colors that the "
-                "shell of the session publishes, such as the shell Lambent, else afterglow-dark or afterglow-light "
-                "after the color preference of the system. Window.colorScheme can turn the shell off or set the mode. "
+                "shell of the session publishes, such as the shell Lambent, else the color scheme of KDE Plasma, "
+                "else afterglow-dark or afterglow-light after the color preference of the system. "
+                "Window.colorScheme can turn the shell off or set the mode. "
                 "Your own background, foreground or palette turns this "
                 "off, and your other colors win over the colors of the desktop. Afterglow searches the themes "
                 "directory beside the config file (~/.config/phosphor-works/afterglow/themes), then "
@@ -938,17 +940,20 @@ PhosphorConfig::Schema buildSchema()
                    "Rows of history of each pane that Window.restoreAfterLogout saves, with the screen. 0 saves no "
                    "text: the panes get only a shell. The panes of mux sessions save none, as the session keeps "
                    "them.")),
-        enumKey(QStringLiteral("colorScheme"), ColorSchemeChoices, d.window.colorScheme,
-                QStringLiteral(
-                    "Color scheme of the window chrome (tabs, menus, prompts and search). The theme value takes the "
-                    "colors of the terminal theme of each window, so that the chrome and the terminal look like one "
-                    "piece. When the terminal has the colors of the shell, the chrome has them too. The system value "
-                    "follows the active Qt platform palette. The auto value takes the colors "
-                    "that the shell of the session publishes, such as the shell Lambent. With no such shell, it "
-                    "picks the built-in dark or light palette after the color preference of the system. The dark "
-                    "and light values pick one of those palettes directly. With an empty Colors.theme, they also "
-                    "pick the default colors of the terminal. The system, dark and light values do not follow the "
-                    "shell.")),
+        enumKey(
+            QStringLiteral("colorScheme"), ColorSchemeChoices, d.window.colorScheme,
+            QStringLiteral(
+                "Color scheme of the window chrome (tabs, menus, prompts and search). The theme value takes the "
+                "colors of the terminal theme of each window, so that the chrome and the terminal look like one "
+                "piece. When the terminal has the colors of the shell or of KDE Plasma, the chrome has them too. The "
+                "system value "
+                "follows the active Qt platform palette. The auto value takes the colors "
+                "that the shell of the session publishes, such as the shell Lambent. With no such shell, it "
+                "takes the default colors of KDE Plasma as the theme value does, else it "
+                "picks the built-in dark or light palette after the color preference of the system. The dark "
+                "and light values pick one of those palettes directly. With an empty Colors.theme, they also "
+                "pick the default colors of the terminal. The system, dark and light values do not follow the "
+                "shell.")),
         stringKey(
             QStringLiteral("profile"), {},
             QStringLiteral(
@@ -2273,6 +2278,14 @@ bool SettingsStore::darkScheme() const
 
 namespace {
 
+/// Whether white text has more contrast on @p background than black text.
+bool darkGround(AfterglowVt::Rgb background)
+{
+    using ThemeRoles::Color;
+    const Color ground = ThemeRoles::fromRgb(background);
+    return ThemeRoles::contrast(ground, Color{255, 255, 255}) > ThemeRoles::contrast(ground, Color{0, 0, 0});
+}
+
 /// The theme a picked name loads: itself, or for "plasma:NAME" NAME, and for
 /// "plasma" alone Afterglow's dark or light theme, after the brightness of
 /// the desktop's own background.
@@ -2614,9 +2627,10 @@ Settings SettingsStore::read()
     hl.visualBellIntensity = st.read<double>(Colors, QStringLiteral("visualBellIntensity"));
 
     // With no theme and no ground of the user (the background, the text or
-    // the palette), the colors follow the desktop: the shell, else the dark
-    // or light preference. A ground of the user keeps the built-in colors for
-    // the rest, because the colors of the desktop need not suit it.
+    // the palette), the colors follow the desktop: the shell, else the color
+    // scheme of KDE Plasma, else the dark or light preference. A ground of the
+    // user keeps the built-in colors for the rest, because the colors of the
+    // desktop need not suit it.
     const QString spec = st.read<QString>(Colors, QStringLiteral("theme")).trimmed();
     const QJsonArray givenPalette = given(QLatin1String("palette")).toArray();
     const bool desktopColors = spec.isEmpty() && !givenColor("background") && !givenColor("foreground")
@@ -2629,7 +2643,10 @@ Settings SettingsStore::read()
     const Scheme scheme = readEnum(st, Window, QStringLiteral("colorScheme"), ColorSchemeChoices, s.window.colorScheme);
     m_followsShell = desktopColors && (scheme == Scheme::Theme || scheme == Scheme::Auto);
     const std::optional<ShellColors> shell = m_followsShell ? base().m_shellColors : std::nullopt;
-    const bool dark = scheme == Scheme::Dark || (scheme != Scheme::Light && darkScheme());
+    // A session with no desktop (afterglow mux new) takes no color scheme.
+    const bool plasma = desktopColors && !shell && scheme != Scheme::Dark && scheme != Scheme::Light
+        && hasGuiApplication() && Themes::onPlasma();
+    bool dark = scheme == Scheme::Dark || (scheme != Scheme::Light && darkScheme());
 
     // A theme's colors replace the ones above, except the focus frame. The
     // colors of the desktop replace only what the user left out.
@@ -2637,14 +2654,31 @@ Settings SettingsStore::read()
     // "plasma[:NAME]": the desktop's colors over theme NAME.
     std::optional<Theme> desktop;
     m_themeName.clear();
-    m_plasmaTheme = false;
+    // Watched too when it holds no colors yet.
+    m_plasmaTheme = plasma;
+    if (plasma) {
+        bool readable = false;
+        desktop = Themes::plasmaColors(Themes::plasmaSources(), &readable);
+        if (readable) {
+            dark = darkGround(*desktop->background);
+            s.window.plasmaColors = true;
+            // KDE gives the background of [Colors:View] to Base.
+            const QColor base = QGuiApplication::palette().color(QPalette::Active, QPalette::Base);
+            const AfterglowVt::Rgb ground = *desktop->background;
+            s.window.plasmaPalette = base.rgb() == qRgb(ground.r, ground.g, ground.b);
+            s.accent = desktop->cursor;
+        } else {
+            desktop.reset();
+        }
+    }
     // The theme as Colors.theme picked it, for Settings::themeName when its colors apply.
     QString picked;
     QString name;
     if (shell) {
         name = shell->dark ? QStringLiteral("phosphor-dark") : QStringLiteral("phosphor-light");
-    } else if (desktopColors && !dark) {
-        name = QStringLiteral("afterglow-light"); // the built-in colors are those of afterglow-dark
+    } else if (desktopColors && (desktop || !dark)) {
+        // With no theme, the built-in colors are those of afterglow-dark.
+        name = dark ? QStringLiteral("afterglow-dark") : QStringLiteral("afterglow-light");
     } else if (!spec.isEmpty()) {
         picked = Themes::pick(spec, darkScheme());
         m_plasmaTheme = Themes::isPlasma(picked);
@@ -2722,6 +2756,8 @@ Settings SettingsStore::read()
         // Derived from the desktop's background and text, not the theme's.
         over.divider.reset();
         over.popupBorder.reset();
+        if (plasma)
+            over.focusFrame.reset(); // the accent of the chrome, which is the desktop's
         theme = std::make_shared<const Theme>(over);
     }
     if (shell) {
@@ -2729,19 +2765,17 @@ Settings SettingsStore::read()
         s.accent = shell->accent;
         s.window.shellColors = true;
     } else if (desktopColors && theme) {
-        // The light colors with no shell. A theme file of the user with this
-        // name can be dark, or leave the background or the text to the
-        // built-in one, which need not suit the other.
+        // The colors of Plasma, or the light colors with no shell. A theme
+        // file of the user with this name can be dark, or leave the
+        // background or the text to the built-in one, which need not suit
+        // the other.
         Theme readable = *theme;
-        using ThemeRoles::Color;
         const AfterglowVt::Rgb background = readable.background.value_or(t.defaultBackground);
-        const Color ground = ThemeRoles::fromRgb(background);
-        const bool darkGround =
-            ThemeRoles::contrast(ground, Color{255, 255, 255}) > ThemeRoles::contrast(ground, Color{0, 0, 0});
-        Themes::makePaletteReadable(readable, background, darkGround);
+        const bool dark = darkGround(background);
+        Themes::makePaletteReadable(readable, background, dark);
         // The text has the contrast of entry 7, the white of text.
         readable.foreground =
-            ThemeRoles::readableEntry(readable.foreground.value_or(t.defaultForeground), 7, background, darkGround);
+            ThemeRoles::readableEntry(readable.foreground.value_or(t.defaultForeground), 7, background, dark);
         theme = std::make_shared<const Theme>(readable);
     }
     if (desktopColors && theme) {

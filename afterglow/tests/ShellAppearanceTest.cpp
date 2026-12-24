@@ -8,6 +8,7 @@
 #include "SavedEnvironment.h"
 
 #include "config/Settings.h"
+#include "config/ThemeRoles.h"
 #include "desktop/ShellAppearance.h"
 
 #include <PhosphorIpc/IpcRouter.h>
@@ -18,7 +19,9 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
+#include <QPalette>
 #include <QJsonArray>
+#include <QSaveFile>
 #include <QScopeGuard>
 #include <QStyleHints>
 #include <QTemporaryDir>
@@ -307,6 +310,203 @@ TEST(ShellAppearance, AProfileThatClosesNoLongerAsksForTheShell)
     follows.reset();
     EXPECT_TRUE(waitFor([&base] {
         return !base.wantsShellColors();
+    }));
+}
+
+/// A Plasma session of a test, with configuration and data of its own.
+class PlasmaSession
+{
+public:
+    PlasmaSession()
+        : m_desktop("XDG_CURRENT_DESKTOP", "KDE")
+        , m_config("XDG_CONFIG_HOME", QFile::encodeName(m_directory.filePath(QStringLiteral("config"))))
+        , m_dirs("XDG_CONFIG_DIRS", QFile::encodeName(m_directory.filePath(QStringLiteral("defaults"))))
+        , m_data("XDG_DATA_HOME", QFile::encodeName(m_directory.filePath(QStringLiteral("data"))))
+    {
+    }
+    /// Writes a file at once, as KDE does.
+    [[nodiscard]] bool write(const char* name, const QByteArray& content)
+    {
+        const QString path = this->path(name);
+        QSaveFile file(path);
+        return QDir().mkpath(QFileInfo(path).absolutePath()) && file.open(QIODevice::WriteOnly)
+            && file.write(content) == content.size() && file.commit();
+    }
+    QString path(const char* name) const
+    {
+        return m_directory.filePath(QLatin1String(name));
+    }
+
+private:
+    QTemporaryDir m_directory;
+    const Afterglow::Test::Saved m_desktop, m_config, m_dirs, m_data;
+};
+
+/// A color scheme of KDE with the groups that the terminal reads.
+QByteArray scheme(const char* background, const char* text, const char* accent)
+{
+    return QByteArray("[Colors:View]\nBackgroundNormal=") + background + "\nForegroundNormal=" + text
+        + "\nDecorationFocus=" + accent + "\n\n[Colors:Selection]\nBackgroundNormal=" + accent
+        + "\nForegroundNormal=252,252,252\n";
+}
+
+const QByteArray BreezeDark = scheme("20,22,24", "252,252,252", "61,174,233");
+const QByteArray BreezeLight = scheme("255,255,255", "35,38,41", "61,174,233");
+constexpr AfterglowVt::Rgb BreezeDarkGround{20, 22, 24};
+constexpr AfterglowVt::Rgb BreezeLightGround{255, 255, 255};
+
+// On Plasma with no shell, the default colors are those of the color scheme,
+// from the first read on, and they change with it. The chrome follows the
+// platform palette then.
+TEST(PlasmaColors, AreTheDefaultOnPlasmaAndFollowTheScheme)
+{
+    PlasmaSession session;
+    ASSERT_TRUE(session.write("config/kdeglobals", BreezeDark));
+    SettingsStore store(session.path("config.json"));
+    const AfterglowVt::Rgb accent{61, 174, 233};
+    EXPECT_EQ(store.settings().terminal.defaultBackground, BreezeDarkGround);
+    EXPECT_EQ(store.settings().terminal.defaultForeground, AfterglowVt::Rgb(252, 252, 252));
+    EXPECT_EQ(store.settings().terminal.cursorColor, accent);
+    EXPECT_EQ(store.settings().terminal.selectionBackground, accent);
+    EXPECT_EQ(store.settings().accent, accent);
+    EXPECT_TRUE(store.settings().window.plasmaColors);
+    EXPECT_FALSE(store.settings().window.shellColors);
+    EXPECT_FALSE(store.settings().window.plasmaPalette); // the platform of the tests has a palette of its own
+    EXPECT_EQ(store.settings().window.focusFrameColor, std::nullopt); // the accent of the chrome
+    EXPECT_EQ(store.themeName(), QString());
+    ASSERT_TRUE(session.write("config/kdeglobals", BreezeLight));
+    EXPECT_TRUE(waitFor([&store] {
+        return store.settings().terminal.defaultBackground == BreezeLightGround;
+    }));
+    EXPECT_EQ(store.settings().terminal.defaultForeground, AfterglowVt::Rgb(35, 38, 41));
+
+    // The shell comes first, and the scheme is there again when it goes.
+    const ShellColors shell{true, {0x07, 0x0f, 0x22}, {0xe6, 0xed, 0xff}, {0x3b, 0x82, 0xf6}, {0x22, 0xd3, 0xee}};
+    store.setShellColors(shell);
+    EXPECT_EQ(store.settings().terminal.defaultBackground, shell.background);
+    EXPECT_FALSE(store.settings().window.plasmaColors);
+    store.setShellColors(std::nullopt);
+    EXPECT_EQ(store.settings().terminal.defaultBackground, BreezeLightGround);
+    EXPECT_TRUE(store.settings().window.plasmaColors);
+    EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
+}
+
+// The chrome follows the platform palette only while it has the background of
+// the color scheme.
+TEST(PlasmaColors, TellWhetherThePlatformPaletteHasTheScheme)
+{
+    PlasmaSession session;
+    ASSERT_TRUE(session.write("config/kdeglobals", BreezeDark));
+    SettingsStore store(session.path("config.json"));
+    EXPECT_FALSE(store.settings().window.plasmaPalette);
+    const QPalette saved = QGuiApplication::palette();
+    const auto restore = qScopeGuard([&saved] {
+        QGuiApplication::setPalette(saved);
+    });
+    QPalette breeze = saved;
+    breeze.setColor(QPalette::Base, QColor(20, 22, 24));
+    QGuiApplication::setPalette(breeze);
+    EXPECT_TRUE(waitFor([&store] {
+        return store.settings().window.plasmaPalette;
+    }));
+    breeze.setColor(QPalette::Base, QColor(255, 255, 255));
+    QGuiApplication::setPalette(breeze);
+    EXPECT_TRUE(waitFor([&store] {
+        return !store.settings().window.plasmaPalette;
+    }));
+    EXPECT_TRUE(store.settings().window.plasmaColors);
+}
+
+// The palette can be read on Breeze, and on a ground that is neither black nor
+// white.
+TEST(PlasmaColors, HaveAReadablePaletteOnEachGround)
+{
+    struct Ground
+    {
+        const char* name;
+        QByteArray scheme;
+        bool dark;
+    };
+    const Ground grounds[] = {
+        {"Breeze Dark", BreezeDark, true},
+        {"Breeze Light", BreezeLight, false},
+        {"olive", scheme("74,80,38", "240,240,220", "200,220,80"), true},
+        {"a dark gray, near the limit", scheme("112,112,112", "255,255,255", "255,200,0"), true},
+        {"a light gray, near the limit", scheme("122,122,122", "0,0,0", "0,0,120"), false},
+        {"salmon", scheme("240,160,140", "40,10,0", "120,30,10"), false},
+    };
+    for (const auto& [name, colors, dark] : grounds) {
+        PlasmaSession session;
+        ASSERT_TRUE(session.write("config/kdeglobals", colors));
+        SettingsStore store(session.path("config.json"));
+        ASSERT_TRUE(store.settings().window.plasmaColors) << name;
+        const AfterglowVt::TerminalOptions& t = store.settings().terminal;
+        // Black on a dark ground is a ground itself, and the hints are gray.
+        for (std::size_t i = dark ? 1 : 0; i < 16; ++i) {
+            const double least = i == (dark ? 8u : 15u) ? ThemeRoles::HintContrast : ThemeRoles::TextContrast;
+            const double contrast =
+                ThemeRoles::contrast(ThemeRoles::fromRgb(t.basePalette[i]), ThemeRoles::fromRgb(t.defaultBackground));
+            EXPECT_GE(contrast, least) << name << " " << i;
+        }
+    }
+}
+
+// The defaults of a Plasma theme name the scheme and hold no colors. The file
+// of the scheme has them.
+TEST(PlasmaColors, ComeFromTheFileOfTheSchemeThatTheDefaultsName)
+{
+    PlasmaSession session;
+    ASSERT_TRUE(session.write("defaults/kdeglobals", "[General]\nColorScheme=Harbor\n"));
+    SettingsStore unknown(session.path("unknown.json"));
+    EXPECT_FALSE(unknown.settings().window.plasmaColors); // no such file
+    ASSERT_TRUE(session.write("data/color-schemes/Harbor.colors", BreezeLight));
+    SettingsStore store(session.path("config.json"));
+    EXPECT_TRUE(store.settings().window.plasmaColors);
+    EXPECT_EQ(store.settings().terminal.defaultBackground, BreezeLightGround);
+    // A color in kdeglobals wins over the file.
+    ASSERT_TRUE(session.write("config/kdeglobals", "[Colors:View]\nBackgroundNormal=250,240,230\n"));
+    EXPECT_TRUE(waitFor([&store] {
+        return store.settings().terminal.defaultBackground == AfterglowVt::Rgb(250, 240, 230);
+    }));
+    EXPECT_EQ(store.settings().terminal.defaultForeground, AfterglowVt::Rgb(35, 38, 41));
+}
+
+// A theme or a ground of the user, the dark and light schemes, another desktop
+// and a scheme with no colors keep the colors of Plasma out. The system scheme
+// and the other colors of the user do not.
+TEST(PlasmaColors, YieldToAChoiceOfTheUserAndToAnotherDesktop)
+{
+    PlasmaSession session;
+    ASSERT_TRUE(session.write("config/kdeglobals", BreezeLight));
+    const auto takes = [&session](const char* config) {
+        EXPECT_TRUE(session.write("config.json", config));
+        const SettingsStore store(session.path("config.json"));
+        EXPECT_EQ(store.settings().window.plasmaColors,
+                  store.settings().terminal.defaultBackground == BreezeLightGround)
+            << config;
+        return store.settings().window.plasmaColors;
+    };
+    for (const char* config : {"{}", R"({"Window": {"colorScheme": "system"}})",
+                               R"({"Window": {"colorScheme": "auto"}})", R"({"Colors": {"cursor": "#ff0000"}})"})
+        EXPECT_TRUE(takes(config)) << config;
+    for (const char* config : {R"({"Colors": {"theme": "nord"}})", R"({"Colors": {"background": "#101010"}})",
+                               R"({"Window": {"colorScheme": "dark"}})", R"({"Window": {"colorScheme": "light"}})"})
+        EXPECT_FALSE(takes(config)) << config;
+    {
+        const Afterglow::Test::Saved mixed("XDG_CURRENT_DESKTOP", "Other:kde");
+        EXPECT_TRUE(takes("{}"));
+    }
+    {
+        const Afterglow::Test::Saved gnome("XDG_CURRENT_DESKTOP", "GNOME");
+        EXPECT_FALSE(takes("{}"));
+    }
+    ASSERT_TRUE(session.write("config/kdeglobals", "[KDE]\nSingleClick=false\n"));
+    EXPECT_FALSE(takes("{}"));
+    // The scheme can come later.
+    SettingsStore store(session.path("config.json"));
+    ASSERT_TRUE(session.write("config/kdeglobals", BreezeDark));
+    EXPECT_TRUE(waitFor([&store] {
+        return store.settings().terminal.defaultBackground == BreezeDarkGround;
     }));
 }
 

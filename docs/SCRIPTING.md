@@ -377,7 +377,7 @@ its foreground.
 | `text_subtle` | 50% of the way from the background to the foreground, for hints and secondary text |
 | `sidebar_bg`, `bar_bg`, `header_bg`, `surface`, `surface_hi`, `hover_bg` | 3%, 4.5%, 7%, 11%, 17% and 22% of the way from the background to the foreground |
 | `border`, `rule` | 20% and 13% of the way from the background to the foreground |
-| `accent`, the `working` state | Blue (color 4 or 12). With the [colors of the shell](APPEARANCE.md#the-default-colors), the accent color of the shell takes the place of the blue here and in the rows below. |
+| `accent`, the `working` state | Blue (color 4 or 12). With the [colors of the shell or of KDE Plasma](APPEARANCE.md#the-default-colors), their accent color takes the place of the blue here and in the rows below. |
 | `accent_bg` | 16% of the way from the background to the blue, after the blue is readable on the grounds |
 | `accent_dim` | 35% of the way from the background to `accent` |
 | `accent_ink` | Text on a fill of `accent`: the background or the foreground, the one with more contrast |

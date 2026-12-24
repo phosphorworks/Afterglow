@@ -740,10 +740,11 @@ The same applies when a window with other terminal settings shows the session, s
 The requests that reach a window follow the settings of that window, such as `Terminal.bell` and `Terminal.clipboardRead` (see [what a window answers](#what-a-window-answers)).
 A change of these settings applies at once.
 `afterglow mux new` reads no colors from the application palette.
+With an empty `Colors.theme`, it gives the session the dark default colors, also on KDE Plasma.
 When `Colors.theme` names a dark and a light theme, `afterglow mux new` gives the session the dark theme.
 A window gives it the theme that the window shows.
-With a `plasma` theme, the session gets only the colors that `kdeglobals` sets, over the theme.
-When `kdeglobals` sets no background, `plasma` alone takes `afterglow-dark`.
+With a `plasma` theme, the session gets only the colors that `kdeglobals` and the file of its color scheme set, over the theme.
+When they set no background, `plasma` alone takes `afterglow-dark`.
 
 ### Settings of a session pane
 

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "SavedEnvironment.h"
+
 #include "config/ProfileFiles.h"
 #include "config/Settings.h"
 #include "config/Theme.h"
@@ -1701,6 +1703,18 @@ TEST_F(ConfigTest, WithoutTheDesktopPlasmaKeepsTheColorsThatTheSchemeLeavesOut)
     EXPECT_TRUE(t.selectionBackground == light->selectionBackground);
     EXPECT_TRUE(t.cursorColor == light->cursor);
     EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
+}
+
+// afterglow mux new on Plasma: the session has no desktop, so it keeps the
+// built-in colors until a window shows it.
+TEST_F(ConfigTest, ASessionWithNoDesktopTakesNoColorsOfPlasma)
+{
+    ASSERT_EQ(qobject_cast<QGuiApplication*>(QCoreApplication::instance()), nullptr);
+    const Afterglow::Test::Saved desktop("XDG_CURRENT_DESKTOP", "KDE");
+    write(QStringLiteral("kdeglobals"), "[Colors:View]\nBackgroundNormal=252,252,252\nForegroundNormal=35,38,41\n");
+    SettingsStore store(write(QStringLiteral("config.json"), "{}"));
+    EXPECT_TRUE(hasBuiltInColors(store.settings()));
+    EXPECT_FALSE(store.settings().window.plasmaColors);
 }
 
 // plasma alone with a scheme that gives no background: dark, as afterglow

@@ -172,16 +172,23 @@ bool isPlasma(const QString& name, QString* base = nullptr);
 /// when it does not exist yet, so that a watcher sees it appear.
 QStringList plasmaSources();
 
+/// Whether the desktop of the session is KDE Plasma (XDG_CURRENT_DESKTOP).
+bool onPlasma();
+
 /// The desktop color scheme's background, foreground, selection colors and
 /// cursor (its accent color, with the background for the text under it):
 /// [Colors:View] BackgroundNormal, ForegroundNormal and DecorationFocus and
 /// [Colors:Selection] BackgroundNormal and ForegroundNormal from @p sources,
-/// later files over earlier ones, as KDE reads them. A color that no file
-/// sets comes from the application palette (Base, Text, Highlight,
-/// HighlightedText, Accent), so other desktops get their own colors too.
+/// later files over earlier ones, as KDE reads them. A color that they do not
+/// set comes from the file of the scheme that they name ([General]
+/// ColorScheme, color-schemes/NAME.colors in the XDG data directories). A
+/// color that no file sets comes from the application palette (Base, Text,
+/// Highlight, HighlightedText, Accent), so other desktops get their own
+/// colors too.
 /// Without a QGuiApplication (afterglow mux new) it stays unset, and the
-/// settings keep the theme's.
-Theme plasmaColors(const QStringList& sources);
+/// settings keep the theme's. @p readable tells whether the files gave the
+/// background and the text.
+Theme plasmaColors(const QStringList& sources, bool* readable = nullptr);
 
 /// The colors of @p shell over the theme @p base, which gives the palette.
 /// Each palette entry is readable on the background of the shell

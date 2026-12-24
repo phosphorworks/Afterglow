@@ -531,14 +531,27 @@ QStringList plasmaSources()
     return files;
 }
 
-Theme plasmaColors(const QStringList& sources)
+bool onPlasma()
+{
+    const QStringList names = qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(QLatin1Char(':'));
+    return names.contains(QLatin1String("KDE"), Qt::CaseInsensitive);
+}
+
+namespace {
+
+/// The colors of a KDE color scheme that a terminal uses.
+struct KdeScheme
 {
     std::optional<AfterglowVt::Rgb> background, foreground, accent, selectionBackground, selectionForeground;
-    for (const QString& path : sources) {
+    QString name; ///< [General] ColorScheme, the file name of the scheme
+
+    /// Lays the colors that the file @p path sets over these. A color scheme
+    /// file (NAME.colors) has the groups of kdeglobals.
+    void read(const QString& path)
+    {
         QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            continue;
-        }
+        if (!file.open(QIODevice::ReadOnly))
+            return;
         QString section;
         for (const QByteArray& raw : file.readAll().split('\n')) {
             const QString line = QString::fromUtf8(raw).trimmed();
@@ -547,15 +560,20 @@ Theme plasmaColors(const QStringList& sources)
                 continue;
             }
             const qsizetype eq = line.indexOf(QLatin1Char('='));
-            if (eq < 0 || (section != QLatin1String("Colors:View") && section != QLatin1String("Colors:Selection"))) {
+            if (eq < 0)
                 continue;
-            }
             const QString key = line.left(eq).trimmed();
-            const std::optional<AfterglowVt::Rgb> value = kdeColor(line.mid(eq + 1));
-            if (!value) {
+            if (section == QLatin1String("General")) {
+                if (key == QLatin1String("ColorScheme"))
+                    name = line.mid(eq + 1).trimmed();
                 continue;
             }
             const bool view = section == QLatin1String("Colors:View");
+            if (!view && section != QLatin1String("Colors:Selection"))
+                continue;
+            const std::optional<AfterglowVt::Rgb> value = kdeColor(line.mid(eq + 1));
+            if (!value)
+                continue;
             if (key == QLatin1String("BackgroundNormal")) {
                 (view ? background : selectionBackground) = value;
             } else if (key == QLatin1String("ForegroundNormal")) {
@@ -565,6 +583,38 @@ Theme plasmaColors(const QStringList& sources)
             }
         }
     }
+};
+
+/// The file of the color scheme @p name, empty when there is none.
+QString kdeSchemeFile(const QString& name)
+{
+    if (name.isEmpty() || name.contains(QLatin1Char('/')))
+        return {};
+    return QStandardPaths::locate(QStandardPaths::GenericDataLocation,
+                                  QStringLiteral("color-schemes/%1.colors").arg(name));
+}
+
+} // namespace
+
+Theme plasmaColors(const QStringList& sources, bool* readable)
+{
+    KdeScheme set;
+    for (const QString& path : sources)
+        set.read(path);
+    // The defaults of a Plasma theme name a scheme and hold no colors. A
+    // color that kdeglobals does set wins over the file of the scheme.
+    if (const QString file = kdeSchemeFile(set.name); !file.isEmpty()) {
+        KdeScheme named;
+        named.read(file);
+        for (const auto color : {&KdeScheme::background, &KdeScheme::foreground, &KdeScheme::accent,
+                                 &KdeScheme::selectionBackground, &KdeScheme::selectionForeground}) {
+            if (!(set.*color))
+                set.*color = named.*color;
+        }
+    }
+    const auto& [background, foreground, accent, selectionBackground, selectionForeground, name] = set;
+    if (readable)
+        *readable = background && foreground;
     // Without kdeglobals (another desktop, or a scheme that leaves a color
     // out) the platform theme's palette says the same. Without a GUI
     // application (afterglow mux new) there is no palette of the desktop:
