@@ -9,6 +9,7 @@
 #include "chrome/ChromeEngine.h"
 
 #include <PhosphorPaths/QmlRuntime.h>
+#include <PhosphorPaths/SuiteDirectories.h>
 
 #include <QCoreApplication>
 #include <QDeadlineTimer>
@@ -541,6 +542,7 @@ TEST_F(ChromeScene, TheCasesShowEachTypeOfTheChrome)
 
 int main(int argc, char** argv)
 {
+    PhosphorPaths::setAppDirectoryName(QStringLiteral("afterglow"));
     PhosphorPaths::applyQmlRuntimeFixes();
     qputenv("QT_QPA_PLATFORM", "offscreen");
     qunsetenv("QT_QPA_PLATFORMTHEME");

@@ -555,7 +555,11 @@ PhosphorConfig::Schema buildSchema()
         stringKey(
             QStringLiteral("theme"), {},
             QStringLiteral(
-                "Theme name or file path. An empty value uses no theme. Afterglow searches the themes "
+                "Theme name or file path. With an empty value, the colors follow the desktop: the colors that the "
+                "shell of the session publishes, such as the shell Lambent, else afterglow-dark or afterglow-light "
+                "after the color preference of the system. Window.colorScheme can turn the shell off or set the mode. "
+                "Your own background, foreground or palette turns this "
+                "off, and your other colors win over the colors of the desktop. Afterglow searches the themes "
                 "directory beside the config file (~/.config/phosphor-works/afterglow/themes), then "
                 "phosphor-works/afterglow/themes in each XDG data directory. Then it searches the bundled "
                 "themes, such as nord and afterglow-light, "
@@ -572,9 +576,11 @@ PhosphorConfig::Schema buildSchema()
                 "start with ~/ for the home directory. A relative path starts at the directory of the "
                 "config file.")),
         colorKey(QStringLiteral("foreground"), hex(term.defaultForeground),
-                 QStringLiteral("Default text color. An empty value uses the default.")),
+                 QStringLiteral("Default text color. An empty value uses the default. With an empty Colors.theme, a "
+                                "color here turns off the colors of the desktop.")),
         colorKey(QStringLiteral("background"), hex(term.defaultBackground),
-                 QStringLiteral("Default background color. An empty value uses the default.")),
+                 QStringLiteral("Default background color. An empty value uses the default. With an empty "
+                                "Colors.theme, a color here turns off the colors of the desktop.")),
         colorKey(QStringLiteral("cursor"), {}, QStringLiteral("Cursor color. An empty value uses the foreground.")),
         colorKey(QStringLiteral("cursorText"), {},
                  QStringLiteral("Text color under a block cursor. An empty value uses the background.")),
@@ -585,7 +591,8 @@ PhosphorConfig::Schema buildSchema()
         {QStringLiteral("palette"), defaultPalette(term), QMetaType::QVariantList,
          QStringLiteral(
              "The 16 ANSI colors, from black to bright white. With fewer than 16, the others use the default. "
-             "With more, Afterglow uses the first 16. An entry that is not a color uses the default.")},
+             "With more, Afterglow uses the first 16. An entry that is not a color uses the default. With an empty "
+             "Colors.theme, a color here turns off the colors of the desktop.")},
         colorKey(QStringLiteral("divider"), {},
                  QStringLiteral(
                      "Color of the dividers between panes. An empty value uses the color a fifth of the way from the "
@@ -599,8 +606,9 @@ PhosphorConfig::Schema buildSchema()
         colorKey(QStringLiteral("focusFrame"), {},
                  QStringLiteral(
                      "Color of the frame around the active pane of a split, and of the edge of its title. It replaces "
-                     "the color of the theme. An empty value uses the color of the theme, or blue with the default "
-                     "colors. Other colors without a frame color use the accent color of the window chrome (see "
+                     "the color of the theme and of the shell. An empty value uses the color of the theme, the accent "
+                     "of the shell with the colors of the shell, or blue with the default colors. Other colors without "
+                     "a frame color use the accent color of the window chrome (see "
                      "Window.colorScheme). Window.focusFrameWidth sets the width.")),
         // The default is a value of its own below the range. The file holds no
         // value equal to the default, so 0.45 as the default could not tell a
@@ -934,10 +942,13 @@ PhosphorConfig::Schema buildSchema()
                 QStringLiteral(
                     "Color scheme of the window chrome (tabs, menus, prompts and search). The theme value takes the "
                     "colors of the terminal theme of each window, so that the chrome and the terminal look like one "
-                    "piece. The system value follows the active Qt platform palette. The auto value takes the colors "
+                    "piece. When the terminal has the colors of the shell, the chrome has them too. The system value "
+                    "follows the active Qt platform palette. The auto value takes the colors "
                     "that the shell of the session publishes, such as the shell Lambent. With no such shell, it "
                     "picks the built-in dark or light palette after the color preference of the system. The dark "
-                    "and light values pick one of those palettes directly.")),
+                    "and light values pick one of those palettes directly. With an empty Colors.theme, they also "
+                    "pick the default colors of the terminal. The system, dark and light values do not follow the "
+                    "shell.")),
         stringKey(
             QStringLiteral("profile"), {},
             QStringLiteral(
@@ -1848,6 +1859,7 @@ SettingsStore::SettingsStore(const QString& path, const QJsonObject& overrides, 
     loadFile();
     m_settings = read();
     m_publishedProblems = problems();
+    m_wantsShellColors = m_followsShell;
 
     connect(&m_files, &PhosphorFsLoader::WatchedFileSet::filesChanged, this, &SettingsStore::reload);
     if (hasGuiApplication()) {
@@ -1857,7 +1869,12 @@ SettingsStore::SettingsStore(const QString& path, const QJsonObject& overrides, 
     watch();
 }
 
-SettingsStore::~SettingsStore() = default;
+SettingsStore::~SettingsStore()
+{
+    // The last window of a profile closed: the base may want no colors now.
+    if (m_base)
+        QMetaObject::invokeMethod(m_base.data(), &SettingsStore::updateWantsShellColors, Qt::QueuedConnection);
+}
 
 namespace {
 /// What a file that has not been read since the start leaves on. A -o
@@ -2388,6 +2405,26 @@ void SettingsStore::apply()
         for (const std::shared_ptr<SettingsStore>& store : liveProfiles())
             store->rebase();
     }
+    base().updateWantsShellColors();
+}
+
+void SettingsStore::updateWantsShellColors()
+{
+    bool wanted = m_followsShell;
+    for (const std::shared_ptr<SettingsStore>& store : liveProfiles())
+        wanted = wanted || store->m_followsShell;
+    if (wanted == m_wantsShellColors)
+        return;
+    m_wantsShellColors = wanted;
+    Q_EMIT wantsShellColorsChanged();
+}
+
+void SettingsStore::setShellColors(const std::optional<ShellColors>& colors)
+{
+    if (m_shellColors == colors)
+        return;
+    m_shellColors = colors;
+    apply(); // the profiles too
 }
 
 Settings SettingsStore::read()
@@ -2529,6 +2566,17 @@ Settings SettingsStore::read()
     auto& t = s.terminal;
     t.defaultForeground = toRgb(st.read<QString>(Colors, QStringLiteral("foreground")), t.defaultForeground);
     t.defaultBackground = toRgb(st.read<QString>(Colors, QStringLiteral("background")), t.defaultBackground);
+    // What the user gives a color, in the config file, the profile or -o. A
+    // color that equals the default counts, and one that is no color does not.
+    const QJsonObject fileColors = m_backend->jsonRootSnapshot().value(Colors).toObject();
+    const QJsonObject overColors = overrides.value(Colors).toObject(); // no defaults of malformed values
+    const auto given = [&](QLatin1String key) {
+        return overColors.contains(key) ? overColors.value(key) : fileColors.value(key);
+    };
+    const auto givenColor = [&given](const char* key) {
+        const QJsonValue value = given(QLatin1String(key));
+        return value.isString() && Themes::isColorName(value.toString().trimmed());
+    };
     const QString cursor = st.read<QString>(Colors, QStringLiteral("cursor"));
     if (!cursor.isEmpty()) {
         t.cursorColor = toRgb(cursor, t.defaultForeground);
@@ -2560,19 +2608,31 @@ Settings SettingsStore::read()
     {
         const QString rawBell = st.read<QString>(Colors, QStringLiteral("visualBell"));
         hl.visualBell = toRgb(rawBell, hl.visualBell);
-        const QJsonObject overColors = overrides.value(Colors).toObject();
-        const QJsonObject fileColors = m_backend->jsonRootSnapshot().value(Colors).toObject();
-        const QJsonValue explicitBell = overColors.contains(QStringLiteral("visualBell"))
-            ? overColors.value(QStringLiteral("visualBell"))
-            : fileColors.value(QStringLiteral("visualBell"));
-        if (explicitBell.isString() && !explicitBell.toString().trimmed().isEmpty()
-            && Themes::rgbFromName(explicitBell.toString()).has_value()) {
+        if (givenColor("visualBell"))
             hl.visualBellExplicit = true;
-        }
     }
     hl.visualBellIntensity = st.read<double>(Colors, QStringLiteral("visualBellIntensity"));
 
-    // A theme's colors replace the ones above, except the focus frame.
+    // With no theme and no ground of the user (the background, the text or
+    // the palette), the colors follow the desktop: the shell, else the dark
+    // or light preference. A ground of the user keeps the built-in colors for
+    // the rest, because the colors of the desktop need not suit it.
+    const QString spec = st.read<QString>(Colors, QStringLiteral("theme")).trimmed();
+    const QJsonArray givenPalette = given(QLatin1String("palette")).toArray();
+    const bool desktopColors = spec.isEmpty() && !givenColor("background") && !givenColor("foreground")
+        && std::none_of(givenPalette.begin(), givenPalette.end(), [](const QJsonValue& entry) {
+                                   return Themes::isColorName(entry.toString().trimmed());
+                               });
+    // A color scheme of the chrome that does not follow the shell keeps the
+    // terminal from it too, and "dark" or "light" is the mode of both.
+    using Scheme = WindowSettings::ColorScheme;
+    const Scheme scheme = readEnum(st, Window, QStringLiteral("colorScheme"), ColorSchemeChoices, s.window.colorScheme);
+    m_followsShell = desktopColors && (scheme == Scheme::Theme || scheme == Scheme::Auto);
+    const std::optional<ShellColors> shell = m_followsShell ? base().m_shellColors : std::nullopt;
+    const bool dark = scheme == Scheme::Dark || (scheme != Scheme::Light && darkScheme());
+
+    // A theme's colors replace the ones above, except the focus frame. The
+    // colors of the desktop replace only what the user left out.
     std::shared_ptr<const Theme> theme;
     // "plasma[:NAME]": the desktop's colors over theme NAME.
     std::optional<Theme> desktop;
@@ -2580,13 +2640,20 @@ Settings SettingsStore::read()
     m_plasmaTheme = false;
     // The theme as Colors.theme picked it, for Settings::themeName when its colors apply.
     QString picked;
-    if (const QString spec = st.read<QString>(Colors, QStringLiteral("theme")).trimmed(); !spec.isEmpty()) {
+    QString name;
+    if (shell) {
+        name = shell->dark ? QStringLiteral("phosphor-dark") : QStringLiteral("phosphor-light");
+    } else if (desktopColors && !dark) {
+        name = QStringLiteral("afterglow-light"); // the built-in colors are those of afterglow-dark
+    } else if (!spec.isEmpty()) {
         picked = Themes::pick(spec, darkScheme());
         m_plasmaTheme = Themes::isPlasma(picked);
         if (m_plasmaTheme) {
             desktop = Themes::plasmaColors(Themes::plasmaSources());
         }
-        const QString name = baseTheme(picked, desktop);
+        name = baseTheme(picked, desktop);
+    }
+    if (!spec.isEmpty() || !name.isEmpty()) {
         m_themeName = name;
         const QStringList dirs = Themes::searchDirs(configDirectory());
         const QString path = Themes::locate(name, dirs, configDirectory());
@@ -2656,6 +2723,50 @@ Settings SettingsStore::read()
         over.divider.reset();
         over.popupBorder.reset();
         theme = std::make_shared<const Theme>(over);
+    }
+    if (shell) {
+        theme = std::make_shared<const Theme>(Themes::shellTheme(*shell, theme ? *theme : Theme{}));
+        s.accent = shell->accent;
+        s.window.shellColors = true;
+    } else if (desktopColors && theme) {
+        // The light colors with no shell. A theme file of the user with this
+        // name can be dark, or leave the background to the built-in one.
+        Theme readable = *theme;
+        using ThemeRoles::Color;
+        const AfterglowVt::Rgb background = readable.background.value_or(t.defaultBackground);
+        const Color ground = ThemeRoles::fromRgb(background);
+        Themes::makePaletteReadable(readable, background,
+                                    ThemeRoles::contrast(ground, Color{255, 255, 255})
+                                        > ThemeRoles::contrast(ground, Color{0, 0, 0}));
+        theme = std::make_shared<const Theme>(readable);
+    }
+    if (desktopColors && theme) {
+        // The colors of the user win. The two colors of a cursor or of a
+        // selection, and the three of the search, belong together: one of
+        // the user takes the others of the desktop away too.
+        Theme rest = *theme;
+        if (givenColor("cursor") || givenColor("cursorText")) {
+            rest.cursor.reset();
+            rest.cursorText.reset();
+        }
+        if (givenColor("selectionForeground") || givenColor("selectionBackground")) {
+            rest.selectionForeground.reset();
+            rest.selectionBackground.reset();
+        }
+        if (givenColor("searchMatch") || givenColor("searchCurrentMatch") || givenColor("searchMatchText")) {
+            rest.searchMatch.reset();
+            rest.searchCurrentMatch.reset();
+            rest.searchMatchText.reset();
+        }
+        if (givenColor("visualBell"))
+            rest.visualBell.reset();
+        if (given(QLatin1String("visualBellIntensity")).isDouble())
+            rest.visualBellIntensity.reset();
+        if (divider)
+            rest.divider = divider;
+        if (popupBorder)
+            rest.popupBorder = popupBorder;
+        theme = std::make_shared<const Theme>(rest);
     }
     s.themeName = theme ? picked : QString();
     if (theme) {
@@ -3644,6 +3755,7 @@ std::shared_ptr<SettingsStore> SettingsStore::profileStore(const QString& name)
     std::shared_ptr<SettingsStore> made(new SettingsStore(*this, name));
     m_profiles.insert(name, made);
     connect(made.get(), &SettingsStore::changed, this, &SettingsStore::profileChanged);
+    updateWantsShellColors();
     return made;
 }
 

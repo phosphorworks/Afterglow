@@ -589,4 +589,33 @@ Theme plasmaColors(const QStringList& sources)
     return theme;
 }
 
+Theme shellTheme(const ShellColors& shell, const Theme& base)
+{
+    Theme theme = base;
+    theme.background = shell.background;
+    theme.foreground = shell.foreground;
+    theme.cursor = shell.focus;
+    theme.cursorText = shell.background;
+    const ThemeRoles::Color selected = ThemeRoles::rounded(ThemeRoles::mix(
+        ThemeRoles::fromRgb(shell.background), ThemeRoles::fromRgb(shell.accent), ThemeRoles::SelectedAlpha));
+    theme.selectionBackground =
+        AfterglowVt::Rgb{std::uint8_t(selected.r), std::uint8_t(selected.g), std::uint8_t(selected.b)};
+    theme.selectionForeground = shell.foreground;
+    theme.focusFrame = shell.accent;
+    // Derived from the background and the text of the shell.
+    theme.divider.reset();
+    theme.popupBorder.reset();
+    makePaletteReadable(theme, shell.background, shell.dark);
+    return theme;
+}
+
+void makePaletteReadable(Theme& theme, AfterglowVt::Rgb background, bool dark)
+{
+    const AfterglowVt::TerminalOptions defaults;
+    for (std::size_t i = 0; i < theme.palette.size(); ++i) {
+        theme.palette[i] =
+            ThemeRoles::readableEntry(theme.palette[i].value_or(defaults.basePalette[i]), i, background, dark);
+    }
+}
+
 } // namespace Afterglow::Themes

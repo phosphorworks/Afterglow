@@ -731,6 +731,12 @@ bool TerminalWindow::usePackageShaders()
     return error.isEmpty();
 }
 
+namespace {
+/// The id of the default colors in the chooser of the themes. No theme file
+/// can have this name, because it holds a slash.
+const QString DesktopTheme = QStringLiteral("@/desktop");
+} // namespace
+
 bool TerminalWindow::chooseTheme(Pane* pane)
 {
     const auto fail = [](Pane* on, const QString& body) {
@@ -738,12 +744,15 @@ bool TerminalWindow::chooseTheme(Pane* pane)
         return true;
     };
     const QStringList names = m_settings->themeNames();
-    if (names.isEmpty())
-        return fail(pane, tr("No theme file was found."));
     // As the file holds it: a -o override is not the user's choice.
     const QString current =
         m_settings->persisted(QStringLiteral("Colors"), QStringLiteral("theme")).toString().trimmed();
-    QVariantList items;
+    // The way back to the default, an empty Colors.theme.
+    const QString desktop = tr("Desktop colors");
+    QVariantList items{
+        QVariantMap{{QStringLiteral("id"), DesktopTheme},
+                    {QStringLiteral("title"), current.isEmpty() ? tr("%1 (current)").arg(desktop) : desktop},
+                    {QStringLiteral("detail"), tr("Follows the shell, light and dark")}}};
     for (const QString& name : names) {
         items << QVariantMap{{QStringLiteral("id"), name},
                              {QStringLiteral("title"), name == current ? tr("%1 (current)").arg(name) : name}};
@@ -759,9 +768,10 @@ bool TerminalWindow::chooseTheme(Pane* pane)
                                m_baseSettings.path()))},
          {QStringLiteral("items"), items}},
         [self, guard, fail](const QString& error, const QVariantMap& data) {
-            const QString name = data.value(QStringLiteral("id")).toString();
-            if (!self || !error.isEmpty() || name.isEmpty())
+            const QString id = data.value(QStringLiteral("id")).toString();
+            if (!self || !error.isEmpty() || id.isEmpty())
                 return;
+            const QString name = id == DesktopTheme ? QString() : id;
             const QString file = self->m_settings->writePath(QStringLiteral("Colors"), QStringLiteral("theme"));
             if (!self->m_settings->write(QStringLiteral("Colors"), QStringLiteral("theme"), name) && guard)
                 fail(guard, tr("Colors.theme could not be written to %1.").arg(file));

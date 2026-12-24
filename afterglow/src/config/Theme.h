@@ -40,6 +40,18 @@ struct Theme
     std::array<std::optional<AfterglowVt::Rgb>, 16> palette;
 };
 
+/// The colors that the shell of the session publishes, as Theme of
+/// Phosphor.Design gives them.
+struct ShellColors
+{
+    bool dark = true;
+    AfterglowVt::Rgb background; ///< Theme.surface: the ground of a window, as in the title bar
+    AfterglowVt::Rgb foreground; ///< Theme.text
+    AfterglowVt::Rgb accent; ///< Theme.accent
+    AfterglowVt::Rgb focus; ///< Theme.focus
+    bool operator==(const ShellColors&) const = default;
+};
+
 /// Whether the application is a QGuiApplication. qGuiApp is only a cast of
 /// the application, so it is set under a QCoreApplication too, which has no
 /// platform theme, palette or style hints to ask.
@@ -170,6 +182,17 @@ QStringList plasmaSources();
 /// Without a QGuiApplication (afterglow mux new) it stays unset, and the
 /// settings keep the theme's.
 Theme plasmaColors(const QStringList& sources);
+
+/// The colors of @p shell over the theme @p base, which gives the palette.
+/// Each palette entry is readable on the background of the shell
+/// (ThemeRoles::readableEntry). The cursor is the focus color, the selection
+/// is the selected row of Phosphor.Design, and the frame of the active pane
+/// is the accent.
+Theme shellTheme(const ShellColors& shell, const Theme& base);
+/// Moves each palette entry of @p theme until it is readable on
+/// @p background (ThemeRoles::readableEntry). An entry that the theme does
+/// not set starts from the built-in palette.
+void makePaletteReadable(Theme& theme, AfterglowVt::Rgb background, bool dark);
 
 } // namespace Themes
 

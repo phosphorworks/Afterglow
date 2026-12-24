@@ -96,7 +96,16 @@ inline constexpr int MaxAccentRounds = 16;
 /// ones (0-7) on a light theme. A text that is too faint on the surfaces it
 /// sits on moves until it is readable: a gray toward the foreground and past
 /// it, a hue toward white on a dark theme and toward black on a light one.
-Roles derive(AfterglowVt::Rgb foreground, AfterglowVt::Rgb background, const std::array<AfterglowVt::Rgb, 16>& palette);
+/// @p accent, when set, is the accent in place of the blue of the palette.
+Roles derive(AfterglowVt::Rgb foreground, AfterglowVt::Rgb background, const std::array<AfterglowVt::Rgb, 16>& palette,
+             const std::optional<AfterglowVt::Rgb>& accent = {});
+
+/// The color entry @p index of a palette, moved toward white on a dark
+/// @p background and toward black on a light one until it is readable there:
+/// TextContrast, and HintContrast for the gray that programs use for hints
+/// (bright black on dark, bright white on light). Black on a dark background
+/// stays, because programs use it as a ground.
+AfterglowVt::Rgb readableEntry(AfterglowVt::Rgb color, std::size_t index, AfterglowVt::Rgb background, bool dark);
 
 /// The way from @p a to @p b at @p t, 0 for @p a and 1 for @p b. A @p t out of
 /// 0 to 1 goes past an end.

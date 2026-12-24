@@ -29,7 +29,7 @@ constexpr int IncubationSliceMs = 4;
 /// Whether the garbage collector of the QML engines needs the workaround of
 /// QTBUG-152364: the Qt that runs has the defect, and the user did not set
 /// QV4_GC_TIMELIMIT, which each engine reads for itself.
-bool collectInOnePiece()
+bool needsOnePiece()
 {
     if (QVersionNumber::fromString(QString::fromLatin1(qVersion())) >= QVersionNumber(6, 12, 2))
         return false;
@@ -40,6 +40,18 @@ bool collectInOnePiece()
 #endif
 
 } // namespace
+
+void collectInOnePiece([[maybe_unused]] QQmlEngine& engine)
+{
+#if QT_VERSION < QT_VERSION_CHECK(6, 12, 2)
+    // What QV4_GC_TIMELIMIT=0 gives: the collector works in one piece, not
+    // in steps. Set on the engine, not in the environment, so that no
+    // program that afterglow starts gets it, and no other thread sees the
+    // environment change.
+    if (needsOnePiece())
+        engine.handle()->memoryManager->gcStateMachine->timeLimit = {};
+#endif
+}
 
 ChromeIncubation::ChromeIncubation(QQmlEngine& engine)
 {
@@ -62,14 +74,7 @@ ChromeEngine::ChromeEngine()
     : m_incubation(m_engine)
     , m_component(&m_engine)
 {
-#if QT_VERSION < QT_VERSION_CHECK(6, 12, 2)
-    // What QV4_GC_TIMELIMIT=0 gives: the collector works in one piece, not
-    // in steps. Set on the engine, not in the environment, so that no
-    // program that afterglow starts gets it, and no other thread sees the
-    // environment change.
-    if (collectInOnePiece())
-        m_engine.handle()->memoryManager->gcStateMachine->timeLimit = {};
-#endif
+    collectInOnePiece(m_engine);
     m_component.loadUrl(ChromeLayer::sceneUrl(), QQmlComponent::Asynchronous);
 }
 

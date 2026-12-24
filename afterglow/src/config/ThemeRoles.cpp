@@ -209,7 +209,7 @@ QString hex(Color c)
 }
 
 Roles derive(AfterglowVt::Rgb foregroundRgb, AfterglowVt::Rgb backgroundRgb,
-             const std::array<AfterglowVt::Rgb, 16>& palette)
+             const std::array<AfterglowVt::Rgb, 16>& palette, const std::optional<AfterglowVt::Rgb>& accentRgb)
 {
     const Color fg = fromRgb(foregroundRgb);
     const Color bg = fromRgb(backgroundRgb);
@@ -242,7 +242,8 @@ Roles derive(AfterglowVt::Rgb foregroundRgb, AfterglowVt::Rgb backgroundRgb,
     const auto hueText = [&](Color c, double least = TextContrast) {
         return readable(c, grounds, least, far);
     };
-    r.focusedBg = mix(r.surface, hueText(hue(Blue)), 0.12);
+    const Color rawAccent = accentRgb ? fromRgb(*accentRgb) : hue(Blue);
+    r.focusedBg = mix(r.surface, hueText(rawAccent), 0.12);
     grounds.push_back(r.focusedBg);
 
     // A gray text: toward the foreground, then past it.
@@ -252,7 +253,7 @@ Roles derive(AfterglowVt::Rgb foregroundRgb, AfterglowVt::Rgb backgroundRgb,
     // Past the foreground, away from the background.
     r.textStrong = text(mix(fg, bg, -0.15));
 
-    Color accent = hueText(hue(Blue));
+    Color accent = hueText(rawAccent);
     Color violet = hueText(hue(Magenta));
     r.accentBg = mix(bg, accent, 0.16);
     r.violetBg = mix(bg, violet, 0.16);
@@ -295,6 +296,15 @@ Roles derive(AfterglowVt::Rgb foregroundRgb, AfterglowVt::Rgb backgroundRgb,
                          .solidBg = r.surfaceHi,
                          .text = r.textSubtle};
     return r;
+}
+
+AfterglowVt::Rgb readableEntry(AfterglowVt::Rgb color, std::size_t index, AfterglowVt::Rgb background, bool dark)
+{
+    if (dark && index == 0)
+        return color;
+    const double least = index == (dark ? 8 : 15) ? HintContrast : TextContrast;
+    const Color c = rounded(readableWritten(fromRgb(color), {fromRgb(background)}, least, dark ? White : Black));
+    return {std::uint8_t(c.r), std::uint8_t(c.g), std::uint8_t(c.b)};
 }
 
 QVariantMap scriptRoles(const Roles& r)

@@ -1,0 +1,13 @@
+{
+    "foreground": "#e6edff",
+    "background": "#070f22",
+    "cursor": "#22d3ee",
+    "cursorText": "#070f22",
+    "selectionBackground": "#11264c",
+    "selectionForeground": "#e6edff",
+    "focusFrame": "#3b82f6",
+    "palette": [
+        "#050916", "#f43f5e", "#10b981", "#fbbf24", "#3b82f6", "#a855f7", "#22d3ee", "#cbd5e1",
+        "#64748b", "#fb7185", "#34d399", "#fcd34d", "#60a5fa", "#c084fc", "#67e8f9", "#f1f5f9"
+    ]
+}

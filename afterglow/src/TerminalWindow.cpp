@@ -130,11 +130,13 @@ QColor focusFrameColor(const Afterglow::WindowSettings& window)
     const std::uint32_t rgba = *window.focusFrameColor;
     return QColor(int(rgba & 0xff), int((rgba >> 8) & 0xff), int((rgba >> 16) & 0xff));
 }
-QString chromeSchemeName(Afterglow::WindowSettings::ColorScheme scheme)
+QString chromeSchemeName(const Afterglow::WindowSettings& window)
 {
-    switch (scheme) {
+    switch (window.colorScheme) {
     case Afterglow::WindowSettings::ColorScheme::Theme:
-        return QStringLiteral("theme");
+        // The colors of the shell are not a terminal theme to derive a
+        // chrome from: the chrome takes the palette of the shell itself.
+        return window.shellColors ? QStringLiteral("auto") : QStringLiteral("theme");
     case Afterglow::WindowSettings::ColorScheme::System:
         return QStringLiteral("system");
     case Afterglow::WindowSettings::ColorScheme::Auto:
@@ -357,11 +359,12 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     m_shaderControls.setClock(m_clock.get());
 
     m_controller = new ChromeController(this);
-    m_controller->setChromeScheme(chromeSchemeName(ws.colorScheme));
+    m_controller->setChromeScheme(chromeSchemeName(ws));
     m_controller->setFocusFrameColor(focusFrameColor(ws));
     // Before the scene, so that its first frame has the theme's colors.
     const AfterglowVt::TerminalOptions& terminal = settings().terminal;
-    m_themeRoles = ThemeRoles::derive(terminal.defaultForeground, terminal.defaultBackground, terminal.basePalette);
+    m_themeRoles = ThemeRoles::derive(terminal.defaultForeground, terminal.defaultBackground, terminal.basePalette,
+                                      settings().accent);
     updateChromeTheme();
     connect(m_controller, &ChromeController::scriptDialogAnswered, this, &TerminalWindow::finishScriptDialog);
     m_keyModeClock.start();
@@ -5329,7 +5332,7 @@ void TerminalWindow::updateChrome()
         });
         tabStatus.append(displayStatus(best));
     }
-    m_controller->setChromeScheme(chromeSchemeName(settings().window.colorScheme));
+    m_controller->setChromeScheme(chromeSchemeName(settings().window));
     m_controller->setFocusFrameColor(focusFrameColor(settings().window));
     m_controller->setTabs(titles, m_currentTab, tabBarHeight() > 0 ? settings().window.tabBarHeight : 0);
     m_controller->setSyncInput(m_currentTab < int(m_tabs.size()) && m_tabs[std::size_t(m_currentTab)]->syncInput);
@@ -6966,8 +6969,8 @@ void TerminalWindow::applySettings(const Settings& previous)
     updateChrome();
     updatePaletteActions(); // the bindings shown beside the actions
     scheduleRender();
-    const ThemeRoles::Roles roles =
-        ThemeRoles::derive(now.terminal.defaultForeground, now.terminal.defaultBackground, now.terminal.basePalette);
+    const ThemeRoles::Roles roles = ThemeRoles::derive(now.terminal.defaultForeground, now.terminal.defaultBackground,
+                                                       now.terminal.basePalette, now.accent);
     if (QVariantMap theme = Themes::scriptColors(now.terminal, now.themeName, roles); theme != m_themeState) {
         m_themeState = std::move(theme);
         m_themeRoles = roles;

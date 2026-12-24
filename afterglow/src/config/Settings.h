@@ -137,6 +137,10 @@ struct WindowSettings
         Light
     };
     ColorScheme colorScheme = ColorScheme::Theme;
+    /// The colors of the terminal come from the shell of the session. The
+    /// "theme" scheme then takes its palette, so that the chrome has the
+    /// grounds of the title bar.
+    bool shellColors = false;
     /// Window.profile: the profile of a window that a launch from outside
     /// opens, and of a new mux session that names none (newSessionProfile),
     /// empty for the base config.
@@ -468,8 +472,11 @@ struct Settings
     AfterglowRender::FontSpec font;
     AfterglowVt::TerminalOptions terminal;
     /// The theme whose colors terminal has, as Colors.theme picked it for the
-    /// desktop's color scheme. Empty when no theme gives the colors.
+    /// desktop's color scheme. Empty when no theme gives the colors, and with
+    /// the default colors, which follow the desktop.
     QString themeName;
+    /// The accent of the shell, with its colors. Unset, the blue of the palette.
+    std::optional<AfterglowVt::Rgb> accent;
     WindowSettings window;
     AnimationSettings animation;
     AudioSettings audio;
@@ -767,6 +774,16 @@ public:
     {
         return m_base ? *m_base : *this;
     }
+    /// Whether this store or the store of a live profile takes its default
+    /// colors from the desktop, so that the colors of a shell apply.
+    bool wantsShellColors() const
+    {
+        return m_wantsShellColors;
+    }
+    /// The colors that the shell of the session publishes, none without such
+    /// a shell. They apply at once, here and in the profiles, where the user
+    /// selected no theme and no ground colors. Call it on the base store.
+    void setShellColors(const std::optional<ShellColors>& colors);
     /// The file that write() writes @p group.@p key to: the profile file
     /// when the profile sets the key, else the config file.
     QString writePath(const QString& group, const QString& key) const;
@@ -880,6 +897,8 @@ Q_SIGNALS:
     /// Of the base store: the settings of a profile store changed, after
     /// its own changed().
     void profileChanged();
+    /// Of the base store: wantsShellColors() changed.
+    void wantsShellColorsChanged();
 
 private:
     /// A profile store: what profileStore() makes.
@@ -900,6 +919,8 @@ private:
     static bool ensureFileAt(const QString& path);
     /// The base store applied its document: a profile store takes it.
     void rebase();
+    /// Of the base store: finds wantsShellColors() again.
+    void updateWantsShellColors();
     /// The values that win over the config file: the profile's, then the
     /// command-line overrides over them.
     QJsonObject overlayOverrides() const;
@@ -933,6 +954,11 @@ private:
     /// and whether it laid the desktop's colors over it. watch() follows them.
     QString m_themeName;
     bool m_plasmaTheme = false;
+    /// The last read() had no colors of the user that keep the shell out.
+    bool m_followsShell = false;
+    /// The base store: what setShellColors() gave, and wantsShellColors().
+    std::optional<ShellColors> m_shellColors;
+    bool m_wantsShellColors = false;
     /// Font.family or Font.size comes from the desktop's fixed-width font.
     bool m_desktopFont = false;
     /// An apply() for the desktop events is posted and has not run yet.
