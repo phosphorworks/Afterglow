@@ -49,7 +49,7 @@ class RequirePrivateMux(unittest.TestCase):
 
     def test_no_variable_may_name_the_users_afterglow(self):
         for name in ("AFTERGLOW_SOCKET", "AFTERGLOW_PANE_ID", "AFTERGLOW_SESSION", "PHOSPHOR_SOCKET",
-                     "PHOSPHOR_APPEARANCE_SOCKET", "DISPLAY"):
+                     "PHOSPHOR_APPEARANCE_SOCKET", "PHOSPHOR_PLACEMENT_SOCKET", "DISPLAY"):
             with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, name):
                 require_private_mux(dict(self.env, **{name: "1"}), self.root)
 
@@ -100,6 +100,7 @@ class PrivateEnvironment(unittest.TestCase):
                      "AFTERGLOW_SOCKET": "/run/user/1000/afterglow.sock", "AFTERGLOW_PANE_ID": "3",
                      "PHOSPHOR_SOCKET": "/run/user/1000/phosphor.sock",
                      "PHOSPHOR_APPEARANCE_SOCKET": "/run/user/1000/phosphor-appearance.sock",
+                     "PHOSPHOR_PLACEMENT_SOCKET": "/run/user/1000/phosphor-placement-wayland-0.sock",
                      "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
                      "DBUS_SYSTEM_BUS_ADDRESS": "unix:path=/run/dbus/system_bus_socket",
                      "SSH_AUTH_SOCK": "/run/user/1000/ssh", "TMUX": "/tmp/tmux-1000/default,1,0",
@@ -120,7 +121,8 @@ class PrivateEnvironment(unittest.TestCase):
     def test_session_variables_go(self):
         env = private_environment(self.root, self.base)
         for name in ("WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "AFTERGLOW_SOCKET", "AFTERGLOW_PANE_ID",
-                     "PHOSPHOR_SOCKET", "PHOSPHOR_APPEARANCE_SOCKET", "DBUS_SESSION_BUS_ADDRESS",
+                     "PHOSPHOR_SOCKET", "PHOSPHOR_APPEARANCE_SOCKET", "PHOSPHOR_PLACEMENT_SOCKET",
+                     "DBUS_SESSION_BUS_ADDRESS",
                      "DBUS_SYSTEM_BUS_ADDRESS", "SSH_AUTH_SOCK", "TMUX",
                      "XDG_SESSION_ID", "AT_SPI_BUS_ADDRESS", "NOTIFY_SOCKET", "WEZTERM_UNIX_SOCKET", "NVIM",
                      "VSCODE_IPC_HOOK_CLI"):

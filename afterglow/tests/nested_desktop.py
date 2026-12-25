@@ -54,7 +54,8 @@ PRIVATE_ROOT = "NESTED_DESKTOP_ROOT"
 PRIVATE_DROP_PREFIXES = ("AFTERGLOW_", "DBUS_", "WAYLAND_", "XDG_", "AT_SPI_", "KITTY_", "KONSOLE_", "WEZTERM_",
                          "ALACRITTY_", "VSCODE_", "TMUX", "PIPEWIRE_", "PULSE_", "SSH_", "GPG_")
 PRIVATE_DROP_NAMES = ("DISPLAY", "XAUTHORITY", "ICEAUTHORITY", "SESSION_MANAGER", "GNUPGHOME", "NOTIFY_SOCKET", "NVIM",
-                      "PHOSPHOR_SOCKET", "PHOSPHOR_APPEARANCE_SOCKET", "QT_WAYLAND_SHELL_INTEGRATION")
+                      "PHOSPHOR_SOCKET", "PHOSPHOR_APPEARANCE_SOCKET", "PHOSPHOR_PLACEMENT_SOCKET",
+                      "QT_WAYLAND_SHELL_INTEGRATION")
 # The XDG variables that private_environment keeps: system search paths and the name of the desktop.
 PRIVATE_KEEP = ("XDG_CURRENT_DESKTOP", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS")
 
@@ -242,7 +243,7 @@ def desktop_environment(root, socket):
     # handed its panes its shell integration, which the tests' own startup
     # sets when it was not given.
     for name in ("AFTERGLOW_SOCKET", "AFTERGLOW_PANE_ID", "AFTERGLOW_SESSION", "PHOSPHOR_SOCKET",
-                 "PHOSPHOR_APPEARANCE_SOCKET", "QT_WAYLAND_SHELL_INTEGRATION"):
+                 "PHOSPHOR_APPEARANCE_SOCKET", "PHOSPHOR_PLACEMENT_SOCKET", "QT_WAYLAND_SHELL_INTEGRATION"):
         env.pop(name, None)
     (root / "kwinrc").write_text(KWINRC)
     # A Save dialog of a download opens in the download directory: a
@@ -514,7 +515,7 @@ def require_private_mux(env, root):
     if not env.get("WAYLAND_DISPLAY", "").startswith("afterglow-headless-"):
         raise RuntimeError(f"WAYLAND_DISPLAY is {env.get('WAYLAND_DISPLAY')!r}, not the display of a nested KWin")
     for name in ("AFTERGLOW_SOCKET", "AFTERGLOW_PANE_ID", "AFTERGLOW_SESSION", "PHOSPHOR_SOCKET",
-                 "PHOSPHOR_APPEARANCE_SOCKET", "DISPLAY"):
+                 "PHOSPHOR_APPEARANCE_SOCKET", "PHOSPHOR_PLACEMENT_SOCKET", "DISPLAY"):
         if name in env:
             raise RuntimeError(f"{name} is set: the run would reach the user's Afterglow or desktop")
 
