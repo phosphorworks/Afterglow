@@ -3,6 +3,7 @@
 
 #include "ProgramImages.h"
 #include "SavedEnvironment.h"
+#include "SocketTableChecks.h"
 #include "config/Settings.h"
 #include "media/MediaServer.h"
 #include "shell/Ssh.h"
@@ -637,6 +638,7 @@ TEST(MediaServer, RemoteSshSocketMultiChunkOver512KiBAndDecouplingAndConnectionC
     PhosphorIpc::IpcRouter router;
     MediaSocketApi api(*fx.server, *fx.settings, router);
     EXPECT_NE(router.target(QStringLiteral("media")), nullptr);
+    SocketTableChecks::expectDescribed(router);
     EXPECT_EQ(router.target(QStringLiteral("control")), nullptr);
     EXPECT_EQ(router.target(QStringLiteral("commands")), nullptr);
 

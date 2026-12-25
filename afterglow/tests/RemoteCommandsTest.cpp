@@ -833,6 +833,21 @@ TEST_F(RemoteCommandsTest, TheRemoteTargetHasTheCallsOfARunAndNoMore)
     for (const QString& name : functions)
         EXPECT_FALSE(name.startsWith(QLatin1String("far."))) << qPrintable(name);
     EXPECT_EQ(names("signals"), (QStringList{QStringLiteral("stdout"), QStringLiteral("stderr")}));
+    // Each has a description, and the pane is the one of the remote session.
+    for (const char* kind : {"functions", "signals"}) {
+        for (const QJsonValue& value : schema.value(QLatin1String(kind)).toArray()) {
+            const QJsonObject entry = value.toObject();
+            const QString name = entry.value(QStringLiteral("name")).toString();
+            EXPECT_FALSE(entry.value(QStringLiteral("description")).toString().isEmpty()) << qPrintable(name);
+            for (const QJsonValue& param : entry.value(QStringLiteral("params")).toArray()) {
+                const QString text = param.toObject().value(QStringLiteral("description")).toString();
+                EXPECT_FALSE(text.isEmpty()) << qPrintable(name);
+                if (param.toObject().value(QStringLiteral("name")) == QLatin1String("pane")) {
+                    EXPECT_TRUE(text.contains(QStringLiteral("remote session"))) << qPrintable(text);
+                }
+            }
+        }
+    }
     // No control events through it.
     EXPECT_EQ(
         until(client,

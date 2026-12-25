@@ -13,6 +13,7 @@
 #include "../mux/MuxClient.h"
 #include "../mux/MuxRoute.h"
 #include "../control/SessionControl.h"
+#include "../control/SocketTables.h"
 
 #include <QIcon>
 #include <QStandardPaths>
@@ -395,6 +396,7 @@ Application::Application(InstanceSocket& socket, const QString& configPath, cons
     followRestore();
 
     bindShortcuts();
+    m_socket.router().setFunctionInfo(QLatin1String(LaunchApi::Target), SocketTables::launchFunctions());
     // Last: from here launches that waited on the socket get their windows.
     // The router is this process's, and nothing else registers the target:
     // a refusal is a bug, which launches would see as NO_SUCH_TARGET.

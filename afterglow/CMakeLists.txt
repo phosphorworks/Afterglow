@@ -110,6 +110,8 @@ qt_add_library(afterglow_app STATIC
     src/control/SessionControl.h
     src/control/SessionLaunch.cpp
     src/control/SessionLaunch.h
+    src/control/SocketTables.cpp
+    src/control/SocketTables.h
     src/media/MediaServer.cpp
     src/media/MediaServer.h
     # Here, not with Mcp.cpp: the tests check the tool definitions.

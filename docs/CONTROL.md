@@ -225,6 +225,7 @@ The events of a run arrive before the reply of the run.
 | `TRY_AGAIN` | The pane cannot answer now. Send the call again later. See the table below. |
 | `STALE_MARK` | `getText` with the scope `since` got a mark from before the pane changed its width or cleared its screen. Take a new mark. See [text since a mark](#text-since-a-mark). |
 | `NO_ROOM` | `split` of a pane that has no room for another pane. |
+| `NOT_AT_PROMPT` | `paste` with the option `prompt`, and the shell of the pane is not at a prompt with an empty command line. Nothing went to the pane. |
 | `no_pane`, `busy`, `spawn_failed`, `cancelled` | An `overlay` call failed. See [overlays](#overlays). |
 | `denied`, `busy`, `no_pane`, `not_shown`, `failed`, `cancelled` | A `screenshot` call failed. See [screenshots](#screenshots). |
 | `session_pane` | A `setColors` call names a pane of a mux session. The daemon of the session has its colors. |
@@ -251,7 +252,6 @@ The daemon answers only calls and subscriptions. It answers with the codes above
 | `TOO_MANY_PANES` | `split` or `newTab` in a session that has 256 panes, the most that a session can have. |
 | `SPAWN_FAILED` | The daemon cannot start the program of the new pane of `split` or `newTab`. |
 | `NOT_ATTACHED` | No window shows the session, and only a window can do the call. Also for a script command from a session pane, through `aglow run` or an `afterglow ssh` session. Also for `run_script_command` of the [MCP server](MCP.md). |
-| `NOT_AT_PROMPT` | `paste` with the option `prompt`, and the shell of the pane is not at a prompt with an empty command line. Nothing went to the pane. |
 | `LAST_PANE` | `close` with the option `endSession` false, when no other pane of the session runs a program. Nothing closed. |
 
 Outside a session pane, the [generic commands](#generic-commands) of `afterglow ctl` and any other phosphor-ipc client also use the socket, for example `afterglow ctl list`.
@@ -334,6 +334,7 @@ Another number fails with `CALL_FAILED`.
 | `setTitle` | pane, title | None. An empty title gives the title back to the programs. |
 | `renameSession` | pane, name | None. Gives the mux session of the pane's window the name, after the rule of `afterglow mux new --name`. The answer comes when the daemon renamed the session. A name that another session has fails with `a session named 'NAME' exists`. A pane outside a session fails with `this window shows no mux session`. The daemon also takes it while no window shows the session. See [MUX.md](MUX.md#rename-a-session). |
 | `setTabTitle` | pane, title | None. Sets the title of the pane's tab. An empty title gives the title back to the focused pane of the tab. |
+| `setWindowTitle` | pane, title | None. Sets the title of the pane's window, which the title of the focused pane then does not replace. An empty title gives the title back to the focused pane. The title loses control characters and keeps its first 256 UTF-16 units. |
 | `getColors` | pane | An object of the pane's colors as `#rrggbb`: `foreground`, `background`, `cursor`, `selection_foreground`, `selection_background`, and `color0` to `color255`. `null` for a color that follows another: the cursor that has the text's color, and a selection that inverts the cells. |
 | `setColors` | pane, colors, reset | None. Sets colors by the names of `getColors`, as the pane's program does with OSC 4, 10, 11, 12, 17 and 19. A color is a string as a [theme](APPEARANCE.md) writes it, such as `#ff0000`, `red`, `rgb:ff/00/00` or `oklch(0.6 0.2 30)`. With `reset` true, the configured colors come back first. A program that asked for color reports (mode 2031) hears of the change. A bad name or color fails the call, and no color changes. A pane of a mux session fails with the code `session_pane`, because its daemon has its colors (`afterglow ctl --session NAME set-colors`). |
 | `setFontSize` | pane, size, all (optional) | None. The font size in points from 4 to 96, or `+N` or `-N` points more or fewer, as `font_bigger` and `font_smaller` change it. It changes the font of the pane's window, and `font_reset` gives the window the size of all windows again. With `all` true, it changes every window, as `font_bigger_all` and `font_smaller_all` do: a size in points goes to every window, and `+N` or `-N` changes the size of each window. A window that opens later takes the new size. `font_reset_all` gives back `Font.size`. |
@@ -359,7 +360,7 @@ Another number fails with `CALL_FAILED`.
 | `projects` | None | The saved project names |
 | `profiles` | None | The names of the [profiles](PROFILES.md), sorted |
 | `saveProject` | pane, name, overwrite | An object: the name and the window. When a pane has a command that a project cannot keep, the object also has `warnings`: those commands, which the project saves as the shell. |
-| `openProject` | name, new instance, mode | An object: the window and its panes. The mode is `session`, `window`, or empty for what the project says. Into a session, the object also has `session`, its name, and the answer comes when the window of the session opens. |
+| `openProject` | name, new instance, mode | An object: `name`, `window_id` and `reused`. A project that opens anew also has `pane_ids`, `tab_ids` and `warnings` (see [projects](PROJECTS.md)). The mode is `session`, `window`, or empty for what the project says. Into a session, the object also has `session`, its name, and the answer comes when the window of the session opens. |
 | `scriptDiagnostics` | None | Script and package diagnostics |
 | `clearGraphStrikes` | None | The IDs of the scripts that had a render graph strike. Removes every strike, so that those scripts can make render graphs again. `afterglow ctl scripts --clear-strikes` calls it. |
 | `overlay` | pane, argv, options | An object: `exit_code`, `stdout` and `truncated`. See [overlays](#overlays). |
@@ -542,7 +543,7 @@ A client that runs a command reads its output with a mark:
 3. Call `getText` with the scope `since` and the option `mark`.
 
 The text goes from the mark to the cursor, and keeps its end when it is cut.
-A mark has the keys `row`, `col` and `epoch`. Each is a whole number from 0 to 9007199254740992, and `col` goes to 2147483647.
+A mark has the keys `row`, `col` and `epoch`. Each is a whole number from 0 to 9007199254740991, and `col` goes to 2147483647.
 A mark without one of the keys, or with another value, fails the call.
 
 | Case | Text |
@@ -790,7 +791,7 @@ A `P` mark starts a new prompt when no command runs and no prompt shows, such as
 | `titleChanged` | pane, title |
 | `bell` | pane |
 | `commandStarted` | pane, command |
-| `commandFinished` | pane, command, exit code, duration in milliseconds |
+| `commandFinished` | pane, command, exit code (-1 when the shell gave none), duration in milliseconds |
 | `statusChanged` | pane, state, text. Sent when the state or the text changes. |
 | `focusChanged` | pane |
 | `userVarChanged` | pane, name, value |
@@ -1113,6 +1114,19 @@ These are the arguments of `openRemoteSocket`, in their order:
 
 The call also fails when Afterglow has 256 sessions, when `XDG_RUNTIME_DIR` is not set, or when the local socket path would be over 107 bytes.
 `afterglow ssh` then forwards no socket.
+
+### The media target
+
+`afterglow ssh` uses the calls of the `media` target to forward a socket for images and video (`Media.sshForward`).
+The target is there while `Media.enabled` is on.
+
+| Call | Arguments | Result |
+| --- | --- | --- |
+| `sshForwardEnabled` | None | `true` when the configuration file or the [profile](PROFILES.md) of an open window has `Media.sshForward` on |
+| `sshForwardEnabledForPane` | pane, overlay | `true` when `Media.sshForward` is on for the pane, and the caller runs in the pane. `false` in an overlay. |
+| `openRemoteMediaSocket` | pane, process, host, directory, ssh options, destination, overlay | An object: `token`, `socket` and `path`. For a path over 103 bytes, it has `token` and `error` (`length`), and no socket. The arguments are those of `openRemoteSocket`, without the protocol. The call fails for an overlay, for a pane that has 8 media sessions, and when Afterglow has 32. |
+| `remoteMediaSocketForwarded` | token | None. `ssh -O forward` added the forward. Fails when the socket has closed, or when another process than the one that opened the socket calls it. |
+| `remoteMediaSocketFailed` | token, reason | None. The reason is `forward`. Afterglow closes the socket. Fails when another process than the one that opened the socket calls it. |
 
 ### Cancel
 

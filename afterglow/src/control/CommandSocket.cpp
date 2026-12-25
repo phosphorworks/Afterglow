@@ -5,6 +5,7 @@
 
 #include "Control.h"
 #include "RemoteSockets.h"
+#include "SocketTables.h"
 #include "../config/Settings.h"
 #include "../scripting/ScriptNames.h"
 
@@ -266,13 +267,19 @@ CommandSocket::CommandSocket(Control& control, ScriptHost& scripts, SettingsStor
     // The commands' own entries run with no client of their own. A remote
     // host has the calls of a run (list, input, run, ack and cancel), and
     // no SCRIPT.COMMAND entries.
-    target->setCommands(m_remote ? QList<ScriptCommand>{} : scripts.commands());
+    const auto publish = [this, target](const QList<ScriptCommand>& commands) {
+        target->setCommands(commands);
+        // Also when the names stay: a summary or a usage can change alone.
+        m_router.setFunctionInfo(this->target(), SocketTables::commandFunctions(commands, m_remote.has_value()));
+    };
+    publish(m_remote ? QList<ScriptCommand>{} : scripts.commands());
+    m_router.setEventInfo(this->target(), SocketTables::commandEvents());
     // Queued: set_commands can change the list inside a call of this target.
     if (!m_remote) {
         connect(
             &scripts, &ScriptHost::commandsChanged, this,
-            [this, target] {
-                target->setCommands(m_scripts.commands());
+            [this, publish] {
+                publish(m_scripts.commands());
             },
             Qt::QueuedConnection);
     }

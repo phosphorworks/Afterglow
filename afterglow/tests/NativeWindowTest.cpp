@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "SocketTableChecks.h"
 #include "FakeDesktopAppearance.h"
 #include "app/Application.h"
 #include <PhosphorPaths/SuiteDirectories.h>
@@ -23171,6 +23172,15 @@ TEST_F(NativeWindow, TwoLaunchesOfOneSessionWhileItsAttachRunsShareOneWindow)
     ASSERT_TRUE(shown.first());
     EXPECT_TRUE(nextFrame(shown.first()));
     EXPECT_EQ(showing().size(), 1);
+}
+
+// Every target of the running program, also `launch`, which only the
+// Application registers.
+TEST_F(NativeWindow, EachCallOfTheSocketHasADescription)
+{
+    const PhosphorIpc::IpcRouter& router = testSocket().router();
+    ASSERT_TRUE(router.listTargets().contains(QLatin1String(LaunchApi::Target)));
+    SocketTableChecks::expectDescribed(router);
 }
 
 // The launches of one connection that wait for a session fill the router's

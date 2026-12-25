@@ -14,6 +14,7 @@
 // whose AFTERGLOW_SOCKET these tests must never reach.
 
 #include "SavedEnvironment.h"
+#include "SocketTableChecks.h"
 #include "app/InstanceSocket.h"
 #include "app/ScriptSettings.h"
 #include "config/Settings.h"
@@ -517,6 +518,48 @@ TEST_F(CommandSocketTest, ListsTheCommandsAndEachInTheSchema)
         return !schemaNames(client, "functions").contains(QStringLiteral("cmds.only"));
     }));
     EXPECT_EQ(schemaNames(client, "signals"), (QStringList{QStringLiteral("stdout"), QStringLiteral("stderr")}));
+}
+
+// The entry of a command has the summary and the usage of its script, also
+// after they change alone.
+TEST_F(CommandSocketTest, DescribesEachCallAndEachCommand)
+{
+    ASSERT_TRUE(start());
+    const PhosphorIpc::IpcRouter& router = m_instance->router();
+    const QString target = QStringLiteral("commands");
+    ASSERT_TRUE(router.listTargets().contains(target));
+    SocketTableChecks::expectDescribed(router);
+    const auto entry = [&](const QString& name) {
+        for (const PhosphorIpc::IpcFunctionInfo& info : router.functionInfo(target))
+            if (info.name == name)
+                return info;
+        return PhosphorIpc::IpcFunctionInfo{};
+    };
+    // The commands come with the scripts, after the socket.
+    ASSERT_TRUE(waitFor([&] {
+        QCoreApplication::processEvents();
+        return !entry(QStringLiteral("cmds.greet")).name.isEmpty();
+    }));
+    SocketTableChecks::expectDescribed(router);
+    const PhosphorIpc::IpcFunctionInfo greet = entry(QStringLiteral("cmds.greet"));
+    EXPECT_FALSE(greet.result.fields.isEmpty());
+    EXPECT_FALSE(entry(QStringLiteral("run")).result.fields.isEmpty());
+    ASSERT_EQ(greet.arguments.size(), 1);
+    EXPECT_TRUE(greet.arguments.first().description.contains(QStringLiteral("[NAME] [STATUS]")));
+
+    for (const char* const summary : {"First", "Second"}) {
+        QFile file(scripts() + QStringLiteral("/cmds.luau"));
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray("return {metadata = {commands = {only = {summary = '") + summary
+                   + "'}}}, run_command = function() end}");
+        file.close();
+        m_scripts->reload();
+        EXPECT_TRUE(waitFor([&] {
+            QCoreApplication::processEvents();
+            return entry(QStringLiteral("cmds.only")).description == QLatin1String(summary);
+        })) << summary;
+        SocketTableChecks::expectDescribed(router);
+    }
 }
 
 TEST_F(CommandSocketTest, ARunRepliesWhenItEndsAndItsEventsGoToTheCallerOnly)
@@ -3325,6 +3368,7 @@ TEST_F(CtlGenericTest, HelpDescribesWithoutACall)
     const Result help = ctl({QStringLiteral("help"), QStringLiteral("commands.cmds.greet")});
     EXPECT_EQ(help.status, 0) << qPrintable(help.err);
     EXPECT_TRUE(help.out.startsWith(QStringLiteral("commands.cmds.greet "))) << qPrintable(help.out);
+    EXPECT_TRUE(help.out.contains(QStringLiteral("[NAME] [STATUS]"))) << qPrintable(help.out);
     r = ctl({QStringLiteral("call"), QStringLiteral("commands.cmds.greet"), QStringLiteral("--help")});
     EXPECT_EQ(r.out, help.out) << qPrintable(r.err);
     EXPECT_FALSE(r.err.contains(QStringLiteral("hello"))) << qPrintable(r.err);

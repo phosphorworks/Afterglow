@@ -83,6 +83,7 @@ phosphor_gtest_discover_tests(afterglow_download_tests PROPERTIES TIMEOUT 60)
 
 qt_add_executable(afterglow_control_tests ControlSocketTest.cpp)
 target_link_libraries(afterglow_control_tests PRIVATE afterglow_app GTest::gtest)
+target_compile_definitions(afterglow_control_tests PRIVATE AFTERGLOW_CONTROL_PAGE="${PROJECT_SOURCE_DIR}/docs/CONTROL.md")
 phosphor_gtest_discover_tests(afterglow_control_tests PROPERTIES TIMEOUT 60)
 
 qt_add_executable(afterglow_command_tests CommandSocketTest.cpp)

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "SavedEnvironment.h"
+#include "SocketTableChecks.h"
 #include "app/InstanceSocket.h"
 #include "config/Settings.h"
 #include "control/Control.h"
@@ -1129,6 +1130,41 @@ TEST_F(ControlSocketTest, MergesNoEventThatNoClientSubscribedTo)
     Q_EMIT m_control->textChanged(5);
     EXPECT_EQ(events(next, 1), QStringList{QStringLiteral("textChanged:5")});
     EXPECT_TRUE(events(next, 0, 300).isEmpty());
+}
+
+TEST_F(ControlSocketTest, DescribesEachCallAndEvent)
+{
+    ASSERT_TRUE(start());
+    const PhosphorIpc::IpcRouter& router = m_instance->router();
+    ASSERT_TRUE(router.listTargets().contains(QLatin1String(ControlSocket::Target)));
+    SocketTableChecks::expectDescribed(router);
+    // These answer later, so their declarations give no result.
+    const QStringList later{QStringLiteral("getText"),  QStringLiteral("screenshot"), QStringLiteral("overlay"),
+                            QStringLiteral("movePane"), QStringLiteral("detachTab"),  QStringLiteral("openProject")};
+    QStringList described;
+    for (const auto& call : router.functionInfo(QLatin1String(ControlSocket::Target)))
+        if (later.contains(call.name) && !call.result.description.isEmpty() && !call.result.fields.isEmpty())
+            described << call.name;
+    EXPECT_EQ(described.size(), later.size()) << qPrintable(described.join(QLatin1Char(' ')));
+}
+
+// The tables of docs/CONTROL.md have a row for each call and each event.
+TEST_F(ControlSocketTest, TheReferencePageNamesEachCallAndEvent)
+{
+    ASSERT_TRUE(start());
+    QFile page(QStringLiteral(AFTERGLOW_CONTROL_PAGE));
+    ASSERT_TRUE(page.open(QIODevice::ReadOnly));
+    const QString text = QString::fromUtf8(page.readAll());
+    const auto section = [&text](const QString& title) {
+        const qsizetype from = text.indexOf(QStringLiteral("\n## %1\n").arg(title));
+        return from < 0 ? QString() : text.sliced(from, text.indexOf(QStringLiteral("\n## "), from + 1) - from);
+    };
+    const QString calls = section(QStringLiteral("Control calls")), events = section(QStringLiteral("Events"));
+    const QString target = QLatin1String(ControlSocket::Target);
+    for (const auto& call : m_instance->router().functionInfo(target))
+        EXPECT_TRUE(calls.contains(QStringLiteral("\n| `%1` |").arg(call.name))) << qPrintable(call.name);
+    for (const auto& event : m_instance->router().eventInfo(target))
+        EXPECT_TRUE(events.contains(QStringLiteral("\n| `%1` |").arg(event.name))) << qPrintable(event.name);
 }
 
 } // namespace
