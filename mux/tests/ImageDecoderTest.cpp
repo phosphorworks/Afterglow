@@ -926,6 +926,9 @@ TEST(MuxImageDecoder, APaneThatClosesLeavesTheServerToTheOthers)
     SKIP_WITHOUT(slow);
     if (!childrenListed())
         GTEST_SKIP() << "the kernel lists no children of a process (CONFIG_PROC_CHILDREN)";
+    // Made before the server starts: this takes a part of its second, and all
+    // of it on a computer with much work.
+    const std::string large = greyPng(8000, 8000);
     const std::set<pid_t> before = children();
     ImageDecoder decoder(slow);
     const pid_t server = added(before, children());
@@ -953,7 +956,7 @@ TEST(MuxImageDecoder, APaneThatClosesLeavesTheServerToTheOthers)
     // It ends before the answer comes, also when it waits for the answer
     // of the decode before it. The first pane's image is large: the server
     // forks a process for it after the pane closed.
-    EXPECT_LT(closing(greyPng(8000, 8000)), std::chrono::milliseconds(900));
+    EXPECT_LT(closing(large), std::chrono::milliseconds(900));
     EXPECT_LT(closing(Png), std::chrono::milliseconds(500));
     // The next decode takes the late answer of the first, and ends its
     // process: the large image does not decode on for nobody. The same
@@ -968,7 +971,6 @@ TEST(MuxImageDecoder, APaneThatClosesLeavesTheServerToTheOthers)
     // A process that ran on would end with its decode, which began just
     // before: against the whole decode of that image, measured now with
     // the same server, it ends in far less.
-    const std::string large = greyPng(8000, 8000);
     auto full = Clock::duration::max();
     for (int i = 0; i < 2; ++i) {
         const auto start = Clock::now();
