@@ -30,9 +30,10 @@ class SettingsStore;
 /// and detachTab calls can answer later. Some calls fail with codes of their
 /// own too, as the daemon gives them for a session's panes: overlay and
 /// screenshot (busy, denied, no_pane and others), getText (TRY_AGAIN,
-/// STALE_MARK), mark, shellRegions, paste and sendKeys (TRY_AGAIN),
-/// shellRegions (INVALID_ARG), split (NO_ROOM) and setColors (session_pane).
-/// The signals name the events that a client can subscribe to.
+/// STALE_MARK), mark, shellRegions, paste and sendKeys (TRY_AGAIN), paste
+/// (NOT_AT_PROMPT), paste and shellRegions (INVALID_ARG), split (NO_ROOM) and setColors (session_pane).
+/// The signals name the events that a client can subscribe to. SocketTables
+/// describes the calls and the events for the schema.
 /// ControlSocket sends them; Qt never emits them.
 class ControlApi : public QObject, protected PhosphorIpc::IpcCallContext
 {
@@ -158,7 +159,7 @@ public:
     /// none), cwd, env, title, width, height, position and border, as for
     /// the overlay effect (OverlaySpec::read), with a cwd that must exist.
     /// A refusal or a cancel fails the call with the code busy, no_pane,
-    /// spawn_failed or canceled. The overlay is canceled when the caller's
+    /// spawn_failed or cancelled. The overlay is canceled when the caller's
     /// connection closes. The option input names the standard input that
     /// overlayInput() sent on this connection, in place of stdin.
     Q_INVOKABLE void overlay(double pane, const QStringList& argv, const QVariantMap& options);
@@ -168,7 +169,7 @@ public:
     /// Returns {png: base64, width, height} in device pixels. Needs
     /// Control.allowReadText, also as the reply goes out. Fails with the
     /// code denied, busy (MaxScreenshots, shared with the clients of
-    /// sessions), no_pane, not_shown, failed, or canceled when
+    /// sessions), no_pane, not_shown, failed, or cancelled when
     /// Control.enabled goes off first.
     Q_INVOKABLE void screenshot(double pane, const QString& scope);
     Q_INVOKABLE void screenshot(double pane, const QString& scope, bool redact);

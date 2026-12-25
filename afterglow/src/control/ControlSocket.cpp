@@ -5,6 +5,7 @@
 
 #include "MuxProtocol.h"
 #include "RemoteSockets.h"
+#include "SocketTables.h"
 #include "../config/Settings.h"
 
 #include <AfterglowProto/IpcServer.h>
@@ -829,6 +830,9 @@ ControlSocket::ControlSocket(Control& control, SettingsStore& settings, Phosphor
                 scheduleDue();
             });
     connect(&settings, &SettingsStore::changed, this, &ControlSocket::applySettings);
+    // By name: they stay while Control.enabled is off.
+    router.setFunctionInfo(QLatin1String(Target), SocketTables::controlFunctions());
+    router.setEventInfo(QLatin1String(Target), SocketTables::controlEvents());
     applySettings();
 }
 

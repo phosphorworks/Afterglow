@@ -8,6 +8,7 @@
 #include "../app/InstanceSocket.h"
 #include "../config/Settings.h"
 #include "../control/Control.h"
+#include "../control/SocketTables.h"
 
 #include <ImageDecoder.h>
 
@@ -2239,6 +2240,7 @@ MediaSocketApi::MediaSocketApi(MediaServer& server, SettingsStore& settings, Pho
     , m_router(router)
 {
     connect(&m_settings, &SettingsStore::changed, this, &MediaSocketApi::syncRegistration);
+    m_router.setFunctionInfo(QLatin1String(Target), SocketTables::mediaFunctions());
     syncRegistration();
 }
 
