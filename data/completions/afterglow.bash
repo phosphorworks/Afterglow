@@ -15,7 +15,7 @@ set-tab-title set-window-title resize send-key scroll signal notify scripts open
 watch overlay screenshot colors set-colors set-font-size set-opacity redaction set-profile set-user-var signal-program rename-session window"
 # The generic commands of the suite's clients (PhosphorIpcCli). They take no
 # --session.
-_afterglow_ctl_generic="call list schema subscribe"
+_afterglow_ctl_generic="call list schema subscribe batch"
 # Key names that ctl send-key takes, of many more.
 _afterglow_keys="enter escape tab backspace space up down left right home end page_up page_down insert delete f1 f2 f3
 f4 f5 f6 f7 f8 f9 f10 f11 f12 ctrl+c ctrl+d ctrl+l ctrl+z"
@@ -345,6 +345,10 @@ _afterglow_ctl()
         ;;
     subscribe)
         _afterglow_unused --count --timeout --initial --reconnect --field --quiet --socket
+        return
+        ;;
+    batch)
+        _afterglow_unused --keep-going --compact --field --quiet --socket
         return
         ;;
     ls) _afterglow_unused --json ;;

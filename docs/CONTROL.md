@@ -428,9 +428,10 @@ pane:
 | `list` | Prints the targets of the socket, one on each line. |
 | `schema TARGET` | Prints the JSON Schema of `TARGET`. |
 | `subscribe TARGET.SIGNAL... [--count N] [--timeout SECONDS] [--initial] [--reconnect]` | Prints the events of each `SIGNAL` as JSON lines until it is interrupted. `TARGET.*` is each signal of the target. `--count` ends it after `N` events, and `--timeout` after that time. `--initial` prints the state first, for a signal whose schema names a query. Without such a query it is an error, and no signal of Afterglow has one now. `--reconnect` waits for the socket and subscribes again. |
+| `batch [--keep-going]` | Makes the call of each line of standard input, on one connection. It stops at the first error, with the status of that error. When the connection is lost after a call went out, the status is 1. The calls before the error stay done. `--keep-going` runs the other lines too, and the status is that of the first error. |
 
 `--timeout` takes 0 to 86400 seconds, and `--count` a whole number from 1.
-`--quiet` prints only errors. `--compact` prints the JSON of `call` and `schema` on one line.
+`--quiet` prints only errors. `--compact` prints the JSON of `call`, `schema` and `batch` on one line.
 `--field PATH` prints one part of the JSON, such as `items.0.name`, for each command but `list`.
 
 `subscribe` prints each event in this form:
@@ -441,7 +442,22 @@ pane:
 
 `--field` reads from this form. It prints nothing for an event without that field.
 
-They use the socket that the other commands use, or `--socket PATH`, before or after the command.
+A line of `batch` is `TARGET FN [VALUE...]` or `call TARGET.FN [VALUE...]`, with the options of `call`.
+Quotes work as in a shell. An empty line and a line that starts with `#` do nothing.
+In a line of `batch`, `call` splits the name at its last dot. Thus write a script command as
+`commands SCRIPT.COMMAND`, without `call`.
+
+```text
+# calls.txt
+control setTitle 3 "Build log"
+control notify 3 Build "It is done"
+```
+
+```sh
+afterglow ctl batch < calls.txt
+```
+
+The generic commands use the socket that the other commands use, or `--socket PATH`, before or after the command.
 They take no `--session` and no `--pane`.
 In a pane of a mux session, `$AFTERGLOW_SOCKET` is the socket of the mux daemon, which does not take these requests.
 There, give `--socket` with the socket of an Afterglow.
@@ -451,9 +467,9 @@ Their exit status is that of the suite's clients, such as `lambentctl`:
 | Status | Meaning |
 | --- | --- |
 | 0 | Success. |
-| 1 | An error of the target, or another failure. Also when `afterglow ctl` finds no socket to use. |
+| 1 | An error of the target, or another failure. |
 | 2 | A usage error. |
-| 3 | No connection to the socket. The call did not go out. |
+| 3 | No socket to use, or no connection to it. The call did not go out. For `batch`, no call went out. |
 | 4 | No answer in time. The call can still run. Also when the events of `subscribe --count` did not come in the time of `--timeout`. |
 
 ### Run a command and wait
@@ -1193,7 +1209,7 @@ A program that turned on the Kitty keyboard protocol gets that encoding, and a r
 | 0 | The command succeeded. `afterglow ctl --help` also exits with status 0. |
 | 1 | An error, for example no Afterglow, a call that failed or no reply in time. |
 | 2 | A usage error, for example an unknown command, a missing argument or an option that the command does not take. An option given two times is a usage error too. So is an `overlay` option or command that breaks a rule. `afterglow ctl` with no command also gives status 2. So does refused text for `send-text` and `paste`: over 32 MiB, or standard input that is not UTF-8 text. So does a `paste` text that does not fit in one request of 1 MiB. So does standard input for `overlay` over 4 MiB or not UTF-8 text. So does `screenshot` when its `FILE`, or `-`, is a terminal, or when `FILE` is a socket. `afterglow ctl` finds these errors before it connects. |
-| 3 and 4 from `call`, `list`, `schema` and `subscribe` | See [generic commands](#generic-commands). |
+| 3 and 4 from `call`, `list`, `schema`, `subscribe` and `batch` | See [generic commands](#generic-commands). |
 | 0 to 255, 124 and 125 from `run` and `wait` | See [run a command and wait](#run-a-command-and-wait). |
 | 0 to 255 from `overlay` | `afterglow ctl overlay` exits with the exit status of its program. Thus a status of 1 or 2 can come from the program. A failed or canceled overlay gives 1. So does an exit status outside 0 to 255. |
 
@@ -1207,7 +1223,7 @@ Then it exits with status 1.
 
 | Item | Limit | At the limit |
 | --- | --- | --- |
-| Socket path | 107 bytes | Afterglow cannot listen on a longer path. It logs a warning and runs with no socket, as without `XDG_RUNTIME_DIR`. `afterglow ctl` and `aglow run` stop with exit status 1. |
+| Socket path | 107 bytes | Afterglow cannot listen on a longer path. It logs a warning and runs with no socket, as without `XDG_RUNTIME_DIR`. `afterglow ctl` and `aglow run` stop with exit status 1, and the generic commands of `afterglow ctl` with 3. |
 | Socket path of an ssh session on the remote host, `DIRECTORY/TOKEN.sock` | 103 bytes | Afterglow forwards no socket for the session. The pane answers `error=length`. |
 | Socket path of an ssh session on this computer | 107 bytes. The name `/afterglow-remote-TOKEN.sock` adds 39 bytes, so `XDG_RUNTIME_DIR` can have at most 68 | `openRemoteSocket` fails, and `afterglow ssh` forwards no socket. |
 | Sessions of remote commands | 16 for each pane, 256 in Afterglow | `openRemoteSocket` fails, and `afterglow ssh` forwards no socket. |

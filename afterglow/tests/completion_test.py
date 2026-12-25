@@ -801,7 +801,8 @@ NAMED = PROFILES - {'-dark'}
 # (libs/phosphor-ipc/src/cli in phosphor-libs). They take no --pane.
 GENERIC_OPTIONS = {'call': {'--arg', '--string', '--timeout', '--compact', '--field', '--quiet', '--socket'},
                    'list': {'--quiet', '--socket'}, 'schema': {'--compact', '--field', '--quiet', '--socket'},
-                   'subscribe': {'--count', '--timeout', '--initial', '--reconnect', '--field', '--quiet', '--socket'}}
+                   'subscribe': {'--count', '--timeout', '--initial', '--reconnect', '--field', '--quiet', '--socket'},
+                   'batch': {'--keep-going', '--compact', '--field', '--quiet', '--socket'}}
 
 
 def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mux, open_project, ctl_first, source,
@@ -878,6 +879,7 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow ctl call --string ', set()
     yield 'afterglow ctl schema --field ', set()
     yield 'afterglow ctl subscribe --count ', set()
+    yield 'afterglow ctl batch --keep-going -', GENERIC_OPTIONS['batch'] - {'--keep-going'}
     yield 'afterglow ctl subscribe --count 3 --initial -', GENERIC_OPTIONS['subscribe'] - {'--count', '--initial'}
     # The word --session itself, at the cursor.
     yield 'afterglow ctl --session', {'--session'}

@@ -268,5 +268,9 @@
 
 `afterglow ctl subscribe {{target.signal}}`
 
+- Make the call of each line of a file:
+
+`afterglow ctl batch < {{path/to/calls.txt}}`
+
 <!-- SPDX-FileCopyrightText: 2026 Phosphor Works Team -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
