@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Checks the bash, fish and zsh completions in data/completions against a stub afterglow and stub aglows.
 
-A stub aglow answers `aglow run --complete` and logs its calls. The stub afterglow only logs its calls. No real
-afterglow or aglow runs. The test fails when a completion calls afterglow, or calls aglow for anything else: afterglow
-run completes through the aglow that afterglow runs, the one next to its executable. Bash runs twice: with the
+A stub aglow answers `aglow run --complete` and logs its calls. A stub afterglow answers `afterglow ctl completion
+--candidates`, for the generic commands of ctl, and logs its calls. No real afterglow or aglow runs. The test fails when
+a completion calls one of them for anything else: afterglow run completes through the aglow that afterglow runs, the one next to its executable. Bash runs twice: with the
 bash-completion package when it is installed, and without it. A shell that is not installed is skipped. With no shell
 at all, the test exits 77, which CTest reports as skipped. The completions of aglow are checked on their own and
 through afterglow, against the option tables in tools/aglow (the names, which options take a value, and the choices
@@ -77,8 +77,21 @@ if [ "$1" = run ] && [ "$2" = --complete ]; then
 fi
 exit 1
 '''.replace('@OTHER@', OTHER_ID)
-# The stub afterglow: a completion never runs it.
-AFTERGLOW_STUB = '#!/bin/sh\necho "$0 $*" >> "$STUB_LOG"\nexit 1\n'
+# The stub afterglow. A completion runs it only as `afterglow ctl completion --candidates SHELL -- WORD...`. It then
+# answers with STUB_CANDIDATES, or with files after --socket. The log has each word in <>.
+AFTERGLOW_STUB = r'''#!/bin/sh
+printf '%s' "$0" >> "$STUB_LOG"
+printf ' <%s>' "$@" >> "$STUB_LOG"
+echo >> "$STUB_LOG"
+[ "$1 $2 $3" = 'ctl completion --candidates' ] || exit 1
+case "$*" in
+*--socket=|*'--socket= '|*--socket=a|*'--socket=a a') printf 'files\t--socket=\t\n' ;;
+*'--socket '|*'--socket  ') printf 'files\t\t\n' ;;
+*) printf '%s\n' "$STUB_CANDIDATES" ;;
+esac
+'''
+# The answer of the stub: KIND<TAB>VALUE<TAB>DESCRIPTION lines.
+CANDIDATES = 'word\talpha\tThe first\npart\ttheme.\tA target'
 
 # Zsh completes only in its line editor. The probe types each line with a TAB into an interactive zsh on a pseudo
 # terminal, and compadd logs what it adds. TAB runs a widget that completes, clears the line and then shows a
@@ -489,7 +502,7 @@ class Shells:
                     target.symlink_to(entry.path)
         path = f'{self.bin}:{tools}'
         self.env = dict(os.environ, PATH=path,
-                        STUB_LOG=str(self.log), STUB_IDS='nav\nscene', HOME=str(tmp),
+                        STUB_LOG=str(self.log), STUB_IDS='nav\nscene', STUB_CANDIDATES=CANDIDATES, HOME=str(tmp),
                         XDG_CONFIG_HOME=str(tmp / 'xdg-config'), XDG_DATA_HOME=str(tmp / '.local/share'),
                         XDG_CACHE_HOME=str(tmp / '.cache'), XDG_STATE_HOME=str(tmp / '.local/state'),
                         XDG_RUNTIME_DIR=str(self.runtime))
@@ -523,7 +536,10 @@ class Shells:
             quote="'"
             name=${name//$quote/}
             [[ $name == aglow ]] && ! declare -F _aglow >/dev/null && source "$AGLOW"
-            "_$name" "${COMP_WORDS[0]}" "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD-1]}"
+            # After a = or a :, readline completes an empty word, though COMP_WORDS has that character.
+            word=${COMP_WORDS[COMP_CWORD]}
+            [[ $word == [=:] ]] && word=""
+            "_$name" "${COMP_WORDS[0]}" "$word" "${COMP_WORDS[COMP_CWORD-1]}"
             printf '%s\\n' "${COMPREPLY[@]}"
         '''
         env = dict(env or self.env, HELPERS=str(helpers or ''), COMPLETION=str(COMPLETIONS / 'afterglow.bash'),
@@ -567,8 +583,9 @@ class Shells:
         return self.log.read_text().splitlines() if self.log.exists() else []
 
     def calls(self):
-        """The calls of the stubs that are not aglow run --complete [ID|--all]: every call of afterglow is one."""
-        return [c for c in self.logged() if not re.fullmatch(r'.*/aglow run --complete( .*)?', c)]
+        """The calls of the stubs that are not aglow run --complete [ID|--all] or afterglow ctl completion."""
+        allowed = r".*/(aglow run --complete( .*)?|'?afterglow <ctl> <completion> <--candidates> <(bash|zsh|fish)> <--> <.*>)"
+        return [c for c in self.logged() if not re.fullmatch(allowed, c)]
 
     def fish(self, line, env=None):
         out = self.run(['fish', '--no-config', '-c',
@@ -797,12 +814,8 @@ PROFILES = {'-dark', 'linked', 'play', 'work'}
 NAMED = PROFILES - {'-dark'}
 
 
-# The options of the generic commands of afterglow ctl, which phosphor-ipc's PhosphorIpcCli reads
-# (libs/phosphor-ipc/src/cli in phosphor-libs). They take no --pane.
-GENERIC_OPTIONS = {'call': {'--arg', '--string', '--timeout', '--compact', '--field', '--quiet', '--socket'},
-                   'list': {'--quiet', '--socket'}, 'schema': {'--compact', '--field', '--quiet', '--socket'},
-                   'subscribe': {'--count', '--timeout', '--initial', '--reconnect', '--field', '--quiet', '--socket'},
-                   'batch': {'--keep-going', '--compact', '--field', '--quiet', '--socket'}}
+# The generic commands of afterglow ctl. Their words come from afterglow ctl completion, here from the stub.
+GENERIC = {'call', 'list', 'schema', 'subscribe', 'batch', 'help'}
 
 
 def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mux, open_project, ctl_first, source,
@@ -854,8 +867,8 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield from mcp_cases(mcp_options())
     yield from pkg_cases(pkg_commands())
     yield from profile_cases(profile_commands())
-    if set(generic) != set(GENERIC_OPTIONS):
-        raise SystemExit(f'FAIL: GenericCommands in {CTL} are {sorted(generic)}, the test knows {sorted(GENERIC_OPTIONS)}')
+    if set(generic) != GENERIC:
+        raise SystemExit(f'FAIL: GenericCommands in {CTL} are {sorted(generic)}, the test knows {sorted(GENERIC)}')
     yield 'afterglow ctl ', set(ctl_commands) | set(generic)
     yield 'afterglow ctl -', ctl_first
     # --socket PATH comes first too, in place of --session: a file, then every command.
@@ -864,23 +877,13 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow ctl --socket /s ', set(ctl_commands) | set(generic)
     yield 'afterglow ctl --socket /s -', set()
     yield 'afterglow ctl --socket /s ls ', ctl('ls')
-    for command, offered in GENERIC_OPTIONS.items():
-        yield f'afterglow ctl {command} -', offered
-        yield f'afterglow ctl {command} -- -', set()
+    for command in GENERIC:
+        yield f'afterglow ctl {command} ', {'alpha', 'theme.'}
+        yield f'afterglow ctl --socket /s {command} ', {'alpha', 'theme.'}
+        yield f'afterglow ctl --session work {command} ', set()
         yield f'afterglow ctl {command} --socket ', files
         yield f'afterglow ctl {command} --socket=', last_part('=', files)
         yield f'afterglow ctl {command} --socket=a', last_part('=', files)
-    yield 'afterglow ctl call --arg ', set()
-    # --arg and --string come again.
-    yield 'afterglow ctl call --arg a=1 --string b=2 -', GENERIC_OPTIONS['call']
-    yield 'afterglow ctl call --timeout 3 -', GENERIC_OPTIONS['call'] - {'--timeout'}
-    yield 'afterglow ctl call --timeout=3 -', GENERIC_OPTIONS['call'] - {'--timeout'}
-    yield 'afterglow ctl call a.b -- -', set()
-    yield 'afterglow ctl call --string ', set()
-    yield 'afterglow ctl schema --field ', set()
-    yield 'afterglow ctl subscribe --count ', set()
-    yield 'afterglow ctl batch --keep-going -', GENERIC_OPTIONS['batch'] - {'--keep-going'}
-    yield 'afterglow ctl subscribe --count 3 --initial -', GENERIC_OPTIONS['subscribe'] - {'--count', '--initial'}
     # The word --session itself, at the cursor.
     yield 'afterglow ctl --session', {'--session'}
     # The name of a session, which nothing lists, then the command: the
@@ -1200,7 +1203,9 @@ def main():
         # Each form is a command substitution in some shell: $() and `` in all three, () in fish.
         names = '$(touch expanded)\n`touch expanded`\n(touch expanded)'
         evil = dict(shells.aglow_env, STUB_IDS=names, STUB_NAMES=names)
-        lines = ['afterglow run ', 'afterglow run x ', 'afterglow ctl action ', 'aglow run ', 'aglow run x ']
+        evil['STUB_CANDIDATES'] = 'word\t$(touch expanded)\t$(touch expanded)\nword\t`touch expanded`\t`touch expanded`'
+        lines = ['afterglow run ', 'afterglow run x ', 'afterglow ctl action ', 'aglow run ', 'aglow run x ',
+                 'afterglow ctl call ']
         if has_bash:
             for line in lines:
                 shells.bash(line, None, evil)
@@ -1214,6 +1219,39 @@ def main():
         check(not (shells.work / 'expanded').exists(), 'a name from aglow run --complete was expanded')
         calls = shells.calls()
         check(not calls, f'a completion called afterglow, or aglow for something else than run --complete: {calls[:3]}')
+
+        # What each script asks afterglow for: the words after ctl, without their quotes, and the one at the cursor.
+        # Bash sends its line, and the part of the word that readline replaces.
+        words_of = {'--socket /s call a.b --arg x=y': ('--socket', '/s', 'call', 'a.b', '--arg', 'x=y'),
+                    "call a.b 'high c' ": ('call', 'a.b', 'high c', ''),
+                    'subscribe ': ('subscribe', '')}
+        for text, typed in words_of.items():
+            line = f'{shells.other}/afterglow ctl {text}'
+            runs = []
+            if has_bash:
+                split = bash_words(line)[0] if "'" not in line else [line.split()[0], 'ctl', 'call', 'a.b', "'high c'", '']
+                for with_helpers in {helpers, None}:
+                    runs.append(('bash', lambda h=with_helpers: shells.bash(line, h, words=split), (f'ctl {text}', split[-1])))
+            if has_fish:
+                runs.append(('fish', lambda: shells.fish(line), typed))
+            if has_zsh:
+                runs.append(('zsh', lambda: shells.zsh([line])[0], typed))
+            for shell, complete, sent in runs:
+                shells.log.unlink(missing_ok=True)
+                got = complete()
+                asked = ''.join(f' <{word}>' for word in ('ctl', 'completion', '--candidates', shell, '--', *sent))
+                check(shells.logged() == [f'{shells.other}/afterglow{asked}'], f'{shell}: {line!r} called {shells.logged()}')
+                if not text.endswith('x=y'):
+                    check(got == {'alpha', 'theme.'}, f'{shell}: {line!r} gave {sorted(got)}')
+
+        # A colon in a value, which zsh would read as the end of the value.
+        colon = dict(shells.env, STUB_CANDIDATES='word\ta:b\tText: more')
+        for shell, complete in ((has_bash, lambda: shells.bash('afterglow ctl call ', None, colon)),
+                                (has_fish, lambda: shells.fish('afterglow ctl call ', colon)),
+                                (has_zsh, lambda: shells.zsh(['afterglow ctl call '], colon)[0])):
+            if shell:
+                got = complete()
+                check(got == {'a:b'}, f'a value with a colon gave {sorted(got)}')
 
         # One Tab asks Afterglow once, and only for a word that can be a script: each call connects. aglow is on
         # PATH, so that fish loads its completion a second time.

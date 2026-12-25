@@ -4,7 +4,8 @@
 #
 # Zsh completion for afterglow. Script IDs and their commands come from the
 # running Afterglow, through the aglow that afterglow runs (aglow run
-# --complete).
+# --complete). The words of the generic ctl commands come from afterglow ctl
+# completion.
 
 # The word $1 as the shell runs it, in $REPLY: its quotes removed, and a
 # leading ~, ~USER, ~NAME, $NAME or ${NAME} expanded. Nothing else expands, so
@@ -202,6 +203,31 @@ _afterglow_actions() {
     return ret
 }
 
+# Completes a generic command. afterglow knows its options, and asks the
+# running Afterglow for the targets, functions and values.
+_afterglow_ctl_candidates() {
+    local kind value text
+    local -a whole parts
+    while IFS=$'\t' read -r kind value text; do
+        if [[ $kind == files ]]; then
+            [[ -n $value ]] && compset -P 1 '*='
+            _files
+            return
+        fi
+        # _describe ends the value at the first colon.
+        value=${${value//\\/\\\\}//:/\\:}
+        if [[ $kind == part ]]; then
+            parts+=("$value:$text")
+        else
+            whole+=("$value:$text")
+        fi
+    done < <("$self" ctl completion --candidates zsh -- "${(@Q)socket}" "${(@Q)words[1,CURRENT-1]}" "${(Q)PREFIX}" 2>/dev/null)
+    local ret=1
+    (( $#whole )) && _describe -t values 'value' whole && ret=0
+    (( $#parts )) && _describe -t parts 'value' parts -S '' && ret=0
+    return ret
+}
+
 _afterglow_ctl() {
     local -a commands help
     commands=(
@@ -256,15 +282,17 @@ _afterglow_ctl() {
         'schema:print the JSON Schema of a target'
         'subscribe:print the events of a signal'
         'batch:make the call of each line of standard input'
+        'help:describe a target, a function or an event'
     )
     # --session NAME comes before the command. afterglow mux ls lists the
-    # names, but a completion runs no program but aglow run --complete. With
+    # names, but no completion asks it. With
     # the cursor on the word --session itself, that word is the one being
     # completed. In a pane of a session, the commands act on it as with
     # --session.
     local session=${AFTERGLOW_SESSION:+1}
+    local -a socket
     if [[ $words[2] == --session ]] && (( CURRENT > 2 )); then
-        session=1
+        session=given
         if (( CURRENT == 3 )); then
             _message 'session name'
             return
@@ -281,6 +309,7 @@ _afterglow_ctl() {
             _files
             return
         fi
+        socket=("${words[@]:1:2}")
         words[2,3]=()
         (( CURRENT -= 2 ))
         # The usage only comes first: a command follows.
@@ -300,6 +329,11 @@ _afterglow_ctl() {
     fi
     # From here, words[1] is the ctl command.
     shift words; (( CURRENT-- ))
+    if [[ $words[1] == (call|list|schema|subscribe|batch|help) ]]; then
+        # They take no --session.
+        [[ $session == given ]] || _afterglow_ctl_candidates
+        return
+    fi
     local pane='--pane[the pane]:pane ID:'
     # The limits of run and wait, and the wait after a send.
     local -a limits=('--timeout[milliseconds to wait]:milliseconds:' '--tail[lines at the end of the output]:lines:')
@@ -326,19 +360,7 @@ _afterglow_ctl() {
         fi
         ;;
     esac
-    local socket='--socket=[talk to this socket]:socket:_files' compact='--compact[print the JSON on one line]'
-    local quiet='--quiet[print only errors]'
-    local -a output=('--field=[print one part of the JSON]:path:' "$quiet")
     case $words[1] in
-    call) _arguments -S '*--arg=[an argument]:NAME=VALUE:' '*--string=[an argument that is text]:NAME=VALUE:' \
-            '--timeout=[seconds to wait for the answer]:seconds:' "$compact" "${output[@]}" "$socket" \
-            '1:TARGET.FN:' '*:value:' ;;
-    list) _arguments -S "$quiet" "$socket" ;;
-    schema) _arguments -S "$compact" "${output[@]}" "$socket" '1:target:' ;;
-    subscribe) _arguments -S '--count=[end after this many events]:number:' '--timeout=[end after this time]:seconds:' \
-            '--initial[print the state first]' '--reconnect[wait for the socket and subscribe again]' \
-            "${output[@]}" "$socket" '*:TARGET.SIGNAL:' ;;
-    batch) _arguments -S '--keep-going[go on after an error]' "$compact" "${output[@]}" "$socket" ;;
     ls) _arguments '--json[print JSON]' ;;
     run) _arguments -S $pane "${limits[@]}" '--json[print every field as JSON]' '*:command:' ;;
     wait)
@@ -484,8 +506,7 @@ _afterglow_mux() {
 }
 
 # afterglow mcp [--session NAME] [--adopt] [--cwd DIR] [--profile NAME]:
-# $words[1] is mcp. No session name is offered: a completion runs no program
-# but aglow run --complete.
+# $words[1] is mcp. No session name is offered: no completion asks for them.
 _afterglow_mcp() {
     _arguments \
         '(- *)'{-h,--help}'[show the usage]' \
@@ -496,7 +517,7 @@ _afterglow_mcp() {
 }
 
 # afterglow pkg COMMAND [ID] ...: $words[1] is pkg. No package ID is offered:
-# a completion runs no program but aglow run --complete.
+# no completion asks for them.
 _afterglow_pkg() {
     if (( CURRENT == 2 )); then
         local -a commands help
