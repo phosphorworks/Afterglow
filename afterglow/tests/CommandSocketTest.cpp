@@ -3192,7 +3192,7 @@ TEST(MuxCommandsLine, TheWindowRefusesWhatItCannotPassOn)
 
 } // namespace
 
-/// The generic commands of afterglow ctl (call, list, schema, subscribe) and
+/// The generic commands of afterglow ctl (call, list, schema, subscribe, batch) and
 /// its --socket, against the socket of the test. Only $AFTERGLOW_SOCKET or
 /// --socket reaches it: the environment has no display and no pane.
 class CtlGenericTest : public CommandSocketTest
@@ -3206,8 +3206,9 @@ protected:
     };
 
     /// afterglow ctl @p args, with $AFTERGLOW_SOCKET at the test's socket
-    /// unless @p viaEnvironment is false.
-    Result ctl(const QStringList& args, bool viaEnvironment = true, const QStringList& extraEnvironment = {})
+    /// unless @p viaEnvironment is false, and @p input on its standard input.
+    Result ctl(const QStringList& args, bool viaEnvironment = true, const QStringList& extraEnvironment = {},
+               const QByteArray& input = {})
     {
         QProcessEnvironment env = isolatedEnvironment(m_runtime);
         if (viaEnvironment)
@@ -3219,6 +3220,7 @@ protected:
         process.setWorkingDirectory(m_dir.path());
         process.start(QStringLiteral(AFTERGLOW_BINARY), QStringList{QStringLiteral("ctl")} + args);
         EXPECT_TRUE(process.waitForStarted());
+        process.write(input);
         process.closeWriteChannel();
         // The router of this process answers while the client waits.
         const bool ended = waitFor(
@@ -3329,6 +3331,31 @@ TEST_F(CtlGenericTest, SocketOptionNamesTheProcess)
     EXPECT_EQ(r.status, 2);
 }
 
+TEST_F(CtlGenericTest, BatchMakesTheCallOfEachLine)
+{
+    ASSERT_TRUE(start(R"({"Control": {"enabled": true}, "Scripts": {"enabled": true}})"));
+    const QByteArray lines =
+        "# a comment\n\n"
+        "commands cmds.greet '[\"one\",\"0\"]'\n"
+        "commands cmds.none\n"
+        "commands cmds.greet '[\"two\",\"0\"]'\n";
+    Result r = ctl({QStringLiteral("batch")}, true, {}, lines);
+    EXPECT_EQ(r.status, 1) << qPrintable(r.err);
+    EXPECT_TRUE(r.err.contains(QStringLiteral("hello one"))) << qPrintable(r.err);
+    EXPECT_TRUE(r.err.contains(QStringLiteral("line 4"))) << qPrintable(r.err);
+    EXPECT_FALSE(r.err.contains(QStringLiteral("hello two"))) << qPrintable(r.err);
+    r = ctl({QStringLiteral("batch"), QStringLiteral("--keep-going")}, true, {}, lines);
+    EXPECT_EQ(r.status, 1) << qPrintable(r.err);
+    EXPECT_TRUE(r.err.contains(QStringLiteral("hello two"))) << qPrintable(r.err);
+    // The option before the command names the socket too.
+    r = ctl({QStringLiteral("--socket"), socketPath(), QStringLiteral("batch")}, false, {},
+            "commands cmds.greet '[\"one\",\"0\"]'\n");
+    EXPECT_EQ(r.status, 0) << qPrintable(r.err);
+    r = ctl({QStringLiteral("batch"), QStringLiteral("--socket"), m_dir.filePath(QStringLiteral("none.sock"))}, false,
+            {}, "control listPanes\n");
+    EXPECT_EQ(r.status, 3) << qPrintable(r.err);
+}
+
 TEST_F(CtlGenericTest, RefusesWhatTheGenericCommandsDoNotTake)
 {
     ASSERT_TRUE(start());
@@ -3337,7 +3364,7 @@ TEST_F(CtlGenericTest, RefusesWhatTheGenericCommandsDoNotTake)
     EXPECT_EQ(r.status, 3) << qPrintable(r.err);
     // Without a runtime directory there is no socket to use.
     r = ctl({QStringLiteral("list")}, false, {QStringLiteral("XDG_RUNTIME_DIR=")});
-    EXPECT_EQ(r.status, 1) << qPrintable(r.err);
+    EXPECT_EQ(r.status, 3) << qPrintable(r.err);
     // A socket that nothing serves.
     r = ctl({QStringLiteral("list"), QStringLiteral("--socket"), m_dir.filePath(QStringLiteral("none.sock"))}, false);
     EXPECT_EQ(r.status, 3) << qPrintable(r.err);
@@ -3354,11 +3381,11 @@ TEST_F(CtlGenericTest, RefusesWhatTheGenericCommandsDoNotTake)
     EXPECT_EQ(r.status, 2) << qPrintable(r.err);
     // In a pane of a mux session, $AFTERGLOW_SOCKET is the daemon's.
     r = ctl({QStringLiteral("list")}, true, {QStringLiteral("AFTERGLOW_SESSION=work")});
-    EXPECT_EQ(r.status, 1);
+    EXPECT_EQ(r.status, 3);
     EXPECT_TRUE(r.err.contains(QStringLiteral("give --socket PATH"))) << qPrintable(r.err);
     r = ctl({QStringLiteral("call"), QStringLiteral("a.b"), QStringLiteral("--"), QStringLiteral("-s")}, true,
             {QStringLiteral("AFTERGLOW_SESSION=work")});
-    EXPECT_EQ(r.status, 1);
+    EXPECT_EQ(r.status, 3);
     EXPECT_TRUE(r.err.contains(QStringLiteral("give --socket PATH"))) << qPrintable(r.err);
     // Both forms of the option name the socket.
     r = ctl({QStringLiteral("list"), QStringLiteral("--socket=") + socketPath()}, true,

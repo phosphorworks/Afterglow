@@ -255,6 +255,7 @@ _afterglow_ctl() {
         'list:list the targets of the socket'
         'schema:print the JSON Schema of a target'
         'subscribe:print the events of a signal'
+        'batch:make the call of each line of standard input'
     )
     # --session NAME comes before the command. afterglow mux ls lists the
     # names, but a completion runs no program but aglow run --complete. With
@@ -337,6 +338,7 @@ _afterglow_ctl() {
     subscribe) _arguments -S '--count=[end after this many events]:number:' '--timeout=[end after this time]:seconds:' \
             '--initial[print the state first]' '--reconnect[wait for the socket and subscribe again]' \
             "${output[@]}" "$socket" '*:TARGET.SIGNAL:' ;;
+    batch) _arguments -S '--keep-going[go on after an error]' "$compact" "${output[@]}" "$socket" ;;
     ls) _arguments '--json[print JSON]' ;;
     run) _arguments -S $pane "${limits[@]}" '--json[print every field as JSON]' '*:command:' ;;
     wait)

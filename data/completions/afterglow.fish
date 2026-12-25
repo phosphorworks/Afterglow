@@ -170,7 +170,8 @@ function __afterglow_ctl
         --socket\t'Talk to the Afterglow at this socket'
     # The generic commands of the suite's clients (PhosphorIpcCli). They take no --session.
     set -l generic call\t'Call a function of a target' list\t'List the targets of the socket' \
-        schema\t'Print the JSON Schema of a target' subscribe\t'Print the events of a signal'
+        schema\t'Print the JSON Schema of a target' subscribe\t'Print the events of a signal' \
+        batch\t'Make the call of each line of standard input'
     # --session NAME comes before the command. afterglow mux ls lists the
     # names, but a completion runs no program but aglow run --complete. In a
     # pane of a session, the commands act on it as with --session.
@@ -266,7 +267,7 @@ function __afterglow_ctl
         set i (math $i + 1)
     end
     # The generic commands take --socket=PATH too.
-    if string match -q -- '--socket=*' "$cur"; and contains -- $command call list schema subscribe
+    if string match -q -- '--socket=*' "$cur"; and contains -- $command call list schema subscribe batch
         for path in (__fish_complete_path (string replace -- --socket= '' "$cur"))
             echo -- --socket=$path
         end
@@ -325,7 +326,7 @@ function __afterglow_ctl
     end
     set -l offer
     # The options of the generic commands: --arg and --string come again.
-    if contains -- $command call list schema subscribe
+    if contains -- $command call list schema subscribe batch
         # The options without their values, for --timeout=3.
         set -l given (string replace -r -- '=.*' '' $argv)
         switch $command
@@ -337,8 +338,10 @@ function __afterglow_ctl
                 contains -- --timeout $given; or set -a offer --timeout\t'End after this many seconds'
                 contains -- --initial $given; or set -a offer --initial\t'Print the state first'
                 contains -- --reconnect $given; or set -a offer --reconnect\t'Wait for the socket and subscribe again'
+            case batch
+                contains -- --keep-going $given; or set -a offer --keep-going\t'Go on after an error'
         end
-        if contains -- $command call schema
+        if contains -- $command call schema batch
             contains -- --compact $given; or set -a offer --compact\t'Print the JSON on one line'
         end
         if test $command != list

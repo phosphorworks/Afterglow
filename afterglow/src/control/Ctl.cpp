@@ -90,8 +90,13 @@ any target of the socket. They take no --session or --pane:
                                         JSON lines until interrupted, for N events or for
                                         SECONDS. --initial prints the state first, and
                                         --reconnect waits for the socket and goes on
-They print only errors with --quiet. --compact prints the JSON of call and
-schema on one line, and --field PATH prints one part, such as items.0.name.
+  batch [--keep-going]                  make the call of each line of standard input, such as
+                                        control listPanes. It stops at the first error, or
+                                        goes on with --keep-going
+Their exit status is 3 without a socket or a connection, and 4 without an
+answer in time. They print only errors with --quiet. --compact prints the JSON
+of call, schema and batch on one line, and --field PATH prints one part, such
+as items.0.name.
 
   ls [--json]                           list panes
   send-text [--raw] TEXT...             type TEXT (\n, \r, \t, \e, \\ and \xHH for U+00HH unless --raw)
@@ -815,10 +820,8 @@ const QString NoCurrentDirectory = QStringLiteral("the current directory was rem
 /// (runGenericCommand). The completions offer them apart from Commands: they
 /// take no --session.
 const QStringList GenericCommands = {
-    QStringLiteral("call"),
-    QStringLiteral("list"),
-    QStringLiteral("schema"),
-    QStringLiteral("subscribe"),
+    QStringLiteral("call"),      QStringLiteral("list"),  QStringLiteral("schema"),
+    QStringLiteral("subscribe"), QStringLiteral("batch"),
 };
 
 const QStringList Commands = {
@@ -904,12 +907,14 @@ qsizetype scriptCommandWord(const QStringList& args)
 
 } // namespace
 
-/// call, list, schema and subscribe: the generic commands of the suite's
+/// call, list, schema, subscribe and batch: the generic commands of the suite's
 /// clients, from phosphor-ipc's PhosphorIpcCli, on the socket that the other
 /// commands use.
 int runGenericCommand(const QString& command, const QStringList& args, const std::optional<QString>& sessionName,
                       const QString& socketOption)
 {
+    // The status of PhosphorIpcCli when nothing went out.
+    constexpr int NoConnection = 3;
     // The mux daemon answers only the calls of its own clients: list and
     // schema it does not take, and a call must name a pane first.
     if (sessionName)
@@ -927,10 +932,11 @@ int runGenericCommand(const QString& command, const QStringList& args, const std
     if (socket.session && !namesSocket) {
         return fail(QStringLiteral("in a pane of a mux session, $AFTERGLOW_SOCKET is the mux daemon's, which takes "
                                    "no %1: give --socket PATH")
-                        .arg(command));
+                        .arg(command),
+                    NoConnection);
     }
     if (socket.path.empty() && !namesSocket)
-        return fail(QString::fromStdString(socket.error));
+        return fail(QString::fromStdString(socket.error), NoConnection);
     const QString program = QStringLiteral("afterglow ctl");
     const QString path = QFile::decodeName(QByteArray::fromStdString(socket.path));
     if (const qsizetype word = command == QLatin1String("call") ? scriptCommandWord(args) : -1; word >= 0) {
