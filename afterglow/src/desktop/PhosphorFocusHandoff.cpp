@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QPointer>
 
@@ -97,7 +98,11 @@ bool PhosphorFocusHandoff::handoff(SplitTree::Neighbor direction)
                                                Q_EMIT self->handoffCompleted(direction, false);
                                                return;
                                            }
-                                           Q_EMIT self->handoffCompleted(direction, reply.result.toBool(false));
+                                           // {"changed": bool}, or only the bool from an older Phosphor.
+                                           const QJsonValue changed = reply.result.isObject()
+                                               ? reply.result.toObject().value(QLatin1String("changed"))
+                                               : reply.result;
+                                           Q_EMIT self->handoffCompleted(direction, changed.toBool(false));
                                        });
     return reqId != 0;
 }

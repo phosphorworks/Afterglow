@@ -30,14 +30,19 @@ public:
     {
     }
 
-    Q_INVOKABLE bool focusDirection(const QString& direction)
+    Q_INVOKABLE QVariant focusDirection(const QString& direction)
     {
         directions.append(direction);
+        if (answersWithObject) {
+            return QVariantMap{{QStringLiteral("changed"), allowMove}};
+        }
         return allowMove;
     }
 
     QStringList directions;
     bool allowMove = true;
+    /// The answer of a new Phosphor. An older one gives only the bool.
+    bool answersWithObject = true;
 };
 
 struct ScopedPhosphorSocketEnv
@@ -173,7 +178,20 @@ TEST(PhosphorFocusHandoff, SendsAllFourDirectionsAndReportsBoundaryAndErrors)
         EXPECT_TRUE(results[i].second);
     }
 
-    // Compositor boundary (focusDirection returns false) completes with moved == false.
+    windows.answersWithObject = false;
+    for (const bool moves : {true, false}) {
+        windows.allowMove = moves;
+        results.clear();
+        EXPECT_TRUE(handoff.handoff(SplitTree::Neighbor::Right));
+        ASSERT_TRUE(pumpUntil([&]() {
+            return results.size() == 1;
+        }));
+        EXPECT_EQ(results.first().second, moves);
+    }
+    windows.answersWithObject = true;
+    results.resize(4);
+
+    // Compositor boundary (changed is false) completes with moved == false.
     windows.allowMove = false;
     EXPECT_TRUE(handoff.handoff(SplitTree::Neighbor::Right));
     ASSERT_TRUE(pumpUntil([&]() {
