@@ -164,6 +164,27 @@ function __afterglow_launch_offer
     contains -- --stdin-ansi $argv; or printf '%s\n' --stdin-ansi\t'With its styles'
 end
 
+# Completes a generic command, $argv being the words from it on. afterglow
+# knows its options, and asks the running Afterglow for the targets, functions
+# and values.
+function __afterglow_ctl_candidates
+    set -l exe (commandline -xpc)[1]
+    # Without that afterglow, fish would print "Unknown command" on the line.
+    command -q -- $exe; or return
+    set -l cur (commandline -ct)
+    for line in ($exe ctl completion --candidates fish -- $argv "$cur" 2>/dev/null)
+        set -l parts (string split -m 2 \t -- $line)
+        if test "$parts[1]" = files
+            set -l start (string length -- "$parts[2]")
+            for path in (__fish_complete_path (string sub -s (math $start + 1) -- "$cur"))
+                echo -- $parts[2]$path
+            end
+            return
+        end
+        printf '%s\t%s\n' $parts[2] "$parts[3]"
+    end
+end
+
 function __afterglow_ctl
     set -l cur (commandline -ct)
     set -l options -h\t'Show the usage' --help\t'Show the usage' --session\t'Act on a mux session' \
@@ -171,15 +192,16 @@ function __afterglow_ctl
     # The generic commands of the suite's clients (PhosphorIpcCli). They take no --session.
     set -l generic call\t'Call a function of a target' list\t'List the targets of the socket' \
         schema\t'Print the JSON Schema of a target' subscribe\t'Print the events of a signal' \
-        batch\t'Make the call of each line of standard input'
+        batch\t'Make the call of each line of standard input' help\t'Describe a target, a function or an event'
     # --session NAME comes before the command. afterglow mux ls lists the
-    # names, but a completion runs no program but aglow run --complete. In a
+    # names, but no completion asks it. In a
     # pane of a session, the commands act on it as with --session.
     set -l session (set -q AFTERGLOW_SESSION; and test -n "$AFTERGLOW_SESSION"; and echo 1)
+    set -l socket
     if test "$argv[1]" = --session
         set -q argv[2]; or return
         set -e argv[1..2]
-        set session 1
+        set session given
         # The usage only comes first: a command follows.
         set options
         set generic
@@ -188,6 +210,7 @@ function __afterglow_ctl
             __fish_complete_path "$cur"
             return
         end
+        set socket $argv[1..2]
         set -e argv[1..2]
         set options
     end
@@ -218,6 +241,11 @@ function __afterglow_ctl
         end
         return
     end
+    if contains -- $argv[1] call list schema subscribe batch help
+        # They take no --session.
+        test "$session" = given; or __afterglow_ctl_candidates $socket $argv
+        return
+    end
     set -l command $argv[1]
     set -e argv[1]
     set -l n (count $argv)
@@ -232,13 +260,12 @@ function __afterglow_ctl
                     complete -C (string join ' ' -- $rest "$cur")
                 end
                 return
-            case --pane --cwd --layout --direction --cells --pages --prompt --env --var --stdin-text --size --timeout --tail --until --pattern --quiet-ms --wait-text --arg --string --field --count --socket --profile --capture --title --footer -w --width -h --height --max-width --max-height --position
+            case --pane --cwd --layout --direction --cells --pages --prompt --env --var --stdin-text --size --timeout --tail --until --pattern --quiet-ms --wait-text --profile --capture --title --footer -w --width -h --height --max-width --max-height --position
                 # The options after --layout are those of overlay. Elsewhere they are no option of ctl.
                 if test $command = overlay; or not contains -- $argv[$i] --capture --title --footer -w --width -h --height --max-width --max-height --position
                     if test $i -eq $n
                         # The cursor is at the option's value.
                         test $argv[$i] = --cwd; and __fish_complete_directories "$cur"
-                        test $argv[$i] = --socket; and __fish_complete_path "$cur"
                         test $argv[$i] = --profile; and __afterglow_profiles
                         test $argv[$i] = --capture; and __afterglow_print stdout file none
                         test $argv[$i] = --direction; and __afterglow_print left right up down
@@ -265,13 +292,6 @@ function __afterglow_ctl
                 set positional (math $positional + 1)
         end
         set i (math $i + 1)
-    end
-    # The generic commands take --socket=PATH too.
-    if string match -q -- '--socket=*' "$cur"; and contains -- $command call list schema subscribe batch
-        for path in (__fish_complete_path (string replace -- --socket= '' "$cur"))
-            echo -- --socket=$path
-        end
-        return
     end
     if not string match -q -- '-*' "$cur"
         switch $command:$positional
@@ -325,33 +345,6 @@ function __afterglow_ctl
         end
     end
     set -l offer
-    # The options of the generic commands: --arg and --string come again.
-    if contains -- $command call list schema subscribe batch
-        # The options without their values, for --timeout=3.
-        set -l given (string replace -r -- '=.*' '' $argv)
-        switch $command
-            case call
-                set -a offer --arg\t'An argument, NAME=VALUE' --string\t'An argument that is text, NAME=VALUE'
-                contains -- --timeout $given; or set -a offer --timeout\t'Seconds to wait for the answer'
-            case subscribe
-                contains -- --count $given; or set -a offer --count\t'End after this many events'
-                contains -- --timeout $given; or set -a offer --timeout\t'End after this many seconds'
-                contains -- --initial $given; or set -a offer --initial\t'Print the state first'
-                contains -- --reconnect $given; or set -a offer --reconnect\t'Wait for the socket and subscribe again'
-            case batch
-                contains -- --keep-going $given; or set -a offer --keep-going\t'Go on after an error'
-        end
-        if contains -- $command call schema batch
-            contains -- --compact $given; or set -a offer --compact\t'Print the JSON on one line'
-        end
-        if test $command != list
-            contains -- --field $given; or set -a offer --field\t'Print one part of the JSON'
-        end
-        contains -- --quiet $given; or set -a offer --quiet\t'Print only errors'
-        contains -- --socket $given; or set -a offer --socket\t'Talk to this socket'
-        __afterglow_print $offer
-        return
-    end
     # set-colors --all sets every pane: no --pane with it.
     if not contains -- $command ls watch scripts projects profiles open-directory open-project new-window
         contains -- --pane $argv; or begin; test $command = set-colors; and contains -- --all $argv; end
@@ -564,8 +557,7 @@ function __afterglow_mux
 end
 
 # afterglow mcp [--session NAME] [--adopt] [--cwd DIR] [--profile NAME]. No
-# session name is offered for --session: a completion runs no program but aglow
-# run --complete.
+# session name is offered for --session: no completion asks for them.
 function __afterglow_mcp
     set -l cur (commandline -ct)
     set -l n (count $argv)
@@ -594,7 +586,7 @@ function __afterglow_mcp
 end
 
 # afterglow pkg COMMAND [ID] [--yes] [--profile NAME] [--config FILE]. No package ID is
-# offered: a completion runs no program but aglow run --complete. --profile
+# offered: no completion asks for them. --profile
 # takes the profiles beside the config file.
 function __afterglow_pkg
     set -l cur (commandline -ct)

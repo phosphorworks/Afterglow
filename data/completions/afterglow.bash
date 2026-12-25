@@ -3,7 +3,8 @@
 #
 # Bash completion for afterglow. Script IDs and their commands come from the
 # running Afterglow, through the aglow that afterglow runs (aglow run
-# --complete). It works best with the bash-completion package, which
+# --complete). The words of the generic ctl commands come from afterglow ctl
+# completion. It works best with the bash-completion package, which
 # completes the commands of -e, ssh, ctl ... -- CMD and mux new -- CMD, and
 # the hosts of mux --ssh. afterglow run,
 # transfer, dnd, icat, media and clipboard complete as aglow does: bash-completion
@@ -15,7 +16,7 @@ set-tab-title set-window-title resize send-key scroll signal notify scripts open
 watch overlay screenshot colors set-colors set-font-size set-opacity redaction set-profile set-user-var signal-program rename-session window"
 # The generic commands of the suite's clients (PhosphorIpcCli). They take no
 # --session.
-_afterglow_ctl_generic="call list schema subscribe batch"
+_afterglow_ctl_generic="call list schema subscribe batch help"
 # Key names that ctl send-key takes, of many more.
 _afterglow_keys="enter escape tab backspace space up down left right home end page_up page_down insert delete f1 f2 f3
 f4 f5 f6 f7 f8 f9 f10 f11 f12 ctrl+c ctrl+d ctrl+l ctrl+z"
@@ -140,10 +141,31 @@ _afterglow_value()
     done
 }
 
+# Completes a generic command. afterglow knows its options, and asks the
+# running Afterglow for the targets, functions and values. It gets the line
+# from ctl on, and the part of the word that readline replaces.
+_afterglow_ctl_candidates()
+{
+    local line=${COMP_LINE:0:COMP_POINT} kind value
+    line="ctl ${line#*[[:blank:]]ctl[[:blank:]]}"
+    while IFS=$'\t' read -r kind value _; do
+        case $kind in
+        files)
+            [[ $cur == --socket=* ]] && cur=${cur#*=}
+            _afterglow_files
+            return
+            ;;
+        part) compopt -o nospace ;;
+        esac
+        # Quoted for the shell already.
+        COMPREPLY+=("$value")
+    done < <("$self" ctl completion --candidates bash -- "$line" "$replaced" 2>/dev/null)
+}
+
 _afterglow_ctl()
 {
     # --session NAME comes before the command. afterglow mux ls lists the
-    # names, but a completion runs no program but aglow run --complete, so
+    # names, but no completion asks it, so
     # none is offered. With the cursor on the word --session itself, that
     # word is the one being completed.
     # In a pane of a session, the commands act on it as with --session.
@@ -173,6 +195,11 @@ _afterglow_ctl()
         fi
         return
     fi
+    if [[ " $_afterglow_ctl_generic " == *" $command "* ]]; then
+        # They take no --session.
+        [[ $sessionGiven ]] || _afterglow_ctl_candidates
+        return
+    fi
     for ((i = start; i < cword; i++)); do
         case ${words[i]} in
         --)
@@ -183,7 +210,7 @@ _afterglow_ctl()
             return
             ;;
         --pane | --cwd | --layout | --direction | --cells | --pages | --prompt | --env | --var | --stdin-text | --size | \
-            --timeout | --tail | --until | --pattern | --quiet-ms | --wait-text | --arg | --string | --field | --count | --socket | --profile)
+            --timeout | --tail | --until | --pattern | --quiet-ms | --wait-text | --profile)
             ((i++))
             ;;
         --capture | --title | --footer | -w | --width | -h | --height | --max-width | --max-height | --position)
@@ -212,22 +239,11 @@ _afterglow_ctl()
         -*) ;;
         esac
     done
-    # The generic commands take --socket=PATH too. Readline replaces only the
-    # part after the "=".
-    if [[ $cur == --socket=* && " $_afterglow_ctl_generic " == *" $command "* ]]; then
-        cur=${cur#*=}
-        _afterglow_files
-        return
-    fi
     case $prev in
     --pane | --layout | --cells | --pages | --prompt | --env | --var | --size | --timeout | --tail | --pattern | \
-        --quiet-ms | --wait-text | --arg | --string | --field | --count) return ;;
+        --quiet-ms | --wait-text) return ;;
     --profile)
         _afterglow_profiles
-        return
-        ;;
-    --socket)
-        _afterglow_files
         return
         ;;
     --until)
@@ -329,28 +345,6 @@ _afterglow_ctl()
         esac
     fi
     case $command in
-    # The options of the generic commands: --arg and --string come again.
-    call)
-        _afterglow_unused --timeout --compact --field --quiet --socket
-        _afterglow_matching --arg --string
-        return
-        ;;
-    list)
-        _afterglow_unused --quiet --socket
-        return
-        ;;
-    schema)
-        _afterglow_unused --compact --field --quiet --socket
-        return
-        ;;
-    subscribe)
-        _afterglow_unused --count --timeout --initial --reconnect --field --quiet --socket
-        return
-        ;;
-    batch)
-        _afterglow_unused --keep-going --compact --field --quiet --socket
-        return
-        ;;
     ls) _afterglow_unused --json ;;
     run) _afterglow_unused $pane --timeout --tail --json ;;
     wait) _afterglow_unused $pane --until --pattern --quiet-ms --timeout --tail --json ;;
@@ -504,8 +498,7 @@ _afterglow_mux()
 
 # afterglow mcp [--session NAME] [--adopt] [--cwd DIR] [--profile NAME]: its
 # options, the directory of --cwd and the profiles of --profile. No session
-# name is offered for --session: a completion runs no program but aglow run
-# --complete.
+# name is offered for --session: no completion asks for them.
 _afterglow_mcp()
 {
     case $prev in
@@ -529,7 +522,7 @@ _afterglow_mcp()
 
 # afterglow pkg COMMAND [ID] [--yes] [--profile NAME] [--config FILE]: its commands, their
 # options, the file of --config and the profiles of --profile beside it. No
-# package ID is offered: a completion runs no program but aglow run --complete.
+# package ID is offered: no completion asks for them.
 _afterglow_pkg()
 {
     if ((cword == 2)); then
@@ -620,6 +613,8 @@ _afterglow_given()
 
 _afterglow()
 {
+    # The part of the word that readline replaces.
+    local replaced=$2
     # comp_args and split are what the initializations below set besides.
     local cur prev words cword comp_args split
     if declare -F _comp_initialize >/dev/null; then

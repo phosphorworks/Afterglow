@@ -3192,7 +3192,7 @@ TEST(MuxCommandsLine, TheWindowRefusesWhatItCannotPassOn)
 
 } // namespace
 
-/// The generic commands of afterglow ctl (call, list, schema, subscribe, batch) and
+/// The generic commands of afterglow ctl (call, list, schema, subscribe, batch, help) and
 /// its --socket, against the socket of the test. Only $AFTERGLOW_SOCKET or
 /// --socket reaches it: the environment has no display and no pane.
 class CtlGenericTest : public CommandSocketTest
@@ -3313,6 +3313,85 @@ TEST_F(CtlGenericTest, AScriptWithADotInItsNameHasNoCall)
     EXPECT_TRUE(r.err.contains(QStringLiteral("dot.ted.hi"))) << qPrintable(r.err);
 }
 
+TEST_F(CtlGenericTest, HelpDescribesWithoutACall)
+{
+    ASSERT_TRUE(start(R"({"Control": {"enabled": true}, "Scripts": {"enabled": true}})"));
+    Result r = ctl({QStringLiteral("list"), QStringLiteral("--all")});
+    EXPECT_EQ(r.status, 0) << qPrintable(r.err);
+    EXPECT_TRUE(r.out.contains(QStringLiteral("commands.cmds.greet "))) << qPrintable(r.out);
+    r = ctl({QStringLiteral("help"), QStringLiteral("commands")});
+    EXPECT_EQ(r.status, 0) << qPrintable(r.err);
+    EXPECT_TRUE(r.out.startsWith(QStringLiteral("commands\n\nFunctions:\n"))) << qPrintable(r.out);
+    const Result help = ctl({QStringLiteral("help"), QStringLiteral("commands.cmds.greet")});
+    EXPECT_EQ(help.status, 0) << qPrintable(help.err);
+    EXPECT_TRUE(help.out.startsWith(QStringLiteral("commands.cmds.greet "))) << qPrintable(help.out);
+    r = ctl({QStringLiteral("call"), QStringLiteral("commands.cmds.greet"), QStringLiteral("--help")});
+    EXPECT_EQ(r.out, help.out) << qPrintable(r.err);
+    EXPECT_FALSE(r.err.contains(QStringLiteral("hello"))) << qPrintable(r.err);
+    r = ctl({QStringLiteral("help"), QStringLiteral("no-such-target")});
+    EXPECT_EQ(r.status, 1);
+    // The usage of ctl, with and without a socket.
+    for (const char* const line :
+         {"help", "help --quiet", "help --help", "call --help", "list -h", "list --all --help",
+          "subscribe control.titleChanged --count 1 --help", "schema control --help", "batch --keep-going --help"}) {
+        const QStringList args = QString::fromLatin1(line).split(QLatin1Char(' '));
+        for (const bool viaEnvironment : {true, false}) {
+            r = ctl(args, viaEnvironment, {QStringLiteral("XDG_RUNTIME_DIR=")});
+            EXPECT_EQ(r.status, 0) << line << qPrintable(r.err);
+            EXPECT_TRUE(r.out.startsWith(QStringLiteral("Usage: afterglow ctl"))) << line << qPrintable(r.out);
+        }
+    }
+    for (const char* const line : {"help --bogus", "help --field", "help -- commands"}) {
+        r = ctl(QString::fromLatin1(line).split(QLatin1Char(' ')));
+        EXPECT_EQ(r.status, 2) << line << qPrintable(r.out);
+    }
+    r = ctl({QStringLiteral("--session"), QStringLiteral("work"), QStringLiteral("help")});
+    EXPECT_EQ(r.status, 2) << qPrintable(r.out);
+}
+
+// What the shell completions ask for (data/completions).
+TEST_F(CtlGenericTest, CompletionGivesTheCandidates)
+{
+    ASSERT_TRUE(start(R"({"Control": {"enabled": true}, "Scripts": {"enabled": true}})"));
+    const auto candidates = [this](const QStringList& words, bool viaEnvironment = true,
+                                   const QStringList& environment = {}) {
+        return ctl(QStringList{QStringLiteral("completion"), QStringLiteral("--candidates"), QStringLiteral("zsh"),
+                               QStringLiteral("--")}
+                       + words,
+                   viaEnvironment, environment);
+    };
+    const QStringList function{QStringLiteral("call"), QStringLiteral("commands.cmds.gr")};
+    const QString greet = QStringLiteral("word\tcommands.cmds.greet\t");
+    Result r = candidates(function);
+    EXPECT_EQ(r.status, 0) << qPrintable(r.err);
+    EXPECT_TRUE(r.out.startsWith(greet)) << qPrintable(r.out);
+    // The socket option before the command, as the scripts send it.
+    r = candidates(QStringList{QStringLiteral("--socket"), socketPath()} + function, false);
+    EXPECT_TRUE(r.out.startsWith(greet)) << qPrintable(r.out);
+    // Bash sends its line.
+    r = ctl({QStringLiteral("completion"), QStringLiteral("--candidates"), QStringLiteral("bash"), QStringLiteral("--"),
+             QStringLiteral("ctl call commands.cmds.gr"), QStringLiteral("commands.cmds.gr")});
+    EXPECT_TRUE(r.out.startsWith(greet)) << qPrintable(r.out);
+    // Without an Afterglow, and in a pane of a mux session: the options, and no message.
+    const QStringList option{QStringLiteral("subscribe"), QStringLiteral("--in")};
+    for (const QStringList& environment :
+         {QStringList{QStringLiteral("XDG_RUNTIME_DIR=")}, QStringList{QStringLiteral("AFTERGLOW_SESSION=work")}}) {
+        const bool inSession = environment.first().startsWith(QLatin1String("AFTERGLOW_SESSION"));
+        r = candidates(option, inSession, environment);
+        EXPECT_EQ(r.status, 0);
+        EXPECT_TRUE(r.out.startsWith(QStringLiteral("word\t--initial\t"))) << qPrintable(r.out);
+        EXPECT_TRUE(r.err.isEmpty()) << qPrintable(r.err);
+        r = candidates(function, inSession, environment);
+        EXPECT_EQ(r.status, 0);
+        EXPECT_TRUE(r.out.isEmpty()) << qPrintable(r.out);
+        EXPECT_TRUE(r.err.isEmpty()) << qPrintable(r.err);
+    }
+    r = ctl({QStringLiteral("completion"), QStringLiteral("bash")});
+    EXPECT_EQ(r.status, 2);
+    r = ctl({QStringLiteral("--session"), QStringLiteral("work"), QStringLiteral("completion")});
+    EXPECT_EQ(r.status, 2);
+}
+
 TEST_F(CtlGenericTest, SocketOptionNamesTheProcess)
 {
     ASSERT_TRUE(start(R"({"Control": {"enabled": true}, "Scripts": {"enabled": true}})"));
@@ -3336,7 +3415,7 @@ TEST_F(CtlGenericTest, BatchMakesTheCallOfEachLine)
     ASSERT_TRUE(start(R"({"Control": {"enabled": true}, "Scripts": {"enabled": true}})"));
     const QByteArray lines =
         "# a comment\n\n"
-        "commands cmds.greet '[\"one\",\"0\"]'\n"
+        "call commands.cmds.greet '[\"one\",\"0\"]'\n"
         "commands cmds.none\n"
         "commands cmds.greet '[\"two\",\"0\"]'\n";
     Result r = ctl({QStringLiteral("batch")}, true, {}, lines);

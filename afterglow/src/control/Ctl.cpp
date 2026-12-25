@@ -83,7 +83,8 @@ any target of the socket. They take no --session or --pane:
   call TARGET.FN [VALUE...] [--arg NAME=VALUE...] [--string NAME=VALUE...] [--timeout SECONDS]
                                         call FN of TARGET and print what it returns.
                                         --string takes VALUE as text
-  list                                  list the targets of the socket
+  list [--all]                          list the targets of the socket, or with --all each
+                                        function with its arguments
   schema TARGET                         print the JSON Schema of TARGET
   subscribe TARGET.SIGNAL... [--count N] [--timeout SECONDS] [--initial] [--reconnect]
                                         print the events of each SIGNAL (* for all) as
@@ -93,6 +94,8 @@ any target of the socket. They take no --session or --pane:
   batch [--keep-going]                  make the call of each line of standard input, such as
                                         control listPanes. It stops at the first error, or
                                         goes on with --keep-going
+  help [TARGET[.NAME]]                  describe a target, a function or an event. So does
+                                        call TARGET.FN --help. Without a name, print this text
 Their exit status is 3 without a socket or a connection, and 4 without an
 answer in time. They print only errors with --quiet. --compact prints the JSON
 of call, schema and batch on one line, and --field PATH prints one part, such
@@ -816,13 +819,20 @@ std::optional<QString> stdinScopeError(const QString& scope)
 
 const QString NoCurrentDirectory = QStringLiteral("the current directory was removed, so give an absolute directory");
 
+/// The name in the messages of PhosphorIpcCli.
+const QString ProgramName = QStringLiteral("afterglow ctl");
+
 /// The generic commands of the suite's clients, which PhosphorIpcCli runs
 /// (runGenericCommand). The completions offer them apart from Commands: they
 /// take no --session.
 const QStringList GenericCommands = {
     QStringLiteral("call"),      QStringLiteral("list"),  QStringLiteral("schema"),
-    QStringLiteral("subscribe"), QStringLiteral("batch"),
+    QStringLiteral("subscribe"), QStringLiteral("batch"), QStringLiteral("help"),
 };
+
+/// The command that the shell completions run for the generic commands. It is
+/// for them only, so no list names it.
+const QString CompletionCommand = QStringLiteral("completion");
 
 const QStringList Commands = {
     QStringLiteral("ls"),
@@ -891,23 +901,58 @@ void keepStandardDescriptors()
     }
 }
 
-/// Where @p args, the words after `call`, name the call of a script command:
-/// commands.SCRIPT.COMMAND. -1 when they name another call.
-qsizetype scriptCommandWord(const QStringList& args)
-{
-    static const QStringList withValue{QStringLiteral("--socket"), QStringLiteral("-s"), QStringLiteral("--field")};
-    static const QString prefix = QLatin1String(AfterglowProto::Run::Target) + QLatin1Char('.');
-    qsizetype i = 0;
-    while (i < args.size() && args[i].startsWith(QLatin1Char('-')))
-        i += withValue.contains(args[i]) ? 2 : 1;
-    const bool named =
-        i < args.size() && args[i].startsWith(prefix) && args[i].indexOf(QLatin1Char('.'), prefix.size()) > 0;
-    return named ? i : -1;
-}
-
 } // namespace
 
-/// call, list, schema, subscribe and batch: the generic commands of the suite's
+/// Whether a generic command asks for the usage of ctl, which needs no socket.
+/// call TARGET.FN --help is the help of the function, and PhosphorIpcCli
+/// prints it.
+bool asksForUsage(const QString& command, const QStringList& args)
+{
+    static const QStringList withValue{
+        QStringLiteral("--socket"),  QStringLiteral("-s"),    QStringLiteral("--field"), QStringLiteral("--count"),
+        QStringLiteral("--timeout"), QStringLiteral("--arg"), QStringLiteral("-a"),      QStringLiteral("--string")};
+    static const QRegularExpression outputOption(QStringLiteral("^--(quiet$|compact$|socket=|field=)"));
+    const bool isCall = command == QLatin1String("call");
+    bool hasName = false;
+    // PhosphorIpcCli refuses the other words after help.
+    bool onlyOutputOptions = !args.contains(QStringLiteral("--"));
+    for (qsizetype i = 0; i < args.size() && args[i] != QLatin1String("--"); ++i) {
+        const QString& word = args[i];
+        if (word == QLatin1String("--help") || word == QLatin1String("-h"))
+            return !isCall || !hasName;
+        if (withValue.contains(word)) {
+            ++i;
+            onlyOutputOptions = onlyOutputOptions && i < args.size()
+                && (word == QLatin1String("--socket") || word == QLatin1String("-s")
+                    || word == QLatin1String("--field"));
+        } else {
+            hasName = hasName || !word.startsWith(QLatin1Char('-'));
+            onlyOutputOptions = onlyOutputOptions && outputOption.match(word).hasMatch();
+        }
+    }
+    return command == QLatin1String("help") && onlyOutputOptions;
+}
+
+/// The words that can follow @p args, as the shell completions ask for them:
+/// --candidates SHELL -- WORD... Without an Afterglow, only the options are
+/// left, and no message goes into the prompt.
+int runCompletion(const QStringList& args, const std::optional<QString>& sessionName, const QString& socketOption)
+{
+    if (sessionName)
+        return usage(QStringLiteral("%1 takes no --session").arg(CompletionCommand));
+    if (args.value(0) != QLatin1String("--candidates")) {
+        return usage(
+            QStringLiteral("completion is for the completion files that Afterglow installs, and prints "
+                           "none itself"));
+    }
+    // The mux daemon of a session pane does not list its calls.
+    const AfterglowProto::SocketLookup socket = lookUpSocket(socketOption);
+    const std::string path = socket.session ? std::string() : socket.path;
+    return PhosphorIpcCli::runCommand(ProgramName, CompletionCommand, args,
+                                      QFile::decodeName(QByteArray::fromStdString(path)));
+}
+
+/// call, list, schema, subscribe, batch and help: the generic commands of the suite's
 /// clients, from phosphor-ipc's PhosphorIpcCli, on the socket that the other
 /// commands use.
 int runGenericCommand(const QString& command, const QStringList& args, const std::optional<QString>& sessionName,
@@ -919,6 +964,10 @@ int runGenericCommand(const QString& command, const QStringList& args, const std
     // schema it does not take, and a call must name a pane first.
     if (sessionName)
         return usage(QStringLiteral("%1 takes no --session").arg(command));
+    if (asksForUsage(command, args)) {
+        std::fputs(Usage, stdout);
+        return 0;
+    }
     // The words after "--" are values of the call.
     const qsizetype end = args.indexOf(QStringLiteral("--"));
     const QStringList options = end < 0 ? args : args.first(end);
@@ -937,17 +986,8 @@ int runGenericCommand(const QString& command, const QStringList& args, const std
     }
     if (socket.path.empty() && !namesSocket)
         return fail(QString::fromStdString(socket.error), NoConnection);
-    const QString program = QStringLiteral("afterglow ctl");
     const QString path = QFile::decodeName(QByteArray::fromStdString(socket.path));
-    if (const qsizetype word = command == QLatin1String("call") ? scriptCommandWord(args) : -1; word >= 0) {
-        // PhosphorIpcCli ends the target at the last dot, but the name of the
-        // function has a dot here. The form TARGET FUNCTION keeps it.
-        const QString target = QLatin1String(AfterglowProto::Run::Target);
-        QStringList words = args;
-        words[word].remove(0, target.size() + 1);
-        return PhosphorIpcCli::runCommand(program, target, words, path);
-    }
-    return PhosphorIpcCli::runCommand(program, command, args, path);
+    return PhosphorIpcCli::runCommand(ProgramName, command, args, path, {CompletionCommand});
 }
 
 int runCtl(int argc, char** argv)
@@ -997,6 +1037,8 @@ int runCtl(int argc, char** argv)
     if (args[0] == QLatin1String("--socket"))
         return usage(QStringLiteral("--socket is given more than once"));
     const QString command = args.takeFirst();
+    if (command == CompletionCommand)
+        return runCompletion(args, sessionName, socketOption);
     if (GenericCommands.contains(command))
         return runGenericCommand(command, args, sessionName, socketOption);
     if (!Commands.contains(command))
