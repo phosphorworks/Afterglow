@@ -696,13 +696,11 @@ struct Settings
 
 /// The config file (~/.config/phosphor-works/afterglow/config.json) on phosphor-config,
 /// with live reload when the file changes. The file holds only the values
-/// that differ from the defaults; a missing file means every default, and so
-/// does an empty one that held no settings (an empty file that held settings
-/// is a save in progress and keeps them), and
+/// that differ from the defaults; a missing file means every default, and
 /// the first write() or ensureFile() creates it, readable by the owner only.
 /// A file that cannot be read at the start gives every default, but with
 /// Scripts.enabled and Control.enabled off until it can be read: the file may
-/// have turned them off. An empty file that follows it keeps them off too, as
+/// have turned them off. An empty file counts as one that cannot be read, as
 /// it may be a save in progress. A -o override of either with a boolean
 /// still wins. A link whose target is gone counts as such a file:
 /// PhosphorConfig cannot open it.
@@ -849,13 +847,10 @@ public:
     /// Re-reads the file, and the profile files of the profile stores. A
     /// profile store re-reads its profile file and takes the base document
     /// of its base store. A file that cannot be read, does not parse or does
-    /// not hold a JSON object keeps the current settings, also after an
-    /// empty file kept them; a deleted file, or one that is empty or only
-    /// white space and held no settings, means every default. A file that
-    /// held settings and is empty now keeps them, as an editor that saves in
-    /// place empties it first. Until the file is read once, an empty file
-    /// keeps Scripts.enabled and Control.enabled off, as the unreadable
-    /// file did.
+    /// not hold a JSON object keeps the current settings. So does one that is
+    /// empty or only white space, as an editor that saves in place empties it
+    /// first. A deleted file means every default. Until the file is read
+    /// once, Scripts.enabled and Control.enabled stay off.
     void reload();
     /// Writes one key to the config file and reloads. A value equal to the
     /// default removes the key. A profile store writes a key that its

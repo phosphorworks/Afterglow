@@ -3878,14 +3878,23 @@ TEST_F(ConfigTest, AStoreThatStartedOnABrokenFileSavesOnceItIsFixed)
     EXPECT_EQ(file.value(QStringLiteral("Window")).toObject().value(QStringLiteral("padding")).toInt(), 12);
 }
 
-// An empty file (a touch) holds nothing to keep: it is every default, and a
-// save writes it.
-TEST_F(ConfigTest, AnEmptyFileIsEveryDefaultAndTakesASave)
+// Another program can still have the settings that the file held. So an empty file counts as one that cannot be read.
+TEST_F(ConfigTest, AnEmptyFileAtTheStartTakesNoSave)
 {
     const QString path = write(QStringLiteral("config.json"), "\n");
     SettingsStore store(path);
-    EXPECT_TRUE(store.problems().isEmpty());
+    EXPECT_TRUE(mentions(store.problems(), QStringLiteral("is empty. Using the defaults, with Scripts.enabled")))
+        << store.problems().join(QLatin1Char('\n')).toStdString();
+    EXPECT_FALSE(store.settings().scripts);
+    EXPECT_FALSE(store.settings().control.enabled);
     EXPECT_EQ(store.settings().window.padding, WindowSettings{}.padding);
+    EXPECT_FALSE(store.write(QStringLiteral("Window"), QStringLiteral("padding"), 12));
+    EXPECT_EQ(read(path), QByteArray("\n"));
+    // Without the file, the defaults count, and a save makes it.
+    ASSERT_TRUE(QFile::remove(path));
+    store.reload();
+    EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
+    EXPECT_TRUE(store.settings().scripts);
     ASSERT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("padding"), 12));
     const QJsonObject file = QJsonDocument::fromJson(read(path)).object();
     EXPECT_EQ(file.value(QStringLiteral("Window")).toObject().value(QStringLiteral("padding")).toInt(), 12);
@@ -5861,9 +5870,8 @@ TEST_F(ConfigTest, AnEmptyFileAfterOneThatDoesNotParseIsAProblem)
     EXPECT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("padding"), 12));
 }
 
-// The version stamp that a save adds is no setting: a file that held only it
-// and is empty now is a file with no settings, not a save in progress.
-TEST_F(ConfigTest, AnEmptiedFileThatHeldOnlyTheVersionIsEveryDefault)
+// Also when the file held no setting before.
+TEST_F(ConfigTest, AnEmptiedFileThatHeldOnlyTheVersionTakesNoSave)
 {
     const QString path = write(QStringLiteral("config.json"), "{}");
     SettingsStore store(path);
@@ -5872,9 +5880,11 @@ TEST_F(ConfigTest, AnEmptiedFileThatHeldOnlyTheVersionIsEveryDefault)
     ASSERT_EQ(QJsonDocument::fromJson(read(path)).object().keys(), QStringList{QStringLiteral("_version")});
     write(QStringLiteral("config.json"), "\n");
     store.reload();
-    EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
-    EXPECT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("padding"), 13));
-    EXPECT_EQ(store.settings().window.padding, 13);
+    EXPECT_TRUE(mentions(store.problems(), QStringLiteral("is empty. Keeping the current settings")))
+        << store.problems().join(QLatin1Char('\n')).toStdString();
+    EXPECT_TRUE(store.settings().scripts);
+    EXPECT_FALSE(store.write(QStringLiteral("Window"), QStringLiteral("padding"), 13));
+    EXPECT_EQ(read(path), QByteArray("\n"));
 }
 
 // The file may turn scripts and the control socket off: one that cannot be
@@ -6614,12 +6624,14 @@ TEST_F(ConfigTest, APackageWriteOfAProfileKeepsEditsAndRefusesABrokenFile)
                   .value(QStringLiteral("packages"))
                   .toObject(),
               QJsonObject({{QStringLiteral("b"), QJsonObject{{QStringLiteral("enabled"), false}}}}));
-    // An empty file that held no settings, as after a touch, takes a write.
+    // An empty file takes no write, also when it never held settings.
     write(QStringLiteral("profiles/t.json"), "");
     const auto t = base.profileStore(QStringLiteral("t"));
     ASSERT_TRUE(t);
-    EXPECT_TRUE(t->setPackageEnabled(QStringLiteral("b"), true, {}, true));
-    EXPECT_TRUE(t->settings().scriptPackages.value(QStringLiteral("b")));
+    EXPECT_TRUE(mentions(t->problems(), QStringLiteral("is empty")));
+    EXPECT_FALSE(t->setPackageEnabled(QStringLiteral("b"), true, {}, true));
+    EXPECT_FALSE(t->settings().scriptPackages.contains(QStringLiteral("b")));
+    EXPECT_TRUE(read(m_home.filePath(QStringLiteral("profiles/t.json"))).isEmpty());
 
     // An empty file after one that does not parse takes none, and says why.
     write(QStringLiteral("profiles/u.json"), "{}");
@@ -6902,14 +6914,14 @@ TEST_F(ConfigTest, CreatesAProfileAndNeverReplacesOne)
     EXPECT_EQ(ProfileFiles::create(base, QStringLiteral("other"), QStringLiteral("list")),
               base.profilePath(QStringLiteral("list")) + QStringLiteral(" does not hold a JSON object"));
     EXPECT_FALSE(QFileInfo::exists(base.profilePath(QStringLiteral("other"))));
-    // An empty or white-space file is a profile with no settings, as after a touch: it copies.
+    // An empty or white-space file holds no setting, as after a touch: its copy is an empty object.
     write(QStringLiteral("profiles/touched.json"), "");
     write(QStringLiteral("profiles/spaces.json"), " \n");
     ASSERT_EQ(ProfileFiles::create(base, QStringLiteral("fromtouched"), QStringLiteral("touched")), QString());
     ASSERT_EQ(ProfileFiles::create(base, QStringLiteral("fromspaces"), QStringLiteral("spaces")), QString());
     EXPECT_TRUE(QFileInfo(base.profilePath(QStringLiteral("fromtouched"))).isFile());
-    EXPECT_EQ(read(base.profilePath(QStringLiteral("fromtouched"))), QByteArray());
-    EXPECT_EQ(read(base.profilePath(QStringLiteral("fromspaces"))), QByteArray(" \n"));
+    EXPECT_EQ(read(base.profilePath(QStringLiteral("fromtouched"))), QByteArray("{}\n"));
+    EXPECT_EQ(read(base.profilePath(QStringLiteral("fromspaces"))), QByteArray("{}\n"));
     // No temporary file stays behind.
     EXPECT_TRUE(
         QDir(base.profilesDirectory()).entryList({QStringLiteral(".new-*")}, QDir::Files | QDir::Hidden).isEmpty());

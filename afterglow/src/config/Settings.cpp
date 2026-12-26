@@ -2088,32 +2088,24 @@ bool SettingsStore::loadFile()
     // that an earlier unreadable file set, and the next save compares the
     // file against this read. A missing file is every default.
     const QJsonObject before = m_backend->jsonRootSnapshot();
-    // The version stamp that every save adds is no setting: a file that held
-    // only it held nothing to keep.
-    const bool heldSettings =
-        !before.isEmpty() && !(before.size() == 1 && before.contains(m_store->schema().versionKey));
     QString problem = m_backend->reload();
     if (!problem.isEmpty()) {
-        // The backend falls back to the last document it read from the file,
-        // which is {} after an empty file kept the settings below: the
-        // document in use stays instead.
+        // The document in use stays, also when the backend falls back to
+        // another one.
         m_backend->replaceRoot(before);
         m_backend->clearDirty();
         problem += m_neverRead ? NeverReadNote
                 + QStringLiteral(", until it can be read and holds a JSON object. Delete it for the defaults")
                                : QStringLiteral(". Keeping the current settings");
-    } else if (m_backend->blankFile() && m_neverRead && !m_fileProblems.isEmpty()) {
-        // An editor that saves in place over a file that could not be read
-        // at the start: the text that comes may turn them off.
+    } else if (m_backend->blankFile() && m_neverRead) {
+        // As a file that cannot be read: the text that comes, or that was
+        // there before, may turn them off.
         problem = m_path + QStringLiteral(" is empty") + NeverReadNote
             + QStringLiteral(", until it holds a JSON object. Delete it for the defaults");
-    } else if (m_backend->blankFile() && (heldSettings || m_backend->loadFailed())) {
+    } else if (m_backend->blankFile()) {
         // An editor that saves in place empties the file before it writes
-        // it. A file that held settings and holds nothing now is such a
-        // save: keep the settings until its text comes. An empty file that
-        // held none, as after a touch, is every default. After a file that
-        // could not be read, the backend refuses each write until the text
-        // comes, so that is a problem too.
+        // it: keep the settings until its text comes. The backend refuses
+        // each write until then, so the user must see why.
         m_backend->replaceRoot(before);
         m_backend->clearDirty();
         problem = QStringLiteral("%1 is empty. Keeping the current settings. Delete it for the defaults").arg(m_path);
@@ -2329,11 +2321,9 @@ QHash<QString, bool> SettingsStore::profilePackageStates(const QString& name) co
 bool SettingsStore::profileRefusesWrite(const QString& name)
 {
     // loadProfile() kept the last good document of a file that does not
-    // parse or that an editor empties: a write would replace what the user
-    // is editing. An empty file that held no settings, as after a touch,
-    // takes the write.
-    if (!m_profileBackend->loadFailed()
-        && !(m_profileBackend->blankFile() && !m_profileBackend->jsonRootSnapshot().isEmpty()))
+    // parse or that is empty: a write would replace what the user is
+    // editing, or what another window still has from the file.
+    if (!m_profileBackend->loadFailed() && !m_profileBackend->blankFile())
         return false;
     qCWarning(lcConfig).noquote() << "not writing" << name << "until" << m_profilePath
                                   << "can be read and holds a JSON object";
@@ -2418,8 +2408,7 @@ QVariant SettingsStore::persisted(const QString& group, const QString& key) cons
     // on this value would otherwise undo an edit saved since. A file that
     // cannot be read as a JSON object leaves the document in use, and
     // write() refuses to replace it anyway. An empty or white-space file
-    // leaves it too: {} when the file held no settings, and the settings of a
-    // save in progress when it did (see loadFile). A profile store reads
+    // leaves it too (see loadFile). A profile store reads
     // its profile file so, and the base store's file for a key that the
     // profile does not set.
     const bool profile = isProfile() && profileCanSet(group, key);
@@ -4075,7 +4064,6 @@ void SettingsStore::loadProfile()
     QStringList fileProblems;
     m_profileGroupMistakes.clear();
     const QJsonObject before = m_profileBackend->jsonRootSnapshot();
-    const bool heldSettings = !before.isEmpty();
     const QString problem = m_profileBackend->reload();
     QJsonObject document = m_profileBackend->jsonRootSnapshot();
     // A link counts as the file it names: a link whose target is gone is no file.
@@ -4083,11 +4071,10 @@ void SettingsStore::loadProfile()
         document = {};
         problems << QStringLiteral("Profile %1 has no file %2. Its windows use the base config until the file is there")
                         .arg(m_profile, m_profilePath);
-    } else if (!problem.isEmpty()
-               || (m_profileBackend->blankFile() && (heldSettings || m_profileBackend->loadFailed()))) {
+    } else if (!problem.isEmpty() || m_profileBackend->blankFile()) {
         // As the config file: the last good values stay, also through the
-        // empty file of an editor that saves in place. An empty file after
-        // one that could not be read takes no write until the text comes.
+        // empty file of an editor that saves in place. The file takes no
+        // write until its text comes.
         m_profileBackend->replaceRoot(before);
         m_profileBackend->clearDirty();
         document = before;

@@ -18,9 +18,8 @@ A file that becomes empty in the meantime keeps them off, because an editor that
 A configuration file that is a symbolic link to a file that does not exist counts as a file that cannot be read.
 A file that holds `Terminal.fileTransferPassword` and that other users can read gives a warning. Let only your user read it (`chmod 600`).
 A deleted file gives every setting its default one second later, because some editors remove the file before they write it.
-An empty file gives the defaults too, when it held no settings before, for example after `touch`.
-A file that held settings and becomes empty keeps them, because an editor that saves in place empties the file first.
-A file that could not be read, did not parse or did not hold a JSON object keeps the current settings too when it becomes empty.
+A file that becomes empty keeps the current settings, because an editor that saves in place empties the file first.
+An empty file counts as a file that cannot be read, also at the start and after `touch`.
 Afterglow does not save to it until it holds a JSON object or you delete it.
 Delete the file to go back to the defaults.
 

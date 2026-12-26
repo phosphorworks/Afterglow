@@ -110,13 +110,15 @@ in
         *)
           run ${pkgs.coreutils}/bin/mkdir -p "$(${pkgs.coreutils}/bin/dirname "$afterglowTarget")"
           # Afterglow creates its config readable by the owner only: it can
-          # hold the password of file transfers.
-          if [ ! -s "$afterglowTarget" ]; then
+          # hold the password of file transfers. An empty file stays as it is,
+          # as one that does not parse: Afterglow can still have its settings.
+          if [ ! -e "$afterglowTarget" ]; then
             run ${pkgs.bash}/bin/sh -c 'umask 077 && echo "{}" > "$1"' sh "$afterglowTarget"
           fi
           if [ -z "''${DRY_RUN:-}" ]; then
             afterglowNew=$(${pkgs.coreutils}/bin/mktemp "$afterglowTarget.XXXXXX")
-            if ${pkgs.jq}/bin/jq --argjson states "$afterglowStates" \
+            # -e: no output, as from an empty file, is a failure.
+            if ${pkgs.jq}/bin/jq -e --argjson states "$afterglowStates" \
                 '.Scripts.packages = ((.Scripts.packages // {}) * $states)' \
                 "$afterglowTarget" > "$afterglowNew"; then
               ${pkgs.coreutils}/bin/chmod --reference="$afterglowTarget" "$afterglowNew"
