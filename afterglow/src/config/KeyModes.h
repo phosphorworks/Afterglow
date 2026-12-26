@@ -33,7 +33,7 @@ public:
         bool consumed = false;
         QString target;
     };
-    /// Timeouts arrive already clamped by the schema.
+    /// The schema refuses a timeout outside its range.
     static KeyModes fromConfig(const QVariantMap& bindings, const QVariantMap& tables, const QString& leader,
                                int sequenceTimeout, int tableTimeout, const Keybinds& singles, QStringList* errors);
     /// @p base is the unshifted key on the active layout (bindingBaseKey),

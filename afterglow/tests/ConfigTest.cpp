@@ -1115,10 +1115,18 @@ TEST_F(ConfigTest, TheFadeOfTheUserIsNeverTakenForTheDefault)
     QJsonObject overrides;
     ASSERT_TRUE(SettingsStore::addOverride(overrides, QStringLiteral("Colors.unfocusedDim=0.25")));
     EXPECT_EQ(SettingsStore(path, overrides).settings().window.unfocusedDim, 0.25);
-    write(QStringLiteral("config.json"), R"({"Colors": {"unfocusedDim": 7}})");
-    EXPECT_EQ(SettingsStore(path).settings().window.unfocusedDim, 1.0);
-    write(QStringLiteral("config.json"), R"({"Colors": {"unfocusedDim": -0.5}})");
-    EXPECT_EQ(SettingsStore(path).settings().window.unfocusedDim, 0.0);
+    for (const double wrong : {7.0, -0.5}) {
+        write(QStringLiteral("config.json"), QStringLiteral(R"({"Colors": {"unfocusedDim": %1}})").arg(wrong).toUtf8());
+        SettingsStore refused(path);
+        EXPECT_EQ(refused.settings().window.unfocusedDim, std::nullopt) << wrong;
+        EXPECT_TRUE(mentions(refused.problems(), QStringLiteral("Colors.unfocusedDim must be a number from 0 to 1")))
+            << wrong;
+    }
+    // Less than -1 is the default too, and no mistake.
+    write(QStringLiteral("config.json"), R"({"Colors": {"unfocusedDim": -7}})");
+    SettingsStore automatic(path);
+    EXPECT_EQ(automatic.settings().window.unfocusedDim, std::nullopt);
+    EXPECT_TRUE(automatic.problems().isEmpty());
 }
 
 // The chrome's accent settles on its own current rows, for any theme: it is
@@ -1821,20 +1829,20 @@ TEST_F(ConfigTest, MissingThemeKeepsTheConfigsColours)
 TEST_F(ConfigTest, ReadsFontColorTerminalAndWindowSettings)
 {
     const QString config = write(QStringLiteral("config.json"), R"({
-        "Font": {"fallbackFamilies": ["Symbols Nerd Font", ""], "cellHeight": 1.2, "cellWidth": 9},
+        "Font": {"fallbackFamilies": ["Symbols Nerd Font", ""], "cellHeight": 1.2, "cellWidth": 3},
         "Colors": {"cursorText": "#010203", "selectionForeground": "#ffffff", "boldIsBright": true, "minimumContrast": 4.5},
         "Terminal": {"env": {"EDITOR": "nvim", "BAD=KEY": "x"}, "wordSeparators": " ,", "scrollLines": 5,
                      "confirmClose": false, "hideMouseWhileTyping": true},
-        "Window": {"workingDirectory": "home", "startMode": "MAXIMIZED", "decorations": false, "tabBar": "sometimes", "tabBarHeight": 100,
-                   "scrollbar": "always", "scrollbarHideDelay": 90000, "scrollbarWidth": 2, "resizeStepCells": 0},
-        "Animation": {"splitCurve": " 0.2,0,0,1 ", "splitDuration": 5}
+        "Window": {"workingDirectory": "home", "startMode": "MAXIMIZED", "decorations": false, "tabBar": "sometimes", "tabBarHeight": 64,
+                   "scrollbar": "always", "scrollbarHideDelay": 60000, "scrollbarWidth": 4, "resizeStepCells": 1},
+        "Animation": {"splitCurve": " 0.2,0,0,1 ", "splitDuration": 16}
     })");
     SettingsStore store(config);
     const Settings& s = store.settings();
     ASSERT_EQ(s.font.fallbackFamilies.size(), 1u);
     EXPECT_EQ(s.font.fallbackFamilies[0], "Symbols Nerd Font");
     EXPECT_FLOAT_EQ(s.font.cellHeightScale, 1.2f);
-    EXPECT_FLOAT_EQ(s.font.cellWidthScale, 3.0f); // clamped
+    EXPECT_FLOAT_EQ(s.font.cellWidthScale, 3.0f);
     EXPECT_TRUE(s.terminal.cursorTextColor == Rgb(1, 2, 3));
     EXPECT_TRUE(s.terminal.selectionForeground == Rgb(0xff, 0xff, 0xff));
     EXPECT_FALSE(s.terminal.selectionBackground.has_value());
@@ -1852,21 +1860,21 @@ TEST_F(ConfigTest, ReadsFontColorTerminalAndWindowSettings)
     EXPECT_FALSE(s.window.decorations);
     EXPECT_EQ(s.window.tabBar, WindowSettings::TabBar::Auto); // not a choice: the default
     EXPECT_EQ(s.window.scrollbar, WindowSettings::Scrollbar::Always);
-    EXPECT_EQ(s.window.scrollbarHideDelay, 60000); // clamped
-    EXPECT_EQ(s.window.scrollbarWidth, 4); // clamped
-    EXPECT_EQ(s.window.tabBarHeight, 64); // clamped
+    EXPECT_EQ(s.window.scrollbarHideDelay, 60000);
+    EXPECT_EQ(s.window.scrollbarWidth, 4);
+    EXPECT_EQ(s.window.tabBarHeight, 64);
     EXPECT_EQ(WindowSettings{}.tabBarHeight, 38);
     EXPECT_EQ(WindowSettings{}.scrollbarWidth, 12);
-    EXPECT_EQ(s.window.resizeStepCells, 1); // clamped
+    EXPECT_EQ(s.window.resizeStepCells, 1);
     EXPECT_EQ(WindowSettings{}.resizeStepCells, 2);
-    const QString frame = write(QStringLiteral("frame.json"), R"({"Window": {"focusFrameWidth": 99}})");
+    const QString frame = write(QStringLiteral("frame.json"), R"({"Window": {"focusFrameWidth": 20}})");
     EXPECT_EQ(SettingsStore(frame).settings().window.focusFrameWidth, WindowSettings::MaxFocusFrameWidth);
     const QString steps = write(QStringLiteral("steps.json"), R"({"Window": {"resizeStepCells": 5}})");
     EXPECT_EQ(SettingsStore(steps).settings().window.resizeStepCells, 5);
-    const QString far = write(QStringLiteral("far.json"), R"({"Window": {"resizeStepCells": 99999}})");
+    const QString far = write(QStringLiteral("far.json"), R"({"Window": {"resizeStepCells": 10000}})");
     EXPECT_EQ(SettingsStore(far).settings().window.resizeStepCells, WindowSettings::MaxResizeStepCells);
     EXPECT_EQ(s.animation.splitCurve, QStringLiteral("0.2,0,0,1"));
-    EXPECT_EQ(s.animation.splitDuration, 16); // clamped
+    EXPECT_EQ(s.animation.splitDuration, 16);
 }
 
 TEST(Keybinds, TextBindingsSendTheirBytes)
@@ -1937,7 +1945,7 @@ TEST_F(ConfigTest, ReadsTheEventQueueOfASessionWithinTheDaemonsBounds)
     EXPECT_EQ(daemon.allowReadText, control.allowReadText);
     EXPECT_EQ(daemon.eventInterval, control.eventInterval);
     EXPECT_EQ(daemon.allowAdopt, control.allowAdopt);
-    for (const auto& [given, expected] : std::vector<std::pair<int, std::size_t>>{{16, 16}, {0, 1}, {1000, 64}}) {
+    for (const auto& [given, expected] : std::vector<std::pair<int, std::size_t>>{{16, 16}, {1, 1}, {64, 64}}) {
         SettingsStore store(
             write(QStringLiteral("queue.json"), QStringLiteral(R"({"Mux": {"eventQueue": %1}})").arg(given).toUtf8()));
         EXPECT_EQ(store.settings().mux.eventQueue, expected << 20) << given;
@@ -1984,7 +1992,7 @@ TEST_F(ConfigTest, ReadsTheHistoryWaitOfASession)
                                 .toObject();
     EXPECT_EQ(key.value(QStringLiteral("default")).toInt(), MuxSettings{}.historyWait);
     EXPECT_EQ(key.value(QStringLiteral("maximum")).toInt(), 1000);
-    for (const auto& [given, expected] : std::vector<std::pair<int, int>>{{0, 0}, {200, 200}, {5000, 1000}, {-3, 0}}) {
+    for (const auto& [given, expected] : std::vector<std::pair<int, int>>{{0, 0}, {200, 200}, {1000, 1000}}) {
         SettingsStore store(
             write(QStringLiteral("wait.json"), QStringLiteral(R"({"Mux": {"historyWait": %1}})").arg(given).toUtf8()));
         EXPECT_EQ(store.settings().mux.historyWait, expected) << given;
@@ -1993,7 +2001,7 @@ TEST_F(ConfigTest, ReadsTheHistoryWaitOfASession)
 
 // The notifications that a pane of a session keeps while no window shows
 // it: the daemon's default and bounds, which it checks in the settings of a
-// window, and the clamp of the store.
+// window.
 TEST_F(ConfigTest, ReadsTheKeptNotificationsOfASessionWithinTheDaemonsBounds)
 {
     EXPECT_EQ(std::int64_t(MuxSettings{}.keptNotifications), AfterglowMux::DefaultKeptNotifications);
@@ -2007,7 +2015,7 @@ TEST_F(ConfigTest, ReadsTheKeptNotificationsOfASessionWithinTheDaemonsBounds)
                                  .toObject();
     EXPECT_EQ(kept.value(QStringLiteral("minimum")).toInteger(), 0);
     EXPECT_EQ(kept.value(QStringLiteral("maximum")).toInteger(), AfterglowMux::MaxKeptNotifications);
-    for (const auto& [given, expected] : std::vector<std::pair<int, int>>{{3, 3}, {0, 0}, {-5, 0}, {1000, 100}}) {
+    for (const auto& [given, expected] : std::vector<std::pair<int, int>>{{3, 3}, {0, 0}, {100, 100}}) {
         SettingsStore store(write(QStringLiteral("kept.json"),
                                   QStringLiteral(R"({"Mux": {"keptNotifications": %1}})").arg(given).toUtf8()));
         EXPECT_EQ(store.settings().mux.keptNotifications, expected) << given;
@@ -2015,12 +2023,12 @@ TEST_F(ConfigTest, ReadsTheKeptNotificationsOfASessionWithinTheDaemonsBounds)
 }
 
 // How long a start of the daemon waits for its answer: the daemon's default
-// in seconds, and the clamp of the store.
+// in seconds, and the bounds of the store.
 TEST_F(ConfigTest, ReadsTheStartWaitOfTheDaemonWithinItsBounds)
 {
     EXPECT_EQ(std::chrono::milliseconds(std::chrono::seconds(MuxSettings{}.startTimeout)),
               AfterglowMux::DefaultStartWait);
-    for (const auto& [given, expected] : std::vector<std::pair<int, int>>{{30, 30}, {0, 1}, {-5, 1}, {500, 120}}) {
+    for (const auto& [given, expected] : std::vector<std::pair<int, int>>{{30, 30}, {1, 1}, {120, 120}}) {
         SettingsStore store(write(QStringLiteral("start.json"),
                                   QStringLiteral(R"({"Mux": {"startTimeout": %1}})").arg(given).toUtf8()));
         EXPECT_EQ(store.settings().mux.startTimeout, expected) << given;
@@ -2098,7 +2106,7 @@ TEST_F(ConfigTest, ReadsWhetherAnAgentCanAdoptASession)
 }
 
 // The settings of afterglow mcp: the defaults, the user's values, and the
-// clamp of each number to its bounds.
+// bounds of each number.
 TEST_F(ConfigTest, ReadsTheSettingsOfTheMcpServer)
 {
     SettingsStore defaults(write(QStringLiteral("mcp-default.json"), "{}"));
@@ -2119,18 +2127,19 @@ TEST_F(ConfigTest, ReadsTheSettingsOfTheMcpServer)
     EXPECT_EQ(g.tailLines, 10);
     EXPECT_EQ(g.screenshotMaxSize, 512);
     EXPECT_FALSE(g.endSessionOnExit);
-    SettingsStore low(write(QStringLiteral("mcp-low.json"),
-                            R"({"Mcp": {"waitTimeout": 1, "maxWaitTimeout": -5, "outputLimit": 0, "tailLines": 0,
-                                        "screenshotMaxSize": 1}})"));
+    SettingsStore low(
+        write(QStringLiteral("mcp-low.json"),
+              R"({"Mcp": {"waitTimeout": 1000, "maxWaitTimeout": 1000, "outputLimit": 1024, "tailLines": 1,
+                                        "screenshotMaxSize": 64}})"));
     EXPECT_EQ(low.settings().mcp.waitTimeout, McpSettings::MinTimeout);
     EXPECT_EQ(low.settings().mcp.maxWaitTimeout, McpSettings::MinTimeout);
     EXPECT_EQ(low.settings().mcp.outputLimit, McpSettings::MinOutputLimit);
     EXPECT_EQ(low.settings().mcp.tailLines, 1);
     EXPECT_EQ(low.settings().mcp.screenshotMaxSize, McpSettings::MinScreenshotSize);
     SettingsStore high(write(QStringLiteral("mcp-high.json"),
-                             R"({"Mcp": {"waitTimeout": 999999999, "maxWaitTimeout": 999999999,
-                                         "outputLimit": 99999999, "tailLines": 99999999,
-                                         "screenshotMaxSize": 99999}})"));
+                             R"({"Mcp": {"waitTimeout": 86400000, "maxWaitTimeout": 86400000,
+                                         "outputLimit": 1048576, "tailLines": 1000000,
+                                         "screenshotMaxSize": 16384}})"));
     EXPECT_EQ(high.settings().mcp.waitTimeout, McpSettings::MaxTimeout);
     EXPECT_EQ(high.settings().mcp.maxWaitTimeout, McpSettings::MaxTimeout);
     EXPECT_EQ(high.settings().mcp.outputLimit, McpSettings::MaxOutputLimit);
@@ -2219,11 +2228,11 @@ TEST_F(ConfigTest, ReadsThePaneScopes)
         EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
     }
     {
-        // Clamped to 0 to 1 TiB in MiB.
-        SettingsStore store(write(QStringLiteral("scopes.json"), R"({"Terminal": {"paneMemoryMax": -5}})"));
+        // 0 to 1 TiB in MiB.
+        SettingsStore store(write(QStringLiteral("scopes.json"), R"({"Terminal": {"paneMemoryMax": 0}})"));
         EXPECT_EQ(store.settings().paneMemoryMax, 0);
     }
-    SettingsStore store(write(QStringLiteral("scopes.json"), R"({"Terminal": {"paneMemoryMax": 99999999}})"));
+    SettingsStore store(write(QStringLiteral("scopes.json"), R"({"Terminal": {"paneMemoryMax": 1048576}})"));
     EXPECT_EQ(store.settings().paneMemoryMax, 1048576);
 }
 
@@ -2241,7 +2250,7 @@ TEST_F(ConfigTest, ReadsTheRestoreAfterALogout)
         EXPECT_EQ(store.settings().window.restoreScrollback, 0);
         EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
     }
-    SettingsStore store(write(QStringLiteral("restore.json"), R"({"Window": {"restoreScrollback": 5000000}})"));
+    SettingsStore store(write(QStringLiteral("restore.json"), R"({"Window": {"restoreScrollback": 1000000}})"));
     EXPECT_EQ(store.settings().window.restoreScrollback, 1000000);
 }
 
@@ -2263,17 +2272,17 @@ TEST_F(ConfigTest, ReadsHowASessionOfAnotherHostIsReached)
         EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
     }
     {
-        // Clamped, and an empty program is the default: never a command
-        // without a program.
+        // The least of each, and an empty program is the default: never a
+        // command without a program.
         SettingsStore store(
             write(QStringLiteral("remote.json"),
-                  R"({"Mux": {"remoteCommand": "  ", "signInTimeout": 1}, "Terminal": {"sshControlPersist": 0}})"));
+                  R"({"Mux": {"remoteCommand": "  ", "signInTimeout": 5}, "Terminal": {"sshControlPersist": 1}})"));
         EXPECT_EQ(store.settings().mux.remoteCommand, QStringLiteral("aglow-mux"));
         EXPECT_EQ(store.settings().mux.signInTimeout, 5);
         EXPECT_EQ(store.settings().sshControlPersist, 1);
     }
     SettingsStore store(write(QStringLiteral("remote.json"),
-                              R"({"Mux": {"signInTimeout": 100000}, "Terminal": {"sshControlPersist": 100000}})"));
+                              R"({"Mux": {"signInTimeout": 600}, "Terminal": {"sshControlPersist": 3600}})"));
     EXPECT_EQ(store.settings().mux.signInTimeout, 600);
     EXPECT_EQ(store.settings().sshControlPersist, 3600);
 }
@@ -2334,7 +2343,7 @@ TEST_F(ConfigTest, ReadsSymbolMapMouseAndLinkSettings)
     const QString config = write(QStringLiteral("config.json"), R"({
         "Font": {"symbolMap": {"U+E000-U+F8FF,U+2500": "Symbols Nerd Font Mono", "U+zz": "Broken", "U+41": ""},
                  "hinting": "full"},
-        "Terminal": {"cursorBlinkInterval": 20, "scrollOnOutput": true, "scrollOnInput": false,
+        "Terminal": {"cursorBlinkInterval": 100, "scrollOnOutput": true, "scrollOnInput": false,
                      "ambiguousWide": true, "bellSound": " default "},
         "Window": {"balancePadding": true},
         "Mouse": {"rightClick": "copy-or-paste", "middleClick": "clipboard", "commandOutputClick": "select"},
@@ -2350,7 +2359,7 @@ TEST_F(ConfigTest, ReadsSymbolMapMouseAndLinkSettings)
     EXPECT_EQ(s.font.symbolMap[1].last, 0x2500u);
     EXPECT_EQ(s.font.symbolMap[1].family, "Symbols Nerd Font Mono");
     EXPECT_EQ(s.font.hinting, AfterglowRender::Hinting::Full);
-    EXPECT_EQ(s.cursorBlinkInterval, 100); // clamped
+    EXPECT_EQ(s.cursorBlinkInterval, 100);
     EXPECT_TRUE(s.scrollOnOutput);
     EXPECT_FALSE(s.scrollOnInput);
     EXPECT_TRUE(s.terminal.ambiguousWide);
@@ -2606,9 +2615,9 @@ TEST_F(ConfigTest, DownloadsAndUploadsHaveTheirChoicesAndLimits)
     EXPECT_EQ(allow.settings().downloads, Settings::Permission::Ask);
     EXPECT_TRUE(mentions(allow.problems(), QStringLiteral("Terminal.uploads must be one of")));
     EXPECT_TRUE(mentions(allow.problems(), QStringLiteral("Terminal.downloads must be one of")));
-    SettingsStore low(write(QStringLiteral("low.json"), R"({"Terminal": {"uploadLimit": 0}})"));
+    SettingsStore low(write(QStringLiteral("low.json"), R"({"Terminal": {"uploadLimit": 1}})"));
     EXPECT_EQ(low.settings().uploadLimit, std::size_t(1) << 20);
-    SettingsStore high(write(QStringLiteral("high.json"), R"({"Terminal": {"uploadLimit": 1000}})"));
+    SettingsStore high(write(QStringLiteral("high.json"), R"({"Terminal": {"uploadLimit": 23}})"));
     EXPECT_EQ(high.settings().uploadLimit, std::size_t(Settings::MaxUploadLimit) << 20);
     // 32 MiB of input holds the answer of 23 MiB in base64, with its line ends.
     EXPECT_EQ(Settings::MaxUploadLimit, 23);
@@ -2666,7 +2675,7 @@ TEST_F(ConfigTest, FontRenderingDefaultsNormalizationAndReload)
         EXPECT_EQ(store.settings().font.antialiasing, aa);
         EXPECT_FLOAT_EQ(store.settings().font.gamma, 1.4f);
     }
-    for (const auto& [value, expected] : {std::pair{-5, 0.5f}, std::pair{10, 3.0f}}) {
+    for (const auto& [value, expected] : {std::pair{-5, 1.4f}, std::pair{10, 1.4f}, std::pair{3, 3.0f}}) {
         write(QStringLiteral("fonts.json"), QByteArray("{\"Font\":{\"gamma\":") + QByteArray::number(value) + "}}");
         store.reload();
         EXPECT_FLOAT_EQ(store.settings().font.gamma, expected);
@@ -2798,9 +2807,9 @@ TEST(Config, ReferenceUsesRuntimeDefaultsAndChoices)
               (QJsonArray{QStringLiteral("allow"), QStringLiteral("deny")}));
     // A key without choices has no list.
     EXPECT_FALSE(font.value(QStringLiteral("family")).toObject().contains(QStringLiteral("choices")));
-    // 0 is the desktop's size; other sizes are clamped to 4–96, the limits
-    // font_bigger keeps to. The range shows what the clamp keeps to, and the
-    // description names 0.
+    // 0 is the desktop's size; other sizes are from 4 to 96, the limits
+    // font_bigger keeps to. The range leaves 0 out, and the description
+    // names it.
     EXPECT_EQ(font.value(QStringLiteral("size")).toObject().value(QStringLiteral("minimum")).toInt(), 4);
     EXPECT_EQ(font.value(QStringLiteral("size")).toObject().value(QStringLiteral("maximum")).toInt(), 96);
     EXPECT_EQ(AfterglowRender::FontSpec::MinPoints, 4.0f);
@@ -2809,7 +2818,7 @@ TEST(Config, ReferenceUsesRuntimeDefaultsAndChoices)
                     .toObject()
                     .value(QStringLiteral("description"))
                     .toString()
-                    .contains(QStringLiteral("clamps other values to 4–96")));
+                    .contains(QStringLiteral("from 4 to 96")));
     EXPECT_TRUE(font.value(QStringLiteral("family")).toObject().value(QStringLiteral("default")).toString().isEmpty());
     EXPECT_TRUE(groups.value(QStringLiteral("Keybinds"))
                     .toObject()
@@ -2819,19 +2828,97 @@ TEST(Config, ReferenceUsesRuntimeDefaultsAndChoices)
                     .isObject());
 }
 
-// The reference says that an integer key drops the fraction. The JSON
-// backend truncates before the clamp sees the value, so 6.7 is 6, not 7 as
-// a rounding conversion would give. A fraction in a string is no whole
-// number: it is reported and uses the default.
-TEST_F(ConfigTest, AnIntegerKeyDropsTheFractionOfANumber)
+// As in the other programs of the suite: a fraction, as a number or as text,
+// is no whole number.
+TEST_F(ConfigTest, AnIntegerKeyRefusesAFraction)
 {
-    SettingsStore up(write(QStringLiteral("up.json"), R"({"Notifications": {"statusInterval": 6.7}})"));
-    EXPECT_EQ(up.settings().statusNotificationInterval, 6);
-    EXPECT_FALSE(mentions(up.problems(), QStringLiteral("Notifications.statusInterval")));
+    for (const char* value : {"6.7", "\"6.7\""}) {
+        SettingsStore store(write(QStringLiteral("fraction.json"),
+                                  QByteArray(R"({"Notifications": {"statusInterval": )") + value + "}}"));
+        EXPECT_EQ(store.settings().statusNotificationInterval, Settings{}.statusNotificationInterval) << value;
+        EXPECT_TRUE(mentions(store.problems(),
+                             QStringLiteral("Notifications.statusInterval must be a whole number from 0 to ")))
+            << value;
+    }
+    SettingsStore whole(write(QStringLiteral("whole.json"), R"({"Notifications": {"statusInterval": 6.0}})"));
+    EXPECT_EQ(whole.settings().statusNotificationInterval, 6);
+    EXPECT_TRUE(whole.problems().isEmpty());
+}
 
-    SettingsStore text(write(QStringLiteral("text.json"), R"({"Notifications": {"statusInterval": "6.7"}})"));
-    EXPECT_EQ(text.settings().statusNotificationInterval, Settings{}.statusNotificationInterval);
-    EXPECT_TRUE(mentions(text.problems(), QStringLiteral("Notifications.statusInterval must be a whole number")));
+// The reference gives the range of each number key, and the reading keeps to
+// it: the limits are good, and a number outside them is a wrong value.
+TEST_F(ConfigTest, EachNumberKeyRefusesANumberOutsideItsRange)
+{
+    const QJsonObject groups = SettingsStore::reference().value(QStringLiteral("groups")).toObject();
+    const QString path = m_home.filePath(QStringLiteral("range.json"));
+    int checked = 0;
+    for (auto group = groups.begin(); group != groups.end(); ++group) {
+        const QJsonObject keys = group.value().toObject();
+        for (auto key = keys.begin(); key != keys.end(); ++key) {
+            const QJsonObject entry = key.value().toObject();
+            if (!entry.contains(QStringLiteral("minimum")))
+                continue;
+            ++checked;
+            const double minimum = entry.value(QStringLiteral("minimum")).toDouble();
+            const double maximum = entry.value(QStringLiteral("maximum")).toDouble();
+            const QString name = group.key() + QLatin1Char('.') + key.key();
+            const auto isTold = [&](double value) {
+                const QJsonObject root{{group.key(), QJsonObject{{key.key(), value}}}};
+                write(QStringLiteral("range.json"), QJsonDocument(root).toJson());
+                const SettingsStore store(path);
+                const bool told = mentions(store.problems(), name + QStringLiteral(" must be a "));
+                // The default counts then.
+                if (told) {
+                    EXPECT_EQ(store.persisted(group.key(), key.key()).toDouble(),
+                              entry.value(QStringLiteral("default")).toDouble())
+                        << name.toStdString();
+                }
+                return told;
+            };
+            EXPECT_FALSE(isTold(minimum)) << name.toStdString();
+            EXPECT_FALSE(isTold(maximum)) << name.toStdString();
+            EXPECT_TRUE(isTold(maximum + 1)) << name.toStdString();
+            // The numbers below the range that have a meaning of their own.
+            const bool hasSpecial = name == QLatin1String("Font.size") || name == QLatin1String("Colors.unfocusedDim");
+            EXPECT_EQ(isTold(minimum - 100), !hasSpecial) << name.toStdString();
+        }
+    }
+    EXPECT_GT(checked, 50);
+}
+
+// A number outside the range keeps the one in use, and the other changes of
+// the save count.
+TEST_F(ConfigTest, ANumberOutsideItsRangeKeepsTheOneInUse)
+{
+    const QString path = write(QStringLiteral("config.json"), R"({"Window": {"padding": 12}})");
+    SettingsStore store(path);
+    EXPECT_EQ(store.settings().window.padding, 12);
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": 5000, "scrollbarWidth": 20}})");
+    store.reload();
+    EXPECT_EQ(store.settings().window.padding, 12);
+    EXPECT_EQ(store.settings().window.scrollbarWidth, 20);
+    // Afterglow keeps to the range when it writes the value itself.
+    ASSERT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("scrollbarWidth"), 1));
+    EXPECT_EQ(store.settings().window.scrollbarWidth, 4);
+    EXPECT_FALSE(mentions(store.problems(), QStringLiteral("Window.scrollbarWidth")));
+
+    // A profile keeps the value below it, and an override has the default.
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    write(QStringLiteral("profiles/wide.json"), R"({"Window": {"padding": 5000, "scrollbarWidth": 8}})");
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": 12}})");
+    SettingsStore base(path);
+    const Settings wide = base.settingsOfProfile(QStringLiteral("wide"));
+    EXPECT_EQ(wide.window.padding, 12);
+    EXPECT_EQ(wide.window.scrollbarWidth, 8);
+    for (const QString& value : {QStringLiteral("5000"), QStringLiteral("6.7")}) {
+        QJsonObject overrides;
+        ASSERT_TRUE(SettingsStore::addOverride(overrides, QStringLiteral("Window.padding=") + value));
+        SettingsStore overridden(path, overrides);
+        EXPECT_EQ(overridden.settings().window.padding, WindowSettings{}.padding) << value.toStdString();
+        EXPECT_TRUE(
+            mentions(overridden.problems(), QStringLiteral("Window.padding must be a whole number from 0 to 200")))
+            << value.toStdString();
+    }
 }
 
 TEST(Keybinds, SupplementaryUnicodeSurvivesLiteralAndEscapedBindings)
@@ -2889,10 +2976,10 @@ TEST_F(ConfigTest, ScriptCommandLimitsHaveDefaultsOverridesAndRanges)
     EXPECT_EQ(set.scriptCommandOutputLimit, qint64(100) << 10);
     const Settings low = SettingsStore(path,
                                        QJsonObject{{QStringLiteral("Scripts"),
-                                                    QJsonObject{{QStringLiteral("commandTimeout"), 10},
-                                                                {QStringLiteral("commandStdinLimit"), -5},
-                                                                {QStringLiteral("commandRunLimit"), 0},
-                                                                {QStringLiteral("commandOutputLimit"), 1}}}})
+                                                    QJsonObject{{QStringLiteral("commandTimeout"), 1000},
+                                                                {QStringLiteral("commandStdinLimit"), 0},
+                                                                {QStringLiteral("commandRunLimit"), 1},
+                                                                {QStringLiteral("commandOutputLimit"), 64}}}})
                              .settings();
     EXPECT_EQ(low.scriptCommandTimeout, 1000);
     EXPECT_EQ(low.scriptCommandStdinLimit, 0);
@@ -2902,10 +2989,10 @@ TEST_F(ConfigTest, ScriptCommandLimitsHaveDefaultsOverridesAndRanges)
     // 16 waiting handlers of a script.
     const Settings high = SettingsStore(path,
                                         QJsonObject{{QStringLiteral("Scripts"),
-                                                     QJsonObject{{QStringLiteral("commandTimeout"), 1 << 30},
-                                                                 {QStringLiteral("commandStdinLimit"), 1 << 20},
-                                                                 {QStringLiteral("commandRunLimit"), 256},
-                                                                 {QStringLiteral("commandOutputLimit"), 1 << 30}}}})
+                                                     QJsonObject{{QStringLiteral("commandTimeout"), 3600000},
+                                                                 {QStringLiteral("commandStdinLimit"), 4096},
+                                                                 {QStringLiteral("commandRunLimit"), 16},
+                                                                 {QStringLiteral("commandOutputLimit"), 262144}}}})
                               .settings();
     EXPECT_EQ(high.scriptCommandTimeout, 3600000);
     EXPECT_EQ(high.scriptCommandStdinLimit, qint64(4096) << 10);
@@ -3097,12 +3184,16 @@ TEST_F(ConfigTest, FontFollowsTheDesktopUntilSet)
     EXPECT_EQ(c.features, std::vector<std::string>{"-liga"});
     EXPECT_DOUBLE_EQ(custom.settings().fontSizeStep, 0.5);
 
-    // Below the range clamps to 4. Negative sizes mean the desktop's, as 0 does.
-    SettingsStore small(write(QStringLiteral("small.json"), R"({"Font": {"size": 2, "sizeStep": 50}})"));
+    SettingsStore small(write(QStringLiteral("small.json"), R"({"Font": {"size": 4, "sizeStep": 12}})"));
     EXPECT_FLOAT_EQ(small.settings().font.sizePoints, 4.0f);
     EXPECT_DOUBLE_EQ(small.settings().fontSizeStep, 12.0);
+    // Negative sizes mean the desktop's, as 0 does. One between 0 and 4 is wrong.
     SettingsStore negative(write(QStringLiteral("negative.json"), R"({"Font": {"size": -3}})"));
     EXPECT_FLOAT_EQ(negative.settings().font.sizePoints, d.sizePoints);
+    EXPECT_TRUE(negative.problems().isEmpty());
+    SettingsStore tiny(write(QStringLiteral("tiny.json"), R"({"Font": {"size": 2}})"));
+    EXPECT_FLOAT_EQ(tiny.settings().font.sizePoints, d.sizePoints);
+    EXPECT_TRUE(mentions(tiny.problems(), QStringLiteral("Font.size must be a number from 4 to 96")));
 }
 
 TEST_F(ConfigTest, DoubleKeysRejectNonFiniteValues)
@@ -3133,23 +3224,23 @@ TEST_F(ConfigTest, AnimationCurvesAndTextBlinkDefaultAndOverride)
 
     SettingsStore custom(write(QStringLiteral("custom.json"), R"({
         "Animation": {"cursorCurve": " 0.2,0,0,1 ", "cursorDuration": 90, "scrollCurve": "spring:10,0.8",
-                      "bellCurve": "elastic-out", "bellDuration": 99999, "scrollDuration": 1},
+                      "bellCurve": "elastic-out", "bellDuration": 5000, "scrollDuration": 16},
         "QuickTerminal": {"curve": "spring:30,1", "duration": 300},
-        "Terminal": {"textBlinkInterval": 10}
+        "Terminal": {"textBlinkInterval": 100}
     })"));
     const Settings& c = custom.settings();
     EXPECT_EQ(c.animation.cursorCurve, QStringLiteral("0.2,0,0,1"));
     EXPECT_EQ(c.animation.cursorDuration, 90);
     EXPECT_EQ(c.animation.scrollCurve, QStringLiteral("spring:10,0.8"));
-    EXPECT_EQ(c.animation.scrollDuration, 16); // clamped
+    EXPECT_EQ(c.animation.scrollDuration, 16);
     EXPECT_EQ(c.animation.bellCurve, QStringLiteral("elastic-out"));
-    EXPECT_EQ(c.animation.bellDuration, 5000); // clamped
+    EXPECT_EQ(c.animation.bellDuration, 5000);
     EXPECT_EQ(c.quickTerminal.curve, QStringLiteral("spring:30,1"));
     EXPECT_EQ(c.quickTerminal.duration, 300);
-    EXPECT_EQ(c.textBlinkInterval, 100); // clamped
+    EXPECT_EQ(c.textBlinkInterval, 100);
 }
 
-TEST_F(ConfigTest, PopupDimDefaultsOverridesAndClamps)
+TEST_F(ConfigTest, PopupDimDefaultsOverridesAndLimits)
 {
     SettingsStore defaults(write(QStringLiteral("default.json"), "{}"));
     EXPECT_DOUBLE_EQ(defaults.settings().window.popupDim, 0.35);
@@ -3157,10 +3248,8 @@ TEST_F(ConfigTest, PopupDimDefaultsOverridesAndClamps)
     EXPECT_DOUBLE_EQ(off.settings().window.popupDim, 0.0);
     SettingsStore custom(write(QStringLiteral("custom.json"), R"({"Colors": {"popupDim": 0.6}})"));
     EXPECT_DOUBLE_EQ(custom.settings().window.popupDim, 0.6);
-    SettingsStore high(write(QStringLiteral("high.json"), R"({"Colors": {"popupDim": 3}})"));
+    SettingsStore high(write(QStringLiteral("high.json"), R"({"Colors": {"popupDim": 1}})"));
     EXPECT_DOUBLE_EQ(high.settings().window.popupDim, 1.0);
-    SettingsStore low(write(QStringLiteral("low.json"), R"({"Colors": {"popupDim": -1}})"));
-    EXPECT_DOUBLE_EQ(low.settings().window.popupDim, 0.0);
 }
 
 TEST_F(ConfigTest, TheDefaultShadersAreTheBundledEventPacksAndNoLayerShaders)
@@ -3201,9 +3290,9 @@ TEST_F(ConfigTest, TheLoopLimitOfScriptGraphsHasADefaultAndARange)
     EXPECT_EQ(defaults.settings().scriptGraphLoopLimit, 4096);
     SettingsStore lower(write(QStringLiteral("lower.json"), R"({"Scripts": {"graphLoopLimit": 1000}})"));
     EXPECT_EQ(lower.settings().scriptGraphLoopLimit, 1000);
-    SettingsStore zero(write(QStringLiteral("zero.json"), R"({"Scripts": {"graphLoopLimit": 0}})"));
-    EXPECT_EQ(zero.settings().scriptGraphLoopLimit, 1);
-    SettingsStore huge(write(QStringLiteral("huge.json"), R"({"Scripts": {"graphLoopLimit": 1000000000}})"));
+    SettingsStore least(write(QStringLiteral("least.json"), R"({"Scripts": {"graphLoopLimit": 1}})"));
+    EXPECT_EQ(least.settings().scriptGraphLoopLimit, 1);
+    SettingsStore huge(write(QStringLiteral("huge.json"), R"({"Scripts": {"graphLoopLimit": 65536}})"));
     EXPECT_EQ(huge.settings().scriptGraphLoopLimit, 65536);
 }
 
@@ -3213,9 +3302,7 @@ TEST_F(ConfigTest, TheCacheOfScriptGraphStagesHasADefaultAndARange)
     EXPECT_EQ(defaults.settings().scriptGraphCacheEntries, 256);
     SettingsStore none(write(QStringLiteral("none.json"), R"({"Scripts": {"graphCacheEntries": 0}})"));
     EXPECT_EQ(none.settings().scriptGraphCacheEntries, 0);
-    SettingsStore negative(write(QStringLiteral("negative.json"), R"({"Scripts": {"graphCacheEntries": -5}})"));
-    EXPECT_EQ(negative.settings().scriptGraphCacheEntries, 0);
-    SettingsStore huge(write(QStringLiteral("huge.json"), R"({"Scripts": {"graphCacheEntries": 100000}})"));
+    SettingsStore huge(write(QStringLiteral("huge.json"), R"({"Scripts": {"graphCacheEntries": 4096}})"));
     EXPECT_EQ(huge.settings().scriptGraphCacheEntries, 4096);
 }
 
@@ -3229,11 +3316,11 @@ TEST_F(ConfigTest, TheMemoryAndCompileTimeOfScriptGraphsHaveDefaultsAndRanges)
     EXPECT_EQ(set.settings().shaderGraphMemory, 512);
     EXPECT_EQ(set.settings().scriptGraphCompileTime, 3);
     SettingsStore low(
-        write(QStringLiteral("low.json"), R"({"Shaders": {"graphMemory": 1}, "Scripts": {"graphCompileTime": 0}})"));
+        write(QStringLiteral("low.json"), R"({"Shaders": {"graphMemory": 16}, "Scripts": {"graphCompileTime": 1}})"));
     EXPECT_EQ(low.settings().shaderGraphMemory, 16);
     EXPECT_EQ(low.settings().scriptGraphCompileTime, 1);
     SettingsStore high(write(QStringLiteral("high.json"),
-                             R"({"Shaders": {"graphMemory": 100000}, "Scripts": {"graphCompileTime": 600}})"));
+                             R"({"Shaders": {"graphMemory": 4096}, "Scripts": {"graphCompileTime": 60}})"));
     EXPECT_EQ(high.settings().shaderGraphMemory, 4096);
     EXPECT_EQ(high.settings().scriptGraphCompileTime, 60);
 }
@@ -3248,16 +3335,16 @@ TEST_F(ConfigTest, TheGpuTimeOfScriptGraphsHasDefaultsAndRanges)
     EXPECT_EQ(given.settings().scriptGraphGpuBudget, 5);
     EXPECT_EQ(given.settings().scriptGraphGpuFrameLimit, 250);
     SettingsStore low(
-        write(QStringLiteral("low.json"), R"({"Scripts": {"graphGpuBudget": 0, "graphGpuFrameLimit": 1}})"));
+        write(QStringLiteral("low.json"), R"({"Scripts": {"graphGpuBudget": 1, "graphGpuFrameLimit": 20}})"));
     EXPECT_EQ(low.settings().scriptGraphGpuBudget, 1);
     EXPECT_EQ(low.settings().scriptGraphGpuFrameLimit, 20);
     SettingsStore high(
-        write(QStringLiteral("high.json"), R"({"Scripts": {"graphGpuBudget": 1000, "graphGpuFrameLimit": 60000}})"));
+        write(QStringLiteral("high.json"), R"({"Scripts": {"graphGpuBudget": 100, "graphGpuFrameLimit": 5000}})"));
     EXPECT_EQ(high.settings().scriptGraphGpuBudget, 100);
     EXPECT_EQ(high.settings().scriptGraphGpuFrameLimit, 5000);
 }
 
-TEST_F(ConfigTest, OverlayTransitionAndFadeDefaultsOverridesAndClamps)
+TEST_F(ConfigTest, OverlayTransitionAndFadeDefaultsOverridesAndLimits)
 {
     SettingsStore defaults(write(QStringLiteral("default.json"), "{}"));
     EXPECT_EQ(defaults.settings().shaders.overlayTransition, QStringLiteral("overlay-fade"));
@@ -3282,13 +3369,13 @@ TEST_F(ConfigTest, OverlayTransitionAndFadeDefaultsOverridesAndClamps)
         write(QStringLiteral("packaged.json"), R"({"Shaders": {"overlayTransition": " my-kit.dissolve "}})"));
     EXPECT_EQ(packaged.settings().shaders.overlayTransition, QStringLiteral("my-kit.dissolve"));
 
-    SettingsStore low(write(QStringLiteral("low.json"), R"({"Animation": {"overlayDuration": 1}})"));
+    SettingsStore low(write(QStringLiteral("low.json"), R"({"Animation": {"overlayDuration": 16}})"));
     EXPECT_EQ(low.settings().animation.overlayDuration, 16);
-    SettingsStore high(write(QStringLiteral("high.json"), R"({"Animation": {"overlayDuration": 99999}})"));
+    SettingsStore high(write(QStringLiteral("high.json"), R"({"Animation": {"overlayDuration": 5000}})"));
     EXPECT_EQ(high.settings().animation.overlayDuration, 5000);
 }
 
-TEST_F(ConfigTest, ContextDurationDefaultOverrideAndClamps)
+TEST_F(ConfigTest, ContextDurationDefaultOverrideAndLimits)
 {
     // A portal has its own time: it is longer than a pane's open and close.
     SettingsStore defaults(write(QStringLiteral("default.json"), "{}"));
@@ -3299,25 +3386,25 @@ TEST_F(ConfigTest, ContextDurationDefaultOverrideAndClamps)
     EXPECT_EQ(custom.settings().animation.contextDuration, 2500);
     EXPECT_EQ(custom.settings().animation.paneEffectDuration, 420);
 
-    SettingsStore low(write(QStringLiteral("low.json"), R"({"Animation": {"contextDuration": 1}})"));
+    SettingsStore low(write(QStringLiteral("low.json"), R"({"Animation": {"contextDuration": 16}})"));
     EXPECT_EQ(low.settings().animation.contextDuration, 16);
-    SettingsStore high(write(QStringLiteral("high.json"), R"({"Animation": {"contextDuration": 99999}})"));
+    SettingsStore high(write(QStringLiteral("high.json"), R"({"Animation": {"contextDuration": 5000}})"));
     EXPECT_EQ(high.settings().animation.contextDuration, 5000);
 }
 
-TEST_F(ConfigTest, SilenceSecondsHaveADefaultAndAClamp)
+TEST_F(ConfigTest, SilenceSecondsHaveADefaultAndLimits)
 {
     SettingsStore defaults(write(QStringLiteral("default.json"), "{}"));
     EXPECT_EQ(defaults.settings().silenceSeconds, 10);
     SettingsStore custom(write(QStringLiteral("custom.json"), R"({"Terminal": {"silenceSeconds": 30}})"));
     EXPECT_EQ(custom.settings().silenceSeconds, 30);
-    SettingsStore low(write(QStringLiteral("low.json"), R"({"Terminal": {"silenceSeconds": 0}})"));
+    SettingsStore low(write(QStringLiteral("low.json"), R"({"Terminal": {"silenceSeconds": 1}})"));
     EXPECT_EQ(low.settings().silenceSeconds, 1);
-    SettingsStore high(write(QStringLiteral("high.json"), R"({"Terminal": {"silenceSeconds": 999999}})"));
+    SettingsStore high(write(QStringLiteral("high.json"), R"({"Terminal": {"silenceSeconds": 86400}})"));
     EXPECT_EQ(high.settings().silenceSeconds, 86400);
 }
 
-TEST_F(ConfigTest, PagerOutputLimitIsKibibytesWithAClamp)
+TEST_F(ConfigTest, PagerOutputLimitIsKibibytesWithLimits)
 {
     SettingsStore defaults(write(QStringLiteral("default.json"), "{}"));
     EXPECT_EQ(defaults.settings().pagerOutputLimit, std::size_t(1024) << 10);
@@ -3325,13 +3412,13 @@ TEST_F(ConfigTest, PagerOutputLimitIsKibibytesWithAClamp)
     SettingsStore custom(write(QStringLiteral("custom.json"), R"({"Terminal": {"pagerOutputLimit": 4096}})"));
     EXPECT_EQ(custom.settings().pagerOutputLimit, std::size_t(4096) << 10);
 
-    SettingsStore low(write(QStringLiteral("low.json"), R"({"Terminal": {"pagerOutputLimit": 0}})"));
+    SettingsStore low(write(QStringLiteral("low.json"), R"({"Terminal": {"pagerOutputLimit": 1}})"));
     EXPECT_EQ(low.settings().pagerOutputLimit, std::size_t(1) << 10);
-    SettingsStore high(write(QStringLiteral("high.json"), R"({"Terminal": {"pagerOutputLimit": 999999}})"));
+    SettingsStore high(write(QStringLiteral("high.json"), R"({"Terminal": {"pagerOutputLimit": 65536}})"));
     EXPECT_EQ(high.settings().pagerOutputLimit, std::size_t(65536) << 10);
 }
 
-TEST_F(ConfigTest, FileTransferDeltaLimitIsGibibytesWithAClamp)
+TEST_F(ConfigTest, FileTransferDeltaLimitIsGibibytesWithLimits)
 {
     SettingsStore defaults(write(QStringLiteral("default.json"), "{}"));
     EXPECT_EQ(defaults.settings().fileTransferDeltaLimit, qint64(64) << 30);
@@ -3343,11 +3430,11 @@ TEST_F(ConfigTest, FileTransferDeltaLimitIsGibibytesWithAClamp)
 
     SettingsStore off(write(QStringLiteral("off.json"), R"({"Terminal": {"fileTransferDeltaLimit": 0}})"));
     EXPECT_EQ(off.settings().fileTransferDeltaLimit, 0);
-    SettingsStore high(write(QStringLiteral("high.json"), R"({"Terminal": {"fileTransferDeltaLimit": 99999999}})"));
+    SettingsStore high(write(QStringLiteral("high.json"), R"({"Terminal": {"fileTransferDeltaLimit": 1048576}})"));
     EXPECT_EQ(high.settings().fileTransferDeltaLimit, qint64(1048576) << 30);
 }
 
-TEST_F(ConfigTest, DragAnswerWaitIsMillisecondsWithAClamp)
+TEST_F(ConfigTest, DragAnswerWaitIsMillisecondsWithLimits)
 {
     SettingsStore defaults(write(QStringLiteral("default.json"), "{}"));
     EXPECT_EQ(defaults.settings().dragAnswerWait, 100);
@@ -3357,7 +3444,7 @@ TEST_F(ConfigTest, DragAnswerWaitIsMillisecondsWithAClamp)
     EXPECT_EQ(custom.settings().dragAnswerWait, 250);
     SettingsStore off(write(QStringLiteral("off.json"), R"({"Terminal": {"dragAnswerWait": 0}})"));
     EXPECT_EQ(off.settings().dragAnswerWait, 0);
-    SettingsStore high(write(QStringLiteral("high.json"), R"({"Terminal": {"dragAnswerWait": 99999}})"));
+    SettingsStore high(write(QStringLiteral("high.json"), R"({"Terminal": {"dragAnswerWait": 1000}})"));
     EXPECT_EQ(high.settings().dragAnswerWait, 1000);
 }
 
@@ -3379,7 +3466,7 @@ TEST_F(ConfigTest, DragSelectionIsOffByDefault)
     EXPECT_TRUE(on.settings().mouse.dragSelection);
 }
 
-TEST_F(ConfigTest, DragTreeLifetimeIsMinutesWithAClamp)
+TEST_F(ConfigTest, DragTreeLifetimeIsMinutesWithLimits)
 {
     SettingsStore defaults(write(QStringLiteral("default.json"), "{}"));
     EXPECT_EQ(defaults.settings().dragTreeLifetime, 10);
@@ -3387,9 +3474,9 @@ TEST_F(ConfigTest, DragTreeLifetimeIsMinutesWithAClamp)
     EXPECT_EQ(Settings{}.dragTreeLifetime, DragTrees::DefaultLifetime.count());
     SettingsStore custom(write(QStringLiteral("custom.json"), R"({"Terminal": {"dragTreeLifetime": 60}})"));
     EXPECT_EQ(custom.settings().dragTreeLifetime, 60);
-    SettingsStore low(write(QStringLiteral("low.json"), R"({"Terminal": {"dragTreeLifetime": 0}})"));
+    SettingsStore low(write(QStringLiteral("low.json"), R"({"Terminal": {"dragTreeLifetime": 1}})"));
     EXPECT_EQ(low.settings().dragTreeLifetime, 1);
-    SettingsStore high(write(QStringLiteral("high.json"), R"({"Terminal": {"dragTreeLifetime": 99999}})"));
+    SettingsStore high(write(QStringLiteral("high.json"), R"({"Terminal": {"dragTreeLifetime": 1440}})"));
     EXPECT_EQ(high.settings().dragTreeLifetime, 1440);
 }
 
@@ -3414,19 +3501,15 @@ TEST_F(ConfigTest, IntervalsOfBellsStatusPasteReadsAndAutoScrollAreSettings)
     EXPECT_EQ(custom.settings().pasteReadTimeout, 30);
     EXPECT_EQ(custom.settings().mouse.autoScrollInterval, 120);
 
-    SettingsStore clamped(write(QStringLiteral("clamped.json"), R"({
-        "Terminal": {"bellSoundInterval": 99999, "pasteReadTimeout": 0},
-        "Notifications": {"statusInterval": -5},
-        "Mouse": {"autoScrollInterval": 1},
-        "Control": {"eventInterval": 99999}
+    SettingsStore limits(write(QStringLiteral("limits.json"), R"({
+        "Terminal": {"bellSoundInterval": 10000, "pasteReadTimeout": 1},
+        "Mouse": {"autoScrollInterval": 10},
+        "Control": {"eventInterval": 10000}
     })"));
-    EXPECT_EQ(clamped.settings().control.eventInterval, 10000);
-    SettingsStore negative(write(QStringLiteral("negative.json"), R"({"Control": {"eventInterval": -5}})"));
-    EXPECT_EQ(negative.settings().control.eventInterval, 0);
-    EXPECT_EQ(clamped.settings().bellSoundInterval, 10000);
-    EXPECT_EQ(clamped.settings().statusNotificationInterval, 0);
-    EXPECT_EQ(clamped.settings().pasteReadTimeout, 1);
-    EXPECT_EQ(clamped.settings().mouse.autoScrollInterval, 10);
+    EXPECT_EQ(limits.settings().control.eventInterval, 10000);
+    EXPECT_EQ(limits.settings().bellSoundInterval, 10000);
+    EXPECT_EQ(limits.settings().pasteReadTimeout, 1);
+    EXPECT_EQ(limits.settings().mouse.autoScrollInterval, 10);
 }
 
 TEST_F(ConfigTest, FingerScrollsAreSettingsWithKittysDefaults)
@@ -3449,14 +3532,14 @@ TEST_F(ConfigTest, FingerScrollsAreSettingsWithKittysDefaults)
 
     SettingsStore high(
         write(QStringLiteral("high.json"),
-              R"({"Mouse": {"momentumScroll": 3, "touchScrollMultiplier": 50, "touchSelectHold": 99999}})"));
+              R"({"Mouse": {"momentumScroll": 1, "touchScrollMultiplier": 10, "touchSelectHold": 2000}})"));
     EXPECT_DOUBLE_EQ(high.settings().mouse.momentumScroll, 1.0);
     EXPECT_DOUBLE_EQ(high.settings().mouse.touchScrollMultiplier, 10.0);
     EXPECT_EQ(high.settings().mouse.touchSelectHold, 2000);
 
     SettingsStore low(
         write(QStringLiteral("low.json"),
-              R"({"Mouse": {"momentumScroll": -1, "touchScrollMultiplier": -50, "touchSelectHold": 0}})"));
+              R"({"Mouse": {"momentumScroll": 0, "touchScrollMultiplier": -10, "touchSelectHold": 100}})"));
     EXPECT_DOUBLE_EQ(low.settings().mouse.momentumScroll, 0.0);
     EXPECT_DOUBLE_EQ(low.settings().mouse.touchScrollMultiplier, -10.0);
     EXPECT_EQ(low.settings().mouse.touchSelectHold, 100);
@@ -3474,13 +3557,13 @@ TEST_F(ConfigTest, HighlightColoursComeFromTheConfigAndTheTheme)
 
     SettingsStore custom(write(QStringLiteral("custom.json"), R"({"Colors": {
         "searchMatch": "#010203", "searchCurrentMatch": "#040506", "searchMatchText": "not a colour",
-        "visualBell": "#ff0000", "visualBellIntensity": 3}})"));
+        "visualBell": "#ff0000", "visualBellIntensity": 1}})"));
     const HighlightColors& c = custom.settings().colors;
     EXPECT_TRUE(same(c.searchMatch, {1, 2, 3}));
     EXPECT_TRUE(same(c.searchCurrentMatch, {4, 5, 6}));
     EXPECT_TRUE(same(c.searchMatchText, {0x10, 0x10, 0x10})); // invalid: the default
     EXPECT_TRUE(same(c.visualBell, {0xff, 0, 0}));
-    EXPECT_DOUBLE_EQ(c.visualBellIntensity, 1.0); // clamped
+    EXPECT_DOUBLE_EQ(c.visualBellIntensity, 1.0);
 
     // A theme's colors replace the config's; what it leaves out stays.
     QDir().mkpath(m_home.path() + QStringLiteral("/themes"));
@@ -3535,7 +3618,7 @@ TEST_F(ConfigTest, LimitsDefaultAndOverride)
         "Notifications": {"rateLimit": 0, "rateWindow": 60, "enabled": false},
         "Hints": {"alphabet": "Q W E R"},
         "QuickTerminal": {"position": "bottom", "screen": " DP-1 "},
-        "Audio": {"framerate": 500, "smoothing": 30, "extraSmoothing": 0.99, "lowerCutoff": 5, "higherCutoff": 12000}
+        "Audio": {"framerate": 144, "smoothing": 30, "extraSmoothing": 0.95, "lowerCutoff": 20, "higherCutoff": 12000}
     })"));
     const Settings& c = custom.settings();
     EXPECT_EQ(c.terminal.graphicsQuota, std::size_t(64) << 20);
@@ -3546,10 +3629,10 @@ TEST_F(ConfigTest, LimitsDefaultAndOverride)
     EXPECT_TRUE(custom.problems().filter(QStringLiteral("Hints.alphabet")).isEmpty());
     EXPECT_EQ(c.quickTerminal.position, QuickTerminalSettings::Position::Bottom);
     EXPECT_EQ(c.quickTerminal.screen, QStringLiteral("DP-1"));
-    EXPECT_EQ(c.audio.framerate, 144); // clamped
+    EXPECT_EQ(c.audio.framerate, 144);
     EXPECT_EQ(c.audio.smoothing, 30);
-    EXPECT_DOUBLE_EQ(c.audio.extraSmoothing, 0.95); // clamped
-    EXPECT_EQ(c.audio.lowerCutoff, 20); // clamped
+    EXPECT_DOUBLE_EQ(c.audio.extraSmoothing, 0.95);
+    EXPECT_EQ(c.audio.lowerCutoff, 20);
     EXPECT_EQ(c.audio.higherCutoff, 12000);
 
     // Repeated letters, a single letter and non-letters fall back to the
@@ -3562,11 +3645,11 @@ TEST_F(ConfigTest, LimitsDefaultAndOverride)
     }
     SettingsStore quotaFloor(
         write(QStringLiteral("quota.json"),
-              R"({"Graphics": {"quota": 1}, "Notifications": {"rateLimit": -4, "rateWindow": 0}})"));
+              R"({"Graphics": {"quota": 16}, "Notifications": {"rateLimit": 0, "rateWindow": 1}})"));
     EXPECT_EQ(quotaFloor.settings().terminal.graphicsQuota, std::size_t(16) << 20);
     EXPECT_EQ(quotaFloor.settings().notificationRateLimit, 0);
     EXPECT_EQ(quotaFloor.settings().notificationRateWindow, 1);
-    SettingsStore windowCeiling(write(QStringLiteral("window.json"), R"({"Notifications": {"rateWindow": 99999}})"));
+    SettingsStore windowCeiling(write(QStringLiteral("window.json"), R"({"Notifications": {"rateWindow": 3600}})"));
     EXPECT_EQ(windowCeiling.settings().notificationRateWindow, 3600);
     // The switch moved to the Notifications group: the old key is unknown.
     SettingsStore moved(write(QStringLiteral("moved.json"), R"({"Terminal": {"notifications": false}})"));
@@ -4794,8 +4877,7 @@ TEST_F(ConfigTest, PaletteSizeAndOutOfRangeNumbersAreReported)
             .toJson()));
     EXPECT_TRUE(mentions(store.problems(),
                          QStringLiteral("Colors.palette needs 16 colors, not 17. Afterglow uses the first 16")));
-    EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Terminal.scrollback is too large or too small")));
-    EXPECT_FALSE(mentions(store.problems(), QStringLiteral("Terminal.scrollback must be a whole number")));
+    EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Terminal.scrollback must be a whole number from 0 to ")));
     EXPECT_EQ(store.settings().terminal.maxScrollback, Settings{}.terminal.maxScrollback);
     SettingsStore one(write(QStringLiteral("one.json"), R"({"Colors": {"palette": ["#ff0000"]}})"));
     EXPECT_TRUE(
@@ -4904,8 +4986,9 @@ TEST_F(ConfigTest, AWrongValueKeepsTheOneInUse)
     // Each other change counts.
     write(QStringLiteral("config.json"),
           R"({"Window": {"padding": "wide", "workingDirectory": "/tmp", "tabBar": "never", "initialRows": 31}})");
-    EXPECT_EQ(messages.take(),
-              QStringLiteral("config.json: Window.padding must be a whole number. Keeping the current value."));
+    EXPECT_EQ(
+        messages.take(),
+        QStringLiteral("config.json: Window.padding must be a whole number from 0 to 200. Keeping the current value."));
     EXPECT_EQ(store.settings().window.padding, 9);
     EXPECT_EQ(store.settings().window.initialRows, 31);
     EXPECT_EQ(store.persisted(QStringLiteral("Window"), QStringLiteral("padding")).toInt(), 9);
@@ -5000,7 +5083,8 @@ TEST_F(ConfigTest, AMistakeAtTheStartUsesTheDefaults)
     MistakeMessages ofBroken(broken);
     SettingsStore empty(write(QStringLiteral("empty.json"), ""));
     MistakeMessages ofEmpty(empty);
-    EXPECT_EQ(ofValue.take(), QStringLiteral("value.json: Window.padding must be a whole number. Using the default."));
+    EXPECT_EQ(ofValue.take(),
+              QStringLiteral("value.json: Window.padding must be a whole number from 0 to 200. Using the default."));
     EXPECT_EQ(ofBroken.take(), QStringLiteral("broken.json, line 1: a closing } is missing. Using the defaults."));
     const QString text = ofEmpty.take();
     EXPECT_TRUE(text.startsWith(QStringLiteral("empty.json"))) << text.toStdString();
@@ -5023,14 +5107,53 @@ TEST_F(ConfigTest, AFileThatTheUserRemovesIsNoMistake)
     EXPECT_EQ(messages.takeLate(), QString());
 }
 
+// The store reads 12.7 as 12, so a write of 12 would leave the fraction.
+TEST_F(ConfigTest, AWriteReplacesAWrongNumberInTheFile)
+{
+    const QString path = write(QStringLiteral("config.json"), R"({"Window": {"padding": 12.7}})");
+    SettingsStore store(path);
+    ASSERT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("padding"), 12));
+    EXPECT_EQ(store.settings().window.padding, 12);
+    EXPECT_EQ(jsonOf(path)[QStringLiteral("Window")][QStringLiteral("padding")], 12);
+    EXPECT_FALSE(mentions(store.problems(), QStringLiteral("Window.padding")));
+
+    // The default needs no entry, and leaves no empty group.
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": 12.7}, "Font": {"size": 15}})");
+    ASSERT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("padding"), WindowSettings{}.padding));
+    EXPECT_EQ(store.settings().window.padding, WindowSettings{}.padding);
+    EXPECT_FALSE(jsonOf(path).contains(QStringLiteral("Window")));
+    EXPECT_EQ(jsonOf(path)[QStringLiteral("Font")][QStringLiteral("size")], 15);
+}
+
+// The wrong number stays when the file cannot be written, also after a later write.
+TEST_F(ConfigTest, AWriteThatFailsKeepsTheWrongNumber)
+{
+    if (::geteuid() == 0)
+        GTEST_SKIP() << "root writes anyway";
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("locked")));
+    const QString path = write(QStringLiteral("locked/config.json"), R"({"Window": {"padding": 12.7}})");
+    const QString directory = QFileInfo(path).path();
+    SettingsStore store(path);
+    ASSERT_TRUE(QFile::setPermissions(path, QFileDevice::ReadOwner));
+    ASSERT_TRUE(QFile::setPermissions(directory, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+    const bool written = store.write(QStringLiteral("Window"), QStringLiteral("padding"), 12);
+    QFile::setPermissions(directory, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    EXPECT_FALSE(written);
+    EXPECT_EQ(store.settings().window.padding, WindowSettings{}.padding);
+    ASSERT_TRUE(store.write(QStringLiteral("Font"), QStringLiteral("size"), 15));
+    EXPECT_EQ(jsonOf(path)[QStringLiteral("Window")][QStringLiteral("padding")], 12.7);
+}
+
 // A group that is no object is one mistake. Scripts and the control socket still turn off.
 TEST_F(ConfigTest, AWrongGroupKeepsItsValues)
 {
     const auto app = watchApplication();
     const QString path = write(QStringLiteral("config.json"),
-                               R"({"Window": {"padding": 9, "initialRows": 31}, "Scripts": {"cpuBudget": 9}})");
+                               R"({"Window": {"padding": 9, "initialRows": 31}, "Scripts": {"cpuBudget": 20}})");
     SettingsStore store(path);
     const auto before = store.settings().scriptCpuBudget;
+    ASSERT_EQ(before, 20);
     MistakeMessages messages(store);
     write(QStringLiteral("config.json"), R"({"Window": 5, "Scripts": 5})");
     const QStringList both = {
@@ -5049,7 +5172,7 @@ TEST_F(ConfigTest, AWrongGroupKeepsItsValues)
     EXPECT_TRUE(store.write(QStringLiteral("Scripts"), QStringLiteral("commandTimeout"), 8));
     EXPECT_FALSE(store.settings().scripts);
     EXPECT_EQ(store.settings().scriptCpuBudget, before);
-    EXPECT_EQ(jsonOf(path)[QStringLiteral("Scripts")][QStringLiteral("cpuBudget")], 9);
+    EXPECT_EQ(jsonOf(path)[QStringLiteral("Scripts")][QStringLiteral("cpuBudget")], 20);
 }
 
 // A wrong value turns them off, and each save says so.
@@ -5078,15 +5201,16 @@ TEST_F(ConfigTest, AMistakeUnderAnOverrideIsTold)
     SettingsStore store(path, overrides);
     MistakeMessages messages(store);
     write(QStringLiteral("config.json"), R"({"Window": {"padding": "wide"}})");
-    EXPECT_EQ(messages.take(),
-              QStringLiteral("config.json: Window.padding must be a whole number. Keeping the current value."));
+    EXPECT_EQ(
+        messages.take(),
+        QStringLiteral("config.json: Window.padding must be a whole number from 0 to 200. Keeping the current value."));
     EXPECT_EQ(store.settings().window.padding, 20);
     EXPECT_EQ(store.persisted(QStringLiteral("Window"), QStringLiteral("padding")).toInt(), 9);
     EXPECT_EQ(store.problems(), QStringList());
     // It replaces no other value of the group.
     write(QStringLiteral("config.json"), R"({"Window": {"padding": "wide", "initialRows": "many"}})");
     EXPECT_NE(messages.take(), QString());
-    EXPECT_EQ(store.problems(), QStringList{QStringLiteral("Window.initialRows must be a whole number")});
+    EXPECT_EQ(store.problems(), QStringList{QStringLiteral("Window.initialRows must be a whole number from 4 to 500")});
 }
 
 // The problem list names a switch one time when the file and the command line are wrong.
@@ -5128,7 +5252,7 @@ TEST_F(ConfigTest, AReloadOfTheUserTellsAgain)
     MistakeMessages messages(store);
     const QByteArray wrong = R"({"Window": {"padding": "wide", "initialRows": 31}})";
     const QString text =
-        QStringLiteral("config.json: Window.padding must be a whole number. Keeping the current value.");
+        QStringLiteral("config.json: Window.padding must be a whole number from 0 to 200. Keeping the current value.");
     write(QStringLiteral("config.json"), wrong);
     EXPECT_EQ(messages.take(), text);
     EXPECT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("initialRows"), 31));
@@ -5200,7 +5324,8 @@ TEST_F(ConfigTest, AWrongGroupOfAProfileKeepsItsPackages)
     };
     ASSERT_TRUE(profile(R"({"Scripts": {"packages": {"a": {"enabled": false}}}, "Window": {"padding": "wide"}})"));
     const auto work = base.profileStore(QStringLiteral("work"));
-    EXPECT_EQ(messages.take(), QStringLiteral("work.json: Window.padding must be a whole number. Using the default."));
+    EXPECT_EQ(messages.take(),
+              QStringLiteral("work.json: Window.padding must be a whole number from 0 to 200. Using the default."));
     // The default of a profile is the value of the configuration file.
     EXPECT_EQ(work->settings().window.padding, 9);
     ASSERT_TRUE(profile(R"({"Scripts": 5, "Window": 5})"));
@@ -5246,8 +5371,9 @@ TEST_F(ConfigTest, AMistakeInAProfileNamesItsFile)
         return work->settings().window.padding == 9;
     }));
     write(QStringLiteral("config.json"), R"({"Window": {"padding": "wide"}})");
-    EXPECT_EQ(messages.take(),
-              QStringLiteral("config.json: Window.padding must be a whole number. Keeping the current value."));
+    EXPECT_EQ(
+        messages.take(),
+        QStringLiteral("config.json: Window.padding must be a whole number from 0 to 200. Keeping the current value."));
     EXPECT_EQ(messages.takeLate(), QString());
     EXPECT_EQ(work->settings().window.padding, 9);
     EXPECT_FALSE(mentions(work->problems(), QStringLiteral("padding")));
@@ -5267,8 +5393,9 @@ TEST_F(ConfigTest, AMessageWaitsForTheUnlock)
     }));
     EXPECT_EQ(messages.takeLate(), QString());
     store.setMessagesHeld(false);
-    EXPECT_EQ(messages.take(),
-              QStringLiteral("config.json: Window.padding must be a whole number. Keeping the current value."));
+    EXPECT_EQ(
+        messages.take(),
+        QStringLiteral("config.json: Window.padding must be a whole number from 0 to 200. Keeping the current value."));
     store.setMessagesHeld(true);
     write(QStringLiteral("config.json"), R"({"Window": {"padding": "wide", "initialRows": 32}})");
     EXPECT_TRUE(waitUntil([&store] {
@@ -5514,8 +5641,7 @@ TEST_F(ConfigTest, NumbersThatTheValidatorsReplaceAreReported)
     EXPECT_EQ(store.settings().terminal.maxScrollback, Settings{}.terminal.maxScrollback);
     EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Font.gamma must be a number")));
     EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Font.cellHeight must be a number")));
-    EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Terminal.scrollback is too large or too small")));
-    EXPECT_FALSE(mentions(store.problems(), QStringLiteral("Terminal.scrollback must be a whole number")));
+    EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Terminal.scrollback must be a whole number from 0 to ")));
 }
 
 TEST_F(ConfigTest, ProblemsComeInTheOrderOfTheSchema)
@@ -6113,12 +6239,12 @@ TEST_F(ConfigTest, ScriptCpuBudgetRemoteReadTextAndAgentSessionsHaveDefaultsOver
     EXPECT_TRUE(set.control.allowRemoteReadText);
     EXPECT_TRUE(set.scriptsAllowAgentSessions);
     EXPECT_EQ(
-        SettingsStore(path, QJsonObject{{QStringLiteral("Scripts"), QJsonObject{{QStringLiteral("cpuBudget"), 1}}}})
+        SettingsStore(path, QJsonObject{{QStringLiteral("Scripts"), QJsonObject{{QStringLiteral("cpuBudget"), 10}}}})
             .settings()
             .scriptCpuBudget,
         10);
     EXPECT_EQ(
-        SettingsStore(path, QJsonObject{{QStringLiteral("Scripts"), QJsonObject{{QStringLiteral("cpuBudget"), 5000}}}})
+        SettingsStore(path, QJsonObject{{QStringLiteral("Scripts"), QJsonObject{{QStringLiteral("cpuBudget"), 1000}}}})
             .settings()
             .scriptCpuBudget,
         1000);

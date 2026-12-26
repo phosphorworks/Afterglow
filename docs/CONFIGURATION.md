@@ -7,7 +7,7 @@ This reference lists each configuration key of Afterglow with its default, its r
 
 ## Values
 
-Afterglow clamps a number to the listed range. The description of Font.size gives 0 or less a meaning of its own. The description of Colors.unfocusedDim does the same for -1 or less. An integer key drops the fraction of a number, so 6.7 is 6. A value outside the 32-bit range, text that is not a whole number and an invalid enum choice are [wrong values](APPEARANCE.md#a-mistake-in-the-file). Where an empty string has a special meaning, the description says so. Omitted values use defaults.
+A number outside the listed range, a fraction for an integer key, text that is not a number and an invalid enum choice are [wrong values](APPEARANCE.md#a-mistake-in-the-file). The description of Font.size gives 0 or less a meaning of its own. The description of Colors.unfocusedDim does the same for -1 or less. Where an empty string has a special meaning, the description says so. Omitted values use defaults.
 
 A color in `Colors` and in `Mux.agentColor` has one of the forms of [color values](APPEARANCE.md#color-values), such as `#1e1e2e`, `red` or `oklch(0.7 0.1 200)`.
 
@@ -107,7 +107,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `hinting` | `"light"` | `"none"`, `"light"`, `"full"` | window | How glyph outlines align to the pixel grid. The none value keeps the outlines as designed. The light value aligns vertical positions only. The full value aligns both axes. |
 | `italicFamily` | `""` |  | window | Font family of italic text. An empty value uses family. |
 | `italicSlant` | `-11` | -90–90 | window | Slant of italic text in degrees, for variable fonts with a slant axis. |
-| `size` | `0` | 4–96 | window | Size in points. A value of 0 or less uses the size of the desktop's fixed-width font. Afterglow clamps other values to 4–96. |
+| `size` | `0` | 4–96 | window | Size in points, from 4 to 96. A value of 0 or less uses the size of the desktop's fixed-width font. |
 | `sizeStep` | `1` | 0.1–12 | window | Points that the font_bigger and font_smaller actions add or remove. |
 | `symbolMap` | `{}` |  | window | Preferred families for codepoint ranges, such as { "U+E000-U+F8FF,U+F0000-U+FFFFD": "Symbols Nerd Font Mono" }. Afterglow draws box drawing, block elements, Braille and the Powerline separators U+E0B0 to U+E0BF itself. It also draws the block shapes of Symbols for Legacy Computing. This setting does not change them. |
 | `weight` | `400` | 100–900 | window | Weight of regular text. It selects a static font and sets the weight axis of a variable font. |

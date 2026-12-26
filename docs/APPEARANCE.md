@@ -37,7 +37,7 @@ A save in two steps thus gives no notice.
 A wrong value keeps the value that is in use, and every other change counts.
 At the start there is no value in use, so Afterglow uses the default:
 
-`config.json: Window.padding must be a whole number. Using the default.`
+`config.json: Window.padding must be a whole number from 0 to 200. Using the default.`
 
 Afterglow leaves the wrong entry in the file until you correct it or change that setting in Afterglow.
 `Scripts.enabled` and `Control.enabled` turn off for a wrong value. Each has a notice of its own, which ends with `It is off now.`
@@ -476,7 +476,7 @@ A [popup overlay](SCRIPTING.md#popups) takes a part of the pane, and the pane st
 
 | Setting | Default | Function |
 | --- | --- | --- |
-| `Colors.popupDim` | 0.35 | Opacity of a black layer over the pane around a popup, from 0 to 1. A value outside this range becomes 0 or 1. A value of 0 turns the darkening off. |
+| `Colors.popupDim` | 0.35 | Opacity of a black layer over the pane around a popup, from 0 to 1. A value of 0 turns the darkening off. |
 | `Colors.popupBorder` | `""` | Color of the popup's border line. An empty value uses the color halfway from the background color to the text color. A theme replaces it, as described in [Themes](#themes). |
 | `Window.popupCorners` | `rounded` | Corners of the popup's border: `rounded` or `square`. |
 
