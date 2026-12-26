@@ -1064,10 +1064,10 @@ PhosphorConfig::Schema buildSchema()
     schema.groups[Quick] = {
         doubleKey(QStringLiteral("height"), d.quickTerminal.height, 0.1, 1.0,
                   QStringLiteral("Height as a fraction of the screen.")),
-        stringKey(
-            QStringLiteral("shortcut"), d.quickTerminal.shortcut,
-            QStringLiteral("Global shortcut to show or hide the quick terminal. An empty value turns the shortcut "
-                           "off. A value that is not a key combination uses the default.")),
+        stringKey(QStringLiteral("shortcut"), d.quickTerminal.shortcut,
+                  QStringLiteral(
+                      "Global shortcut to show or hide the quick terminal. An empty value turns the shortcut "
+                      "off. A value that is not a key combination is a wrong value, which keeps the shortcut in use.")),
         {QStringLiteral("animate"), d.quickTerminal.animate, QMetaType::Bool,
          QStringLiteral("Animate quick-terminal opening and closing.")},
         curveKey(QStringLiteral("curve"), d.quickTerminal.curve,
@@ -1400,7 +1400,7 @@ PhosphorConfig::Schema buildSchema()
                  QStringLiteral(
                      "Curve of split animations, as a Phosphor curve spec. Use a spring such as spring:22,1 (angular "
                      "frequency, damping ratio), a cubic Bezier such as 0.2,0,0,1, or a named easing such as "
-                     "elastic-out. An invalid spec uses the default.")),
+                     "elastic-out. An invalid spec is a wrong value, which keeps the curve in use.")),
         intKey(QStringLiteral("splitDuration"), anim.splitDuration, 16, 5000,
                QStringLiteral(
                    "Duration of split animations in milliseconds for curves other than springs, which settle by "
@@ -1476,10 +1476,11 @@ PhosphorConfig::Schema buildSchema()
              "clipboard text unchanged.")},
         enumKey(QStringLiteral("mode"), PrivacyModeChoices, d.privacy.mode,
                 QStringLiteral("Set how Afterglow hides redacted text. block draws a solid bar. blur draws a frosted "
-                               "mosaic. mask replaces each cell with Privacy.maskChar. Unknown values use block.")),
+                               "mosaic. mask replaces each cell with Privacy.maskChar.")),
         {QStringLiteral("maskChar"), d.privacy.maskChar, QMetaType::QString,
-         QStringLiteral("Set one visible character that replaces redacted cells when Privacy.mode is mask. Empty, "
-                        "whitespace, control, zero-width or multi-character values use the bullet character."),
+         QStringLiteral("Set one visible character that replaces redacted cells when Privacy.mode is mask. An "
+                        "empty value uses the bullet character. Whitespace, a control character and a zero-width "
+                        "character are not possible."),
          [def = d.privacy.maskChar](const QVariant& v) {
              const QString s = v.toString();
              return QVariant(AfterglowRender::isValidRedactionMaskChar(s) ? s : def);
@@ -1587,7 +1588,7 @@ PhosphorConfig::Schema buildSchema()
         {QStringLiteral("alphabet"), d.hintAlphabet, QMetaType::QString,
          QStringLiteral(
              "Letters that label hints and URL hints, the easiest to reach first. It needs two or more letters, "
-             "each one time. Other values use the default."),
+             "each one time."),
          [def = d.hintAlphabet](const QVariant& v) {
              const QString letters = hintLetters(v.toString());
              return QVariant(letters.isEmpty() ? def : letters);
@@ -1618,7 +1619,7 @@ PhosphorConfig::Schema buildSchema()
                            "rules. For example, ctrl:super super:ctrl swaps Ctrl and Super. Key bindings, the link "
                            "modifier, mouse selection and programs see the modifier that a key becomes. Key bindings "
                            "write super as Meta. QuickTerminal.shortcut and the desktop keep the modifiers of the "
-                           "keys. An empty value remaps nothing, and so does a value with an error.")),
+                           "keys. An empty value remaps nothing. A value with an error keeps the remap in use.")),
         {QStringLiteral("bindings"), Keybinds::defaultMap(), QMetaType::QVariantMap,
          QStringLiteral(
              "Map each action to a key combination or a list of them. An empty string removes the binding. "
@@ -1678,38 +1679,137 @@ bool isNumberValue(const QJsonValue& raw)
     return ok && std::isfinite(value);
 }
 
-/// Whether read() takes @p raw for a list, a map or a string key as it is:
-/// malformedValues() lays the default over another JSON type, which
-/// PhosphorConfig would read as text or as the JSON that its text holds.
-bool hasReadableType(const KeyDef& def, const QJsonValue& raw)
+/// Scripts and the control socket fail closed: a file that means to turn them off and says it wrongly turns them off.
+bool failsClosed(const QString& group)
 {
-    switch (def.expectedType) {
-    case QMetaType::QVariantList:
-        return raw.isArray();
-    case QMetaType::QVariantMap:
-        return raw.isObject();
-    case QMetaType::QString:
-        return raw.isString();
-    default:
-        return true;
-    }
+    return group == ScriptsGroup || group == ControlGroup;
 }
 
-/// Values the validators replaced with a default, and keys the schema does
-/// not know. The validators stay silent, since every read and the reference
-/// run them. PhosphorConfig reads any JSON value of a string key as its text
-/// ("pager": false would run false, "alphabet": true would label hints with
-/// t, r, u and e), and a list or map of another JSON type as empty or as the
-/// JSON that its text holds. So @p defaults gets the default of each such
-/// key, for read() to lay over the file: each "Using the default" is true.
-/// Scripts.enabled and Control.enabled with a value that is not a boolean
-/// stay off, and their text says so.
-QStringList malformedValues(const PhosphorConfig::Schema& schema, const QJsonObject& file, const QJsonObject& overrides,
-                            QJsonObject* defaults)
+/// Why @p raw is no value of the key @p def, as a text without a period. Empty for a value that read() can use. A
+/// number outside the range of its key counts as good, because the validator clamps it.
+///
+/// PhosphorConfig reads any JSON value of a string key as its text ("pager": false would run false), and a list or a
+/// map of another JSON type as empty or as the JSON that its text holds. So the type counts first.
+QString wrongValueReason(const QString& group, const KeyDef& def, const QJsonValue& raw)
+{
+    const QString name = group + QLatin1Char('.') + def.key;
+    switch (def.expectedType) {
+    case QMetaType::Bool:
+        return isBoolValue(raw) ? QString() : QStringLiteral("%1 must be true or false").arg(name);
+    case QMetaType::Int:
+        if (isIntValue(raw))
+            return {};
+        return (isOutOfIntRange(raw) ? QStringLiteral("%1 is too large or too small")
+                                     : QStringLiteral("%1 must be a whole number"))
+            .arg(name);
+    case QMetaType::Double:
+        return isNumberValue(raw) ? QString() : QStringLiteral("%1 must be a number").arg(name);
+    case QMetaType::QVariantMap:
+        return raw.isObject() ? QString() : QStringLiteral("%1 must be an object").arg(name);
+    case QMetaType::QVariantList:
+        if (!raw.isArray())
+            return QStringLiteral("%1 must be a list").arg(name);
+        if (name == QLatin1String("Links.openFilesWith")) {
+            const QJsonArray arguments = raw.toArray();
+            if (arguments.isEmpty())
+                return {};
+            const bool allStrings = std::ranges::all_of(arguments, [](const QJsonValue& argument) {
+                return argument.isString();
+            });
+            if (!allStrings || arguments.size() > MaxHintCommandArguments)
+                return QStringLiteral("%1 must be a list of 1 to %2 strings").arg(name).arg(MaxHintCommandArguments);
+            if (arguments.first().toString().trimmed().isEmpty())
+                return QStringLiteral("the first argument of %1 must name a program").arg(name);
+        }
+        return {};
+    case QMetaType::QString:
+        if (!raw.isString())
+            return QStringLiteral("%1 must be a string").arg(name);
+        break;
+    default:
+        return {};
+    }
+
+    const QString text = raw.toString();
+    const QString trimmed = text.trimmed();
+    if (!def.choices.isEmpty()) {
+        QStringList names;
+        for (const auto& choice : def.choices)
+            names << choice.value.toString();
+        if (!names.contains(trimmed.toLower()))
+            return QStringLiteral("%1 must be one of: %2").arg(name, names.join(QStringLiteral(", ")));
+        return {};
+    }
+    if (isColorKey(group, def)) {
+        return text.isEmpty() || Themes::isColorName(text) ? QString() : QStringLiteral("%1 is not a color").arg(name);
+    }
+    if (isCurveKey(group, def.key))
+        return isCurve(text) ? QString() : QStringLiteral("%1 is not a curve").arg(name);
+    if (name == QLatin1String("Hints.alphabet")) {
+        return hintLetters(text).isEmpty() ? QStringLiteral("%1 needs two or more letters, each one time").arg(name)
+                                           : QString();
+    }
+    if (name == QLatin1String("Privacy.maskChar")) {
+        return text.isEmpty() || AfterglowRender::isValidRedactionMaskChar(text)
+            ? QString()
+            : QStringLiteral("%1 must be one visible character").arg(name);
+    }
+    const bool isDirectory =
+        name == QLatin1String("Terminal.downloadDirectory") || name == QLatin1String("Window.workingDirectory");
+    if (isDirectory && !trimmed.isEmpty()) {
+        const bool isWord =
+            group == Window && (trimmed == QLatin1String("inherit") || trimmed == QLatin1String("home"));
+        // A relative path, or ~user, would resolve against wherever Afterglow was started.
+        if (!isWord && trimmed != QLatin1String("~") && !trimmed.startsWith(QLatin1String("~/"))
+            && QDir::isRelativePath(trimmed))
+            return QStringLiteral("%1 \"%2\" must be an absolute path, ~, or start with ~/").arg(name, trimmed);
+        return {};
+    }
+    // A name that no file can have names no profile. A valid name without a file is the profile store's problem.
+    if (name == QLatin1String("Window.profile") || name == QLatin1String("QuickTerminal.profile")) {
+        if (trimmed.isEmpty() || SettingsStore::validProfileName(trimmed))
+            return {};
+        return QStringLiteral(
+                   "%1 \"%2\" is no profile name: a profile name has 1 to %3 letters, digits, underscores or "
+                   "hyphens")
+            .arg(name, trimmed)
+            .arg(SettingsStore::MaxProfileName);
+    }
+    if (name == QLatin1String("Mouse.commandOutputModifier")) {
+        return parseModifierNames(text)
+            ? QString()
+            : QStringLiteral("%1 \"%2\" must be ctrl, shift, alt or super, or some of them joined with +")
+                  .arg(name, text);
+    }
+    if (name == QLatin1String("Links.searchUrl") && !trimmed.isEmpty()) {
+        // A URL with a scheme once the text is in it, as openLink needs.
+        const QUrl example(QString(trimmed).replace(QLatin1String("%s"), QLatin1String("text")));
+        if (!trimmed.contains(QLatin1String("%s")) || !example.isValid() || example.scheme().isEmpty())
+            return name + QStringLiteral(" \"") + trimmed
+                + QStringLiteral("\" must be a URL with a scheme and %s for the text");
+        return {};
+    }
+    // The shortcut backend gets the sequence that this text parses to: one that does not parse would bind nothing.
+    if (name == QLatin1String("QuickTerminal.shortcut") && !trimmed.isEmpty()) {
+        const QKeySequence sequence = QKeySequence::fromString(trimmed, QKeySequence::PortableText);
+        bool isGood = !sequence.isEmpty();
+        for (uint i = 0; i < uint(sequence.count()); ++i)
+            isGood = isGood && sequence[i].key() != Qt::Key_unknown;
+        return isGood ? QString() : QStringLiteral("%1 \"%2\" is not a key combination").arg(name, trimmed);
+    }
+    if (name == QLatin1String("Keybinds.remapModifiers")) {
+        QString error;
+        return ModifierRemap::parse(text, &error) ? QString() : QStringLiteral("%1: %2").arg(name, error);
+    }
+    return {};
+}
+
+/// The groups and keys of @p sources that the schema does not know. The validators stay silent, since every read and
+/// the reference run them.
+QStringList unknownSettings(const PhosphorConfig::Schema& schema, const QList<QJsonObject>& sources)
 {
     QStringList out;
-    QSet<QString> groups;
-    for (const QJsonObject& source : {file, overrides}) {
+    for (const QJsonObject& source : sources) {
         for (auto group = source.begin(); group != source.end(); ++group) {
             if (group.key() == schema.versionKey)
                 continue;
@@ -1717,123 +1817,46 @@ QStringList malformedValues(const PhosphorConfig::Schema& schema, const QJsonObj
                 out << QStringLiteral("Unknown setting group %1").arg(group.key());
                 continue;
             }
-            if (!group.value().isObject()) {
-                // Scripts and the control socket fail closed: a file that
-                // means to turn them off and says it wrongly turns them off.
-                // A command-line override still wins.
-                const bool switchGroup = group.key() == ScriptsGroup || group.key() == ControlGroup;
-                if (switchGroup
-                    && !isBoolValue(overrides.value(group.key()).toObject().value(QLatin1String("enabled")))) {
-                    out << QStringLiteral("%1 must be an object of settings. Using the defaults, with %1.enabled off")
-                               .arg(group.key());
-                    QJsonObject keys = defaults->value(group.key()).toObject();
-                    keys.insert(QStringLiteral("enabled"), false);
-                    defaults->insert(group.key(), keys);
-                } else {
-                    out << QStringLiteral("%1 must be an object of settings. Using the defaults").arg(group.key());
-                }
-                continue;
-            }
             const QJsonObject keys = group.value().toObject();
             for (auto key = keys.begin(); key != keys.end(); ++key) {
                 if (!schema.findKey(group.key(), key.key()))
                     out << QStringLiteral("Unknown setting %1.%2").arg(group.key(), key.key());
             }
-            groups.insert(group.key());
-        }
-    }
-    // In the schema's order, not the hash order of the set.
-    for (auto group = schema.groups.cbegin(); group != schema.groups.cend(); ++group) {
-        if (!groups.contains(group.key()))
-            continue;
-        for (const KeyDef& def : group.value()) {
-            // An override wins over the file, so it is the value that counts.
-            QJsonValue raw = overrides.value(group.key()).toObject().value(def.key);
-            if (raw.isUndefined())
-                raw = file.value(group.key()).toObject().value(def.key);
-            if (raw.isUndefined())
-                continue;
-            const QString name = group.key() + QLatin1Char('.') + def.key;
-            auto useDefault = [&] {
-                QJsonObject keys = defaults->value(group.key()).toObject();
-                keys.insert(def.key, QJsonValue::fromVariant(def.defaultValue));
-                defaults->insert(group.key(), keys);
-            };
-            if (def.expectedType == QMetaType::Bool && !isBoolValue(raw)) {
-                // Scripts and the control socket fail closed, as for a group
-                // that is no object.
-                const bool heldOff =
-                    def.key == QLatin1String("enabled") && (group.key() == ScriptsGroup || group.key() == ControlGroup);
-                if (heldOff) {
-                    QJsonObject keys = defaults->value(group.key()).toObject();
-                    keys.insert(def.key, false);
-                    defaults->insert(group.key(), keys);
-                }
-                // Off for as long as the value says nothing: also once a
-                // file that was not read is read.
-                out << (heldOff ? QStringLiteral("%1 must be true or false. It stays off")
-                                : QStringLiteral("%1 must be true or false. Using the default"))
-                           .arg(name);
-            } else if (def.expectedType == QMetaType::Int && !isIntValue(raw)) {
-                out << (isOutOfIntRange(raw) ? QStringLiteral("%1 is too large or too small. Using the default")
-                                             : QStringLiteral("%1 must be a whole number. Using the default"))
-                           .arg(name);
-            } else if (def.expectedType == QMetaType::Double && !isNumberValue(raw)) {
-                out << QStringLiteral("%1 must be a number. Using the default").arg(name);
-            } else if (def.expectedType == QMetaType::QVariantList && !raw.isArray()) {
-                out << QStringLiteral("%1 must be a list. Using the default").arg(name);
-                useDefault();
-            } else if (def.expectedType == QMetaType::QVariantMap && !raw.isObject()) {
-                out << QStringLiteral("%1 must be an object. Using the default").arg(name);
-                useDefault();
-            } else if (def.expectedType == QMetaType::QString && !raw.isString()) {
-                // Before the checks below, which would judge an empty text.
-                out << QStringLiteral("%1 must be a string. Using the default").arg(name);
-                useDefault();
-            } else if (!def.choices.isEmpty()) {
-                QStringList names;
-                for (const auto& choice : def.choices)
-                    names << choice.value.toString();
-                if (!names.contains(raw.toString().trimmed().toLower())) {
-                    out << QStringLiteral("%1 must be one of %2. Using the default")
-                               .arg(name, names.join(QStringLiteral(", ")));
-                }
-            } else if (isColorKey(group.key(), def)) {
-                if (const QString color = raw.toString(); !color.isEmpty() && !Themes::isColorName(color)) {
-                    out << QStringLiteral("%1 is not a color. Using the default").arg(name);
-                }
-            } else if (isCurveKey(group.key(), def.key)) {
-                if (!isCurve(raw.toString()))
-                    out << QStringLiteral("%1 is not a curve. Using the default").arg(name);
-            } else if (group.key() == HintsGroup && def.key == QLatin1String("alphabet")) {
-                if (hintLetters(raw.toString()).isEmpty()) {
-                    out << QStringLiteral("%1 needs two or more letters, each one time. Using the default").arg(name);
-                }
-            } else if (group.key() == PrivacyGroup && def.key == QLatin1String("maskChar")) {
-                if (const QString mask = raw.toString();
-                    !mask.isEmpty() && !AfterglowRender::isValidRedactionMaskChar(mask)) {
-                    out << QStringLiteral("%1 must be one visible character. Using the default").arg(name);
-                }
-            } else if (group.key() == Colors && def.key == QLatin1String("palette")) {
-                const QJsonArray palette = raw.toArray();
-                if (palette.size() > PaletteSize) {
-                    out << QStringLiteral("Colors.palette needs %1 colors, not %2. Afterglow uses the first %1")
-                               .arg(PaletteSize)
-                               .arg(palette.size());
-                } else if (palette.size() < PaletteSize) {
-                    out << QStringLiteral("Colors.palette needs %1 colors, not %2. The others use the default")
-                               .arg(PaletteSize)
-                               .arg(palette.size());
-                }
-                for (qsizetype i = 0; i < palette.size() && i < PaletteSize; ++i) {
-                    if (!Themes::isColorName(palette[i].toString())) {
-                        out << QStringLiteral("Colors.palette[%1] is not a color. Using the default").arg(i);
-                    }
-                }
-            }
         }
     }
     return out;
+}
+
+/// The entries of Colors.palette that Afterglow cannot use. The others count.
+QStringList paletteProblems(const QJsonArray& palette)
+{
+    QStringList out;
+    if (palette.size() > PaletteSize) {
+        out << QStringLiteral("Colors.palette needs %1 colors, not %2. Afterglow uses the first %1")
+                   .arg(PaletteSize)
+                   .arg(palette.size());
+    } else if (palette.size() < PaletteSize) {
+        out << QStringLiteral("Colors.palette needs %1 colors, not %2. The others use the default")
+                   .arg(PaletteSize)
+                   .arg(palette.size());
+    }
+    for (qsizetype i = 0; i < palette.size() && i < PaletteSize; ++i) {
+        if (!Themes::isColorName(palette[i].toString()))
+            out << QStringLiteral("Colors.palette[%1] is not a color. Using the default").arg(i);
+    }
+    return out;
+}
+
+void insertValue(QJsonObject& root, const QString& group, const QString& key, const QJsonValue& value)
+{
+    QJsonObject keys = root.value(group).toObject();
+    keys.insert(key, value);
+    root.insert(group, keys);
+}
+
+QJsonValue valueIn(const QJsonObject& root, const QString& group, const QString& key)
+{
+    return root.value(group).toObject().value(key);
 }
 
 } // namespace
@@ -1868,6 +1891,7 @@ SettingsStore::SettingsStore(const QString& path, const QJsonObject& overrides, 
     : QObject(parent)
     , m_path(path)
     , m_overrides(overrides)
+    , m_file(path)
 {
     // Deferred: loadFile() below reads the file, once, and reports what it finds.
     m_backend = std::make_unique<PhosphorConfig::JsonBackend>(path, PhosphorConfig::JsonBackend::Load::Deferred);
@@ -1881,7 +1905,9 @@ SettingsStore::SettingsStore(const QString& path, const QJsonObject& overrides, 
     m_settings = read();
     m_publishedProblems = problems();
 
-    connect(&m_files, &PhosphorFsLoader::WatchedFileSet::filesChanged, this, &SettingsStore::reload);
+    // Only the theme and the desktop: m_file waits when an editor removes the settings file before it writes it.
+    connect(&m_files, &PhosphorFsLoader::WatchedFileSet::filesChanged, this, &SettingsStore::apply);
+    followFile(*m_backend);
     if (hasGuiApplication()) {
         // "light:a,dark:b" themes follow the desktop, also while the file does not parse.
         connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &SettingsStore::queueApply);
@@ -1893,6 +1919,119 @@ SettingsStore::SettingsStore(const QString& path, const QJsonObject& overrides, 
 }
 
 SettingsStore::~SettingsStore() = default;
+
+void SettingsStore::followFile(const PhosphorConfig::JsonBackend& file)
+{
+    using PhosphorFsLoader::SettingsFallback;
+    using PhosphorFsLoader::SettingsFileWatcher;
+    const auto readAgain = [this] {
+        loadFile();
+        apply();
+    };
+    // A link without a target is a file that cannot be read. For a profile, partProblems() names it.
+    const auto isBrokenLink = [this, &file] {
+        return !isProfile() && file.loadFailed() && !QFile::exists(m_file.path());
+    };
+    const auto tellMistake = [this](const PhosphorFsLoader::SettingsFileMistake& mistake) {
+        m_toldMistakes.clear();
+        m_ownContent = {};
+        m_hasUserSave = false;
+        tell(PhosphorFsLoader::settingsFileMessage(m_file.path(), mistake, m_fallback));
+    };
+    connect(&m_file, &SettingsFileWatcher::settingsRead, this, [this, readAgain](const QJsonObject& content) {
+        readAgain();
+        tellWrongValues(content);
+    });
+    connect(&m_file, &SettingsFileWatcher::mistakeFound, this,
+            [readAgain, tellMistake](const PhosphorFsLoader::SettingsFileMistake& mistake) {
+                readAgain();
+                tellMistake(mistake);
+            });
+    // The user removed it, which means the defaults and is no mistake.
+    connect(&m_file, &SettingsFileWatcher::fileRemoved, this, [this, readAgain, isBrokenLink, tellMistake] {
+        readAgain();
+        if (isBrokenLink()) {
+            if (const auto content = PhosphorFsLoader::readSettingsFile(m_file.path()); !content)
+                tellMistake(content.error());
+            return;
+        }
+        m_toldMistakes.clear();
+        m_ownContent = {};
+        m_hasUserSave = false;
+        m_fallback = SettingsFallback::Current;
+    });
+    const bool isFaulty = file.loadFailed() || file.blankFile() || !m_mistakes.isEmpty() || !m_switchMistakes.isEmpty();
+    if (!isFaulty || !(QFile::exists(m_file.path()) || isBrokenLink())) {
+        m_fallback = SettingsFallback::Current;
+        return;
+    }
+    // Queued, so that the owner of the store can connect to mistakeFound() first.
+    QMetaObject::invokeMethod(&m_file, &SettingsFileWatcher::recheck, Qt::QueuedConnection);
+}
+
+void SettingsStore::tellWrongValues(const QJsonObject& content)
+{
+    const QStringList reasons = m_mistakes + m_switchMistakes;
+    // Nothing stands in for a value now, so the next mistake has a value from before.
+    if (reasons.isEmpty())
+        m_fallback = PhosphorFsLoader::SettingsFallback::Current;
+    // A mistake that the user knows, and that a write of the store left in the file, gets no second message.
+    const bool hasUserSave = std::exchange(m_hasUserSave, false);
+    const bool isOwn = content == std::exchange(m_ownContent, {}) && !hasUserSave;
+    if (isOwn && std::ranges::all_of(reasons, [this](const QString& reason) {
+            return m_toldMistakes.contains(reason);
+        })) {
+        m_toldMistakes = reasons;
+        return;
+    }
+    if (!m_messagesHeld)
+        m_toldMistakes = reasons;
+    const auto fallback = m_fallback;
+    tell(PhosphorFsLoader::settingsFileMessage(m_file.path(), m_mistakes, fallback));
+    // They have a text of their own, because no value from before stands in for them.
+    for (const QString& reason : std::as_const(m_switchMistakes))
+        tell(QFileInfo(m_file.path()).fileName() + QStringLiteral(": ") + reason + QLatin1Char('.'));
+}
+
+void SettingsStore::tell(const QString& message)
+{
+    if (m_messagesHeld) {
+        m_hasHeldMessage = m_hasHeldMessage || !message.isEmpty();
+        return;
+    }
+    m_fallback = PhosphorFsLoader::SettingsFallback::Current;
+    if (!message.isEmpty())
+        Q_EMIT mistakeFound(message);
+}
+
+void SettingsStore::setMessagesHeld(bool held)
+{
+    if (m_messagesHeld == held)
+        return;
+    m_messagesHeld = held;
+    // Only a mistake that is still there gets its message.
+    if (!held && std::exchange(m_hasHeldMessage, false))
+        m_file.recheck();
+    for (const std::shared_ptr<SettingsStore>& store : liveProfiles())
+        store->setMessagesHeld(held);
+    if (!held) {
+        // Also when they are the same: a window that opened during the hold did not show them.
+        m_publishedProblems = problems();
+        Q_EMIT problemsChanged(m_publishedProblems);
+    }
+}
+
+void SettingsStore::reloadAndTell()
+{
+    reload();
+    const auto tellAgain = [](SettingsStore& store) {
+        store.m_ownContent = {};
+        store.m_file.recheck();
+    };
+    tellAgain(*this);
+    for (const std::shared_ptr<SettingsStore>& store : liveProfiles())
+        tellAgain(*store);
+}
 
 namespace {
 /// What a file that has not been read since the start leaves on. A -o
@@ -1966,7 +2105,7 @@ void SettingsStore::publishProblems()
 {
     // Once, after the file and the read are both current: the file's
     // problems alone would be published with the last read's.
-    if (problems() == m_publishedProblems)
+    if (m_messagesHeld || problems() == m_publishedProblems)
         return;
     m_publishedProblems = problems();
     Q_EMIT problemsChanged(m_publishedProblems);
@@ -1980,7 +2119,9 @@ bool SettingsStore::write(const QString& group, const QString& key, const QVaria
     }
     if (isProfile()) {
         // The profile file as it is now decides where the key goes.
+        const QJsonObject lastRead = m_profileBackend->jsonRootSnapshot();
         loadProfile();
+        m_hasUserSave = m_hasUserSave || m_profileBackend->jsonRootSnapshot() != lastRead;
         if (writePath(group, key) != m_profilePath) {
             apply();
             return m_base && m_base->write(group, key, value);
@@ -1998,6 +2139,7 @@ bool SettingsStore::write(const QString& group, const QString& key, const QVaria
     }
     // Start from the file as it is now: edits not reloaded yet stay, and a
     // file saved half-written is not replaced by an older copy.
+    const QJsonObject lastRead = m_backend->jsonRootSnapshot();
     if (!loadFile()) {
         qCWarning(lcConfig).noquote() << "not writing" << group + QLatin1Char('.') + key << "until" << m_path
                                       << "can be read and holds a JSON object";
@@ -2008,6 +2150,16 @@ bool SettingsStore::write(const QString& group, const QString& key, const QVaria
     // at the next read, and the backend would write it over the user's next
     // edit when it closes.
     const QJsonObject saved = m_backend->jsonRootSnapshot();
+    m_hasUserSave = m_hasUserSave || saved != lastRead;
+    // The write turns a group that is no object into one. The other values in use must stay.
+    if (saved.contains(group) && !saved.value(group).isObject()) {
+        QJsonObject root = saved;
+        QJsonObject keys = m_used.value(group).toObject();
+        if (failsClosed(group))
+            keys.insert(QStringLiteral("enabled"), false);
+        root.insert(group, keys);
+        m_backend->replaceRoot(root);
+    }
     m_store->write(group, key, value);
     if (!m_backend->commit()) {
         qCWarning(lcConfig).noquote() << "cannot write" << m_path;
@@ -2016,6 +2168,9 @@ bool SettingsStore::write(const QString& group, const QString& key, const QVaria
         apply();
         return false;
     }
+    // A write that changes nothing gives no event that would use it up.
+    if (const QJsonObject now = m_backend->jsonRootSnapshot(); now != saved)
+        m_ownContent = now;
     apply();
     return true;
 }
@@ -2155,9 +2310,10 @@ bool SettingsStore::writeProfile(const QString& group, const QString& key, const
         checked = def->validator(value);
     const QJsonObject saved = m_profileBackend->jsonRootSnapshot();
     QJsonObject root = saved;
-    QJsonObject keys = root.value(group).toObject();
-    keys.insert(key, QJsonValue::fromVariant(checked));
-    root.insert(group, keys);
+    // A group that is no object keeps the values from before (loadProfile).
+    if (!root.value(group).isObject())
+        root.insert(group, m_profileOverlay.value(group).toObject());
+    insertValue(root, group, key, QJsonValue::fromVariant(checked));
     m_profileBackend->replaceRoot(root);
     if (!m_profileBackend->commit()) {
         qCWarning(lcConfig).noquote() << "cannot write" << m_profilePath;
@@ -2166,6 +2322,8 @@ bool SettingsStore::writeProfile(const QString& group, const QString& key, const
         apply();
         return false;
     }
+    if (const QJsonObject now = m_profileBackend->jsonRootSnapshot(); now != saved)
+        m_ownContent = now;
     loadProfile();
     apply();
     return true;
@@ -2227,9 +2385,12 @@ QVariant SettingsStore::persisted(const QString& group, const QString& key) cons
         file.replaceRoot(profile ? m_profileBackend->jsonRootSnapshot() : m_backend->jsonRootSnapshot());
     // Never written: the destructor flushes a dirty document.
     file.clearDirty();
-    if (isProfile() && (!profile || !file.jsonRootSnapshot().value(group).toObject().contains(key)))
-        return m_base ? m_base->persisted(group, key) : def->defaultValue;
     const QJsonValue groupValue = file.jsonRootSnapshot().value(group);
+    // A group of the profile that is no object keeps its values (loadProfile).
+    const bool isKept =
+        !groupValue.isUndefined() && !groupValue.isObject() && !valueIn(m_profileOverlay, group, key).isUndefined();
+    if (isProfile() && (!profile || (!isKept && !groupValue.toObject().contains(key))))
+        return m_base ? m_base->persisted(group, key) : def->defaultValue;
     const QJsonValue raw = groupValue.toObject().value(key);
     // Scripts.enabled and Control.enabled fail closed in read() for a value
     // that is no boolean, and for a group that is no object: so here.
@@ -2237,11 +2398,18 @@ QVariant SettingsStore::persisted(const QString& group, const QString& key) cons
     if (switchKey
         && ((!groupValue.isUndefined() && !groupValue.isObject()) || (!raw.isUndefined() && !isBoolValue(raw))))
         return false;
-    // As read() takes it: the defaults that malformedValues() lays over a
-    // list, a map or a string of another JSON type, and PhosphorConfig's own
-    // reading of the rest (an integer key truncates 6.7 to 6).
-    if (!raw.isUndefined() && !hasReadableType(*def, raw))
-        return def->defaultValue;
+    // As read() takes it: a wrong value leaves the one in use, and else
+    // PhosphorConfig's own reading (an integer key truncates 6.7 to 6).
+    if ((!groupValue.isUndefined() && !groupValue.isObject())
+        || (!raw.isUndefined() && !wrongValueReason(group, *def, raw).isEmpty())) {
+        const QJsonValue used = valueIn(m_used, group, key);
+        if (used.isUndefined())
+            return m_base ? m_base->persisted(group, key) : def->defaultValue;
+        QJsonObject root = file.jsonRootSnapshot();
+        insertValue(root, group, key, used);
+        file.replaceRoot(root);
+        file.clearDirty();
+    }
     return PhosphorConfig::Store(&file, m_store->schema()).readVariant(group, key);
 }
 
@@ -2327,8 +2495,9 @@ void SettingsStore::watch()
 {
     // Every place the theme that read() resolved could come from, so creating
     // a closer one counts.
-    // A profile store hears of the config file from the base store.
-    QStringList paths{isProfile() ? m_profilePath : m_path};
+    // m_file follows the config file, or the profile file of a profile store,
+    // which hears of the config file from the base store.
+    QStringList paths;
     if (m_plasmaTheme || m_plasmaFont) {
         // A new desktop color scheme or font rewrites kdeglobals.
         paths << Themes::plasmaSources();
@@ -2465,25 +2634,96 @@ QString SettingsStore::readInterfaceFont()
     return drawsInterface(family) ? family : QString();
 }
 
+QJsonObject SettingsStore::layOver(const QJsonObject& overrides, QStringList* problems)
+{
+    const PhosphorConfig::Schema& schema = m_store->schema();
+    const QJsonObject file = m_backend->jsonRootSnapshot();
+    const QString enabled = QStringLiteral("enabled");
+    QStringList mistakes = m_profileGroupMistakes;
+    QStringList switchMistakes;
+    QStringList overridden;
+    QJsonObject overlay = overrides;
+    QJsonObject used;
+    *problems += unknownSettings(schema, {file, overrides});
+    // In the schema's order, not the hash order of the groups.
+    for (auto group = schema.groups.cbegin(); group != schema.groups.cend(); ++group) {
+        const QString& name = group.key();
+        const bool isWrongGroup = file.contains(name) && !file.value(name).isObject();
+        // A command-line override still wins.
+        const bool isSwitchOff = failsClosed(name) && !isBoolValue(valueIn(m_overrides, name, enabled));
+        // The base store tells what is wrong in the config file.
+        if (isWrongGroup && isSwitchOff) {
+            insertValue(overlay, name, enabled, false);
+            if (!isProfile())
+                switchMistakes << QStringLiteral("%1 must be an object of settings. It is off now").arg(name);
+        } else if (isWrongGroup && !isProfile()) {
+            mistakes << QStringLiteral("%1 must be an object of settings").arg(name);
+        }
+        for (const KeyDef& def : group.value()) {
+            const bool isSwitch = isSwitchOff && def.key == enabled;
+            // First the file of this store, then the command line, which lies over it.
+            const QJsonValue commandLine = valueIn(m_overrides, name, def.key);
+            const QJsonValue ofProfile = valueIn(m_profileOverlay, name, def.key);
+            const bool isOfBase = isProfile() && ofProfile.isUndefined();
+            const QJsonValue raw = ofProfile.isUndefined() ? valueIn(file, name, def.key) : ofProfile;
+            const QString reason = raw.isUndefined() ? QString() : wrongValueReason(name, def, raw);
+            QJsonValue value = raw;
+            bool isFromBase = false;
+            if (!reason.isEmpty() || (raw.isUndefined() && isWrongGroup)) {
+                const QString told = isSwitch ? reason + QStringLiteral(". It is off now") : reason;
+                if (!reason.isEmpty() && !isOfBase)
+                    (isSwitch ? switchMistakes : mistakes) << told;
+                if (!reason.isEmpty() && !commandLine.isUndefined())
+                    overridden << told;
+                // The value in use, or the default. One of the config file comes from the base store.
+                value = isSwitch || isOfBase ? QJsonValue(QJsonValue::Undefined) : valueIn(m_used, name, def.key);
+                // The default of a profile is the value of the config file, and it follows a change there.
+                isFromBase = !isSwitch && value.isUndefined() && m_base;
+                if (isFromBase)
+                    value = valueIn(m_base->m_used, name, def.key);
+                if (commandLine.isUndefined()) {
+                    insertValue(overlay, name, def.key,
+                                isSwitch                  ? QJsonValue(false)
+                                    : value.isUndefined() ? QJsonValue::fromVariant(def.defaultValue)
+                                                          : value);
+                }
+            }
+            if (!value.isUndefined() && !isFromBase)
+                insertValue(used, name, def.key, value);
+            if (const QString wrong = commandLine.isUndefined() ? QString() : wrongValueReason(name, def, commandLine);
+                !wrong.isEmpty()) {
+                *problems << wrong
+                        + (isSwitch ? QStringLiteral(". It is off now") : QStringLiteral(". Using the default"));
+                insertValue(overlay, name, def.key,
+                            isSwitch ? QJsonValue(false) : QJsonValue::fromVariant(def.defaultValue));
+            } else if (name == Colors && def.key == QLatin1String("palette")) {
+                if (const QJsonValue palette = commandLine.isUndefined() ? value : commandLine; !palette.isUndefined())
+                    *problems += paletteProblems(palette.toArray());
+            }
+        }
+    }
+    m_used = used;
+    for (const QString& reason : mistakes + switchMistakes) {
+        if (!m_mistakes.contains(reason) && !m_switchMistakes.contains(reason))
+            qCWarning(lcConfig).noquote() << (isProfile() ? m_profilePath : m_path) << "-" << reason;
+    }
+    m_mistakes = mistakes;
+    m_switchMistakes = switchMistakes;
+    m_overriddenMistakes = overridden;
+    return overlay;
+}
+
 Settings SettingsStore::read()
 {
     const PhosphorConfig::Store& st = *m_store;
     Settings s;
-    QJsonObject defaults;
     // The profile's values and the command-line overrides over them win
     // over the file.
     const QJsonObject overrides = overlayOverrides();
-    QStringList problems = malformedValues(st.schema(), m_backend->jsonRootSnapshot(), overrides, &defaults);
-    // The defaults of keys that hold another JSON type, over the overrides,
-    // which the backend lays over the file for every read below.
-    QJsonObject overlay = overrides;
-    for (auto group = defaults.begin(); group != defaults.end(); ++group) {
-        QJsonObject keys = overlay.value(group.key()).toObject();
-        const QJsonObject replaced = group.value().toObject();
-        for (auto key = replaced.begin(); key != replaced.end(); ++key)
-            keys.insert(key.key(), key.value());
-        overlay.insert(group.key(), keys);
-    }
+    QStringList problems;
+    // Over the overrides, which the backend lays over the file for every read below, come the values that stand in for
+    // the wrong ones.
+    QJsonObject overlay = layOver(overrides, &problems);
     if (m_neverRead) {
         // The file could not be read since the start and may turn them off.
         // A command-line override still wins: it is the user's word. One
@@ -2606,10 +2846,9 @@ Settings SettingsStore::read()
     t.defaultBackground = toRgb(st.read<QString>(Colors, QStringLiteral("background")), t.defaultBackground);
     // What the user gives a color, in the config file, the profile or -o. A
     // color that equals the default counts, and one that is no color does not.
-    const QJsonObject fileColors = m_backend->jsonRootSnapshot().value(Colors).toObject();
-    const QJsonObject overColors = overrides.value(Colors).toObject(); // no defaults of malformed values
-    const auto given = [&](QLatin1String key) {
-        return overColors.contains(key) ? overColors.value(key) : fileColors.value(key);
+    const auto given = [this](QLatin1String key) {
+        const QJsonValue commandLine = valueIn(m_overrides, Colors, key);
+        return commandLine.isUndefined() ? valueIn(m_used, Colors, key) : commandLine;
     };
     const auto givenColor = [&given](const char* key) {
         const QJsonValue value = given(QLatin1String(key));
@@ -3012,15 +3251,7 @@ Settings SettingsStore::read()
     s.clipboardWrite = readEnum(st, Terminal, QStringLiteral("clipboardWrite"), PermissionChoices, s.clipboardWrite);
     s.downloads = readEnum(st, Terminal, QStringLiteral("downloads"), PermissionChoices, s.downloads);
     s.downloadDirectory = st.read<QString>(Terminal, QStringLiteral("downloadDirectory")).trimmed();
-    if (const QString& dir = s.downloadDirectory; !dir.isEmpty() && dir != QLatin1String("~")
-        && !dir.startsWith(QLatin1String("~/")) && QDir::isRelativePath(dir)) {
-        // A relative path, or ~user, would resolve against wherever Afterglow was started.
-        problem(
-            QStringLiteral("Terminal.downloadDirectory \"%1\" must be an absolute path, ~, or start with ~/. Using the "
-                           "download directory of the desktop")
-                .arg(dir));
-        s.downloadDirectory.clear();
-    } else if (dir == QLatin1String("~") || dir.startsWith(QLatin1String("~/"))) {
+    if (const QString& dir = s.downloadDirectory; dir == QLatin1String("~") || dir.startsWith(QLatin1String("~/"))) {
         // Once here: each download takes the path as it is.
         s.downloadDirectory = QDir::homePath() + dir.mid(1);
     }
@@ -3112,15 +3343,6 @@ Settings SettingsStore::read()
     s.window.popupCorners =
         readEnum(st, Window, QStringLiteral("popupCorners"), PopupCornerChoices, s.window.popupCorners);
     s.window.workingDirectory = st.read<QString>(Window, QStringLiteral("workingDirectory")).trimmed();
-    if (const QString& dir = s.window.workingDirectory; !dir.isEmpty() && dir != QLatin1String("inherit")
-        && dir != QLatin1String("home") && dir != QLatin1String("~") && !dir.startsWith(QLatin1String("~/"))
-        && QDir::isRelativePath(dir)) {
-        // A relative path would start wherever Afterglow was started.
-        problem(QStringLiteral(
-                    "Window.workingDirectory \"%1\" must be an absolute path, ~, or start with ~/. Using inherit")
-                    .arg(dir));
-        s.window.workingDirectory = QStringLiteral("inherit");
-    }
     s.window.startMode = readEnum(st, Window, QStringLiteral("startMode"), StartModeChoices, s.window.startMode);
     s.window.decorations = st.read<bool>(Window, QStringLiteral("decorations"));
     s.window.balancePadding = st.read<bool>(Window, QStringLiteral("balancePadding"));
@@ -3134,17 +3356,8 @@ Settings SettingsStore::read()
     s.window.colorScheme =
         readEnum(st, Window, QStringLiteral("colorScheme"), ColorSchemeChoices, s.window.colorScheme);
     s.window.interfaceFont = readInterfaceFont();
-    // A name that no file can have names no profile: the windows use this
-    // file alone. A valid name without a file is the profile store's problem.
-    const auto profileName = [&st, &problem](const QString& group) {
-        const QString name = st.read<QString>(group, QStringLiteral("profile")).trimmed();
-        if (name.isEmpty() || validProfileName(name))
-            return name;
-        problem(QStringLiteral("%1.profile \"%2\" is no profile name: a profile name has 1 to %3 letters, digits, "
-                               "underscores or hyphens. Using no profile")
-                    .arg(group, name)
-                    .arg(MaxProfileName));
-        return QString();
+    const auto profileName = [&st](const QString& group) {
+        return st.read<QString>(group, QStringLiteral("profile")).trimmed();
     };
     s.window.profile = profileName(Window);
 
@@ -3160,15 +3373,9 @@ Settings SettingsStore::read()
     s.mouse.clickMovesCursor = st.read<bool>(MouseGroup, QStringLiteral("clickMovesCursor"));
     s.mouse.commandOutputClick = readEnum(st, MouseGroup, QStringLiteral("commandOutputClick"),
                                           CommandOutputClickChoices, s.mouse.commandOutputClick);
-    if (const QString chord = st.read<QString>(MouseGroup, QStringLiteral("commandOutputModifier"));
-        const auto modifiers = parseModifierNames(chord)) {
+    if (const auto modifiers =
+            parseModifierNames(st.read<QString>(MouseGroup, QStringLiteral("commandOutputModifier"))))
         s.mouse.commandOutputModifier = *modifiers;
-    } else {
-        problem(QStringLiteral(
-                    "Mouse.commandOutputModifier \"%1\" must be ctrl, shift, alt or super, or some of them joined "
-                    "with +. Using %2")
-                    .arg(chord, modifierNames(s.mouse.commandOutputModifier)));
-    }
 
     // Links
     s.links.detectUrls = st.read<bool>(LinksGroup, QStringLiteral("detectUrls"));
@@ -3176,34 +3383,10 @@ Settings SettingsStore::read()
     s.links.openWith = st.read<QString>(LinksGroup, QStringLiteral("openWith")).trimmed();
     s.links.remoteClients = strings(LinksGroup, QStringLiteral("remoteClients"));
     s.links.searchUrl = st.read<QString>(LinksGroup, QStringLiteral("searchUrl")).trimmed();
-    if (!s.links.searchUrl.isEmpty()) {
-        // A URL with a scheme once the text is in it, as openLink needs.
-        const QUrl example(QString(s.links.searchUrl).replace(QLatin1String("%s"), QLatin1String("text")));
-        if (!s.links.searchUrl.contains(QLatin1String("%s")) || !example.isValid() || example.scheme().isEmpty()) {
-            problem(QStringLiteral("Links.searchUrl \"%1\" must be a URL with a scheme and %s for the text. Using %2")
-                        .arg(s.links.searchUrl, LinkSettings{}.searchUrl));
-            s.links.searchUrl = LinkSettings{}.searchUrl;
-        }
-    }
     // Each argument as it is: an empty or spaced one can be what the program wants.
     s.links.openFilesWith.clear();
-    if (const QVariantList arguments = st.read<QVariantList>(LinksGroup, QStringLiteral("openFilesWith"));
-        !arguments.isEmpty()) {
-        const bool allStrings = std::all_of(arguments.begin(), arguments.end(), [](const QVariant& a) {
-            return a.typeId() == QMetaType::QString;
-        });
-        if (!allStrings || arguments.size() > MaxHintCommandArguments) {
-            problem(
-                QStringLiteral("Links.openFilesWith must be a list of 1 to %1 strings. Files open as other links open")
-                    .arg(MaxHintCommandArguments));
-        } else if (arguments.first().toString().trimmed().isEmpty()) {
-            problem(QStringLiteral(
-                "The first argument of Links.openFilesWith must name a program. Files open as other links open"));
-        } else {
-            for (const QVariant& argument : arguments)
-                s.links.openFilesWith << argument.toString();
-        }
-    }
+    for (const QVariant& argument : st.read<QVariantList>(LinksGroup, QStringLiteral("openFilesWith")))
+        s.links.openFilesWith << argument.toString();
     s.links.modifier = readEnum(st, LinksGroup, QStringLiteral("modifier"), ModifierChoices, s.links.modifier);
     s.links.schemes.clear();
     for (const QString& value : strings(LinksGroup, QStringLiteral("schemes"))) {
@@ -3226,22 +3409,7 @@ Settings SettingsStore::read()
 
     // Quick terminal
     s.quickTerminal.height = st.read<double>(Quick, QStringLiteral("height"));
-    // The shortcut backend gets the sequence that this text parses to: one
-    // that does not parse would bind nothing, with no word of it.
-    if (const QString shortcut = st.read<QString>(Quick, QStringLiteral("shortcut")).trimmed(); !shortcut.isEmpty()) {
-        const QKeySequence sequence = QKeySequence::fromString(shortcut, QKeySequence::PortableText);
-        bool keys = !sequence.isEmpty();
-        for (uint i = 0; i < uint(sequence.count()); ++i)
-            keys = keys && sequence[i].key() != Qt::Key_unknown;
-        if (keys) {
-            s.quickTerminal.shortcut = shortcut;
-        } else {
-            problem(QStringLiteral("QuickTerminal.shortcut \"%1\" is not a key combination. Using the default")
-                        .arg(shortcut));
-        }
-    } else {
-        s.quickTerminal.shortcut.clear();
-    }
+    s.quickTerminal.shortcut = st.read<QString>(Quick, QStringLiteral("shortcut")).trimmed();
     s.quickTerminal.animate = st.read<bool>(Quick, QStringLiteral("animate"));
     s.quickTerminal.curve = st.read<QString>(Quick, QStringLiteral("curve")).trimmed();
     s.quickTerminal.duration = st.read<int>(Quick, QStringLiteral("duration"));
@@ -3543,13 +3711,8 @@ Settings SettingsStore::read()
     for (const QString& e : std::as_const(errors)) {
         problem(QStringLiteral("Keybinds: ") + e);
     }
-    QString remapError;
-    if (const auto remap =
-            ModifierRemap::parse(st.read<QString>(Keys, QStringLiteral("remapModifiers")), &remapError)) {
+    if (const auto remap = ModifierRemap::parse(st.read<QString>(Keys, QStringLiteral("remapModifiers"))))
         s.modifierRemap = *remap;
-    } else {
-        problem(QStringLiteral("Keybinds.remapModifiers: %1. Remapping no modifier").arg(remapError));
-    }
 
     // Logged when it starts: a reload or a theme change that keeps a problem
     // does not repeat it.
@@ -3818,7 +3981,9 @@ std::shared_ptr<SettingsStore> SettingsStore::profileStore(const QString& name)
     // The windows of the profile hold it, and it goes with the last one.
     std::shared_ptr<SettingsStore> made(new SettingsStore(*this, name));
     m_profiles.insert(name, made);
+    made->setMessagesHeld(m_messagesHeld);
     connect(made.get(), &SettingsStore::changed, this, &SettingsStore::profileChanged);
+    connect(made.get(), &SettingsStore::mistakeFound, this, &SettingsStore::mistakeFound);
     return made;
 }
 
@@ -3828,6 +3993,7 @@ SettingsStore::SettingsStore(SettingsStore& base, const QString& profile)
     , m_base(&base)
     , m_profile(profile)
     , m_profilePath(base.profilePath(profile))
+    , m_file(m_profilePath)
 {
     // Never read from the config file: it holds the base store's document
     // (loadFile), and never writes it.
@@ -3838,7 +4004,9 @@ SettingsStore::SettingsStore(SettingsStore& base, const QString& profile)
     loadFile();
     m_settings = read();
     m_publishedProblems = problems();
-    connect(&m_files, &PhosphorFsLoader::WatchedFileSet::filesChanged, this, &SettingsStore::reload);
+    // Only the theme and the desktop: m_file waits when an editor removes the settings file before it writes it.
+    connect(&m_files, &PhosphorFsLoader::WatchedFileSet::filesChanged, this, &SettingsStore::apply);
+    followFile(*m_profileBackend);
     // What the config file changes reaches the profile from the base
     // store's apply().
     if (hasGuiApplication())
@@ -3874,6 +4042,8 @@ QJsonObject SettingsStore::overlayOverrides() const
 void SettingsStore::loadProfile()
 {
     QStringList problems;
+    QStringList fileProblems;
+    m_profileGroupMistakes.clear();
     const QJsonObject before = m_profileBackend->jsonRootSnapshot();
     const bool heldSettings = !before.isEmpty();
     const QString problem = m_profileBackend->reload();
@@ -3891,7 +4061,7 @@ void SettingsStore::loadProfile()
         m_profileBackend->replaceRoot(before);
         m_profileBackend->clearDirty();
         document = before;
-        problems << (problem.isEmpty() ? QStringLiteral("%1 is empty").arg(m_profilePath) : problem)
+        fileProblems << (problem.isEmpty() ? QStringLiteral("%1 is empty").arg(m_profilePath) : problem)
                 + QStringLiteral(". Keeping the last settings of profile %1").arg(m_profile);
     }
     const PhosphorConfig::Schema& schema = m_store->schema();
@@ -3904,8 +4074,13 @@ void SettingsStore::loadProfile()
             continue;
         }
         if (!group.value().isObject()) {
-            problems << QStringLiteral("Profile %1: %2 must be an object of settings. Ignoring it")
-                            .arg(m_profile, group.key());
+            m_profileGroupMistakes << QStringLiteral("%1 must be an object of settings").arg(group.key());
+            // The values in use stay, for the keys that the profile had.
+            const QJsonObject before = m_profileOverlay.value(group.key()).toObject();
+            for (auto key = before.begin(); key != before.end(); ++key) {
+                if (const QJsonValue used = valueIn(m_used, group.key(), key.key()); !used.isUndefined())
+                    insertValue(overlay, group.key(), key.key(), used);
+            }
             continue;
         }
         QJsonObject kept;
@@ -3950,17 +4125,33 @@ void SettingsStore::loadProfile()
             overlay.insert(group.key(), kept);
     }
     m_profileOverlay = overlay;
-    for (const QString& text : std::as_const(problems)) {
-        if (!m_profileProblems.contains(text))
+    for (const QString& text : fileProblems + problems) {
+        if (!m_profileProblems.contains(text) && !m_fileProblems.contains(text))
             qCWarning(lcConfig).noquote() << text;
     }
+    m_fileProblems = fileProblems;
     m_profileProblems = problems;
 }
 
 QStringList SettingsStore::problems() const
 {
+    // A value of the command line stands in for some. When it is wrong too, m_readProblems has it.
+    QStringList mistakes = isProfile() ? m_mistakes : m_mistakes + m_switchMistakes;
+    mistakes.removeIf([this](const QString& reason) {
+        return m_overriddenMistakes.contains(reason);
+    });
     if (!isProfile())
-        return m_fileProblems + m_readProblems;
+        return m_fileProblems + mistakes + m_readProblems;
+    QStringList out = m_fileProblems;
+    for (const QString& reason : std::as_const(mistakes))
+        out << QStringLiteral("Profile %1: %2").arg(m_profile, reason);
+    return out + partProblems();
+}
+
+QStringList SettingsStore::partProblems() const
+{
+    if (!isProfile())
+        return m_readProblems;
     // The base store reports the config file. A read problem that only the
     // profile brings names the profile.
     QStringList out = m_profileProblems;

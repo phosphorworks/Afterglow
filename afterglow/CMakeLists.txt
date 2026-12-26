@@ -72,6 +72,8 @@ qt_add_library(afterglow_app STATIC
     src/app/RestoreStore.h
     src/app/SessionEnd.cpp
     src/app/SessionEnd.h
+    src/app/SessionLock.cpp
+    src/app/SessionLock.h
     src/app/NotificationCenter.cpp
     src/desktop/FileTransfer.cpp
     src/desktop/FileTransfer.h

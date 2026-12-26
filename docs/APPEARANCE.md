@@ -17,13 +17,40 @@ They come on when the file holds a JSON object that does not turn them off. A `-
 A file that becomes empty in the meantime keeps them off, because an editor that saves in place empties the file first.
 A configuration file that is a symbolic link to a file that does not exist counts as a file that cannot be read.
 A file that holds `Terminal.fileTransferPassword` and that other users can read gives a warning. Let only your user read it (`chmod 600`).
-A deleted file gives every setting its default.
+A deleted file gives every setting its default one second later, because some editors remove the file before they write it.
 An empty file gives the defaults too, when it held no settings before, for example after `touch`.
 A file that held settings and becomes empty keeps them, because an editor that saves in place empties the file first.
 A file that could not be read, did not parse or did not hold a JSON object keeps the current settings too when it becomes empty.
 Afterglow does not save to it until it holds a JSON object or you delete it.
 Delete the file to go back to the defaults.
-Afterglow shows a notice and logs a warning for unknown keys and for values that it replaces with a default.
+
+### A mistake in the file
+
+Each save with a mistake gives one notice with the name of the file and the reason.
+For a file that Afterglow cannot read, the notice also gives the line:
+
+`config.json, line 12: a comma is missing. Keeping the current settings.`
+
+This notice comes when the file did not change for one second.
+A save in two steps thus gives no notice.
+
+A wrong value keeps the value that is in use, and every other change counts.
+At the start there is no value in use, so Afterglow uses the default:
+
+`config.json: Window.padding must be a whole number. Using the default.`
+
+Afterglow leaves the wrong entry in the file until you correct it or change that setting in Afterglow.
+`Scripts.enabled` and `Control.enabled` turn off for a wrong value. Each has a notice of its own, which ends with `It is off now.`
+A wrong value of a `-o` option uses the default, but these two turn off.
+
+Reload Config (`reload_config`) shows the notice again.
+
+A second notice lists the parts that Afterglow does not use, such as unknown keys and wrong entries of a list.
+The log has all of them.
+
+While the session is locked, both notices wait. After the unlock, they come only for what is still there.
+
+### What the file holds
 
 The file holds only the values that differ from the defaults.
 Afterglow does not create it on the first start.

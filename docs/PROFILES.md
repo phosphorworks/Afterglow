@@ -105,7 +105,8 @@ The table gives examples.
 | A key with the scope `window` | The windows of the profile use the value of the profile. |
 | A key with the scope `app` | Afterglow ignores it, and the problem list names it. |
 | `permissions` in an entry of `Scripts.packages` | Afterglow ignores the field, and the problem list names it. Only the configuration file approves permissions. |
-| An unknown key or a value that is not valid | Afterglow ignores it, as in the configuration file, and the problem entry starts with `Profile NAME`. |
+| An unknown key | Afterglow ignores it, and the problem entry starts with `Profile NAME`. |
+| A wrong value | The windows keep the value that is in use, as with [a mistake in the configuration file](APPEARANCE.md#a-mistake-in-the-file). The notice gives the name of the profile file. When no window of the profile was open, `the default` in the notice is the value of the configuration file. |
 
 ## Open a window with a profile
 
@@ -277,7 +278,7 @@ It writes `enabled` to the file that gives `Scripts.packages` for the window, an
 | A notice says `Profile NAME has no file` | A project, a mux session, `Window.profile` or `QuickTerminal.profile` names a profile that has no file, or someone removed the file. The window uses the configuration file. Make the file with `afterglow profile new NAME`, or switch the window to another profile. The window takes the profile when the file is there. |
 | `afterglow profile new` or New Profile… says `profile NAME exists` | A file, a link or a directory has the path of the profile. Choose another name, or edit the profile that is there. A link whose target is gone also blocks the name. Open Profile File in a window of the profile makes the target. `afterglow profile remove NAME` removes the link. |
 | `afterglow profile new --copy` or New Profile… says `... does not hold a JSON object` | The file of the profile to copy does not parse, or holds no JSON object. Correct the JSON first. |
-| A notice says `Keeping the last settings of profile NAME` | The profile file does not parse, or it became empty after it held settings or did not parse. Correct the JSON. The windows keep the last values that parsed. |
+| A notice names the profile file and ends with `Keeping the current settings` or `Using the defaults` | Afterglow cannot read the file, or it is empty. Correct the line that the notice gives. The windows keep the last values that Afterglow could read, or use the configuration file when there are none. |
 | A notice says that the profile sets a key `which has one value for all windows` | Move the key to the configuration file. |
 | A notice says `Profile NAME sets Scripts.packages.ID.permissions` | Only the configuration file approves permissions. Remove the field from the profile file, and approve the permissions with `afterglow pkg enable ID --profile NAME`. |
 | An effect of a package fails with `out_of_scope` | The effect acts on a pane of a window that the instance does not serve. The profile of that window, or the configuration file for a window without a profile, gives the package other package settings or turns it off. |

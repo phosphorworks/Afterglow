@@ -39,6 +39,7 @@
 #include <AfterglowRender/ShaderProgram.h>
 #include <rhi/qrhi.h>
 #include <AfterglowVt/StateSync.h>
+#include <PhosphorFsLoader/SettingsFile.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 
 #include <algorithm>
@@ -177,6 +178,7 @@ SessionAttached attachOnAnyThread(const SessionAttach& job)
 Application::Application(InstanceSocket& socket, const QString& configPath, const QJsonObject& overrides,
                          ScriptDirectories scriptDirectories)
     : m_settings(configPath.isEmpty() ? SettingsStore::defaultPath() : configPath, overrides)
+    , m_sessionLock(QDBusConnection::systemBus())
     , m_device(m_settings.settings().font)
     // Packs and presets beside the config file, as its scripts and themes are.
     , m_shaders(QFileInfo(m_settings.path()).absolutePath())
@@ -212,6 +214,17 @@ Application::Application(InstanceSocket& socket, const QString& configPath, cons
     , m_mailbox(std::make_shared<LaunchMailbox>())
 {
     m_mailbox->application = this;
+    // One message for the process, not one for each window.
+    connect(&m_settings, &SettingsStore::mistakeFound, this, [](const QString& message) {
+        NotificationCenter::instance().showNotice(nullptr, PhosphorFsLoader::settingsFileMessageTitle(), message);
+    });
+    // Until logind answers, the session can be locked: a restore can start Afterglow behind the lock screen.
+    m_settings.setMessagesHeld(true);
+    connect(&m_sessionLock, &SessionLockWatch::lockedChanged, &m_settings, &SettingsStore::setMessagesHeld);
+    connect(&m_sessionLock, &SessionLockWatch::known, this, [this] {
+        m_settings.setMessagesHeld(m_sessionLock.isLocked());
+    });
+    m_sessionLock.start();
     // A pack compiles once for each version of its source, not at each
     // start: the baker keeps its tables in the process after it ran.
     AfterglowRender::ShaderProgram::setBakeCache(PhosphorPaths::appCacheDir() + QStringLiteral("/shaders"));

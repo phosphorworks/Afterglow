@@ -2294,12 +2294,12 @@ TEST_F(ConfigTest, ScriptsAndControlStayOffForAValueThatIsNotABoolean)
     {
         SettingsStore store(
             write(QStringLiteral("off.json"), R"({"Scripts": {"enabled": "no way"}, "Control": {"enabled": 7}})"));
-        EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Scripts.enabled must be true or false. It stays off")));
-        EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Control.enabled must be true or false. It stays off")));
+        EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Scripts.enabled must be true or false. It is off now")));
+        EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Control.enabled must be true or false. It is off now")));
     }
     {
         SettingsStore store(write(QStringLiteral("off.json"), R"({"Scripts": false})"));
-        EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Using the defaults, with Scripts.enabled off")))
+        EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Scripts must be an object of settings. It is off now")))
             << store.problems().join(QLatin1Char('\n')).toStdString();
     }
     // A command-line override still wins, over a bad value and over a group
@@ -2657,7 +2657,8 @@ TEST_F(ConfigTest, FontRenderingDefaultsNormalizationAndReload)
         {"RGB", AfterglowRender::Antialiasing::Rgb},
         {"bgr", AfterglowRender::Antialiasing::Bgr},
         {"none", AfterglowRender::Antialiasing::None},
-        {"invalid", AfterglowRender::Antialiasing::Grayscale},
+        // A wrong value keeps the one in use.
+        {"invalid", AfterglowRender::Antialiasing::None},
     };
     for (const auto& [name, aa] : modes) {
         write(QStringLiteral("fonts.json"), QByteArray("{\"Font\":{\"antialiasing\":\"") + name + "\",\"gamma\":1.4}}");
@@ -4368,7 +4369,7 @@ TEST_F(ConfigTest, RemapModifiersIsReadReloadedAndAnErrorRemapsNothing)
     QObject::connect(&store, &SettingsStore::changed, [&](const Settings&) {
         ++changes;
     });
-    // A reload applies a new remap, and one with an error remaps nothing and says why.
+    // A reload applies a new remap, and one with an error keeps it and says why.
     write(QStringLiteral("swap.json"), R"({"Keybinds": {"remapModifiers": "alt:ctrl"}})");
     store.reload();
     EXPECT_EQ(changes, 1);
@@ -4376,11 +4377,11 @@ TEST_F(ConfigTest, RemapModifiersIsReadReloadedAndAnErrorRemapsNothing)
     EXPECT_EQ(store.settings().modifierRemap.apply(Qt::MetaModifier), Qt::KeyboardModifiers(Qt::MetaModifier));
     write(QStringLiteral("swap.json"), R"({"Keybinds": {"remapModifiers": "ctrl:super hyper:alt"}})");
     store.reload();
-    EXPECT_EQ(changes, 2);
-    EXPECT_TRUE(store.settings().modifierRemap.isEmpty());
+    EXPECT_EQ(changes, 1);
+    EXPECT_EQ(store.settings().modifierRemap.apply(Qt::AltModifier), Qt::KeyboardModifiers(Qt::ControlModifier));
     EXPECT_TRUE(mentions(store.problems(),
                          QStringLiteral("Keybinds.remapModifiers: Kitty's hyper is not a modifier of "
-                                        "Afterglow. Remapping no modifier")))
+                                        "Afterglow")))
         << store.problems().join(QLatin1Char('\n')).toStdString();
 }
 
@@ -4826,6 +4827,483 @@ TEST_F(ConfigTest, AReloadPublishesItsProblemsOnce)
 }
 
 namespace {
+/// The messages about mistakes in the files of a store.
+struct MistakeMessages
+{
+    explicit MistakeMessages(SettingsStore& store)
+    {
+        QObject::connect(&store, &SettingsStore::mistakeFound, &store, [this](const QString& message) {
+            texts << message;
+        });
+    }
+    /// The one message that came, or all of them.
+    QString take(qsizetype count = 1)
+    {
+        waitUntil([this, count] {
+            return texts.size() >= count;
+        });
+        return QStringList(std::exchange(texts, {})).join(QLatin1Char('\n'));
+    }
+    /// The messages after the store had the time to read a good file.
+    QString takeLate()
+    {
+        QElapsedTimer timer;
+        timer.start();
+        waitUntil([&timer] {
+            return timer.elapsed() > 400;
+        });
+        return QStringList(std::exchange(texts, {})).join(QLatin1Char('\n'));
+    }
+    QStringList texts;
+};
+
+QJsonObject jsonOf(const QString& path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+}
+} // namespace
+
+// The user must learn of each save that has a mistake, also when it is the mistake of the save before.
+TEST_F(ConfigTest, EachFaultySaveIsTold)
+{
+    const auto app = watchApplication();
+    const QString path = write(QStringLiteral("config.json"), R"({"Window": {"padding": 9}})");
+    SettingsStore store(path);
+    MistakeMessages messages(store);
+    const QString missing = QStringLiteral("config.json, line 1: a comma is missing. Keeping the current settings.");
+    for (int save = 0; save < 2; ++save) {
+        write(QStringLiteral("config.json"), "{\"Window\": {\"padding\": 8}\n \"Font\": {}}");
+        EXPECT_TRUE(waitUntil([&messages] {
+            return messages.texts.size() == 1;
+        }));
+        EXPECT_EQ(messages.take(), missing);
+        EXPECT_EQ(store.settings().window.padding, 9);
+    }
+    // An editor that empties the file before it writes it makes no mistake.
+    write(QStringLiteral("config.json"), "");
+    QElapsedTimer timer;
+    timer.start();
+    waitUntil([&timer] {
+        return timer.elapsed() > 300;
+    });
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": 7}})");
+    EXPECT_TRUE(waitUntil([&store] {
+        return store.settings().window.padding == 7;
+    }));
+    EXPECT_EQ(messages.takeLate(), QString());
+}
+
+TEST_F(ConfigTest, AWrongValueKeepsTheOneInUse)
+{
+    const auto app = watchApplication();
+    const QString path = write(QStringLiteral("config.json"),
+                               R"({"Window": {"padding": 9, "workingDirectory": "/tmp", "tabBar": "never"}})");
+    SettingsStore store(path);
+    MistakeMessages messages(store);
+    // Each other change counts.
+    write(QStringLiteral("config.json"),
+          R"({"Window": {"padding": "wide", "workingDirectory": "/tmp", "tabBar": "never", "initialRows": 31}})");
+    EXPECT_EQ(messages.take(),
+              QStringLiteral("config.json: Window.padding must be a whole number. Keeping the current value."));
+    EXPECT_EQ(store.settings().window.padding, 9);
+    EXPECT_EQ(store.settings().window.initialRows, 31);
+    EXPECT_EQ(store.persisted(QStringLiteral("Window"), QStringLiteral("padding")).toInt(), 9);
+    // A write of another setting leaves the wrong entry in the file, and gives no second message.
+    EXPECT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("initialRows"), 32));
+    EXPECT_EQ(messages.takeLate(), QString());
+    EXPECT_EQ(jsonOf(path)[QStringLiteral("Window")][QStringLiteral("padding")], QStringLiteral("wide"));
+    EXPECT_EQ(store.settings().window.padding, 9);
+    // A save of the user tells it again, with the others.
+    write(QStringLiteral("config.json"),
+          R"({"Window": {"padding": "wide", "workingDirectory": "tmp", "tabBar": "no"}})");
+    const QString several = messages.take();
+    EXPECT_TRUE(several.startsWith(QStringLiteral("config.json: Window."))) << several.toStdString();
+    EXPECT_TRUE(several.endsWith(QStringLiteral(". 2 more mistakes. Keeping the current values.")))
+        << several.toStdString();
+    EXPECT_EQ(store.settings().window.padding, 9);
+    EXPECT_EQ(store.settings().window.workingDirectory, QStringLiteral("/tmp"));
+    EXPECT_EQ(store.settings().window.tabBar, WindowSettings::TabBar::Never);
+    // A change of the setting in Afterglow replaces the wrong entry.
+    EXPECT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("padding"), 12));
+    EXPECT_EQ(store.settings().window.padding, 12);
+    EXPECT_EQ(jsonOf(path)[QStringLiteral("Window")][QStringLiteral("padding")], 12);
+    EXPECT_EQ(messages.takeLate(), QString());
+    // A value that the user takes out is the default.
+    write(QStringLiteral("config.json"), "{}");
+    EXPECT_TRUE(waitUntil([&store] {
+        return store.settings().window.padding == WindowSettings{}.padding;
+    }));
+    EXPECT_EQ(messages.takeLate(), QString());
+}
+
+// Each check that is more than a check of the type.
+TEST_F(ConfigTest, AWrongTextKeepsTheOneInUse)
+{
+    const struct
+    {
+        const char* group;
+        const char* key;
+        const char* good;
+        const char* wrong;
+        const char* reason;
+    } cases[] = {
+        {"Terminal", "downloadDirectory", R"("/tmp/got")", R"("got")",
+         "Terminal.downloadDirectory \"got\" must be an absolute path, ~, or start with ~/"},
+        {"Window", "workingDirectory", R"("home")", R"("src")",
+         "Window.workingDirectory \"src\" must be an absolute path, ~, or start with ~/"},
+        {"Window", "profile", R"("work")", R"("a b")",
+         "Window.profile \"a b\" is no profile name: a profile name has 1 to 64 letters, digits, underscores or "
+         "hyphens"},
+        {"Mouse", "commandOutputModifier", R"("alt")", R"("meh")",
+         "Mouse.commandOutputModifier \"meh\" must be ctrl, shift, alt or super, or some of them joined with +"},
+        {"Links", "searchUrl", R"("https://a.example/%s")", R"("a.example")",
+         "Links.searchUrl \"a.example\" must be a URL with a scheme and %s for the text"},
+        {"Links", "openFilesWith", R"(["edit"])", R"([1])", "Links.openFilesWith must be a list of 1 to "},
+        {"QuickTerminal", "shortcut", R"("Meta+F1")", R"("Meta+Nothing")",
+         "QuickTerminal.shortcut \"Meta+Nothing\" is not a key combination"},
+        {"Keybinds", "remapModifiers", R"("alt:ctrl")", R"("alt")",
+         "Keybinds.remapModifiers: \"alt\" has no colon between a modifier and what it becomes"},
+        {"Terminal", "env", R"({"A": "1"})", R"("A=1")", "Terminal.env must be an object"},
+        {"Colors", "background", R"("#102030")", R"("dusk")", "Colors.background is not a color"},
+    };
+    for (const auto& c : cases) {
+        const auto file = [&c](const char* value) {
+            return QStringLiteral(R"({"%1": {"%2": %3}})")
+                .arg(QLatin1String(c.group), QLatin1String(c.key), QLatin1String(value))
+                .toUtf8();
+        };
+        SettingsStore store(write(QStringLiteral("text.json"), file(c.good)));
+        ASSERT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
+        const Settings good = store.settings();
+        const QVariant persisted = store.persisted(QLatin1String(c.group), QLatin1String(c.key));
+        write(QStringLiteral("text.json"), file(c.wrong));
+        store.reload();
+        EXPECT_TRUE(store.settings() == good) << c.key;
+        EXPECT_EQ(store.persisted(QLatin1String(c.group), QLatin1String(c.key)), persisted) << c.key;
+        EXPECT_TRUE(mentions(store.problems(), QString::fromUtf8(c.reason)))
+            << store.problems().join(QLatin1Char('\n')).toStdString();
+        EXPECT_TRUE(store.partProblems().isEmpty()) << c.key;
+        // At the start there is no value from before, so the default counts.
+        SettingsStore fresh(store.path());
+        SettingsStore none(write(QStringLiteral("none.json"), "{}"));
+        EXPECT_TRUE(fresh.settings() == none.settings()) << c.key;
+    }
+}
+
+TEST_F(ConfigTest, AMistakeAtTheStartUsesTheDefaults)
+{
+    const auto app = watchApplication();
+    SettingsStore value(write(QStringLiteral("value.json"), R"({"Window": {"padding": "wide"}})"));
+    MistakeMessages ofValue(value);
+    SettingsStore broken(write(QStringLiteral("broken.json"), "{"));
+    MistakeMessages ofBroken(broken);
+    SettingsStore empty(write(QStringLiteral("empty.json"), ""));
+    MistakeMessages ofEmpty(empty);
+    EXPECT_EQ(ofValue.take(), QStringLiteral("value.json: Window.padding must be a whole number. Using the default."));
+    EXPECT_EQ(ofBroken.take(), QStringLiteral("broken.json, line 1: a closing } is missing. Using the defaults."));
+    const QString text = ofEmpty.take();
+    EXPECT_TRUE(text.startsWith(QStringLiteral("empty.json"))) << text.toStdString();
+    EXPECT_TRUE(text.endsWith(QStringLiteral(". Using the defaults."))) << text.toStdString();
+    // The next one has settings from before.
+    write(QStringLiteral("broken.json"), "[");
+    EXPECT_TRUE(ofBroken.take().endsWith(QStringLiteral("Keeping the current settings.")));
+}
+
+TEST_F(ConfigTest, AFileThatTheUserRemovesIsNoMistake)
+{
+    const auto app = watchApplication();
+    const QString path = write(QStringLiteral("config.json"), R"({"Window": {"padding": 9}})");
+    SettingsStore store(path);
+    MistakeMessages messages(store);
+    ASSERT_TRUE(QFile::remove(path));
+    EXPECT_TRUE(waitUntil([&store] {
+        return store.settings().window.padding == WindowSettings{}.padding;
+    }));
+    EXPECT_EQ(messages.takeLate(), QString());
+}
+
+// A group that is no object is one mistake. Scripts and the control socket still turn off.
+TEST_F(ConfigTest, AWrongGroupKeepsItsValues)
+{
+    const auto app = watchApplication();
+    const QString path = write(QStringLiteral("config.json"),
+                               R"({"Window": {"padding": 9, "initialRows": 31}, "Scripts": {"cpuBudget": 9}})");
+    SettingsStore store(path);
+    const auto before = store.settings().scriptCpuBudget;
+    MistakeMessages messages(store);
+    write(QStringLiteral("config.json"), R"({"Window": 5, "Scripts": 5})");
+    const QStringList both = {
+        QStringLiteral("config.json: Window must be an object of settings. Keeping the current value."),
+        QStringLiteral("config.json: Scripts must be an object of settings. It is off now.")};
+    EXPECT_EQ(messages.take(2), both.join(QLatin1Char('\n')));
+    EXPECT_EQ(store.settings().window.padding, 9);
+    EXPECT_EQ(store.settings().window.initialRows, 31);
+    EXPECT_FALSE(store.settings().scripts);
+    EXPECT_EQ(store.settings().scriptCpuBudget, before);
+    EXPECT_TRUE(store.partProblems().isEmpty());
+    EXPECT_EQ(store.persisted(QStringLiteral("Window"), QStringLiteral("initialRows")).toInt(), 31);
+    // A write makes it an object. The other values in use stay, and so does what is off.
+    EXPECT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("padding"), 12));
+    EXPECT_EQ(store.settings().window.initialRows, 31);
+    EXPECT_TRUE(store.write(QStringLiteral("Scripts"), QStringLiteral("commandTimeout"), 8));
+    EXPECT_FALSE(store.settings().scripts);
+    EXPECT_EQ(store.settings().scriptCpuBudget, before);
+    EXPECT_EQ(jsonOf(path)[QStringLiteral("Scripts")][QStringLiteral("cpuBudget")], 9);
+}
+
+// A wrong value turns them off, and each save says so.
+TEST_F(ConfigTest, AWrongSwitchIsToldEachTime)
+{
+    const auto app = watchApplication();
+    SettingsStore store(write(QStringLiteral("config.json"), "{}"));
+    MistakeMessages messages(store);
+    ASSERT_TRUE(store.settings().scripts);
+    for (int save = 0; save < 2; ++save) {
+        write(QStringLiteral("config.json"),
+              QStringLiteral(R"({"Scripts": {"enabled": "maybe"}, "Window": {"padding": %1}})").arg(8 + save).toUtf8());
+        EXPECT_EQ(messages.take(),
+                  QStringLiteral("config.json: Scripts.enabled must be true or false. It is off now."));
+        EXPECT_FALSE(store.settings().scripts);
+    }
+}
+
+// The command line lies over the file, but the file still has its mistake.
+TEST_F(ConfigTest, AMistakeUnderAnOverrideIsTold)
+{
+    const auto app = watchApplication();
+    const QString path = write(QStringLiteral("config.json"), R"({"Window": {"padding": 9}})");
+    QJsonObject overrides;
+    ASSERT_TRUE(SettingsStore::addOverride(overrides, QStringLiteral("Window.padding=20")));
+    SettingsStore store(path, overrides);
+    MistakeMessages messages(store);
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": "wide"}})");
+    EXPECT_EQ(messages.take(),
+              QStringLiteral("config.json: Window.padding must be a whole number. Keeping the current value."));
+    EXPECT_EQ(store.settings().window.padding, 20);
+    EXPECT_EQ(store.persisted(QStringLiteral("Window"), QStringLiteral("padding")).toInt(), 9);
+    EXPECT_EQ(store.problems(), QStringList());
+    // It replaces no other value of the group.
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": "wide", "initialRows": "many"}})");
+    EXPECT_NE(messages.take(), QString());
+    EXPECT_EQ(store.problems(), QStringList{QStringLiteral("Window.initialRows must be a whole number")});
+}
+
+// The problem list names a switch one time when the file and the command line are wrong.
+TEST_F(ConfigTest, AWrongSwitchUnderAWrongOverrideIsListedOnce)
+{
+    QJsonObject overrides;
+    ASSERT_TRUE(SettingsStore::addOverride(overrides, QStringLiteral("Scripts.enabled=maybe")));
+    const SettingsStore store(write(QStringLiteral("config.json"), R"({"Scripts": {"enabled": "x"}})"), overrides);
+    EXPECT_FALSE(store.settings().scripts);
+    EXPECT_EQ(store.problems(), QStringList{QStringLiteral("Scripts.enabled must be true or false. It is off now")});
+}
+
+// With no value from before, a wrong value of a profile gives the one of the config file, also after a change there.
+TEST_F(ConfigTest, AWrongValueOfANewProfileFollowsTheConfigFile)
+{
+    const auto app = watchApplication();
+    for (const char* first : {R"({"Window": {"padding": 9}})", "{}"}) {
+        SettingsStore base(write(QStringLiteral("config.json"), first));
+        ASSERT_TRUE(QDir().mkpath(base.profilesDirectory()));
+        QFile file(base.profilePath(QStringLiteral("work")));
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly) && file.write(R"({"Window": {"padding": "wide"}})") > 0);
+        file.close();
+        const auto work = base.profileStore(QStringLiteral("work"));
+        EXPECT_EQ(work->settings().window.padding, base.settings().window.padding);
+        write(QStringLiteral("config.json"), R"({"Window": {"padding": 12}})");
+        EXPECT_TRUE(waitUntil([&work] {
+            return work->settings().window.padding == 12;
+        }));
+        EXPECT_EQ(work->persisted(QStringLiteral("Window"), QStringLiteral("padding")).toInt(), 12);
+    }
+}
+
+// A write that changes nothing must not take the message of the next save.
+TEST_F(ConfigTest, AReloadOfTheUserTellsAgain)
+{
+    const auto app = watchApplication();
+    const QString path = write(QStringLiteral("config.json"), R"({"Window": {"padding": 9}})");
+    SettingsStore store(path);
+    MistakeMessages messages(store);
+    const QByteArray wrong = R"({"Window": {"padding": "wide", "initialRows": 31}})";
+    const QString text =
+        QStringLiteral("config.json: Window.padding must be a whole number. Keeping the current value.");
+    write(QStringLiteral("config.json"), wrong);
+    EXPECT_EQ(messages.take(), text);
+    EXPECT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("initialRows"), 31));
+    EXPECT_EQ(messages.takeLate(), QString());
+    store.reloadAndTell();
+    EXPECT_EQ(messages.takeLate(), text);
+    EXPECT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("initialRows"), 31));
+    write(QStringLiteral("config.json"), read(path));
+    EXPECT_EQ(messages.take(), text);
+}
+
+// Afterglow writes a setting directly after a save of the user, so one event comes for both.
+TEST_F(ConfigTest, AWriteDoesNotHideTheSaveOfTheUser)
+{
+    const auto app = watchApplication();
+    const auto wrong = [](int columns) {
+        return QStringLiteral(R"({"Window": {"padding": "wide", "initialColumns": %1}})").arg(columns).toUtf8();
+    };
+    SettingsStore base(write(QStringLiteral("config.json"), "{}"));
+    ASSERT_TRUE(QDir().mkpath(base.profilesDirectory()));
+    const auto writeProfile = [&base](const QByteArray& text) {
+        QFile file(base.profilePath(QStringLiteral("work")));
+        return file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
+    };
+    ASSERT_TRUE(writeProfile("{}"));
+    const auto work = base.profileStore(QStringLiteral("work"));
+    MistakeMessages messages(base);
+    write(QStringLiteral("config.json"), wrong(90));
+    EXPECT_NE(messages.take(), QString());
+    write(QStringLiteral("config.json"), wrong(91));
+    EXPECT_TRUE(base.write(QStringLiteral("Window"), QStringLiteral("initialRows"), 31));
+    EXPECT_TRUE(base.write(QStringLiteral("Window"), QStringLiteral("initialRows"), 32));
+    EXPECT_TRUE(messages.take().startsWith(QStringLiteral("config.json: ")));
+    ASSERT_TRUE(writeProfile(wrong(90)));
+    EXPECT_NE(messages.take(), QString());
+    ASSERT_TRUE(writeProfile(wrong(91)));
+    EXPECT_TRUE(work->write(QStringLiteral("Window"), QStringLiteral("initialRows"), 33));
+    EXPECT_TRUE(messages.take().startsWith(QStringLiteral("work.json: ")));
+}
+
+// An editor can remove the file before it writes it. A new theme in that time must not give the defaults.
+TEST_F(ConfigTest, AChangeOfTheThemeDoesNotReadTheSettingsFile)
+{
+    const auto app = watchApplication();
+    ASSERT_TRUE(QDir().mkpath(m_home.filePath(QStringLiteral("themes"))));
+    write(QStringLiteral("themes/mine.json"), R"({"background": "#101010"})");
+    const QString path =
+        write(QStringLiteral("config.json"), R"({"Window": {"padding": 9}, "Colors": {"theme": "mine"}})");
+    SettingsStore store(path);
+    ASSERT_TRUE(QFile::remove(path));
+    write(QStringLiteral("themes/mine.json"), R"({"background": "#202020"})");
+    EXPECT_TRUE(waitUntil([&store] {
+        return store.settings().terminal.defaultBackground.r == 0x20;
+    }));
+    EXPECT_EQ(store.settings().window.padding, 9);
+}
+
+// The write of a package starts from the values that the windows use.
+TEST_F(ConfigTest, AWrongGroupOfAProfileKeepsItsPackages)
+{
+    const auto app = watchApplication();
+    SettingsStore base(write(QStringLiteral("config.json"), R"({"Window": {"padding": 9}})"));
+    MistakeMessages messages(base);
+    ASSERT_TRUE(QDir().mkpath(base.profilesDirectory()));
+    const QString path = base.profilePath(QStringLiteral("work"));
+    const auto profile = [&path](const QByteArray& text) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
+    };
+    ASSERT_TRUE(profile(R"({"Scripts": {"packages": {"a": {"enabled": false}}}, "Window": {"padding": "wide"}})"));
+    const auto work = base.profileStore(QStringLiteral("work"));
+    EXPECT_EQ(messages.take(), QStringLiteral("work.json: Window.padding must be a whole number. Using the default."));
+    // The default of a profile is the value of the configuration file.
+    EXPECT_EQ(work->settings().window.padding, 9);
+    ASSERT_TRUE(profile(R"({"Scripts": 5, "Window": 5})"));
+    // The value from before is wrong too, and it is not in the file any more.
+    EXPECT_EQ(messages.take(),
+              QStringLiteral(
+                  "work.json: Scripts must be an object of settings. 1 more mistake. Keeping the current values."));
+    EXPECT_EQ(work->settings().window.padding, 9);
+    EXPECT_TRUE(
+        work->persisted(QStringLiteral("Scripts"), QStringLiteral("packages")).toMap().contains(QStringLiteral("a")));
+    EXPECT_TRUE(work->setPackageEnabled(QStringLiteral("c"), true, {}, true));
+    const QJsonObject packages =
+        jsonOf(path)[QStringLiteral("Scripts")].toObject()[QStringLiteral("packages")].toObject();
+    EXPECT_EQ(packages.keys(), (QStringList{QStringLiteral("a"), QStringLiteral("c")}));
+}
+
+TEST_F(ConfigTest, AMistakeInAProfileNamesItsFile)
+{
+    const auto app = watchApplication();
+    SettingsStore base(write(QStringLiteral("config.json"), R"({"Window": {"padding": 9}})"));
+    MistakeMessages messages(base);
+    ASSERT_TRUE(QDir().mkpath(base.profilesDirectory()));
+    const auto profile = [&base](const QByteArray& text) {
+        QFile file(base.profilePath(QStringLiteral("work")));
+        return file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
+    };
+    ASSERT_TRUE(profile(R"({"Window": {"padding": 20, "initialRows": 31}, "Font": {"size": 15}})"));
+    const auto work = base.profileStore(QStringLiteral("work"));
+    ASSERT_TRUE(work);
+    ASSERT_TRUE(profile(R"({"Window": {"padding": "wide", "initialRows": 32}, "Font": 5})"));
+    EXPECT_EQ(
+        messages.take(),
+        QStringLiteral("work.json: Font must be an object of settings. 1 more mistake. Keeping the current values."));
+    EXPECT_EQ(work->settings().window.padding, 20);
+    EXPECT_EQ(work->settings().window.initialRows, 32);
+    EXPECT_FLOAT_EQ(work->settings().font.sizePoints, 15.0f);
+    ASSERT_TRUE(profile("{"));
+    EXPECT_EQ(messages.take(),
+              QStringLiteral("work.json, line 1: a closing } is missing. Keeping the current settings."));
+    // A wrong value of the config file is told one time, and keeps the value in the profile too.
+    ASSERT_TRUE(profile("{}"));
+    EXPECT_TRUE(waitUntil([&work] {
+        return work->settings().window.padding == 9;
+    }));
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": "wide"}})");
+    EXPECT_EQ(messages.take(),
+              QStringLiteral("config.json: Window.padding must be a whole number. Keeping the current value."));
+    EXPECT_EQ(messages.takeLate(), QString());
+    EXPECT_EQ(work->settings().window.padding, 9);
+    EXPECT_FALSE(mentions(work->problems(), QStringLiteral("padding")));
+}
+
+// While the session is locked, a message waits. A mistake that is gone at the unlock gets none.
+TEST_F(ConfigTest, AMessageWaitsForTheUnlock)
+{
+    const auto app = watchApplication();
+    const QString path = write(QStringLiteral("config.json"), R"({"Window": {"padding": 9}})");
+    SettingsStore store(path);
+    MistakeMessages messages(store);
+    store.setMessagesHeld(true);
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": "wide", "initialRows": 31}})");
+    EXPECT_TRUE(waitUntil([&store] {
+        return store.settings().window.initialRows == 31;
+    }));
+    EXPECT_EQ(messages.takeLate(), QString());
+    store.setMessagesHeld(false);
+    EXPECT_EQ(messages.take(),
+              QStringLiteral("config.json: Window.padding must be a whole number. Keeping the current value."));
+    store.setMessagesHeld(true);
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": "wide", "initialRows": 32}})");
+    EXPECT_TRUE(waitUntil([&store] {
+        return store.settings().window.initialRows == 32;
+    }));
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": 8}})");
+    EXPECT_TRUE(waitUntil([&store] {
+        return store.settings().window.padding == 8;
+    }));
+    store.setMessagesHeld(false);
+    EXPECT_EQ(messages.takeLate(), QString());
+}
+
+// The parts that do not count wait too, and a window that opened meanwhile shows them then.
+TEST_F(ConfigTest, TheProblemsWaitForTheUnlock)
+{
+    const auto app = watchApplication();
+    SettingsStore store(write(QStringLiteral("config.json"), "{}"));
+    QList<QStringList> published;
+    QObject::connect(&store, &SettingsStore::problemsChanged, &store, [&published](const QStringList& problems) {
+        published << problems;
+    });
+    store.setMessagesHeld(true);
+    write(QStringLiteral("config.json"), R"({"Window": {"padding": 8, "nothing": 1}})");
+    EXPECT_TRUE(waitUntil([&store] {
+        return store.settings().window.padding == 8;
+    }));
+    EXPECT_TRUE(published.isEmpty());
+    EXPECT_TRUE(mentions(store.partProblems(), QStringLiteral("Window.nothing")));
+    store.setMessagesHeld(false);
+    ASSERT_EQ(published.size(), 1);
+    EXPECT_TRUE(mentions(published.first(), QStringLiteral("Window.nothing")));
+}
+
+namespace {
 int g_configWarnings = 0;
 QtMessageHandler g_previousHandler = nullptr;
 void countConfigWarnings(QtMsgType type, const QMessageLogContext& context, const QString& message)
@@ -4999,8 +5477,8 @@ TEST_F(ConfigTest, AStringKeyOfAnotherJsonTypeIsReportedBeforeItsOwnCheck)
         write(QStringLiteral("config.json"), R"({"Hints": {"alphabet": true}, "Terminal": {"bell": 1}})"));
     EXPECT_EQ(store.settings().hintAlphabet, Settings{}.hintAlphabet);
     EXPECT_EQ(store.settings().bell, Settings{}.bell);
-    EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Hints.alphabet must be a string. Using the default")));
-    EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Terminal.bell must be a string. Using the default")));
+    EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Hints.alphabet must be a string")));
+    EXPECT_TRUE(mentions(store.problems(), QStringLiteral("Terminal.bell must be a string")));
 }
 
 TEST_F(ConfigTest, ListsAndMapsOfAnotherJsonTypeUseTheDefault)
@@ -5092,7 +5570,8 @@ TEST_F(ConfigTest, QuickTerminalShortcutIsTrimmedAndChecked)
     EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
     write(QStringLiteral("config.json"), R"({"QuickTerminal": {"shortcut": "Meta+Nothing"}})");
     store.reload();
-    EXPECT_EQ(store.settings().quickTerminal.shortcut, QuickTerminalSettings{}.shortcut);
+    // A wrong value keeps the one in use.
+    EXPECT_EQ(store.settings().quickTerminal.shortcut, QStringLiteral("Meta+F12"));
     EXPECT_TRUE(
         mentions(store.problems(), QStringLiteral("QuickTerminal.shortcut \"Meta+Nothing\" is not a key combination")));
     write(QStringLiteral("config.json"), R"({"QuickTerminal": {"shortcut": " "}})");
@@ -5296,9 +5775,9 @@ TEST_F(ConfigTest, AFileThatCannotBeReadAtTheStartKeepsScriptsAndControlOff)
     SettingsStore unclearStore(path, unclear);
     EXPECT_FALSE(unclearStore.settings().scripts);
     EXPECT_FALSE(unclearStore.settings().control.enabled);
-    // It stays off, so the text must not say that it uses the default.
+    // It is off now, so the text must not say that it uses the default.
     EXPECT_TRUE(
-        mentions(unclearStore.problems(), QStringLiteral("Scripts.enabled must be true or false. It stays off")))
+        mentions(unclearStore.problems(), QStringLiteral("Scripts.enabled must be true or false. It is off now")))
         << unclearStore.problems().join(QLatin1Char('\n')).toStdString();
     EXPECT_FALSE(
         mentions(unclearStore.problems(), QStringLiteral("Scripts.enabled must be true or false. Using the default")));
@@ -5318,7 +5797,7 @@ TEST_F(ConfigTest, AFileThatCannotBeReadAtTheStartKeepsScriptsAndControlOff)
     unclearStore.reload();
     EXPECT_FALSE(unclearStore.settings().scripts);
     EXPECT_TRUE(
-        mentions(unclearStore.problems(), QStringLiteral("Scripts.enabled must be true or false. It stays off")))
+        mentions(unclearStore.problems(), QStringLiteral("Scripts.enabled must be true or false. It is off now")))
         << unclearStore.problems().join(QLatin1Char('\n')).toStdString();
     // Text that parses but holds no object keeps them off.
     write(QStringLiteral("config.json"), "[]");
@@ -5450,6 +5929,7 @@ TEST_F(ConfigTest, TheDividerWithoutAThemeFollowsTheConfigColors)
 
 TEST_F(ConfigTest, AConfigLinkWhoseTargetIsGoneIsCreatedAtTheTarget)
 {
+    const auto app = watchApplication();
     const OpenUmask umask;
     const QString target = m_home.filePath(QStringLiteral("dotfiles/afterglow.json"));
     const QString link = m_home.filePath(QStringLiteral("linked/config.json"));
@@ -5461,6 +5941,11 @@ TEST_F(ConfigTest, AConfigLinkWhoseTargetIsGoneIsCreatedAtTheTarget)
     EXPECT_FALSE(store.settings().scripts);
     EXPECT_FALSE(store.settings().control.enabled);
     EXPECT_TRUE(mentions(store.problems(), QStringLiteral("cannot be read")));
+    MistakeMessages messages(store);
+    const QString told = messages.take();
+    EXPECT_TRUE(told.startsWith(QStringLiteral("config.json: "))
+                && told.endsWith(QStringLiteral("Using the defaults.")))
+        << told.toStdString();
     ASSERT_TRUE(store.ensureFile());
     EXPECT_TRUE(QFileInfo(link).isSymLink());
     EXPECT_TRUE(QFile::exists(target));
@@ -5488,6 +5973,7 @@ TEST_F(ConfigTest, AConfigLinkWhoseTargetComesBackReloads)
     ASSERT_TRUE(QFile::link(target, link));
     SettingsStore store(link);
     ASSERT_EQ(store.settings().window.padding, 9);
+    MistakeMessages messages(store);
     // A link without a target cannot be read (PhosphorConfig opens it), so
     // the settings stay until the target comes back.
     ASSERT_TRUE(QFile::remove(target));
@@ -5495,6 +5981,7 @@ TEST_F(ConfigTest, AConfigLinkWhoseTargetComesBackReloads)
         return mentions(store.problems(), QStringLiteral("cannot be read"));
     }));
     EXPECT_EQ(store.settings().window.padding, 9);
+    EXPECT_TRUE(messages.take().endsWith(QStringLiteral("Keeping the current settings.")));
     write(QStringLiteral("dotfiles/config.json"), R"({"Window": {"padding": 12}})");
     EXPECT_TRUE(waitUntil([&] {
         return store.settings().window.padding == 12;
