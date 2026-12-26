@@ -30,7 +30,10 @@ phosphor_gtest_discover_tests(afterglow_app_tests)
 # The session monitor of the restore after a logout, against an Inhibit
 # portal that the test plays on the private session bus of dbus-run-session:
 # no call reaches the user's desktop. Without dbus-run-session, it skips.
-qt_add_executable(afterglow_session_end_tests SessionEndTest.cpp ../src/app/SessionEnd.cpp ../src/app/SessionEnd.h)
+# The lock state of the session has its test there too, with a logind that the
+# test plays.
+qt_add_executable(afterglow_session_end_tests SessionEndTest.cpp SessionLockTest.cpp
+    ../src/app/SessionEnd.cpp ../src/app/SessionEnd.h ../src/app/SessionLock.cpp ../src/app/SessionLock.h)
 target_include_directories(afterglow_session_end_tests PRIVATE ../src)
 target_link_libraries(afterglow_session_end_tests PRIVATE Qt6::Core Qt6::DBus GTest::gtest)
 set_target_properties(afterglow_session_end_tests PROPERTIES AUTOMOC ON)

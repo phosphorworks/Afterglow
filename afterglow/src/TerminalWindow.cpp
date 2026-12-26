@@ -758,12 +758,12 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     // The font of all windows: its size, for a window that follows it, and
     // its gamma.
     connect(&m_device, &AfterglowRender::GpuDevice::fontsChanged, this, &TerminalWindow::applyFont);
-    // What the config file could not use: once for the process, not per
-    // window.
-    connect(&m_baseSettings, &SettingsStore::problemsChanged, this, [](const QStringList& problems) {
-        reportProblems(ProblemSource::Config, problems);
+    // The parts of the config file that do not count: once for the process,
+    // not per window. The Application shows its mistakes.
+    connect(&m_baseSettings, &SettingsStore::problemsChanged, this, [this] {
+        reportConfigProblems(m_baseSettings);
     });
-    reportProblems(ProblemSource::Config, m_baseSettings.problems());
+    reportConfigProblems(m_baseSettings);
     connectSettings();
     m_themeState = Themes::scriptColors(settings().terminal, settings().themeName, m_themeRoles);
     // Shaders.params entries that apply nowhere, packs that do not draw.
@@ -5211,16 +5211,16 @@ bool TerminalWindow::performAction(Action action)
     case Action::ChooseTabColor:
         return m_focused && m_currentTab < int(m_tabs.size()) && chooseTabColor(m_currentTab, m_focused);
     case Action::ReloadConfig: {
-        const QStringList before = m_baseSettings.problems();
-        const QStringList beforeProfile = m_profileSettings ? m_settings->problems() : QStringList();
+        const QStringList before = m_baseSettings.partProblems();
+        const QStringList beforeProfile = m_profileSettings ? m_settings->partProblems() : QStringList();
         // The base store reloads the profile files of the windows too.
-        m_baseSettings.reload();
+        m_baseSettings.reloadAndTell();
         // Asked for: problems that did not change show again (a changed
         // list has shown through problemsChanged).
-        if (m_baseSettings.problems() == before)
-            reportProblems(ProblemSource::Config, before, true);
-        if (m_profileSettings && m_settings->problems() == beforeProfile)
-            reportProblems(ProblemSource::Config, beforeProfile, true, profile());
+        if (m_baseSettings.partProblems() == before)
+            reportConfigProblems(m_baseSettings, true);
+        if (m_profileSettings && m_settings->partProblems() == beforeProfile)
+            reportConfigProblems(*m_settings, true, profile());
         return true;
     }
     case Action::OpenConfig:
@@ -5346,6 +5346,13 @@ void TerminalWindow::updateChrome()
     m_controller->setTabContexts(tabContexts);
     m_controller->setTabColors(tabColors);
     syncTransferPrompts();
+}
+
+void TerminalWindow::reportConfigProblems(const SettingsStore& store, bool again, const QString& profile)
+{
+    // At the end of the hold, the store sends problemsChanged.
+    if (!store.areMessagesHeld())
+        reportProblems(ProblemSource::Config, store.partProblems(), again, profile);
 }
 
 void TerminalWindow::reportProblems(ProblemSource source, const QStringList& problems, bool again,
@@ -6856,11 +6863,10 @@ void TerminalWindow::connectSettings()
     m_settingsConnections << connect(&m_baseSettings, &SettingsStore::changed, this,
                                      &TerminalWindow::followProfileFont);
     // A profile's own problems show once for the profile.
-    m_settingsConnections << connect(m_settings, &SettingsStore::problemsChanged, this,
-                                     [profile = profile()](const QStringList& problems) {
-                                         reportProblems(ProblemSource::Config, problems, false, profile);
-                                     });
-    reportProblems(ProblemSource::Config, m_settings->problems(), false, profile());
+    m_settingsConnections << connect(m_settings, &SettingsStore::problemsChanged, this, [this, profile = profile()] {
+        reportConfigProblems(*m_settings, false, profile);
+    });
+    reportConfigProblems(*m_settings, false, profile());
 }
 
 void TerminalWindow::setProfile(const QString& profile)

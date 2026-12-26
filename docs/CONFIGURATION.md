@@ -7,7 +7,7 @@ This reference lists each configuration key of Afterglow with its default, its r
 
 ## Values
 
-Afterglow clamps a number to the listed range. The description of Font.size gives 0 or less a meaning of its own. The description of Colors.unfocusedDim does the same for -1 or less. An integer key drops the fraction of a number, so 6.7 is 6. It uses its default for a value outside the 32-bit range and for text that is not a whole number. Invalid enum choices use the default. Where an empty string has a special meaning, the description says so. Omitted values use defaults.
+Afterglow clamps a number to the listed range. The description of Font.size gives 0 or less a meaning of its own. The description of Colors.unfocusedDim does the same for -1 or less. An integer key drops the fraction of a number, so 6.7 is 6. A value outside the 32-bit range, text that is not a whole number and an invalid enum choice are [wrong values](APPEARANCE.md#a-mistake-in-the-file). Where an empty string has a special meaning, the description says so. Omitted values use defaults.
 
 A color in `Colors` and in `Mux.agentColor` has one of the forms of [color values](APPEARANCE.md#color-values), such as `#1e1e2e`, `red` or `oklch(0.7 0.1 200)`.
 
@@ -37,7 +37,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `scroll` | `true` |  | window | Animate scrolling between rows. |
 | `scrollCurve` | `"spring:26,1"` |  | window | Curve of scroll motion, in the splitCurve format. |
 | `scrollDuration` | `150` | 16–5000 | window | Duration of scroll motion in milliseconds for curves other than springs. |
-| `splitCurve` | `"spring:22,1"` |  | window | Curve of split animations, as a Phosphor curve spec. Use a spring such as spring:22,1 (angular frequency, damping ratio), a cubic Bezier such as 0.2,0,0,1, or a named easing such as elastic-out. An invalid spec uses the default. |
+| `splitCurve` | `"spring:22,1"` |  | window | Curve of split animations, as a Phosphor curve spec. Use a spring such as spring:22,1 (angular frequency, damping ratio), a cubic Bezier such as 0.2,0,0,1, or a named easing such as elastic-out. An invalid spec is a wrong value, which keeps the curve in use. |
 | `splitDuration` | `250` | 16–5000 | window | Duration of split animations in milliseconds for curves other than springs, which settle by themselves. |
 | `splits` | `true` |  | window | Animate split opening, closing and resizing. It also controls the open and close animations and the mark of a pane that is away from here in Shaders.paneEffects. |
 | `tabCurve` | `"spring:13,0.9"` |  | window | Curve of tab switches (Shaders.tabTransition), in the splitCurve format. |
@@ -123,7 +123,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 
 | Key | Default | Range or choices | Scope | Meaning |
 | --- | --- | --- | --- | --- |
-| `alphabet` | `"asdfjklghqweruiopzxcvbnmty"` |  | window | Letters that label hints and URL hints, the easiest to reach first. It needs two or more letters, each one time. Other values use the default. |
+| `alphabet` | `"asdfjklghqweruiopzxcvbnmty"` |  | window | Letters that label hints and URL hints, the easiest to reach first. It needs two or more letters, each one time. |
 | `patterns` | `[{"action": "copy", "pattern": "(?:(?:~\|\\.{1,2})?/(?:[\\w.@+-]+/)*[\\w.@+-]*[\\w@+-]/?\|(?:[\\w.@+-]+/)+(?:[\\w.@+-]*[\\w@+-]/?)?\|[\\w.@+-]*\\.(?=[\\w+-]*[^\\W\\d])[\\w+-]+\|(?=[\\w.@+-]*[^\\W\\d_])[\\w.@+-]*[\\w@+-](?=:\\d))(?::\\d+){0,2}"}]` |  | window | Up to 16 hints. Each is an object with a regular expression in pattern and an action: copy, open or command. An entry without an action copies. A command action also needs command, a list of 1 to 32 arguments. The first argument names the program. |
 
 ## Keybinds
@@ -132,7 +132,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | --- | --- | --- | --- | --- |
 | `bindings` | [default bindings](#default-bindings) |  | window | Map each action to a key combination or a list of them. An empty string removes the binding. Besides actions, the map can bind script:ID.COMMAND to run a script command, text:BYTES to send text and table:NAME to open a key table. |
 | `leader` | `""` |  | window | Key that Leader stands for in sequences, such as Ctrl+Space. It can be a sequence of up to 4 keys. With an empty value, a binding that uses Leader is an error. Afterglow reports a value that is not a key sequence, or whose first key has a single-key binding, and the bindings that use Leader then do nothing. Scripts get the leader in ev.keybinds.leader, empty when it does not work. |
-| `remapModifiers` | `""` |  | window | Modifiers that act as other modifiers, as in Kitty. Each rule is a modifier, a colon and one or more modifiers joined by +, from shift, ctrl, alt and super. Spaces separate the rules. For example, ctrl:super super:ctrl swaps Ctrl and Super. Key bindings, the link modifier, mouse selection and programs see the modifier that a key becomes. Key bindings write super as Meta. QuickTerminal.shortcut and the desktop keep the modifiers of the keys. An empty value remaps nothing, and so does a value with an error. |
+| `remapModifiers` | `""` |  | window | Modifiers that act as other modifiers, as in Kitty. Each rule is a modifier, a colon and one or more modifiers joined by +, from shift, ctrl, alt and super. Spaces separate the rules. For example, ctrl:super super:ctrl swaps Ctrl and Super. Key bindings, the link modifier, mouse selection and programs see the modifier that a key becomes. Key bindings write super as Meta. QuickTerminal.shortcut and the desktop keep the modifiers of the keys. An empty value remaps nothing. A value with an error keeps the remap in use. |
 | `sequenceTimeout` | `1000` | 100–10000 | window | Milliseconds before Afterglow cancels an incomplete sequence. |
 | `tableTimeout` | `5000` | 100–60000 | window | Idle milliseconds before leaving a key table. |
 | `tables` | `{}` |  | window | Named key tables, each a map of actions to keys as in bindings. A binding to table:NAME opens one. Its actions keep it open. The pop_key_table action leaves every open table, and so does Keybinds.tableTimeout. |
@@ -215,8 +215,8 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | Key | Default | Range or choices | Scope | Meaning |
 | --- | --- | --- | --- | --- |
 | `enabled` | `false` |  | window | Start windows with text redaction active. Toggle it at any time with the toggle_redaction action or afterglow ctl redaction. Redaction changes only what Afterglow draws and keeps terminal buffers and clipboard text unchanged. |
-| `maskChar` | `"•"` |  | window | Set one visible character that replaces redacted cells when Privacy.mode is mask. Empty, whitespace, control, zero-width or multi-character values use the bullet character. |
-| `mode` | `"block"` | `"block"`, `"blur"`, `"mask"` | window | Set how Afterglow hides redacted text. block draws a solid bar. blur draws a frosted mosaic. mask replaces each cell with Privacy.maskChar. Unknown values use block. |
+| `maskChar` | `"•"` |  | window | Set one visible character that replaces redacted cells when Privacy.mode is mask. An empty value uses the bullet character. Whitespace, a control character and a zero-width character are not possible. |
+| `mode` | `"block"` | `"block"`, `"blur"`, `"mask"` | window | Set how Afterglow hides redacted text. block draws a solid bar. blur draws a frosted mosaic. mask replaces each cell with Privacy.maskChar. |
 | `patterns` | `[]` |  | window | List up to 256 PCRE2 regular expressions whose matches Afterglow redacts in panes, titles and script docks. Afterglow ignores empty, non-string or invalid patterns and reports them as configuration problems. Afterglow ignores entries past 256 and reports the limit as a configuration problem. |
 | `presets` | `["username", "home", "email", "ip", "tokens"]` |  | window | List built-in redaction rule sets to apply with Privacy.patterns. Known presets are username, home, email, ip and tokens. Afterglow ignores unknown presets and reports them as configuration problems. Set an empty list to use only Privacy.patterns. |
 | `redactChrome` | `true` |  | window | Apply redaction rules to script dock cells while redaction is active. |
@@ -233,7 +233,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `position` | `"top"` | `"top"`, `"bottom"` | app | Screen edge the quick terminal slides from. |
 | `profile` | `""` |  | app | Profile of the quick terminal: profiles/NAME.json beside this file. An empty value uses this file alone. A name with no file uses this file alone until the file appears, and the problem list names it. |
 | `screen` | `""` |  | app | Screen that shows the quick terminal, by its output name such as DP-1. An empty or unknown name uses the primary screen. |
-| `shortcut` | `` "Meta+`" `` |  | app | Global shortcut to show or hide the quick terminal. An empty value turns the shortcut off. A value that is not a key combination uses the default. |
+| `shortcut` | `` "Meta+`" `` |  | app | Global shortcut to show or hide the quick terminal. An empty value turns the shortcut off. A value that is not a key combination is a wrong value, which keeps the shortcut in use. |
 
 ## Scripts
 

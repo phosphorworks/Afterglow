@@ -1560,6 +1560,9 @@ private:
     /// asked for. With @p profile, the problems of that profile.
     static void reportProblems(ProblemSource source, const QStringList& problems, bool again = false,
                                const QString& profile = {});
+    /// The same for the parts of a file of @p store that do not count, and
+    /// not while the store holds its messages.
+    static void reportConfigProblems(const SettingsStore& store, bool again = false, const QString& profile = {});
     /// Gives @p pane, which came from a window of another profile, the
     /// settings of this window that each pane takes.
     void applyPaneSettings(Pane* pane);

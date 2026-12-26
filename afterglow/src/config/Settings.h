@@ -16,6 +16,8 @@
 #include <AfterglowRender/Snapshot.h>
 #include <AfterglowVt/Terminal.h>
 
+#include <PhosphorFsLoader/SettingsFile.h>
+#include <PhosphorFsLoader/SettingsFileWatcher.h>
 #include <PhosphorFsLoader/WatchedFileSet.h>
 
 #include <QHash>
@@ -821,7 +823,7 @@ public:
     /// itself.
     QStringList watchedPaths() const
     {
-        return m_files.paths();
+        return QStringList{m_file.path()} + m_files.paths();
     }
     /// What the last read could not use: a file that does not parse, unknown
     /// keys, bad values, missing themes. Each is logged when it appears. A
@@ -829,6 +831,20 @@ public:
     /// profile file, and those of its read that the base store does not
     /// have, each with the name of the profile.
     QStringList problems() const;
+    /// problems() without the mistakes that mistakeFound() tells: unknown
+    /// keys, entries of a list or a map that do not count, missing themes.
+    QStringList partProblems() const;
+    /// While they are held, mistakeFound() and problemsChanged() wait, for
+    /// example because the session is locked. After that they come only for
+    /// what is still there. The store follows its files all the same.
+    void setMessagesHeld(bool held);
+    bool areMessagesHeld() const
+    {
+        return m_messagesHeld;
+    }
+    /// reload(), for a user who asks for it: each mistake gets its message
+    /// again.
+    void reloadAndTell();
 
     /// Re-reads the file, and the profile files of the profile stores. A
     /// profile store re-reads its profile file and takes the base document
@@ -901,8 +917,16 @@ Q_SIGNALS:
     /// Emitted when settings() changed: after a reload of the file or a
     /// theme, a write(), a new desktop color scheme, palette or font.
     void changed(const Settings& previous);
-    /// Emitted once for each read whose problems() differ from the last.
+    /// Emitted once for each read whose problems() differ from the last,
+    /// and at the end of a hold (setMessagesHeld).
     void problemsChanged(const QStringList& problems);
+    /// One for each save of the config file or a profile file that has a
+    /// mistake, also when it is the mistake of the save before, and one for
+    /// a mistake at the start. The base store also gives it for its
+    /// profiles. @p message is the whole text for the user.
+    /// A file that cannot be read is told when it did not change for a
+    /// second, because some editors empty the file before they write it.
+    void mistakeFound(const QString& message);
     /// Of the base store: the settings of a profile store changed, after
     /// its own changed().
     void profileChanged();
@@ -939,6 +963,17 @@ private:
     void queueApply();
     void watch();
     Settings read();
+    /// Follows m_file, which @p file read. Tells a mistake of the start.
+    void followFile(const PhosphorConfig::JsonBackend& file);
+    /// The message for the wrong values of the last read, whose file held
+    /// @p content.
+    void tellWrongValues(const QJsonObject& content);
+    void tell(const QString& message);
+    /// The values that win over the config file: @p overrides, and over them
+    /// one for each wrong value. That is the value in use before, or the
+    /// default. The wrong value stays in the file. It sets m_mistakes and
+    /// m_used, and adds the rest to @p problems.
+    QJsonObject layOver(const QJsonObject& overrides, QStringList* problems);
     /// The first usable family of the shell, KDE Plasma and the platform theme.
     QString readInterfaceFont();
     /// Emits problemsChanged() if problems() differ from the last published
@@ -976,13 +1011,33 @@ private:
     /// Scripts.enabled and Control.enabled off, which the file may set,
     /// unless an override sets them to true or false.
     bool m_neverRead = true;
+    /// Why the config file, or the profile file of a profile store, cannot
+    /// be read.
     QStringList m_fileProblems;
+    /// The reasons of the wrong values in that file.
+    QStringList m_mistakes;
+    /// Those of Scripts.enabled and Control.enabled, which turn off for a
+    /// wrong value, with that text.
+    QStringList m_switchMistakes;
+    /// The reasons of the wrong values that a value of the command line replaces. The user learns of them, but they
+    /// are no problem now.
+    QStringList m_overriddenMistakes;
     QStringList m_readProblems;
+    /// Group to key to the value that the last read took from the files, as
+    /// JSON. A default is not in it, and a value of the command line neither.
+    QJsonObject m_used;
+    /// The wrong values of the last message, and what the last write of the
+    /// store put into the file.
+    QStringList m_toldMistakes;
+    QJsonObject m_ownContent;
+    /// A write found a save of the user that m_file has not told of yet.
+    bool m_hasUserSave = false;
+    PhosphorFsLoader::SettingsFallback m_fallback = PhosphorFsLoader::SettingsFallback::Defaults;
+    bool m_messagesHeld = false;
+    bool m_hasHeldMessage = false;
     QStringList m_publishedProblems;
-    /// The config file, every place its theme could come from, and
-    /// kdeglobals (watchedPaths()). It follows the links among them itself.
-    /// A profile store watches its profile file in place of the config
-    /// file, whose changes come from the base store.
+    /// Every place the theme could come from, and kdeglobals. It follows the
+    /// links among them itself.
     PhosphorFsLoader::WatchedFileSet m_files;
     /// A profile store: the base store, the profile, the profile file and
     /// what it held at its last good read, the keys of it that apply, and
@@ -993,6 +1048,10 @@ private:
     std::unique_ptr<PhosphorConfig::JsonBackend> m_profileBackend;
     QJsonObject m_profileOverlay;
     QStringList m_profileProblems;
+    QStringList m_profileGroupMistakes;
+    /// The config file. A profile store follows its profile file, and gets
+    /// the changes of the config file from the base store.
+    PhosphorFsLoader::SettingsFileWatcher m_file;
     /// The base store: the profile stores that windows hold.
     QHash<QString, std::weak_ptr<SettingsStore>> m_profiles;
     /// In reload(): apply() leaves the profiles to their own reload.

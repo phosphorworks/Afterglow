@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "SessionLock.h"
 #include "RestoreStore.h"
 #include "SessionEnd.h"
 #include "../TerminalWindow.h"
@@ -202,6 +203,8 @@ private:
     static void raiseForLaunch(TerminalWindow* window, const QVariantMap& options);
 
     SettingsStore m_settings;
+    /// A message about a mistake in a settings file waits for the unlock.
+    SessionLockWatch m_sessionLock;
     AfterglowRender::GpuDevice m_device;
     // The engine of the next window's chrome, which starts to load the
     // chrome type here, with the style chosen (Startup.h). Each window keeps
