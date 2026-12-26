@@ -1736,14 +1736,14 @@ TEST_F(MuxCommandTest, TheProtocolTakesEveryValueOfTheSettings)
     for (
         const auto& [json, upper] :
         {std::pair{
-             R"({"Terminal": {"scrollback": 1000000000}, "Colors": {"minimumContrast": 100}, "Graphics": {"quota": 1000000}, )"
-             R"("Control": {"eventInterval": 1000000}, "Mux": {"keptNotifications": 1000000, "updateEnvironment": [)"
+             R"({"Terminal": {"scrollback": 1000000}, "Colors": {"minimumContrast": 21}, "Graphics": {"quota": 4096}, )"
+             R"("Control": {"eventInterval": 10000}, "Mux": {"keptNotifications": 100, "updateEnvironment": [)"
                  + variables + "]}}",
              true},
          std::pair{
              std::string(
-                 R"({"Terminal": {"scrollback": -5}, "Colors": {"minimumContrast": -1}, "Graphics": {"quota": 0}, )"
-                 R"("Control": {"eventInterval": -5}, "Mux": {"keptNotifications": -5}})"),
+                 R"({"Terminal": {"scrollback": 0}, "Colors": {"minimumContrast": 1}, "Graphics": {"quota": 16}, )"
+                 R"("Control": {"eventInterval": 0}, "Mux": {"keptNotifications": 0}})"),
              false}}) {
         const std::string path = m_dir + "/config.json";
         std::ofstream(path, std::ios::trunc) << json;
@@ -1760,7 +1760,7 @@ TEST_F(MuxCommandTest, TheProtocolTakesEveryValueOfTheSettings)
         const AfterglowVt::TerminalOptions defaults;
         EXPECT_NE(options.terminal.maxScrollback, defaults.maxScrollback) << json;
         EXPECT_NE(options.terminal.graphicsQuota, defaults.graphicsQuota) << json;
-        // 100 takes the upper bound; -1 the lower one, which is the default.
+        // The lower bound is the default.
         EXPECT_DOUBLE_EQ(options.terminal.minimumContrast, upper ? 21.0 : 1.0) << json;
         EXPECT_EQ(options.control.eventInterval, upper ? int(AfterglowMux::MaxEventInterval) : 0) << json;
         EXPECT_EQ(options.keptNotifications, upper ? int(AfterglowMux::MaxKeptNotifications) : 0) << json;

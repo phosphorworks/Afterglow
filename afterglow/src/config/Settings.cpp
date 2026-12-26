@@ -509,8 +509,7 @@ PhosphorConfig::Schema buildSchema()
                   QStringLiteral("Font family of bold italic text. An empty value uses the italic family.")),
         {QStringLiteral("size"), 0.0, QMetaType::Double,
          QStringLiteral(
-             "Size in points. A value of 0 or less uses the size of the desktop's fixed-width font. Afterglow "
-             "clamps other values to %1–%2.")
+             "Size in points, from %1 to %2. A value of 0 or less uses the size of the desktop's fixed-width font.")
              .arg(AfterglowRender::FontSpec::MinPoints)
              .arg(AfterglowRender::FontSpec::MaxPoints),
          [](const QVariant& v) {
@@ -1653,19 +1652,12 @@ bool isIntValue(const QJsonValue& raw)
     bool ok = false;
     if (raw.isDouble()) {
         const double d = raw.toDouble();
-        return d >= double(std::numeric_limits<int>::min()) && d <= double(std::numeric_limits<int>::max());
+        return std::trunc(d) == d && d >= double(std::numeric_limits<int>::min())
+            && d <= double(std::numeric_limits<int>::max());
     }
     if (raw.isString())
         raw.toString().toInt(&ok);
     return ok;
-}
-
-/// A whole number that isIntValue() refuses all the same: too large or too
-/// small for an int, as a number or as text.
-bool isOutOfIntRange(const QJsonValue& raw)
-{
-    static const QRegularExpression Digits(QStringLiteral("^[+-]?[0-9]+$"));
-    return raw.isDouble() || (raw.isString() && Digits.match(raw.toString().trimmed()).hasMatch());
 }
 
 /// The validators turn NaN and the infinities into the default, and so does
@@ -1679,14 +1671,56 @@ bool isNumberValue(const QJsonValue& raw)
     return ok && std::isfinite(value);
 }
 
+/// The numbers that a key takes
+struct NumberRange
+{
+    QVariant minimum;
+    QVariant maximum;
+    /// This and less have a meaning of their own below the range: Font.size 0, the desktop's size.
+    std::optional<double> special{};
+};
+
+/// The range of the number key @p def, as its validator keeps to it
+NumberRange rangeOf(const KeyDef& def)
+{
+    const bool isInt = def.expectedType == QMetaType::Int;
+    NumberRange range{def.validator(isInt ? QVariant(std::numeric_limits<int>::min()) : QVariant(-1e100)),
+                      def.validator(isInt ? QVariant(std::numeric_limits<int>::max()) : QVariant(1e100))};
+    if (!isInt) {
+        // The range is then what the values just above the special one clamp to.
+        const double lowest = range.minimum.toDouble();
+        const double above = std::nextafter(lowest, range.maximum.toDouble());
+        if (const QVariant clamped = def.validator(above); clamped.toDouble() != above) {
+            range.minimum = clamped;
+            range.special = lowest;
+        }
+    }
+    return range;
+}
+
+/// Why @p raw is no value of the number key @p def, as wrongValueReason()
+QString wrongNumberReason(const QString& name, const KeyDef& def, const QJsonValue& raw)
+{
+    const bool isInt = def.expectedType == QMetaType::Int;
+    const NumberRange range = rangeOf(def);
+    if (isInt ? isIntValue(raw) : isNumberValue(raw)) {
+        const double value = raw.toVariant().toDouble();
+        if ((range.special && value <= *range.special)
+            || (value >= range.minimum.toDouble() && value <= range.maximum.toDouble()))
+            return {};
+    }
+    return (isInt ? QStringLiteral("%1 must be a whole number from %2 to %3")
+                  : QStringLiteral("%1 must be a number from %2 to %3"))
+        .arg(name, range.minimum.toString(), range.maximum.toString());
+}
+
 /// Scripts and the control socket fail closed: a file that means to turn them off and says it wrongly turns them off.
 bool failsClosed(const QString& group)
 {
     return group == ScriptsGroup || group == ControlGroup;
 }
 
-/// Why @p raw is no value of the key @p def, as a text without a period. Empty for a value that read() can use. A
-/// number outside the range of its key counts as good, because the validator clamps it.
+/// Why @p raw is no value of the key @p def, as a text without a period. Empty for a value that read() can use.
 ///
 /// PhosphorConfig reads any JSON value of a string key as its text ("pager": false would run false), and a list or a
 /// map of another JSON type as empty or as the JSON that its text holds. So the type counts first.
@@ -1697,13 +1731,8 @@ QString wrongValueReason(const QString& group, const KeyDef& def, const QJsonVal
     case QMetaType::Bool:
         return isBoolValue(raw) ? QString() : QStringLiteral("%1 must be true or false").arg(name);
     case QMetaType::Int:
-        if (isIntValue(raw))
-            return {};
-        return (isOutOfIntRange(raw) ? QStringLiteral("%1 is too large or too small")
-                                     : QStringLiteral("%1 must be a whole number"))
-            .arg(name);
     case QMetaType::Double:
-        return isNumberValue(raw) ? QString() : QStringLiteral("%1 must be a number").arg(name);
+        return wrongNumberReason(name, def, raw);
     case QMetaType::QVariantMap:
         return raw.isObject() ? QString() : QStringLiteral("%1 must be an object").arg(name);
     case QMetaType::QVariantList:
@@ -2159,6 +2188,20 @@ bool SettingsStore::write(const QString& group, const QString& key, const QVaria
             keys.insert(QStringLiteral("enabled"), false);
         root.insert(group, keys);
         m_backend->replaceRoot(root);
+    } else if (const KeyDef* def = m_store->schema().findKey(group, key)) {
+        // The store writes nothing when it reads the same value from the file, and it reads 12.7 as 12.
+        QJsonObject keys = saved.value(group).toObject();
+        const QJsonValue raw = keys.value(key);
+        if (!raw.isUndefined() && !wrongValueReason(group, *def, raw).isEmpty()) {
+            QJsonObject root = saved;
+            keys.remove(key);
+            // The store removes no empty group when it writes nothing.
+            if (keys.isEmpty())
+                root.remove(group);
+            else
+                root.insert(group, keys);
+            m_backend->replaceRoot(root);
+        }
     }
     m_store->write(group, key, value);
     if (!m_backend->commit()) {
@@ -2399,7 +2442,7 @@ QVariant SettingsStore::persisted(const QString& group, const QString& key) cons
         && ((!groupValue.isUndefined() && !groupValue.isObject()) || (!raw.isUndefined() && !isBoolValue(raw))))
         return false;
     // As read() takes it: a wrong value leaves the one in use, and else
-    // PhosphorConfig's own reading (an integer key truncates 6.7 to 6).
+    // PhosphorConfig's own reading.
     if ((!groupValue.isUndefined() && !groupValue.isObject())
         || (!raw.isUndefined() && !wrongValueReason(group, *def, raw).isEmpty())) {
         const QJsonValue used = valueIn(m_used, group, key);
@@ -3742,23 +3785,10 @@ QJsonObject SettingsStore::reference()
                 choices.append(QJsonValue::fromVariant(choice.value));
             if (!choices.isEmpty())
                 entry.insert(QStringLiteral("choices"), choices);
-            if (key.validator && (key.expectedType == QMetaType::Int || key.expectedType == QMetaType::Double)) {
-                const QVariant lo =
-                    key.expectedType == QMetaType::Int ? QVariant(std::numeric_limits<int>::min()) : QVariant(-1e100);
-                const QVariant hi =
-                    key.expectedType == QMetaType::Int ? QVariant(std::numeric_limits<int>::max()) : QVariant(1e100);
-                QVariant minimum = key.validator(lo);
-                const QVariant maximum = key.validator(hi);
-                if (key.expectedType == QMetaType::Double) {
-                    // A value of its own below the range (Font.size 0, the
-                    // desktop's size) is no part of it: the range is what
-                    // the values just above that one clamp to.
-                    const double above = std::nextafter(minimum.toDouble(), maximum.toDouble());
-                    if (const QVariant clamped = key.validator(above); clamped.toDouble() != above)
-                        minimum = clamped;
-                }
-                entry.insert(QStringLiteral("minimum"), QJsonValue::fromVariant(minimum));
-                entry.insert(QStringLiteral("maximum"), QJsonValue::fromVariant(maximum));
+            if (key.expectedType == QMetaType::Int || key.expectedType == QMetaType::Double) {
+                const NumberRange range = rangeOf(key);
+                entry.insert(QStringLiteral("minimum"), QJsonValue::fromVariant(range.minimum));
+                entry.insert(QStringLiteral("maximum"), QJsonValue::fromVariant(range.maximum));
             }
             entry.insert(QStringLiteral("scope"),
                          scopeOf(group.key(), key.key) == Scope::Window ? QStringLiteral("window")
