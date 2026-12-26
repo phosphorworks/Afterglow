@@ -104,6 +104,12 @@ pkgs.runCommand "afterglow-hm-module-test"
     echo 'not json' > "$file"
     activate
     [ "$(cat "$file")" = "not json" ] || { echo "FAIL: a bad file changed"; exit 1; }
+    # So does an empty one, also with white space.
+    for content in "" " "; do
+      printf '%s' "$content" > "$file"
+      activate
+      [ "$(cat "$file")" = "$content" ] || { echo "FAIL: an empty file changed"; exit 1; }
+    done
     [ -z "$(ls "$config/phosphor-works/afterglow" | grep -v '^config.json$' || true)" ] \
       || { echo "FAIL: a temporary file stayed"; ls -a "$config/phosphor-works/afterglow"; exit 1; }
 

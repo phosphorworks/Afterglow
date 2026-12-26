@@ -77,10 +77,13 @@ QString create(const SettingsStore& store, const QString& name, const QString& c
         if (source.error() != QFileDevice::NoError)
             return QStringLiteral("cannot read %1: %2").arg(source.fileName(), source.errorString());
         // A copy of a file that does not parse would give the new profile
-        // the base config and a problem entry. An empty or white-space file
-        // reads as {}, as after a touch.
+        // the base config and a problem entry. An empty or white-space file,
+        // as after a touch, holds no setting: its copy gets an empty object,
+        // which takes a save.
+        if (content.trimmed().isEmpty())
+            content = "{}\n";
         QJsonParseError error{};
-        if (!content.trimmed().isEmpty() && !QJsonDocument::fromJson(content, &error).isObject())
+        if (!QJsonDocument::fromJson(content, &error).isObject())
             return QStringLiteral("%1 does not hold a JSON object%2")
                 .arg(source.fileName(),
                      error.error == QJsonParseError::NoError ? QString() : QStringLiteral(": ") + error.errorString());
