@@ -841,6 +841,17 @@ TEST(PlasmaColors, AValueThatTheSystemLockedWinsOverTheUser)
         EXPECT_EQ(Themes::plasmaColors(sources).background, locks.colors ? BreezeDarkGround : BreezeLightGround);
     }
 
+    // A deleted key has its default, with a lock and also without one.
+    {
+        PlasmaSession session;
+        ASSERT_TRUE(
+            session.write("defaults/kdeglobals", "[KDE]\nAnimationDurationFactor[$di]\n[General]\nfont=Manrope\n"));
+        ASSERT_TRUE(session.write("config/kdeglobals", "[KDE]\nAnimationDurationFactor=0\n[General]\nfont[$d]\n"));
+        const QStringList sources = Themes::plasmaSources();
+        EXPECT_TRUE(Themes::plasmaAnimations(sources));
+        EXPECT_EQ(Themes::plasmaFont(sources), QString());
+    }
+
     PlasmaSession session;
     ASSERT_TRUE(session.write("data/color-schemes/Dark.colors", BreezeDark));
     ASSERT_TRUE(session.write("data/color-schemes/Light.colors", BreezeLight));

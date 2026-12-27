@@ -170,7 +170,8 @@ bool isPlasma(const QString& name, QString* base = nullptr);
 /// The kdeglobals files that hold the desktop's color scheme and fonts, the system's
 /// first and the user's last, which overrides them. The user's is listed even
 /// when it does not exist yet, so that a watcher sees it appear. A key, a group
-/// or a file that is locked with [$i] keeps its values, as in KDE.
+/// or a file that is locked with [$i] keeps its values, as in KDE. A key with
+/// [$d] has its default.
 QStringList plasmaSources();
 
 /// Whether the desktop of the session is KDE Plasma (XDG_CURRENT_DESKTOP).
