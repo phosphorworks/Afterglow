@@ -667,6 +667,71 @@ TEST_F(ChromeScene, ThePaletteShowsWhatTheCurrentCommandDoes)
     EXPECT_LT(panel->y() + panel->height(), chrome->height());
 }
 
+// The list keeps its order, and Enter runs the command that the typed text means.
+TEST_F(ChromeScene, ThePaletteMarksTheCommandThatTheTextMeans)
+{
+    QVariantList actions;
+    const auto add = [&](const char* title, const char* name = "") {
+        actions.append(QVariantMap{{QStringLiteral("id"), int(actions.size())},
+                                   {QStringLiteral("title"), QString::fromUtf8(title)},
+                                   {QStringLiteral("text"), QString::fromUtf8(title)},
+                                   {QStringLiteral("name"), QString::fromUtf8(name)}});
+    };
+    add("Detach Tab to New Window");
+    add("New Tab");
+    add("Tab Color…");
+    add("Tab");
+    add("Close Tab");
+    add("ci: Show the deploy log", "Show the deploy log");
+    add("ci: Deploy to staging", "Deploy to staging");
+    add("ci: Burn the CD", "Burn the CD");
+    add("cd: Deploy", "Deploy");
+    add("cd: Deploy to production", "Deploy to production");
+    add("ci: Do not roll back now", "Do not roll back now");
+    add("cd:  Roll  back … ", " Roll  back … ");
+    controller.setActions(actions);
+    controller.setPaletteOpen(true);
+    settle();
+    const QQuickItem* const palette = shown(QStringLiteral("Palette"));
+    ASSERT_NE(palette, nullptr);
+    const auto marked = [&] {
+        const QVariantList rows = palette->property("model").toList();
+        return rows.value(palette->property("current").toInt()).toMap().value(QStringLiteral("title")).toString();
+    };
+    const auto type = [&](const char* text) {
+        controller.setPaletteOpen(false);
+        settle();
+        controller.setPaletteOpen(true);
+        settle();
+        for (const QChar c : QString::fromLatin1(text)) {
+            QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, QString(c));
+            QCoreApplication::sendEvent(&window, &press);
+        }
+        settle();
+        return marked();
+    };
+    EXPECT_EQ(marked(), QStringLiteral("Detach Tab to New Window"));
+    EXPECT_EQ(type("new tab"), QStringLiteral("New Tab"));
+    EXPECT_EQ(type("tab"), QStringLiteral("Tab"));
+    EXPECT_EQ(type("tab "), QStringLiteral("Tab"));
+    EXPECT_EQ(type("tab color"), QStringLiteral("Tab Color…"));
+    EXPECT_EQ(type("deploy"), QStringLiteral("cd: Deploy"));
+    EXPECT_EQ(type("deploy t"), QStringLiteral("ci: Deploy to staging"));
+    EXPECT_EQ(type("cd"), QStringLiteral("cd: Deploy"));
+    // The spaces of a name do not count.
+    EXPECT_EQ(type("roll back"), QStringLiteral("cd:  Roll  back … "));
+    // No name starts so.
+    EXPECT_EQ(type("log"), QStringLiteral("ci: Show the deploy log"));
+    EXPECT_EQ(type("e"), QStringLiteral("Detach Tab to New Window"));
+
+    // The arrow keys go on from the marked command.
+    EXPECT_EQ(type("new tab"), QStringLiteral("New Tab"));
+    key(Qt::Key_Up);
+    EXPECT_EQ(marked(), QStringLiteral("Detach Tab to New Window"));
+    key(Qt::Key_Down);
+    EXPECT_EQ(marked(), QStringLiteral("New Tab"));
+}
+
 // A new QML file of the chrome needs a case above that shows it.
 TEST_F(ChromeScene, TheCasesShowEachTypeOfTheChrome)
 {

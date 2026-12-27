@@ -19,6 +19,16 @@ Item {
         });
     }
 
+    // The command that the typed text means: the one with that name, else the first whose name starts with it,
+    // else the first. The list keeps its order. A script command also has its name without the script's id.
+    readonly property int bestMatch: {
+        const plain = text => text.toLowerCase().replace(/…\s*$/, "").trim().replace(/\s+/g, " ");
+        const typed = plain(palette.query);
+        const names = matches.map(a => [plain(a.title || a.text || ""), plain(a.name || "")]);
+        const exact = names.findIndex(of => of.includes(typed));
+        return Math.max(0, exact >= 0 ? exact : names.findIndex(of => of.some(name => name.startsWith(typed))));
+    }
+
     function syncVisibility() {
         if (visible) {
             palette.query = "";
@@ -62,6 +72,7 @@ Item {
             placeholderText: qsTr("Command")
             accessibleName: qsTr("Command palette")
             model: commandPalette.matches
+            bestMatch: commandPalette.bestMatch
             onActivated: index => commandPalette.run(index)
             onDismissed: commandPalette.controller.paletteOpen = false
         }
