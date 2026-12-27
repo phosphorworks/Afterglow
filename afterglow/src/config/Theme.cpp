@@ -541,19 +541,27 @@ bool onPlasma()
 
 namespace {
 
-/// Takes the options of KConfig, such as [$i] or [$ei], off the end of a key.
-/// True when they lock it: a line or a file that KDE reads later cannot change it then.
-bool takeLock(QString& text)
+/// The options of a key of KConfig, such as [$i] or [$di].
+struct KdeOptions
 {
-    bool locked = false;
-    while (text.endsWith(QLatin1Char(']'))) {
-        const qsizetype at = text.lastIndexOf(QLatin1String("[$"));
-        if (at < 0 || text.indexOf(QLatin1Char(']'), at) != text.size() - 1)
+    bool locks = false; ///< a line or a file that KDE reads later cannot change the key
+    bool deletes = false; ///< the key has its default
+};
+
+/// Takes the options off the end of @p key.
+KdeOptions takeOptions(QString& key)
+{
+    KdeOptions options;
+    while (key.endsWith(QLatin1Char(']'))) {
+        const qsizetype at = key.lastIndexOf(QLatin1String("[$"));
+        if (at < 0 || key.indexOf(QLatin1Char(']'), at) != key.size() - 1)
             break;
-        locked |= QStringView(text).sliced(at).contains(QLatin1Char('i'));
-        text = text.first(at).trimmed();
+        const QStringView letters = QStringView(key).sliced(at);
+        options.locks |= letters.contains(QLatin1Char('i'));
+        options.deletes |= letters.contains(QLatin1Char('d'));
+        key = key.first(at).trimmed();
     }
-    return locked;
+    return options;
 }
 
 /// The colors of a KDE color scheme that a terminal uses, and the font.
@@ -602,44 +610,50 @@ struct KdeScheme
                 }
             }
             const qsizetype eq = line.indexOf(QLatin1Char('='));
-            if (eq < 0)
+            QString key = (eq < 0 ? line : line.left(eq)).trimmed();
+            const KdeOptions options = takeOptions(key);
+            // KDE writes a deleted key with no value.
+            if ((eq < 0 && !options.deletes) || lockedGroups.contains(section) || lockedKeys.contains({section, key}))
                 continue;
-            QString key = line.left(eq).trimmed();
-            const bool lock = takeLock(key);
-            if (lockedGroups.contains(section) || lockedKeys.contains({section, key}))
-                continue;
-            if (lock || sectionLocked)
+            if (options.locks || sectionLocked)
                 lockedKeys.insert({section, key});
-            if (section == QLatin1String("General")) {
-                if (key == QLatin1String("ColorScheme"))
-                    name = line.mid(eq + 1).trimmed();
-                else if (key == QLatin1String("font")) // QFont::toString(): the family, a comma, the rest
-                    font = line.mid(eq + 1).section(QLatin1Char(','), 0, 0).trimmed();
-                continue;
-            }
-            if (section == QLatin1String("KDE")) {
-                if (key == QLatin1String("AnimationDurationFactor")) {
-                    bool isNumber = false;
-                    const double factor = line.mid(eq + 1).trimmed().toDouble(&isNumber);
-                    animations = !isNumber || factor > 0;
-                }
-                continue;
-            }
-            const bool view = section == QLatin1String("Colors:View");
-            if (!view && section != QLatin1String("Colors:Selection"))
-                continue;
-            const std::optional<AfterglowVt::Rgb> value = kdeColor(line.mid(eq + 1));
-            if (!value)
-                continue;
-            if (key == QLatin1String("BackgroundNormal")) {
-                (view ? background : selectionBackground) = value;
-            } else if (key == QLatin1String("ForegroundNormal")) {
-                (view ? foreground : selectionForeground) = value;
-            } else if (view && key == QLatin1String("DecorationFocus")) {
-                accent = value;
-            }
+            set(section, key, options.deletes ? QString() : line.mid(eq + 1).trimmed(), options.deletes);
         }
         lockedGroups.unite(groups);
+    }
+
+    /// Gives the key @p key of @p section the text @p value, or its default.
+    void set(const QString& section, const QString& key, const QString& value, bool toDefault)
+    {
+        if (section == QLatin1String("General")) {
+            if (key == QLatin1String("ColorScheme"))
+                name = value;
+            else if (key == QLatin1String("font")) // QFont::toString(): the family, a comma, the rest
+                font = value.section(QLatin1Char(','), 0, 0).trimmed();
+            return;
+        }
+        if (section == QLatin1String("KDE")) {
+            if (key == QLatin1String("AnimationDurationFactor")) {
+                bool isNumber = false;
+                const double factor = value.toDouble(&isNumber);
+                animations = !isNumber || factor > 0;
+            }
+            return;
+        }
+        const bool view = section == QLatin1String("Colors:View");
+        if (!view && section != QLatin1String("Colors:Selection"))
+            return;
+        std::optional<AfterglowVt::Rgb>* color = nullptr;
+        if (key == QLatin1String("BackgroundNormal"))
+            color = view ? &background : &selectionBackground;
+        else if (key == QLatin1String("ForegroundNormal"))
+            color = view ? &foreground : &selectionForeground;
+        else if (view && key == QLatin1String("DecorationFocus"))
+            color = &accent;
+        if (!color)
+            return;
+        if (const std::optional<AfterglowVt::Rgb> given = kdeColor(value); given || toDefault)
+            *color = given;
     }
 };
 
