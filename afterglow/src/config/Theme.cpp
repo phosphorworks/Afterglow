@@ -20,9 +20,11 @@
 #include <QJsonObject>
 #include <QPalette>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <utility>
 
 namespace Afterglow {
 
@@ -539,6 +541,21 @@ bool onPlasma()
 
 namespace {
 
+/// Takes the options of KConfig, such as [$i] or [$ei], off the end of a key.
+/// True when they lock it: a line or a file that KDE reads later cannot change it then.
+bool takeLock(QString& text)
+{
+    bool locked = false;
+    while (text.endsWith(QLatin1Char(']'))) {
+        const qsizetype at = text.lastIndexOf(QLatin1String("[$"));
+        if (at < 0 || text.indexOf(QLatin1Char(']'), at) != text.size() - 1)
+            break;
+        locked |= QStringView(text).sliced(at).contains(QLatin1Char('i'));
+        text = text.first(at).trimmed();
+    }
+    return locked;
+}
+
 /// The colors of a KDE color scheme that a terminal uses, and the font.
 struct KdeScheme
 {
@@ -547,24 +564,52 @@ struct KdeScheme
     QString font; ///< the family of [General] font
     bool animations = true; ///< [KDE] AnimationDurationFactor is not 0
 
+    // What the files so far locked, as an administrator can.
+    QSet<std::pair<QString, QString>> lockedKeys; ///< group and key
+    QSet<QString> lockedGroups;
+    bool locked = false; ///< everything
+
     /// Lays the colors that the file @p path sets over these. A color scheme
     /// file (NAME.colors) has the groups of kdeglobals.
     void read(const QString& path)
     {
+        if (locked)
+            return;
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly))
             return;
         QString section;
+        bool sectionLocked = false; // each key that it sets is locked
+        QSet<QString> groups; // locked for the files after this one
         for (const QByteArray& raw : file.readAll().split('\n')) {
-            const QString line = QString::fromUtf8(raw).trimmed();
-            if (const QString opened = sectionOf(line); !opened.isEmpty()) {
-                section = opened;
-                continue;
+            QString line = QString::fromUtf8(raw).trimmed();
+            if (line.startsWith(QLatin1Char('['))) {
+                // A group has no other option: [Group][$e] is a group in it.
+                const bool lock = line.endsWith(QLatin1String("[$i]"));
+                if (lock)
+                    line = line.chopped(4).trimmed();
+                if (line.isEmpty()) {
+                    locked = true; // the option alone, for the file
+                    section.clear();
+                    continue;
+                }
+                if (const QString opened = sectionOf(line); !opened.isEmpty()) {
+                    section = opened;
+                    sectionLocked = locked || lock;
+                    if (lock)
+                        groups.insert(section);
+                    continue;
+                }
             }
             const qsizetype eq = line.indexOf(QLatin1Char('='));
             if (eq < 0)
                 continue;
-            const QString key = line.left(eq).trimmed();
+            QString key = line.left(eq).trimmed();
+            const bool lock = takeLock(key);
+            if (lockedGroups.contains(section) || lockedKeys.contains({section, key}))
+                continue;
+            if (lock || sectionLocked)
+                lockedKeys.insert({section, key});
             if (section == QLatin1String("General")) {
                 if (key == QLatin1String("ColorScheme"))
                     name = line.mid(eq + 1).trimmed();
@@ -594,6 +639,7 @@ struct KdeScheme
                 accent = value;
             }
         }
+        lockedGroups.unite(groups);
     }
 };
 
@@ -640,10 +686,8 @@ Theme plasmaColors(const QStringList& sources, bool* readable)
                 set.*color = named.*color;
         }
     }
-    const auto& [background, foreground, accent, selectionBackground, selectionForeground, name, font, animations] =
-        set;
     if (readable)
-        *readable = background && foreground;
+        *readable = set.background && set.foreground;
     // Without kdeglobals (another desktop, or a scheme that leaves a color
     // out) the platform theme's palette says the same. Without a GUI
     // application (afterglow mux new) there is no palette of the desktop:
@@ -651,19 +695,19 @@ Theme plasmaColors(const QStringList& sources, bool* readable)
     // it keeps its own.
     const bool gui = hasGuiApplication();
     const QPalette palette = gui ? QGuiApplication::palette() : QPalette();
-    auto from = [&](const std::optional<AfterglowVt::Rgb>& set,
+    auto from = [&](const std::optional<AfterglowVt::Rgb>& color,
                     QPalette::ColorRole role) -> std::optional<AfterglowVt::Rgb> {
-        if (set || !gui)
-            return set;
+        if (color || !gui)
+            return color;
         const QColor c = palette.color(QPalette::Active, role);
         return AfterglowVt::Rgb{std::uint8_t(c.red()), std::uint8_t(c.green()), std::uint8_t(c.blue())};
     };
     Theme theme;
-    theme.background = from(background, QPalette::Base);
-    theme.foreground = from(foreground, QPalette::Text);
-    theme.selectionBackground = from(selectionBackground, QPalette::Highlight);
-    theme.selectionForeground = from(selectionForeground, QPalette::HighlightedText);
-    theme.cursor = from(accent, QPalette::Accent);
+    theme.background = from(set.background, QPalette::Base);
+    theme.foreground = from(set.foreground, QPalette::Text);
+    theme.selectionBackground = from(set.selectionBackground, QPalette::Highlight);
+    theme.selectionForeground = from(set.selectionForeground, QPalette::HighlightedText);
+    theme.cursor = from(set.accent, QPalette::Accent);
     theme.cursorText = theme.background;
     return theme;
 }

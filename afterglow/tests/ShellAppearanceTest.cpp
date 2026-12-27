@@ -40,6 +40,7 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -800,6 +801,52 @@ TEST(ChromeStyle, TheAnimationsFollowKdeWithoutAShell)
     ASSERT_TRUE(session.write("config/kdeglobals", plasmaAnimations("0")));
     const Afterglow::Test::Saved gnome("XDG_CURRENT_DESKTOP", "GNOME");
     EXPECT_EQ(SettingsStore(session.path("config.json")).settings().window.chromeStyle, ChromeStyle{});
+}
+
+// An administrator can lock a value in the file of the system. KDE ignores the
+// file of the user for it, and so do the animations, the font and the colors.
+TEST(PlasmaColors, AValueThatTheSystemLockedWinsOverTheUser)
+{
+    const QByteArray user = "[KDE]\nAnimationDurationFactor=1\n[General]\nfont=JetBrains Mono,10\n" + BreezeLight;
+    struct Case
+    {
+        const char* name;
+        QByteArray system;
+        bool animations, font, colors; ///< locked
+    };
+    const auto system = [](const QByteArray& kde, const QByteArray& general, const QByteArray& view) -> QByteArray {
+        QByteArray colors = BreezeDark;
+        return "[KDE]" + kde + "=0\n[General]" + general + "=Manrope,10\n" + colors.replace("[Colors:View]", view);
+    };
+    const QByteArray speed = "\nAnimationDurationFactor", font = "\nfont", view = "[Colors:View]";
+    const std::vector<Case> cases{
+        {"nothing", system(speed, font, view), false, false, false},
+        {"the keys", system(speed + "[$i]", font + "[$ei]", view), true, true, false},
+        {"the groups", system("[$i]" + speed, "[$i]" + font, view + "[$i]"), true, true, true},
+        {"another option of a key", system(speed + "[$e]", font + "[$e]", view), false, false, false},
+        {"a group in the group", system("[$ei]" + speed, "[$e]" + font, view + "[Inactive][$i]"), false, false, false},
+        {"the file", "[$i]\n" + system(speed, font, view), true, true, true},
+        {"a group that sets a key two times", system("[$i]" + speed, font, view) + "[KDE]\nAnimationDurationFactor=1\n",
+         true, false, false},
+    };
+    for (const Case& locks : cases) {
+        SCOPED_TRACE(locks.name);
+        PlasmaSession session;
+        ASSERT_TRUE(session.write("defaults/kdeglobals", locks.system));
+        ASSERT_TRUE(session.write("config/kdeglobals", user));
+        const QStringList sources = Themes::plasmaSources();
+        EXPECT_EQ(Themes::plasmaAnimations(sources), !locks.animations);
+        EXPECT_EQ(Themes::plasmaFont(sources),
+                  locks.font ? QStringLiteral("Manrope") : QStringLiteral("JetBrains Mono"));
+        EXPECT_EQ(Themes::plasmaColors(sources).background, locks.colors ? BreezeDarkGround : BreezeLightGround);
+    }
+
+    PlasmaSession session;
+    ASSERT_TRUE(session.write("data/color-schemes/Dark.colors", BreezeDark));
+    ASSERT_TRUE(session.write("data/color-schemes/Light.colors", BreezeLight));
+    ASSERT_TRUE(session.write("defaults/kdeglobals", "[General]\nColorScheme[$i]=Dark\n"));
+    ASSERT_TRUE(session.write("config/kdeglobals", "[General]\nColorScheme=Light\n"));
+    EXPECT_EQ(Themes::plasmaColors(Themes::plasmaSources()).background, BreezeDarkGround);
 }
 
 // The colors have a condition of their own: a theme of the user keeps the
