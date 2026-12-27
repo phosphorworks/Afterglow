@@ -3043,6 +3043,7 @@ return {
     ASSERT_FALSE(scriptAction.isEmpty());
     EXPECT_EQ(scriptAction.value(QStringLiteral("title")).toString(), QStringLiteral("marker: Mark this pane"));
     EXPECT_EQ(scriptAction.value(QStringLiteral("description")).toString(), QStringLiteral("Title the pane"));
+    EXPECT_EQ(scriptAction.value(QStringLiteral("name")).toString(), QStringLiteral("Mark this pane"));
     {
         const AccessibilityOn accessibility;
         ASSERT_TRUE(chooseInPalette(window, QStringLiteral("marker: Mark this pane")));

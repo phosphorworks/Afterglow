@@ -5466,6 +5466,7 @@ void TerminalWindow::updatePaletteActions()
                                    {QStringLiteral("description"), c.summary},
                                    {QStringLiteral("title"), title},
                                    {QStringLiteral("text"), title},
+                                   {QStringLiteral("name"), c.palette},
                                    {QStringLiteral("icon"), QStringLiteral("script")},
                                    {QStringLiteral("group"), scriptsGroup},
                                    {QStringLiteral("detail"), tr("Script")},
