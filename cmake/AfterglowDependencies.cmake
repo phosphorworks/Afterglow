@@ -68,10 +68,10 @@ set(AFTERGLOW_DEP_phosphor-libs_SHA256 "9b3f143d12986f4fdcb0e2e47ad4bfadc0a806da
 # phosphorworks/phosphor-components): Phosphor.Design and Phosphor.Style, the
 # tokens, components and Qt Quick Controls style of the suite. Afterglow adds
 # only those two Qt-only libraries and not Phosphor.Components (Kirigami).
-set(AFTERGLOW_DEP_phosphor-components_VERSION "a9abc27545e5c7161d13715d4949b79741b94cc1")
-set(AFTERGLOW_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/a9abc27545e5c7161d13715d4949b79741b94cc1.tar.gz")
-set(AFTERGLOW_DEP_phosphor-components_FILE "phosphor-components-a9abc27545e5c7161d13715d4949b79741b94cc1.tar.gz")
-set(AFTERGLOW_DEP_phosphor-components_SHA256 "908bdf3e35b445e710cddadf8aae24e855436650a6184e1348417e876174ee36")
+set(AFTERGLOW_DEP_phosphor-components_VERSION "938176779ed703e37ae8acfb3d77be021b0ff61f")
+set(AFTERGLOW_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/938176779ed703e37ae8acfb3d77be021b0ff61f.tar.gz")
+set(AFTERGLOW_DEP_phosphor-components_FILE "phosphor-components-938176779ed703e37ae8acfb3d77be021b0ff61f.tar.gz")
+set(AFTERGLOW_DEP_phosphor-components_SHA256 "fe26eb2c2bac7b362991af430673b29ee43bfc330e3789df521fde526094c073")
 
 # zlib-ng (Zlib license), in its zlib-compatible build: o=z images, file
 # transfer compression, and the inflate of the bundled libpng. The hash
