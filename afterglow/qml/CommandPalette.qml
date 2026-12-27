@@ -16,21 +16,6 @@ Item {
         return controller.actions.filter(a => {
             const t = (a.title || a.text || "").toLowerCase();
             return words.every(w => t.includes(w));
-        }).map(a => {
-            // The characters of each word where it first shows in the title.
-            const title = a.title || a.text || "";
-            const t = title.toLowerCase();
-            const marks = [];
-            if (t.length === title.length) {
-                for (const w of words) {
-                    const at = t.indexOf(w);
-                    for (let i = 0; i < w.length; ++i)
-                        marks.push(at + i);
-                }
-            }
-            return Object.assign({}, a, {
-                marks: marks
-            });
         });
     }
 
@@ -59,132 +44,26 @@ Item {
         onDismissed: commandPalette.controller.paletteOpen = false
     }
 
+    // The same surface as the launcher of the shell.
     Surface {
         id: panel
-        anchors.centerIn: parent
-        width: Math.max(0, Math.min(544, parent.width - 2 * Metrics.space16))
-        height: Math.max(0, Math.min(label.height + Metrics.space8 + palette.implicitHeight + count.space + summary.space + hints.height + Metrics.gap + 2 * padding, parent.height - 2 * Metrics.space16))
-        padding: Metrics.pad
-        radius: Metrics.radiusSurface
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.round(parent.height * 0.1)
+        width: Math.max(0, Math.min(520, parent.width - 2 * Metrics.space16))
+        height: Math.max(0, Math.min(palette.implicitHeight + 2 * padding, parent.height - y - Metrics.space16))
+        color: Theme.card
         clip: true
-
-        Text {
-            id: label
-            width: parent.width
-            text: qsTr("Command palette")
-            textFormat: Text.PlainText
-            color: Theme.muted
-            font.family: Metrics.fontUi
-            font.pixelSize: Metrics.textLabel
-            font.weight: Metrics.weightBody
-            Accessible.role: Accessible.Heading
-            Accessible.name: text
-        }
 
         Palette {
             id: palette
-            y: label.height + Metrics.space8
             width: parent.width
-            height: parent.height - y - count.space - summary.space - hints.height - Metrics.gap
-            placeholderText: qsTr("Type a command")
-            marker: true
+            height: parent.height
+            rows: 6
+            placeholderText: qsTr("Command")
+            accessibleName: qsTr("Command palette")
             model: commandPalette.matches
             onActivated: index => commandPalette.run(index)
             onDismissed: commandPalette.controller.paletteOpen = false
-        }
-
-        // How many commands match the typed text, while there is text.
-        Text {
-            id: count
-
-            readonly property real space: visible ? height + Metrics.gap : 0
-
-            anchors.bottom: summary.visible ? summary.top : hints.top
-            anchors.bottomMargin: Metrics.gap
-            width: parent.width
-            visible: palette.query.trim() !== ""
-            text: commandPalette.matches.length === 1 ? qsTr("1 match") : qsTr("%1 matches").arg(commandPalette.matches.length)
-            textFormat: Text.PlainText
-            color: Theme.muted
-            font.family: Metrics.fontUi
-            font.pixelSize: Metrics.textLabel
-            font.weight: Metrics.weightStrong
-            Accessible.role: Accessible.StaticText
-            Accessible.name: text
-        }
-
-        // What the current command does, when it says so: the summary of a script command.
-        Text {
-            id: summary
-
-            readonly property real space: visible ? height + Metrics.gap : 0
-
-            anchors.bottom: hints.top
-            anchors.bottomMargin: Metrics.gap
-            width: parent.width
-            visible: text !== ""
-            text: {
-                const item = commandPalette.matches[palette.current];
-                return item ? item.summary || "" : "";
-            }
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            maximumLineCount: 3
-            elide: Text.ElideRight
-            color: Theme.muted
-            font.family: Metrics.fontUi
-            font.pixelSize: Metrics.textLabel
-            font.weight: Metrics.weightBody
-            Accessible.role: Accessible.StaticText
-            Accessible.name: text
-        }
-
-        // The keys of the palette.
-        Row {
-            id: hints
-            anchors.bottom: parent.bottom
-            width: parent.width
-            spacing: Metrics.space16
-            clip: true
-
-            Repeater {
-                model: [
-                    {
-                        keys: qsTr("↑ ↓"),
-                        label: qsTr("move")
-                    },
-                    {
-                        keys: qsTr("enter"),
-                        label: qsTr("run")
-                    },
-                    {
-                        keys: qsTr("esc"),
-                        label: qsTr("close")
-                    }
-                ]
-
-                Row {
-                    required property var modelData
-                    spacing: Metrics.space4
-
-                    Text {
-                        text: parent.modelData.keys
-                        textFormat: Text.PlainText
-                        color: Theme.accent
-                        font.family: Metrics.fontUi
-                        font.pixelSize: Metrics.textLabel
-                        font.weight: Metrics.weightStrong
-                    }
-                    Text {
-                        text: parent.modelData.label
-                        textFormat: Text.PlainText
-                        color: Theme.muted
-                        font.family: Metrics.fontUi
-                        font.pixelSize: Metrics.textLabel
-                        font.weight: Metrics.weightBody
-                    }
-                }
-            }
         }
     }
 }

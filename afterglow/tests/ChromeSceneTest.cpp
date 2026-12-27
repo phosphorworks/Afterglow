@@ -215,7 +215,7 @@ const std::vector<SceneCase>& sceneCases()
                               {QStringLiteral("icon"), QStringLiteral("folder-plus")},
                               {QStringLiteral("group"), QStringLiteral("Tabs")},
                               {QStringLiteral("detail"), QString()},
-                              {QStringLiteral("summary"), QStringLiteral("Opens a tab")},
+                              {QStringLiteral("description"), QStringLiteral("Opens a tab")},
                               {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Shift+T")},
                               {QStringLiteral("keys"), QStringList{QStringLiteral("Ctrl"), QStringLiteral("T")}}}});
              c.setPaletteOpen(true);
@@ -631,6 +631,40 @@ TEST_F(ChromeScene, TheImageOfADraggedTabHasTheLookOfTheTab)
         EXPECT_NEAR(middle.alpha(), fill.alpha(), 1);
         EXPECT_EQ(image.pixelColor(1, 1).alpha() == 0, corners > 0) << corners;
     }
+}
+
+// The palette is near the top of the window, with the text of the current
+// command below the list, and it fits in a low window.
+TEST_F(ChromeScene, ThePaletteShowsWhatTheCurrentCommandDoes)
+{
+    const auto command = [](const char* title, const char* description) {
+        return QVariantMap{{QStringLiteral("title"), QLatin1String(title)},
+                           {QStringLiteral("text"), QLatin1String(title)},
+                           {QStringLiteral("description"), QLatin1String(description)}};
+    };
+    controller.setActions({command("Deploy: Check", ""), command("Deploy: Status", "Shows the last deploy")});
+    controller.setPaletteOpen(true);
+    settle();
+    const QQuickItem* const panel = shown(QStringLiteral("Surface"));
+    ASSERT_NE(panel, nullptr);
+    EXPECT_EQ(panel->y(), qRound(chrome->height() * 0.1));
+    EXPECT_EQ(panel->width(), 520);
+    const auto described = [&] {
+        QString text;
+        visitVisible(chrome, [&](QQuickItem* item) {
+            if (item->objectName() == QLatin1String("description"))
+                text = item->property("text").toString();
+        });
+        return text;
+    };
+    EXPECT_EQ(described(), QString());
+    key(Qt::Key_Down);
+    EXPECT_EQ(described(), QStringLiteral("Shows the last deploy"));
+
+    chrome->setHeight(150);
+    settle();
+    EXPECT_GT(panel->height(), 0);
+    EXPECT_LT(panel->y() + panel->height(), chrome->height());
 }
 
 // A new QML file of the chrome needs a case above that shows it.

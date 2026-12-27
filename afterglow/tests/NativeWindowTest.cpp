@@ -3042,6 +3042,7 @@ return {
     }
     ASSERT_FALSE(scriptAction.isEmpty());
     EXPECT_EQ(scriptAction.value(QStringLiteral("title")).toString(), QStringLiteral("marker: Mark this pane"));
+    EXPECT_EQ(scriptAction.value(QStringLiteral("description")).toString(), QStringLiteral("Title the pane"));
     {
         const AccessibilityOn accessibility;
         ASSERT_TRUE(chooseInPalette(window, QStringLiteral("marker: Mark this pane")));
@@ -28279,10 +28280,8 @@ TEST_F(NativeWindow, ThePaletteShowsTheStateOfACheckItem)
     chrome->setPaletteOpen(false);
 }
 
-// The command palette has its name above the field and its keys below the
-// list. While the user types, it says how many commands match and underlines
-// the typed words in each title.
-TEST_F(NativeWindow, ThePaletteNamesItselfCountsTheMatchesAndMarksThem)
+// The command palette tells below its list what the current command does.
+TEST_F(NativeWindow, ThePaletteDescribesItsCurrentCommand)
 {
     auto* chrome = window->findChild<ChromeController*>();
     auto* layer = window->findChild<ChromeLayer*>();
@@ -28291,10 +28290,8 @@ TEST_F(NativeWindow, ThePaletteNamesItselfCountsTheMatchesAndMarksThem)
     Pane* pane = window->focusedPane();
     ASSERT_TRUE(window->runAction(pane, Action::CommandPalette));
     ASSERT_TRUE(waitFor([&] {
-        return visibleText(layer->rootItem(), QStringLiteral("Command palette")) != nullptr
-            && visibleText(layer->rootItem(), QStringLiteral("close")) != nullptr && chromeFocusReady(layer);
+        return chromeFocusReady(layer);
     }));
-    // No count before the user types.
     QQuickItem* palette = nullptr;
     std::function<void(QQuickItem*)> find = [&](QQuickItem* item) {
         if (!palette && item->property("placeholderText").isValid() && item->property("query").isValid())
@@ -28304,40 +28301,14 @@ TEST_F(NativeWindow, ThePaletteNamesItselfCountsTheMatchesAndMarksThem)
     };
     find(layer->rootItem());
     ASSERT_NE(palette, nullptr);
-    palette->setProperty("query", QStringLiteral("monitor"));
-    int matching = 0;
-    for (const QVariant& entry : chrome->actions())
-        if (entry.toMap()
-                .value(QStringLiteral("title"))
-                .toString()
-                .contains(QLatin1String("monitor"), Qt::CaseInsensitive))
-            ++matching;
-    ASSERT_GT(matching, 0);
-    EXPECT_TRUE(waitFor([&] {
-        return visibleText(layer->rootItem(),
-                           matching == 1 ? QStringLiteral("1 match") : QStringLiteral("%1 matches").arg(matching))
-            != nullptr;
-    }));
-    // A marked title is styled text with the typed word underlined.
-    std::function<bool(QQuickItem*)> marked = [&](QQuickItem* item) {
-        if (item->objectName() == QLatin1String("itemText") && item->isVisible()
-            && item->property("text").toString().contains(QLatin1String("<u>")))
-            return true;
-        for (QQuickItem* child : item->childItems())
-            if (marked(child))
-                return true;
-        return false;
-    };
-    EXPECT_TRUE(marked(layer->rootItem()));
-    // The summary of the current command shows below the list, and only that one.
-    palette->setProperty("query", QString());
+    // The description of the current command shows below the list, and only that one.
     chrome->setActions(
         QVariantList{QVariantMap{{QStringLiteral("id"), 1},
                                  {QStringLiteral("title"), QStringLiteral("Open the log")},
-                                 {QStringLiteral("summary"), QStringLiteral("Shows the log of the last build")}},
+                                 {QStringLiteral("description"), QStringLiteral("Shows the log of the last build")}},
                      QVariantMap{{QStringLiteral("id"), 2},
                                  {QStringLiteral("title"), QStringLiteral("Show the queue")},
-                                 {QStringLiteral("summary"), QStringLiteral("Shows the jobs that wait")}}});
+                                 {QStringLiteral("description"), QStringLiteral("Shows the jobs that wait")}}});
     EXPECT_TRUE(waitFor([&] {
         return visibleText(layer->rootItem(), QStringLiteral("Shows the log of the last build")) != nullptr;
     }));
