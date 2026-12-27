@@ -2530,8 +2530,8 @@ void SettingsStore::watch()
     // m_file follows the config file, or the profile file of a profile store,
     // which hears of the config file from the base store.
     QStringList paths;
-    if (m_plasmaTheme || m_plasmaFont) {
-        // A new desktop color scheme or font rewrites kdeglobals.
+    if (m_plasmaTheme || m_plasmaFont || m_plasmaStyle) {
+        // A new desktop color scheme, font or animation speed rewrites kdeglobals.
         paths << Themes::plasmaSources();
     }
     // A new palette reaches the application as QEvent::ApplicationPaletteChange
@@ -2636,12 +2636,14 @@ void SettingsStore::apply()
     }
 }
 
-void SettingsStore::setShell(const std::optional<ShellColors>& colors, const QString& interfaceFont)
+void SettingsStore::setShell(const std::optional<ShellColors>& colors, const QString& interfaceFont,
+                             const std::optional<ChromeStyle>& style)
 {
-    if (m_shellColors == colors && m_shellFont == interfaceFont)
+    if (m_shellColors == colors && m_shellFont == interfaceFont && m_shellStyle == style)
         return;
     m_shellColors = colors;
     m_shellFont = interfaceFont;
+    m_shellStyle = style;
     apply(); // the profiles too
 }
 
@@ -2664,6 +2666,20 @@ QString SettingsStore::readInterfaceFont()
     }
     const QString family = QFontDatabase::systemFont(QFontDatabase::GeneralFont).family().trimmed();
     return drawsInterface(family) ? family : QString();
+}
+
+ChromeStyle SettingsStore::readChromeStyle()
+{
+    // As for the font: the base store finds it, and watches for a change.
+    if (m_base)
+        return m_base->m_settings.window.chromeStyle;
+    m_plasmaStyle = !m_shellStyle && hasGuiApplication() && Themes::onPlasma();
+    if (m_shellStyle)
+        return *m_shellStyle;
+    ChromeStyle style;
+    if (m_plasmaStyle)
+        style.animations = Themes::plasmaAnimations(Themes::plasmaSources());
+    return style;
 }
 
 QJsonObject SettingsStore::layOver(const QJsonObject& overrides, QStringList* problems)
@@ -3388,6 +3404,7 @@ Settings SettingsStore::read()
     s.window.colorScheme =
         readEnum(st, Window, QStringLiteral("colorScheme"), ColorSchemeChoices, s.window.colorScheme);
     s.window.interfaceFont = readInterfaceFont();
+    s.window.chromeStyle = readChromeStyle();
     const auto profileName = [&st](const QString& group) {
         return st.read<QString>(group, QStringLiteral("profile")).trimmed();
     };

@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "config/Settings.h"
+
 #include <QColor>
 #include <QObject>
 #include <QPointF>
@@ -348,6 +350,18 @@ public:
             Q_EMIT interfaceFontChanged();
         }
     }
+    /// WindowSettings::chromeStyle. ChromeLayer gives it to Metrics and Motion.
+    const ChromeStyle& chromeStyle() const
+    {
+        return m_chromeStyle;
+    }
+    void setChromeStyle(const ChromeStyle& style)
+    {
+        if (m_chromeStyle != style) {
+            m_chromeStyle = style;
+            Q_EMIT chromeStyleChanged();
+        }
+    }
 
     bool chromeThemeDark() const
     {
@@ -691,6 +705,7 @@ Q_SIGNALS:
     void clipboardAnswered(int answer);
     void chromeSchemeChanged();
     void interfaceFontChanged();
+    void chromeStyleChanged();
     void chromeThemeChanged();
     void chromeTokensChanged();
     void actionsChanged();
@@ -761,6 +776,7 @@ private:
     QString m_clipboardPromptName;
     QString m_chromeScheme = QStringLiteral("theme");
     QString m_interfaceFont;
+    ChromeStyle m_chromeStyle;
     bool m_chromeThemeDark = true;
     QVariantMap m_chromeThemePalette;
     QColor m_chromeDividerColor;

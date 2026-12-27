@@ -187,6 +187,28 @@ void ChromeLayer::setTokensBeforeTheScene()
     if (QObject* metrics =
             m_engine.singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"), QStringLiteral("Metrics")))
         metrics->setProperty("uiFont", m_controller->interfaceFont());
+    applyStyle();
+    connect(m_controller, &ChromeController::chromeStyleChanged, this, &ChromeLayer::applyStyle);
+}
+
+void ChromeLayer::applyStyle()
+{
+    const QString module = QStringLiteral("Phosphor.Design");
+    QObject* metrics = m_engine.singletonInstance<QObject*>(module, QStringLiteral("Metrics"));
+    QObject* motion = m_engine.singletonInstance<QObject*>(module, QStringLiteral("Motion"));
+    if (!metrics || !motion) {
+        qCWarning(lcChrome) << "the chrome has no Metrics or no Motion of Phosphor.Design";
+        return;
+    }
+    if (!m_designCorners.isValid()) {
+        m_designCorners = metrics->property("corners");
+        m_designDensity = metrics->property("density");
+    }
+    const ChromeStyle& style = m_controller->chromeStyle();
+    // The motion first: a change of the other two then moves as the user wants.
+    motion->setProperty("reduced", !style.animations);
+    metrics->setProperty("corners", style.cornerRadius >= 0 ? QVariant(style.cornerRadius) : m_designCorners);
+    metrics->setProperty("density", style.density.isEmpty() ? m_designDensity : QVariant(style.density));
 }
 
 void ChromeLayer::sceneCreated(bool ready)

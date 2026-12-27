@@ -545,6 +545,7 @@ struct KdeScheme
     std::optional<AfterglowVt::Rgb> background, foreground, accent, selectionBackground, selectionForeground;
     QString name; ///< [General] ColorScheme, the file name of the scheme
     QString font; ///< the family of [General] font
+    bool animations = true; ///< [KDE] AnimationDurationFactor is not 0
 
     /// Lays the colors that the file @p path sets over these. A color scheme
     /// file (NAME.colors) has the groups of kdeglobals.
@@ -569,6 +570,14 @@ struct KdeScheme
                     name = line.mid(eq + 1).trimmed();
                 else if (key == QLatin1String("font")) // QFont::toString(): the family, a comma, the rest
                     font = line.mid(eq + 1).section(QLatin1Char(','), 0, 0).trimmed();
+                continue;
+            }
+            if (section == QLatin1String("KDE")) {
+                if (key == QLatin1String("AnimationDurationFactor")) {
+                    bool isNumber = false;
+                    const double factor = line.mid(eq + 1).trimmed().toDouble(&isNumber);
+                    animations = !isNumber || factor > 0;
+                }
                 continue;
             }
             const bool view = section == QLatin1String("Colors:View");
@@ -607,6 +616,14 @@ QString plasmaFont(const QStringList& sources)
     return kde.font;
 }
 
+bool plasmaAnimations(const QStringList& sources)
+{
+    KdeScheme kde;
+    for (const QString& source : sources)
+        kde.read(source);
+    return kde.animations;
+}
+
 Theme plasmaColors(const QStringList& sources, bool* readable)
 {
     KdeScheme set;
@@ -623,7 +640,8 @@ Theme plasmaColors(const QStringList& sources, bool* readable)
                 set.*color = named.*color;
         }
     }
-    const auto& [background, foreground, accent, selectionBackground, selectionForeground, name, font] = set;
+    const auto& [background, foreground, accent, selectionBackground, selectionForeground, name, font, animations] =
+        set;
     if (readable)
         *readable = background && foreground;
     // Without kdeglobals (another desktop, or a scheme that leaves a color
