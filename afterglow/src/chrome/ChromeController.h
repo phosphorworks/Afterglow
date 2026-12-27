@@ -9,7 +9,6 @@
 #include <QObject>
 #include <QPointF>
 #include <QRectF>
-#include <QSize>
 #include <QStringList>
 #include <QVariantList>
 
@@ -246,10 +245,10 @@ public:
         }
     }
     /// Starts a system drag of tab @p index, as the tab follows the pointer
-    /// outside the window.
-    Q_INVOKABLE void startTabDrag(int index, qreal grabX, qreal grabY, qreal width, qreal height)
+    /// outside the window. @p look is the tab under the pointer (TabDragImage.h).
+    Q_INVOKABLE void startTabDrag(int index, qreal grabX, qreal grabY, const QVariantMap& look)
     {
-        Q_EMIT tabDragRequested(index, QPointF(grabX, grabY), QSize(qRound(width), qRound(height)));
+        Q_EMIT tabDragRequested(index, QPointF(grabX, grabY), look);
     }
     void setTabs(const QStringList& titles, int current, int barHeight);
     /// The tabs changed order. A drag in the tab bar, which counts tabs by
@@ -740,7 +739,7 @@ Q_SIGNALS:
     void closeTabRequested(int index);
     void newTabRequested();
     void detachTabRequested(int index);
-    void tabDragRequested(int index, const QPointF& grab, const QSize& size);
+    void tabDragRequested(int index, const QPointF& grab, const QVariantMap& look);
     void tabDropActiveChanged();
     void moveTabRequested(int from, int to);
     void renameTabRequested(int index);

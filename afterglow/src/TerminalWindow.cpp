@@ -21,7 +21,6 @@
 #include "mux/MuxSessions.h"
 
 #include "app/NotificationCenter.h"
-#include <PhosphorDesign/Fonts.h>
 #include <PhosphorFsLoader/ReleaseNotes.h>
 #include "control/Control.h"
 
@@ -34,6 +33,7 @@
 
 #include "chrome/ChromeEngine.h"
 #include "chrome/ChromeLayer.h"
+#include "chrome/TabDragImage.h"
 #include "config/ThemeRoles.h"
 #include "scripting/ScriptHost.h"
 #include "shaders/ShaderLibrary.h"
@@ -47,7 +47,6 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
-#include <QFontMetrics>
 #include <QUrl>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -57,8 +56,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMimeData>
-#include <QPainter>
-#include <QPalette>
 #include <QPixmap>
 #include <QProcess>
 #include <QFutureWatcher>
@@ -3008,7 +3005,7 @@ void TerminalWindow::renameTab(int index)
     m_controller->askTitle(QStringLiteral("Tab title"), m_tabs[std::size_t(index)]->title);
 }
 
-void TerminalWindow::startTabDrag(int index, const QPointF& grab, const QSize& size)
+void TerminalWindow::startTabDrag(int index, const QPointF& grab, const QVariantMap& look)
 {
     if (index < 0 || index >= int(m_tabs.size()))
         return;
@@ -3021,41 +3018,18 @@ void TerminalWindow::startTabDrag(int index, const QPointF& grab, const QSize& s
         });
     if (!pane)
         return;
-    const QString title = displayTitle(tabTitle(tab, pane));
     QJsonObject payload;
     payload.insert(QStringLiteral("window"), qint64(id()));
     payload.insert(QStringLiteral("pane"), qint64(pane->id()));
     auto* mime = new QMimeData;
     mime->setData(TabDragMime, QJsonDocument(payload).toJson(QJsonDocument::Compact));
-    // The tab itself under the pointer, as the tab bar drew it: the preview
-    // and the system drag image are the same, so leaving the window does not
-    // jump from one to the other.
-    const int width = std::max(80, size.width());
-    const int height = std::max(20, size.height());
-    const qreal dpr = devicePixelRatio();
-    QPixmap pixmap(int(width * dpr), int(height * dpr));
-    pixmap.setDevicePixelRatio(dpr);
-    pixmap.fill(Qt::transparent);
-    {
-        QPainter painter(&pixmap);
-        painter.setRenderHint(QPainter::Antialiasing);
-        const QPalette palette = QGuiApplication::palette();
-        QColor border = palette.windowText().color();
-        border.setAlpha(90);
-        painter.setPen(QPen(border, 1));
-        painter.setBrush(palette.button());
-        painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 5, 5);
-        QFont font = QGuiApplication::font();
-        font.setFamily(PhosphorDesign::uiFontFamily(settings().window.interfaceFont));
-        painter.setFont(font);
-        painter.setPen(palette.buttonText().color());
-        const QString shown = QFontMetrics(font).elidedText(title, Qt::ElideRight, width - 20);
-        painter.drawText(QRectF(10, 0, width - 20, height), Qt::AlignVCenter | Qt::AlignLeft, shown);
-    }
+    const QPixmap pixmap = tabDragImage(look, devicePixelRatio());
+    const QSize size = pixmap.deviceIndependentSize().toSize();
     const QPointer<QDrag> drag = new QDrag(this);
     drag->setMimeData(mime);
     drag->setPixmap(pixmap);
-    drag->setHotSpot(QPoint(std::clamp(int(grab.x()), 0, width - 1), std::clamp(int(grab.y()), 0, height - 1)));
+    drag->setHotSpot(
+        QPoint(std::clamp(int(grab.x()), 0, size.width() - 1), std::clamp(int(grab.y()), 0, size.height() - 1)));
     const QPointer<TerminalWindow> self(this);
     const NestedLoop loop(this);
     const Qt::DropAction action = drag->exec(Qt::MoveAction, Qt::MoveAction);

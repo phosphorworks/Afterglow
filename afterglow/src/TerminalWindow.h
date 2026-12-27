@@ -1000,8 +1000,8 @@ private:
     void detachTab(int index, bool background = false);
     /// Starts the system drag of tab @p index when it leaves the window; a
     /// drop on another window attaches it there, and one elsewhere opens a
-    /// new window.
-    void startTabDrag(int index, const QPointF& grab, const QSize& size);
+    /// new window. @p look is the tab under the pointer (TabDragImage.h).
+    void startTabDrag(int index, const QPointF& grab, const QVariantMap& look);
     /// Takes or refuses a drag of a tab, as a target window.
     bool tabDrop(QDropEvent* drop, QEvent::Type type);
     void renameTab(int index);
