@@ -5463,7 +5463,7 @@ void TerminalWindow::updatePaletteActions()
                                                                 : c.tone;
         actions.append(QVariantMap{{QStringLiteral("id"), ScriptCommandBase + int(m_paletteCommands.size())},
                                    {QStringLiteral("tone"), tone},
-                                   {QStringLiteral("summary"), c.summary},
+                                   {QStringLiteral("description"), c.summary},
                                    {QStringLiteral("title"), title},
                                    {QStringLiteral("text"), title},
                                    {QStringLiteral("icon"), QStringLiteral("script")},
