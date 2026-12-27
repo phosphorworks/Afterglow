@@ -20000,6 +20000,82 @@ TEST_F(NativeWindow, TheInterfaceFontOfTheShellReachesTheChromeOfEachWindow)
     destroyWindow(second);
 }
 
+namespace {
+
+/// The corner radius, the density and the reduced motion that the chrome of
+/// @p window draws with, or an empty string while the scene is not made.
+QString chromeStyleOf(TerminalWindow* window)
+{
+    auto* layer = window ? window->findChild<ChromeLayer*>() : nullptr;
+    QQmlEngine* engine = layer && layer->rootItem() ? qmlEngine(layer->rootItem()) : nullptr;
+    if (!engine)
+        return {};
+    const QString module = QStringLiteral("Phosphor.Design");
+    auto* metrics = engine->singletonInstance<QObject*>(module, QStringLiteral("Metrics"));
+    auto* motion = engine->singletonInstance<QObject*>(module, QStringLiteral("Motion"));
+    if (!metrics || !motion)
+        return {};
+    return QStringLiteral("%1 %2 %3")
+        .arg(metrics->property("corners").toReal())
+        .arg(metrics->property("density").toString(),
+             motion->property("reduced").toBool() ? QStringLiteral("still") : QStringLiteral("moves"));
+}
+
+} // namespace
+
+// The radius, the density and the animations of the shell reach each window, as
+// its font does. When the shell ends, the chrome has the values of the design again.
+TEST_F(NativeWindow, TheLookOfTheShellReachesTheChromeOfEachWindow)
+{
+    ASSERT_TRUE(waitFor([this] {
+        return !chromeStyleOf(window).isEmpty();
+    }));
+    const QString design = chromeStyleOf(window);
+    const Afterglow::Test::Saved saved("PHOSPHOR_APPEARANCE_SOCKET", {});
+    const QString socket = directory.filePath(QStringLiteral("look.sock"));
+    qputenv("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
+    FakeDesktopAppearance desktop;
+    desktop.current = {{QStringLiteral("version"), 1},
+                       {QStringLiteral("mode"), QStringLiteral("dark")},
+                       {QStringLiteral("cornerRadius"), 4},
+                       {QStringLiteral("density"), QStringLiteral("compact")},
+                       {QStringLiteral("animations"), false}};
+    PhosphorIpc::IpcRouter shell;
+    ASSERT_TRUE(shell.registerTarget(QStringLiteral("appearance"), &desktop));
+    ASSERT_TRUE(shell.start(socket));
+    restartApplication(QStringLiteral("afterglow.conf"), testSettings({}), catWithoutEcho());
+    if (HasFatalFailure())
+        return;
+    const auto shows = [](TerminalWindow* shown, const QString& style) {
+        return waitFor([&] {
+            return chromeStyleOf(shown) == style;
+        });
+    };
+    EXPECT_TRUE(shows(window, QStringLiteral("4 compact still"))) << chromeStyleOf(window).toStdString();
+    WindowOptions options;
+    options.command = catWithoutEcho();
+    TerminalWindow* second = application->newWindow(options);
+    ASSERT_NE(second, nullptr);
+    second->show();
+    EXPECT_TRUE(shows(second, QStringLiteral("4 compact still"))) << chromeStyleOf(second).toStdString();
+
+    const auto publish = [&](const QJsonObject& next) {
+        desktop.current = next;
+        shell.broadcastEvent(QStringLiteral("appearance"), QStringLiteral("changed"), QJsonArray{next});
+    };
+    QJsonObject next = desktop.current;
+    next[QStringLiteral("cornerRadius")] = 24;
+    next[QStringLiteral("density")] = QStringLiteral("comfortable");
+    next[QStringLiteral("animations")] = true;
+    publish(next);
+    EXPECT_TRUE(shows(window, QStringLiteral("24 comfortable moves"))) << chromeStyleOf(window).toStdString();
+    EXPECT_TRUE(shows(second, QStringLiteral("24 comfortable moves"))) << chromeStyleOf(second).toStdString();
+    publish({});
+    EXPECT_TRUE(shows(window, design)) << chromeStyleOf(window).toStdString();
+    EXPECT_TRUE(shows(second, design)) << chromeStyleOf(second).toStdString();
+    destroyWindow(second);
+}
+
 // The chrome registers JetBrains Mono with Qt, from the resources of the
 // program. The terminal takes only the installed fonts, so with that name it
 // uses the installed font or its substitute, and does not fail on the resource.

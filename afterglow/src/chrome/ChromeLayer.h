@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QSize>
 #include <QUrl>
+#include <QVariant>
 
 #include <cstdint>
 #include <memory>
@@ -110,8 +111,13 @@ private:
     /// Sets the tokens of the engine that cost something to change once the
     /// scene is made: followDesktop of Theme from the chrome scheme, so that
     /// a window with colors of its own never shows those of the shell, and the
-    /// interface font of Metrics, so that the scene is laid out once.
+    /// interface font and the look of the chrome, so that the scene is laid out
+    /// once.
     void setTokensBeforeTheScene();
+    /// Gives the radius, the density and the animations of
+    /// ChromeController::chromeStyle() to Metrics and Motion. A value that the
+    /// desktop does not give is the one that the engine started with.
+    void applyStyle();
     /// The incubator finished (or failed): puts the scene in its window.
     void sceneCreated(bool ready);
     /// Gives the scene the keyboard focus, once it has a window.
@@ -137,6 +143,8 @@ private:
     QQmlComponent& m_component;
     QQmlEngine& m_engine;
     ChromeController* m_controller;
+    QVariant m_designCorners; ///< Metrics.corners before the first applyStyle()
+    QVariant m_designDensity; ///< Metrics.density, the same
 
     std::unique_ptr<ChromeIncubator> m_incubator;
     std::unique_ptr<ChromeRenderControl> m_control;

@@ -237,6 +237,56 @@ TEST(ShellAppearance, GivesTheSettingsTheColorsAndTheFontOfTheShell)
     EXPECT_NE(font(), mono);
 }
 
+QJsonObject withStyle(QJsonObject look, int cornerRadius, const char* density, bool animations)
+{
+    look[QStringLiteral("cornerRadius")] = cornerRadius;
+    look[QStringLiteral("density")] = QLatin1String(density);
+    look[QStringLiteral("animations")] = animations;
+    return look;
+}
+
+bool showsStyle(const SettingsStore& store, const ChromeStyle& style)
+{
+    return waitFor([&] {
+        return store.settings().window.chromeStyle == style;
+    });
+}
+
+// The radius, the density and the animations of the shell, also with a theme
+// of the user, and each change of them.
+TEST(ShellAppearance, GivesTheSettingsTheLookOfTheChrome)
+{
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const QString socket = directory.filePath(QStringLiteral("style.sock"));
+    const Afterglow::Test::Saved saved("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
+    const Afterglow::Test::Saved gnome("XDG_CURRENT_DESKTOP", "GNOME");
+    const QJsonObject plain = appearance("light", "f4f6fa", "10203a", "336699");
+    const QString compact = QStringLiteral("compact");
+    const QString comfortable = QStringLiteral("comfortable");
+    ThreadShell shell;
+    ASSERT_TRUE(shell.start(socket, withStyle(plain, 6, "compact", false)));
+    SettingsStore settings(directory.filePath(QStringLiteral("config.json")));
+    ASSERT_TRUE(settings.write(QStringLiteral("Colors"), QStringLiteral("theme"), QStringLiteral("nord")));
+    // The first window has them at its start.
+    const ShellAppearance follower(settings, std::chrono::seconds(10));
+    EXPECT_EQ(settings.settings().window.chromeStyle, (ChromeStyle{6, compact, false}));
+    // One value at a time: each one tells its change.
+    shell.publish(withStyle(plain, 0, "compact", false));
+    EXPECT_TRUE(showsStyle(settings, {0, compact, false}));
+    shell.publish(withStyle(plain, 0, "comfortable", false));
+    EXPECT_TRUE(showsStyle(settings, {0, comfortable, false}));
+    shell.publish(withStyle(plain, 0, "comfortable", true));
+    EXPECT_TRUE(showsStyle(settings, {0, comfortable, true}));
+    // An older shell publishes none of them, and a shell that ends takes them back.
+    shell.publish(plain);
+    EXPECT_TRUE(showsStyle(settings, {}));
+    shell.publish(withStyle(plain, 24, "compact", false));
+    EXPECT_TRUE(showsStyle(settings, {24, compact, false}));
+    shell.publish({});
+    EXPECT_TRUE(showsStyle(settings, {}));
+}
+
 // The first program starts before the event loop runs, and can ask for the
 // background at once. The settings then have the colors and the font of the
 // shell already.
@@ -706,6 +756,50 @@ TEST(InterfaceFont, ComesFromTheShellThenFromTheDesktop)
     EXPECT_TRUE(showsFont(store, Manrope));
     platform.select(QStringLiteral("Sans Serif")); // a generic name selects no font
     EXPECT_TRUE(showsFont(store, QString()));
+}
+
+QByteArray plasmaAnimations(const char* factor)
+{
+    return QByteArray("[KDE]\nAnimationDurationFactor=") + factor + "\n";
+}
+
+// Without a shell, the animations of the chrome follow the animation speed of
+// KDE Plasma. It has no radius and no density.
+TEST(ChromeStyle, TheAnimationsFollowKdeWithoutAShell)
+{
+    PlasmaSession session;
+    ASSERT_TRUE(session.write("config/kdeglobals", plasmaAnimations("0")));
+    ASSERT_TRUE(session.write("config.json", R"({"Colors": {"theme": "nord"}})"));
+    ASSERT_TRUE(session.write("profiles/own.json", R"({"Colors": {"theme": "dracula"}})"));
+    SettingsStore store(session.path("config.json"));
+    const std::shared_ptr<SettingsStore> profile = store.profileStore(QStringLiteral("own"));
+    ASSERT_NE(profile, nullptr);
+    const ChromeStyle still{-1, QString(), false};
+    EXPECT_EQ(store.settings().window.chromeStyle, still);
+    EXPECT_EQ(profile->settings().window.chromeStyle, still);
+    for (const char* moves : {"0.5", "1", "text", ""}) {
+        ASSERT_TRUE(session.write("config/kdeglobals", plasmaAnimations(moves)));
+        EXPECT_TRUE(showsStyle(store, {})) << moves;
+        EXPECT_EQ(profile->settings().window.chromeStyle, ChromeStyle{}) << moves;
+        ASSERT_TRUE(session.write("config/kdeglobals", plasmaAnimations("0")));
+        EXPECT_TRUE(showsStyle(store, still)) << moves;
+    }
+
+    // The shell wins, and KDE counts again after it. The shell gives the font
+    // here too, so only the animations follow kdeglobals.
+    const ChromeStyle shell{8, QStringLiteral("compact"), true};
+    store.setShell(std::nullopt, Manrope, shell);
+    EXPECT_EQ(store.settings().window.chromeStyle, shell);
+    EXPECT_EQ(profile->settings().window.chromeStyle, shell);
+    store.setShell(std::nullopt, Manrope);
+    EXPECT_EQ(store.settings().window.chromeStyle, still);
+    ASSERT_TRUE(session.write("config/kdeglobals", plasmaAnimations("1")));
+    EXPECT_TRUE(showsStyle(store, {}));
+
+    // Another desktop does not read the file of KDE.
+    ASSERT_TRUE(session.write("config/kdeglobals", plasmaAnimations("0")));
+    const Afterglow::Test::Saved gnome("XDG_CURRENT_DESKTOP", "GNOME");
+    EXPECT_EQ(SettingsStore(session.path("config.json")).settings().window.chromeStyle, ChromeStyle{});
 }
 
 // The colors have a condition of their own: a theme of the user keeps the

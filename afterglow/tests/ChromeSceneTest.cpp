@@ -537,6 +537,46 @@ TEST_F(ChromeScene, TheActionsOfAnEntryOpenBesideTheList)
     EXPECT_EQ(panels(), 2);
 }
 
+// With the animations of the desktop off, a tab and the strip are at their
+// new places in the same turn of the event loop, with no spring.
+TEST_F(ChromeScene, TheTabsMoveAtOnceWithoutAnimations)
+{
+    QObject* const motion = engine.component().engine()->singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"),
+                                                                                     QStringLiteral("Motion"));
+    ASSERT_NE(motion, nullptr);
+    motion->setProperty("reduced", true);
+    QStringList titles;
+    for (int i = 0; i < 9; ++i)
+        titles.append(QString::number(i));
+    controller.setTabs(titles, 0, 36);
+    settle();
+    const QQuickItem* const bar = shown(QStringLiteral("TabBar"));
+    ASSERT_NE(bar, nullptr);
+    QQuickItem* strip = nullptr;
+    QList<QQuickItem*> tabs;
+    visitVisible(chrome, [&](QQuickItem* item) {
+        if (item->property("shownTitle").isValid())
+            tabs.append(item);
+        else if (item->property("contentX").isValid())
+            strip = item;
+    });
+    ASSERT_NE(strip, nullptr);
+    ASSERT_EQ(tabs.size(), 9);
+
+    const qreal before = bar->property("tabStep").toReal();
+    chrome->setWidth(2400);
+    const qreal step = bar->property("tabStep").toReal();
+    ASSERT_GT(step, before);
+    for (const QQuickItem* tab : tabs)
+        EXPECT_EQ(tab->x(), tab->property("index").toInt() * step);
+
+    chrome->setWidth(600);
+    controller.setTabs(titles, 8, 36);
+    QCoreApplication::processEvents(); // the call that shows the current tab
+    EXPECT_GT(strip->property("contentX").toReal(), 0);
+    EXPECT_EQ(strip->property("contentX").toReal(), strip->property("contentWidth").toReal() - strip->width());
+}
+
 // A new QML file of the chrome needs a case above that shows it.
 TEST_F(ChromeScene, TheCasesShowEachTypeOfTheChrome)
 {

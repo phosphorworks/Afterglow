@@ -363,6 +363,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     m_controller = new ChromeController(this);
     m_controller->setChromeScheme(chromeSchemeName(ws));
     m_controller->setInterfaceFont(ws.interfaceFont);
+    m_controller->setChromeStyle(ws.chromeStyle);
     m_controller->setFocusFrameColor(focusFrameColor(ws));
     // Before the scene, so that its first frame has the theme's colors.
     const AfterglowVt::TerminalOptions& terminal = settings().terminal;
@@ -5338,6 +5339,7 @@ void TerminalWindow::updateChrome()
     }
     m_controller->setChromeScheme(chromeSchemeName(settings().window));
     m_controller->setInterfaceFont(settings().window.interfaceFont);
+    m_controller->setChromeStyle(settings().window.chromeStyle);
     m_controller->setFocusFrameColor(focusFrameColor(settings().window));
     m_controller->setTabs(titles, m_currentTab, tabBarHeight() > 0 ? settings().window.tabBarHeight : 0);
     m_controller->setSyncInput(m_currentTab < int(m_tabs.size()) && m_tabs[std::size_t(m_currentTab)]->syncInput);

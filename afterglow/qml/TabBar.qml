@@ -220,7 +220,7 @@ Item {
                 Accessible.role: Accessible.PageTabList
 
                 Behavior on contentX {
-                    enabled: bar.dragFrom < 0
+                    enabled: bar.dragFrom < 0 && !Motion.reduced
                     FlowSpring {}
                 }
 
@@ -260,7 +260,7 @@ Item {
                         Accessible.description: status.description
 
                         Behavior on x {
-                            enabled: !tab.dragged && !bar.settling
+                            enabled: !tab.dragged && !bar.settling && !Motion.reduced
                             SnapSpring {}
                         }
 
@@ -285,8 +285,9 @@ Item {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
-                            anchors.leftMargin: Metrics.space8
-                            anchors.rightMargin: Metrics.space8
+                            // Inside the round corners of the tab.
+                            anchors.leftMargin: Math.max(Metrics.space8, Metrics.radiusControl)
+                            anchors.rightMargin: anchors.leftMargin
                             height: 3
                             radius: 1.5
                             color: visible ? tint : "transparent"

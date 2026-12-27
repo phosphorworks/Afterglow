@@ -43,6 +43,20 @@ struct Schema;
 
 namespace Afterglow {
 
+/// The look of the window chrome beside its colors and its font. It is no
+/// setting: it comes from the shell of the session, else from the desktop.
+struct ChromeStyle
+{
+    /// Metrics.corners, in logical pixels. -1: the value of Phosphor.Design.
+    int cornerRadius = -1;
+    /// Metrics.density, "comfortable" or "compact". Empty: the value of
+    /// Phosphor.Design.
+    QString density;
+    /// False when the user turned the animations of the desktop off.
+    bool animations = true;
+    bool operator==(const ChromeStyle&) const = default;
+};
+
 struct WindowSettings
 {
     int padding = 6; ///< logical pixels around each pane's grid
@@ -154,6 +168,8 @@ struct WindowSettings
     /// else that of the desktop. Empty with neither: the bundled Manrope of
     /// Phosphor.Design.
     QString interfaceFont;
+    /// The look of the window chrome, not a setting.
+    ChromeStyle chromeStyle;
     /// Window.profile: the profile of a window that a launch from outside
     /// opens, and of a new mux session that names none (newSessionProfile),
     /// empty for the base config.
@@ -786,13 +802,15 @@ public:
     {
         return m_base ? *m_base : *this;
     }
-    /// The colors and the interface font that the shell of the session
-    /// publishes, none without such a shell. They apply at once, here and in
-    /// the profiles: the colors where the user selected no theme and no ground
-    /// colors, and the font (WindowSettings::interfaceFont) everywhere. A
-    /// family that is not installed, or that cannot draw the interface, counts
-    /// as none. Call it on the base store.
-    void setShell(const std::optional<ShellColors>& colors, const QString& interfaceFont = {});
+    /// The colors, the interface font and the look of the chrome that the
+    /// shell of the session publishes, none without such a shell. They apply
+    /// at once, here and in the profiles: the colors where the user selected no
+    /// theme and no ground colors, and the font (WindowSettings::interfaceFont)
+    /// and the look (WindowSettings::chromeStyle) everywhere. A family that is
+    /// not installed, or that cannot draw the interface, counts as none. Call
+    /// it on the base store.
+    void setShell(const std::optional<ShellColors>& colors, const QString& interfaceFont = {},
+                  const std::optional<ChromeStyle>& style = {});
     /// The file that write() writes @p group.@p key to: the profile file
     /// when the profile sets the key, else the config file.
     QString writePath(const QString& group, const QString& key) const;
@@ -971,6 +989,8 @@ private:
     QJsonObject layOver(const QJsonObject& overrides, QStringList* problems);
     /// The first usable family of the shell, KDE Plasma and the platform theme.
     QString readInterfaceFont();
+    /// The look of the window chrome: of the shell, else of KDE Plasma.
+    ChromeStyle readChromeStyle();
     /// Emits problemsChanged() if problems() differ from the last published
     /// (or the startup) list.
     void publishProblems();
@@ -994,10 +1014,14 @@ private:
     /// The base store: what setShell() gave.
     std::optional<ShellColors> m_shellColors;
     QString m_shellFont;
+    std::optional<ChromeStyle> m_shellStyle;
     /// The base store: the shell gives no usable interface font, so the last
     /// read() asked the desktop, and also kdeglobals on KDE Plasma.
     bool m_desktopInterfaceFont = false;
     bool m_plasmaFont = false;
+    /// The base store: the shell gives no look of the chrome, so the last
+    /// read() asked kdeglobals on KDE Plasma.
+    bool m_plasmaStyle = false;
     /// Font.family or Font.size comes from the desktop's fixed-width font.
     bool m_desktopFont = false;
     /// An apply() for the desktop events is posted and has not run yet.

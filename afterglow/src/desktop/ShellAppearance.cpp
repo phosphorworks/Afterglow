@@ -27,7 +27,9 @@ namespace {
 Q_LOGGING_CATEGORY(lcShellAppearance, "afterglow.shellappearance")
 
 /// The properties of Theme that read() takes.
-constexpr const char* Sources[] = {"desktopActive", "dark", "surface", "text", "accent", "focus", "desktopFont"};
+constexpr const char* Sources[] = {
+    "desktopActive",       "dark",           "surface",          "text", "accent", "focus", "desktopFont",
+    "desktopCornerRadius", "desktopDensity", "desktopAnimations"};
 } // namespace
 
 ShellAppearance::ShellAppearance(SettingsStore& settings, std::chrono::milliseconds patience, QObject* parent)
@@ -106,7 +108,10 @@ void ShellAppearance::read()
                                     .foreground = color("text"),
                                     .accent = color("accent"),
                                     .focus = color("focus")},
-                        m_theme->property("desktopFont").toString());
+                        m_theme->property("desktopFont").toString(),
+                        ChromeStyle{.cornerRadius = m_theme->property("desktopCornerRadius").toInt(),
+                                    .density = m_theme->property("desktopDensity").toString(),
+                                    .animations = m_theme->property("desktopAnimations").toBool()});
 }
 
 } // namespace Afterglow

@@ -83,8 +83,6 @@ Item {
         value: Theme.text
     }
 
-    // How long the history scrollbar takes to fade in or out.
-    readonly property int scrollbarFade: 200
     // Where the panes are, in logical pixels: the window less the tab bar
     // and the scripts' docks. The overlays that belong to the panes (the
     // search bar and the badges) keep inside it, off a dock.
@@ -289,10 +287,7 @@ Item {
         property real fromBottom: 0
         opacity: !fades || revealed || hovered || pressed ? 1 : 0
         Behavior on opacity {
-            NumberAnimation {
-                duration: root.scrollbarFade
-                easing.type: Easing.OutCubic
-            }
+            Fade {}
         }
         Timer {
             id: hideTimer

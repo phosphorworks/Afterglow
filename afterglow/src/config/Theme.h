@@ -194,6 +194,10 @@ Theme plasmaColors(const QStringList& sources, bool* readable = nullptr);
 /// @p sources, later files over earlier ones. Empty when no file sets one.
 QString plasmaFont(const QStringList& sources);
 
+/// Whether KDE Plasma shows animations: false when [KDE]
+/// AnimationDurationFactor in @p sources is 0, later files over earlier ones.
+bool plasmaAnimations(const QStringList& sources);
+
 /// The colors of @p shell over the theme @p base, which gives the palette.
 /// Each palette entry is readable on the background of the shell
 /// (ThemeRoles::readableEntry). The cursor is the focus color, the selection

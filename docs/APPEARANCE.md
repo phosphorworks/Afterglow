@@ -121,6 +121,19 @@ Afterglow skips a family that is not installed or that has no letters, such as a
 
 The terminal has separate settings for its [fonts](#fonts) and colors.
 
+### Corners, density and animations
+
+The tabs, menus, prompts and search also take their corner radius, their density and their animations from your desktop. Afterglow has no settings for them. All windows follow a change at once, also with a color theme of your own.
+
+| Value | From the shell of the session | With KDE Plasma and no such shell | With neither |
+| --- | --- | --- | --- |
+| Corner radius | The radius of the bar. The corners of the smaller parts follow it | The default | 16 pixels |
+| Density | Comfortable or compact. The rows of a menu keep their height | The default | Comfortable |
+| Animations | On or off | Off when the animation speed is set to instant | On |
+
+With the animations off, the tabs and the menus move to their places at once. Colors and opacities still fade.
+The `Animation` settings are separate. They control the terminal itself, such as the cursor, the scrolling and the transitions of the panes and the tabs. `Window.tabBarHeight` sets the height of the tab bar in each density.
+
 ## Fonts
 
 | Setting | Default | Function |
