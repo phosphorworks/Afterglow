@@ -9,6 +9,7 @@
 #include "MuxProtocol.h"
 #include "MuxStream.h"
 
+#include <AfterglowPty/FairMutex.h>
 #include <AfterglowPty/Pty.h>
 #include <AfterglowVt/Selection.h>
 #include <AfterglowVt/StateSync.h>
@@ -522,10 +523,11 @@ private:
     AfterglowProto::UniqueFd m_stopDecode;
     int m_stopDecodeError = 0; ///< errno of its eventfd(), for start()
     /// Guards m_terminal, which the reader thread feeds, and what follows it
-    /// up to m_reportChanged.
-    mutable std::mutex m_mutex;
+    /// up to m_reportChanged. Fair: the daemon's thread serves every pane and
+    /// every window, and must not wait for the end of a flood in this one.
+    mutable AfterglowPty::FairMutex m_mutex;
     /// The lock of the feed that runs, which a decode lets go. Reader thread.
-    std::unique_lock<std::mutex>* m_feedLock = nullptr;
+    std::unique_lock<AfterglowPty::FairMutex>* m_feedLock = nullptr;
     /// An image decodes: the terminal is the reader thread's, without m_mutex.
     bool m_decoding = false;
     /// The changes of the daemon's thread that wait for the feed's end, and

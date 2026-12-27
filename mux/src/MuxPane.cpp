@@ -1426,7 +1426,7 @@ void MuxPane::ptyData(std::string_view bytes)
         m_feedLock = &lock;
         struct Unset
         {
-            std::unique_lock<std::mutex>*& lock;
+            std::unique_lock<AfterglowPty::FairMutex>*& lock;
             ~Unset()
             {
                 lock = nullptr;

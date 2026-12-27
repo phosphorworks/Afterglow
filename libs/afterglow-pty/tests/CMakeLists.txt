@@ -3,7 +3,7 @@
 
 find_package(GTest REQUIRED)
 
-add_executable(afterglow_pty_tests PtyTest.cpp)
+add_executable(afterglow_pty_tests PtyTest.cpp FairMutexTest.cpp)
 target_link_libraries(afterglow_pty_tests PRIVATE Afterglow::Pty GTest::gtest_main)
 set_target_properties(afterglow_pty_tests PROPERTIES AUTOMOC OFF AUTOUIC OFF)
 

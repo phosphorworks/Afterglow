@@ -7,6 +7,7 @@
 
 #include <AfterglowProto/Fd.h>
 #include <AfterglowProto/Media.h>
+#include <AfterglowPty/FairMutex.h>
 #include <AfterglowPty/Pty.h>
 #include <AfterglowRender/GridRenderer.h>
 #include <AfterglowRender/Snapshot.h>
@@ -1219,15 +1220,18 @@ private:
     bool m_outputTruncated = false; ///< guarded by m_outputMutex
     std::size_t m_outputLimit = 0;
 
-    mutable std::mutex m_mutex;
+    /// Guards the terminal. The GUI thread takes it for each frame and each
+    /// key. It is fair, so that the GUI thread gets it between two feeds of the
+    /// reader thread. A wait for the end of a decode (lockTerminal) is not.
+    mutable AfterglowPty::FairMutex m_mutex;
     /// m_mutex, once the reader thread does not decode an image without it
     /// (decodeOutsideLock): for what changes the terminal on the GUI thread.
     /// A read, or a move of the view (m_decoding), takes m_mutex alone, and
     /// goes on while the image decodes.
-    std::unique_lock<std::mutex> lockTerminal() const;
+    std::unique_lock<AfterglowPty::FairMutex> lockTerminal() const;
     /// Reader thread, in a feed of ptyData() or ptyClosed(): the lock that
     /// it holds, which decodeOutsideLock() lets go. Null otherwise.
-    std::unique_lock<std::mutex>* m_feedLock = nullptr;
+    std::unique_lock<AfterglowPty::FairMutex>* m_feedLock = nullptr;
     /// The reader thread decodes an image without m_mutex, in the middle of
     /// its feed: the terminal is the reader's. Reads may look at it, and so
     /// may what changes only the view (the viewport, the selection, copy
@@ -1235,7 +1239,7 @@ private:
     /// alone. Guarded by m_mutex.
     bool m_decoding = false;
     /// lockTerminal() waits on it for the end of a decode.
-    mutable std::condition_variable m_decodeDone;
+    mutable std::condition_variable_any m_decodeDone;
     struct PendingSize
     {
         int cols = 0;
@@ -1257,7 +1261,7 @@ private:
     bool decodeOutsideLock(const std::function<bool()>& decode);
     /// Reader thread: runs @p feed, which feeds the terminal, with @p lock
     /// (m_mutex) held, which a decode may let go meanwhile.
-    void feedLocked(std::unique_lock<std::mutex>& lock, const std::function<void()>& feed);
+    void feedLocked(std::unique_lock<AfterglowPty::FairMutex>& lock, const std::function<void()>& feed);
     const quint32 m_id;
     QString m_userTitle;
     QString m_launchedProgram;
