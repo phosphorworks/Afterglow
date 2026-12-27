@@ -2664,7 +2664,7 @@ QString localUser()
 // end stops it at once (m_stopDecode). Meanwhile the window draws the pane
 // as it was: the decode lets m_mutex go (decodeOutsideLock).
 
-std::unique_lock<std::mutex> Pane::lockTerminal() const
+std::unique_lock<AfterglowPty::FairMutex> Pane::lockTerminal() const
 {
     std::unique_lock lock(m_mutex);
     m_decodeDone.wait(lock, [this] {
@@ -2673,12 +2673,12 @@ std::unique_lock<std::mutex> Pane::lockTerminal() const
     return lock;
 }
 
-void Pane::feedLocked(std::unique_lock<std::mutex>& lock, const std::function<void()>& feed)
+void Pane::feedLocked(std::unique_lock<AfterglowPty::FairMutex>& lock, const std::function<void()>& feed)
 {
     m_feedLock = &lock;
     struct Unset
     {
-        std::unique_lock<std::mutex>*& lock;
+        std::unique_lock<AfterglowPty::FairMutex>*& lock;
         ~Unset()
         {
             lock = nullptr;

@@ -47,6 +47,7 @@ The tests of the pseudo-terminal library start with `PtyLib.`.
 They check the spawn options that overlays use: standard input and output on pipes, apart from `/dev/tty`.
 They also check the spawn options that mux sessions use: a child environment without the environment of the parent.
 Other tests check the signals of a new child, a failed `fork()` and the parser of `/proc/PID/stat`.
+The `FairMutex.*` tests check that the threads of a pane get its lock in the order in which they asked for it.
 
 ```sh
 ctest --test-dir build --output-on-failure -R '^PtyLib\.'
@@ -1140,6 +1141,7 @@ The `Mux.MuxAttach.*` tests cover these cases:
 - What the window says about which panes you can see, and its reads of the text of a pane, go past input that waits for a full PTY. Each read gets its answer.
 - A pane that links only when a channel is free starts as the window said: it gets no screens while you cannot see it
 - A read of a pane whose program floods it gets its answer, with the screen of the time of the read or newer
+- A pane answers its input while the program of another pane floods
 - Each read gets its answer, also when more answers wait than the events channel and the queue of `Mux.eventQueue` take
 - The layout that a window sends before it hears of a takeover is the layout of the window that took the session, while that window has no layout yet
 - A detach right after the window closed the last pane ends the session

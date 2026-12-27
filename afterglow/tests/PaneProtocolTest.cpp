@@ -25,6 +25,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -34,6 +35,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 using Afterglow::DragDrop;
 using Afterglow::Pane;
@@ -1454,6 +1456,45 @@ TEST(PaneEvents, AWriteAtThePromptGoesOnlyToAnEmptyCommandLine)
             EXPECT_TRUE(!file.open(QIODevice::ReadOnly) || file.readAll().isEmpty()) << c.marks;
         }
     }
+}
+
+// The GUI thread takes the lock of the pane for each frame and each key, and
+// the reader thread takes it again at once for the next output of a program
+// that floods the pane. With std::mutex, the window came to its pane one to
+// three times in 10 s here.
+TEST_F(PaneProtocol, TheWindowReadsItsPaneWhileTheProgramFloods)
+{
+    AfterglowPty::SpawnOptions options;
+    // Lines of 1024 cells from a few bytes (REP): the parse takes long.
+    options.argv = {"/bin/sh", "-c", "exec awk 'BEGIN { for (i = 1; ; i++) printf \"n %d x\\033[1023b\\r\\n\", i }'"};
+    QString error;
+    ASSERT_TRUE(pane.start(options, QStringLiteral("xterm-256color"), 200, 50, 10, 20, &error)) << error.toStdString();
+    const auto rows = [&] {
+        return pane.readTerminal([](const AfterglowVt::Terminal& terminal) {
+            return terminal.screen().rowsDropped();
+        });
+    };
+    ASSERT_TRUE(waitFor([&] {
+        return rows() > 1000;
+    }));
+    // The events of the window go on between two looks, as in a real one.
+    std::vector<double> waits;
+    const std::uint64_t before = rows();
+    QElapsedTimer all;
+    all.start();
+    while (waits.size() < 20 && all.elapsed() < 10000) {
+        QElapsedTimer wait;
+        wait.start();
+        (void)rows();
+        waits.push_back(double(wait.nsecsElapsed()) / 1e6);
+        QCoreApplication::processEvents();
+        QThread::msleep(4);
+    }
+    EXPECT_EQ(waits.size(), 20U) << "the window came to its pane only so often in 10 s";
+    EXPECT_GT(rows(), before) << "the program did not flood meanwhile";
+    std::ranges::sort(waits);
+    RecordProperty("median_ms", std::to_string(waits[waits.size() / 2]));
+    RecordProperty("longest_ms", std::to_string(waits.back()));
 }
 
 int main(int argc, char** argv)

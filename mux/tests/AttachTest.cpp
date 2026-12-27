@@ -6516,6 +6516,57 @@ TEST(MuxAttach, AReadOfAPaneThatFloodsGetsItsAnswer)
     }
 }
 
+// The daemon serves every pane on one thread. A program that floods its pane
+// keeps the lock of that pane busy, and the daemon waits for this lock at each
+// frame of the pane: the other panes must not wait for the end of the flood.
+TEST(MuxAttach, APaneAnswersWhileAnotherOneFloods)
+{
+    TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+    const std::string go = daemon.dir() + "/go";
+    const std::string flooding = daemon.dir() + "/flooding";
+    // Lines of 1024 cells from a few bytes (REP): the parse takes long.
+    SessionOptions o =
+        daemon.options({"/bin/sh", "-c",
+                        "while [ ! -e '" + go + "' ]; do sleep 0.05; done; exec awk -v flooding='" + flooding
+                            + "' 'BEGIN { for (i = 1; ; i++) { printf \"n %d x\\033[1023b\\r\\n\", i; "
+                              "if (i == 100000) { print i > flooding; close(flooding) } } }'"});
+    o.name = "s";
+    ASSERT_TRUE(daemon.newSession(o)) << daemon.lastError();
+    Window w;
+    ASSERT_EQ(w.attach(daemon, "s"), "");
+    ASSERT_TRUE(w.until([&] {
+        return w.pane != 0 && w.frames > 0;
+    }));
+    const auto echo = newPane(daemon, "s", launchOf({programInPath("cat")}, daemon));
+    ASSERT_TRUE(echo) << daemon.lastError();
+    ASSERT_TRUE(w.until([&] {
+        return w.others.contains(*echo);
+    }));
+    std::ofstream(go).put('x');
+    ASSERT_TRUE(w.until(
+        [&] {
+            return exists(flooding);
+        },
+        30s));
+    const auto echoed = [&] {
+        return w.others.at(*echo)->replica.text(AfterglowVt::Terminal::TextScope::Screen);
+    };
+    for (int i = 1; i <= 10; ++i) {
+        Attach::Input ping;
+        ping.pane = *echo;
+        ping.bytes = "ping" + std::to_string(i) + "\n";
+        ASSERT_TRUE(w.send(ping));
+        ASSERT_TRUE(w.until(
+            [&] {
+                return contains(echoed(), "ping" + std::to_string(i));
+            },
+            5s))
+            << "ping " << i << " got no answer while the other pane floods\n"
+            << echoed();
+    }
+}
+
 // Each read gets its answer, also when more of them wait than the events
 // channel and the queue behind it (Mux.eventQueue) take: the answers that
 // do not fit wait in the daemon as a count.
