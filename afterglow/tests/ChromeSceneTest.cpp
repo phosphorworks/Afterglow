@@ -510,6 +510,24 @@ TEST_F(ChromeScene, ASubmenuOpensBesideItsMenu)
     EXPECT_EQ(panels(), 2);
 }
 
+TEST_F(ChromeScene, TheClipboardPromptShowsATextThatComesLater)
+{
+    controller.askClipboard(QString(), QStringLiteral("vim"));
+    settle();
+    const QQuickItem* const card = shown(QStringLiteral("DialogCard"));
+    ASSERT_NE(card, nullptr);
+    const qreal withoutText = card->height();
+    const QString text = QStringLiteral("A program reads the clipboard.");
+    controller.askClipboard(text, QStringLiteral("vim"));
+    settle();
+    EXPECT_GT(card->height(), withoutText);
+    int texts = 0;
+    visitVisible(chrome, [&](QQuickItem* item) {
+        texts += item != card && item->property("text").toString() == text && item->height() > 0 ? 1 : 0;
+    });
+    EXPECT_EQ(texts, 1);
+}
+
 TEST_F(ChromeScene, TheActionsOfAnEntryOpenBesideTheList)
 {
     openCase("ScriptSelect", controller);

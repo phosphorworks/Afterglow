@@ -58,12 +58,6 @@ Item {
         onRejected: prompt.controller.answerClipboard(0)
         onExtraClicked: prompt.controller.answerClipboard(2)
 
-        // Keeps DialogCard's body column visible when text changes from empty
-        // (DialogCard binds body.visible to sentence.visible || children.length > 1).
-        Item {
-            visible: false
-        }
-
         Keys.onPressed: event => {
             if (event.key === Qt.Key_A && prompt.canRemember && !event.isAutoRepeat && (event.modifiers & ~Qt.KeypadModifier) === Qt.NoModifier) {
                 prompt.controller.answerClipboard(2);

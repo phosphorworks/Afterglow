@@ -72,11 +72,11 @@ let
   depsArchives = linkFarm "afterglow-deps-archives" [
     phosphorLibsArchive
     {
-      name = "phosphor-components-a9abc27545e5c7161d13715d4949b79741b94cc1.tar.gz";
+      name = "phosphor-components-938176779ed703e37ae8acfb3d77be021b0ff61f.tar.gz";
       path = fetchurl {
-        url = "https://github.com/phosphorworks/phosphor-components/archive/a9abc27545e5c7161d13715d4949b79741b94cc1.tar.gz";
-        # sha256 908bdf3e35b445e710cddadf8aae24e855436650a6184e1348417e876174ee36
-        hash = "sha256-kIvfPjW0RecQzdrfiq4k6FVDZlCmGE4TSEF+h2F07jY=";
+        url = "https://github.com/phosphorworks/phosphor-components/archive/938176779ed703e37ae8acfb3d77be021b0ff61f.tar.gz";
+        # sha256 fe26eb2c2bac7b362991af430673b29ee43bfc330e3789df521fde526094c073
+        hash = "sha256-/ibrLCusezYpka9DBnOynuQ7/DMON4nfUh/eUmCUwHM=";
       };
     }
     {
