@@ -58,6 +58,8 @@ qt_add_library(afterglow_app STATIC
     src/chrome/ChromeEngine.h
     src/chrome/ChromeLayer.cpp
     src/chrome/ChromeLayer.h
+    src/chrome/TabDragImage.cpp
+    src/chrome/TabDragImage.h
     src/animation/FrameClock.cpp
     src/animation/FrameClock.h
     src/animation/MomentumScroll.cpp

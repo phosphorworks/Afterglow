@@ -7,6 +7,7 @@
 
 #include "chrome/ChromeController.h"
 #include "chrome/ChromeEngine.h"
+#include "chrome/TabDragImage.h"
 
 #include <PhosphorPaths/QmlRuntime.h>
 #include <PhosphorPaths/SuiteDirectories.h>
@@ -14,6 +15,9 @@
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QDir>
+#include <QFont>
+#include <QImage>
+#include <QPixmap>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -575,6 +579,58 @@ TEST_F(ChromeScene, TheTabsMoveAtOnceWithoutAnimations)
     QCoreApplication::processEvents(); // the call that shows the current tab
     EXPECT_GT(strip->property("contentX").toReal(), 0);
     EXPECT_EQ(strip->property("contentX").toReal(), strip->property("contentWidth").toReal() - strip->width());
+}
+
+// A tab that leaves the window goes on as the image of a system drag. The
+// image has the look of the tab that the bar drew under the pointer.
+TEST_F(ChromeScene, TheImageOfADraggedTabHasTheLookOfTheTab)
+{
+    QObject* const metrics = engine.component().engine()->singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"),
+                                                                                      QStringLiteral("Metrics"));
+    ASSERT_NE(metrics, nullptr);
+    QVariantMap look;
+    QObject::connect(&controller, &ChromeController::tabDragRequested, &controller,
+                     [&](int index, const QPointF&, const QVariantMap& dragged) {
+                         EXPECT_EQ(index, 0);
+                         look = dragged;
+                     });
+    controller.setTabs({QStringLiteral("one"), QStringLiteral("two")}, 0, 36);
+    for (const int corners : {0, 16}) {
+        metrics->setProperty("corners", corners);
+        settle();
+        const auto drag = [&](const QPointF& at) {
+            QMouseEvent move(QEvent::MouseMove, at, window.mapToGlobal(at), Qt::NoButton, Qt::LeftButton,
+                             Qt::NoModifier);
+            QCoreApplication::sendEvent(&window, &move);
+        };
+        mouse(QEvent::MouseButtonPress, {60, 18}, Qt::LeftButton);
+        drag({60, 100});
+        auto* const ghost = chrome->findChild<QQuickItem*>(QStringLiteral("tabDragGhost"));
+        ASSERT_NE(ghost, nullptr);
+        ASSERT_TRUE(ghost->isVisible());
+        const QSizeF size = ghost->size();
+        look.clear();
+        drag({60, window.height() + 10.0});
+        mouse(QEvent::MouseButtonRelease, {60, window.height() + 10.0}, Qt::LeftButton);
+        settle();
+
+        EXPECT_EQ(look.value(QStringLiteral("title")).toString(), QStringLiteral("one"));
+        EXPECT_EQ(look.value(QStringLiteral("radius")), metrics->property("radiusControl"));
+        const QFont font = look.value(QStringLiteral("font")).value<QFont>();
+        EXPECT_EQ(font.family(), metrics->property("fontUi").toString());
+        EXPECT_EQ(font.pixelSize(), metrics->property("textLabel").toInt());
+        QColor fill = look.value(QStringLiteral("fill")).value<QColor>();
+        fill.setAlphaF(fill.alphaF() * float(look.value(QStringLiteral("opacity")).toReal()));
+
+        const QImage image = tabDragImage(look, 2).toImage();
+        EXPECT_EQ(image.size(), (size * 2).toSize());
+        const QColor middle = image.pixelColor(image.width() / 2, image.height() / 2);
+        EXPECT_NEAR(middle.red(), fill.red(), 2);
+        EXPECT_NEAR(middle.green(), fill.green(), 2);
+        EXPECT_NEAR(middle.blue(), fill.blue(), 2);
+        EXPECT_NEAR(middle.alpha(), fill.alpha(), 1);
+        EXPECT_EQ(image.pixelColor(1, 1).alpha() == 0, corners > 0) << corners;
+    }
 }
 
 // A new QML file of the chrome needs a case above that shows it.

@@ -90,6 +90,23 @@ Item {
         return x < -margin || x > width + margin || y < -margin || y > height + margin;
     }
 
+    // The dragged tab, for the image of the system drag (TabDragImage.h).
+    function ghostLook(): var {
+        return {
+            title: ghostTitle.text,
+            width: dragGhost.width,
+            height: dragGhost.height,
+            margin: ghostTitle.anchors.leftMargin,
+            radius: ghostCard.radius,
+            lineWidth: ghostCard.border.width,
+            fill: ghostCard.color,
+            line: ghostCard.border.color,
+            text: ghostTitle.color,
+            font: ghostTitle.font,
+            opacity: dragGhost.opacity
+        };
+    }
+
     function endDrag() {
         dragFrom = -1;
         dragTo = -1;
@@ -403,9 +420,10 @@ Item {
                                 const outsideWindow = (position.x < 0 || position.x > bar.width || position.y < 0 || position.y > height || (belowBar && (ghostX < 0 || ghostX + bar.tabWidth > bar.width || ghostY + bar.tabHeight > height)));
                                 if (outsideWindow && !bar.systemDragging) {
                                     const from = tab.index;
+                                    const look = bar.ghostLook();
                                     bar.systemDragging = true;
                                     bar.endDrag();
-                                    bar.controller.startTabDrag(from, grabOffset, grabOffsetY, bar.tabWidth, bar.tabHeight);
+                                    bar.controller.startTabDrag(from, grabOffset, grabOffsetY, look);
                                     bar.systemDragging = false;
                                     return;
                                 }
@@ -480,6 +498,7 @@ Item {
         enabled: false
 
         Rectangle {
+            id: ghostCard
             anchors.fill: parent
             radius: Metrics.radiusControl
             color: Theme.card
@@ -488,6 +507,7 @@ Item {
         }
 
         Text {
+            id: ghostTitle
             anchors.fill: parent
             anchors.leftMargin: Metrics.space10
             anchors.rightMargin: Metrics.space10
