@@ -122,6 +122,8 @@ Item {
     }
 
     DialogScrim {
+        id: scrim
+
         shown: true
         panels: [selectSurface, actionsSurface, actionsNote, inputCard]
         onDismissed: dialog.controller.answerScriptDialog(false, "", "")
@@ -197,6 +199,12 @@ Item {
                 visible: dialog.actionsOf !== null
                 hoverEnabled: true
                 onClicked: dialog.closeActions()
+            }
+
+            // The click that closes the menu of the field does not answer the script.
+            MouseArea {
+                anchors.fill: selectPalette
+                enabled: scrim.popupOpen
             }
 
             DialogNote {

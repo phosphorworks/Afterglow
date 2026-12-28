@@ -397,8 +397,8 @@ protected:
 
     void mouse(QEvent::Type type, const QPointF& at, Qt::MouseButton button)
     {
-        QMouseEvent event(type, at, window.mapToGlobal(at), button,
-                          type == QEvent::MouseButtonPress ? button : Qt::NoButton, Qt::NoModifier);
+        QMouseEvent event(type, at, at, window.mapToGlobal(at), button,
+                          type == QEvent::MouseButtonPress ? button : Qt::NoButton, Qt::NoModifier, source);
         QCoreApplication::sendEvent(&window, &event);
     }
 
@@ -410,6 +410,32 @@ protected:
         settle();
     }
 
+    /// Waits until an item of @p type shows. Some types fade in.
+    bool comes(const char* type)
+    {
+        QDeadlineTimer deadline(std::chrono::seconds(5));
+        settle();
+        while (!shown(QLatin1String(type)) && !deadline.hasExpired()) {
+            QThread::msleep(5);
+            settle();
+        }
+        return shown(QLatin1String(type)) != nullptr;
+    }
+
+    /// How many entries of an open text menu have @p text.
+    int entries(const char* text)
+    {
+        int count = 0;
+        visitVisible(window.contentItem(), [&](QQuickItem* item) {
+            if (typeName(item) == QLatin1String("MenuEntry")
+                && item->property("text").toString() == QLatin1String(text))
+                ++count;
+        });
+        return count;
+    }
+
+    /// The window sends a touch to the chrome as a mouse event that Qt made.
+    Qt::MouseEventSource source = Qt::MouseEventNotSynthesized;
     QStringList warnings;
     ChromeController controller;
     ChromeEngine engine;
@@ -513,6 +539,199 @@ TEST_F(ChromeScene, ASubmenuOpensBesideItsMenu)
     key(Qt::Key_End);
     key(Qt::Key_Right);
     EXPECT_EQ(panels(), 2);
+}
+
+// The widest entry sets the width of the menu, at each text size and with each font. The hinting of the machine
+// changes the width of a text, so the sizes and the fonts are many.
+TEST_F(ChromeScene, NoEntryOfTheMenuIsCut)
+{
+    const auto metrics = [this] {
+        return engine.component().engine()->singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"),
+                                                                        QStringLiteral("Metrics"));
+    };
+    ASSERT_NE(metrics(), nullptr);
+    const auto restore = qScopeGuard([&metrics] {
+        metrics()->setProperty("textScale", 1.0);
+        metrics()->setProperty("uiFont", QString());
+        metrics()->setProperty("monoFont", QString());
+    });
+    // The label writes a space as markup, so a title with spaces is not the text of the label.
+    const QString title = QStringLiteral("ACommandWithALongNameInTheMenu");
+    const QVariantMap plain{{QStringLiteral("id"), 1},
+                            {QStringLiteral("title"), title},
+                            {QStringLiteral("enabled"), true}};
+    QVariantMap keys = plain;
+    keys.insert(QStringLiteral("keys"), QStringList{QStringLiteral("Ctrl"), QStringLiteral("Shift")});
+    QVariantMap checked = keys;
+    checked.insert(QStringLiteral("checked"), true);
+    QVariantMap icon = keys;
+    icon.insert(QStringLiteral("icon"), QStringLiteral("copy"));
+    QVariantMap submenu = plain;
+    submenu.insert(QStringLiteral("items"), QVariantList{plain});
+    const std::vector<std::pair<const char*, QVariantMap>> rows{{"plain", plain},
+                                                                {"keys", keys},
+                                                                {"checked", checked},
+                                                                {"icon", icon},
+                                                                {"submenu", submenu}};
+    // The empty name is the font of the design. A machine that does not have one of the others uses that font too.
+    for (const char* const font : {"", "JetBrains Mono", "DejaVu Sans", "Noto Sans"}) {
+        metrics()->setProperty("uiFont", QString::fromLatin1(font));
+        metrics()->setProperty("monoFont", QString::fromLatin1(font));
+        for (int percent = 80; percent <= 150; percent += 5) {
+            metrics()->setProperty("textScale", percent / 100.0);
+            for (const auto& [name, row] : rows) {
+                SCOPED_TRACE(testing::Message() << name << " at " << percent << " percent, font '" << font << "'");
+                controller.openContextMenu({40, 40}, {row});
+                settle();
+                const QQuickItem* const panel = shown(QStringLiteral("Surface"));
+                ASSERT_NE(panel, nullptr);
+                int labels = 0;
+                qreal labelEnd = 0;
+                qreal chevron = panel->width();
+                const std::function<void(const QQuickItem*)> visit = [&](const QQuickItem* item) {
+                    if (item->isVisible() && item->property("name").toString() == QLatin1String("chevronRight"))
+                        chevron = item->mapToItem(panel, QPointF()).x();
+                    if (item->isVisible() && item->property("truncated").isValid()
+                        && item->property("text").toString() == title) {
+                        ++labels;
+                        EXPECT_FALSE(item->property("truncated").toBool())
+                            << "needs " << item->implicitWidth() << ", has " << item->width();
+                        labelEnd = item->mapToItem(panel, QPointF(item->width(), 0)).x();
+                    }
+                    for (const QQuickItem* const child : item->childItems())
+                        visit(child);
+                };
+                visit(panel);
+                EXPECT_EQ(labels, 1);
+                EXPECT_EQ(chevron < panel->width(), row.contains(QStringLiteral("items")));
+                EXPECT_LT(labelEnd, chevron) << "the chevron covers the title";
+                controller.closeContextMenu();
+                settle();
+            }
+        }
+    }
+}
+
+// The search field brings the menu of the design, and the search bar around it has no menu.
+TEST_F(ChromeScene, TheSearchFieldOpensOneTextMenu)
+{
+    controller.setSearchOpen(true);
+    ASSERT_TRUE(comes("SearchField"));
+    QQuickItem* const field = shown(QStringLiteral("SearchField"));
+    const QPointF at = field->mapToScene(QPointF(field->width() / 2, field->height() / 2));
+    click(at, at, Qt::RightButton);
+    EXPECT_EQ(entries("Select all"), 1);
+    EXPECT_EQ(entries("Paste"), 1);
+    key(Qt::Key_Escape);
+    EXPECT_EQ(entries("Select all"), 0);
+    EXPECT_NE(shown(QStringLiteral("SearchField")), nullptr) << "Escape closes only the menu";
+    EXPECT_EQ(window.activeFocusItem(), field);
+
+    const QQuickItem* const bar = shown(QStringLiteral("SearchBar"));
+    ASSERT_NE(bar, nullptr);
+    const QPointF edge = bar->mapToScene(QPointF(3, bar->height() / 2));
+    ASSERT_FALSE(field->contains(field->mapFromScene(edge)));
+    click(edge, edge, Qt::RightButton);
+    int popups = 0;
+    visitVisible(window.contentItem(), [&](QQuickItem* item) {
+        if (typeName(item).startsWith(QLatin1String("Menu")))
+            ++popups;
+    });
+    EXPECT_EQ(popups, 0);
+}
+
+// The click or the tap that closes the menu of a field does not close the dialog, which would drop the typed text.
+TEST_F(ChromeScene, AClickThatClosesATextMenuKeepsTheDialog)
+{
+    for (const auto from : {Qt::MouseEventNotSynthesized, Qt::MouseEventSynthesizedByQt}) {
+        controller.askTitle(QStringLiteral("Change the title"), QStringLiteral("one"));
+        ASSERT_TRUE(comes("DialogCard"));
+        const QQuickItem* const card = shown(QStringLiteral("DialogCard"));
+        QQuickItem* field = nullptr;
+        visitVisible(chrome, [&](QQuickItem* item) {
+            if (item->inherits("QQuickTextField"))
+                field = item;
+        });
+        ASSERT_NE(field, nullptr);
+        const QPointF at = field->mapToScene(QPointF(field->width() / 2, field->height() / 2));
+        const QPointF beside(10, window.height() - 10);
+        ASSERT_FALSE(card->contains(card->mapFromScene(beside)));
+        source = Qt::MouseEventNotSynthesized;
+        click(at, at, Qt::RightButton);
+        ASSERT_EQ(entries("Select all"), 1);
+        source = from;
+        click(beside, beside, Qt::LeftButton);
+        EXPECT_EQ(entries("Select all"), 0);
+        EXPECT_TRUE(controller.titlePromptOpen());
+        // With no menu, the same click closes the dialog.
+        click(beside, beside, Qt::LeftButton);
+        EXPECT_FALSE(controller.titlePromptOpen());
+    }
+}
+
+// The click that closes the menu of the field does not choose the entry below it, which would run a command or answer
+// a script.
+TEST_F(ChromeScene, AClickThatClosesATextMenuChoosesNoEntry)
+{
+    const auto check = [this](const auto& isOpen, const char* what) {
+        SCOPED_TRACE(what);
+        ASSERT_TRUE(comes("SearchField"));
+        const QQuickItem* const field = shown(QStringLiteral("SearchField"));
+        const QQuickItem* row = nullptr;
+        visitVisible(chrome, [&](QQuickItem* item) {
+            if (item->objectName() == QLatin1String("itemText"))
+                row = item;
+        });
+        ASSERT_NE(row, nullptr);
+        // In the middle of the field, so the menu does not cover the start of the row.
+        const QPointF at = field->mapToScene(QPointF(field->width() / 2, field->height() / 2));
+        const QPointF start = row->mapToScene(QPointF(4, row->height() / 2));
+        click(at, at, Qt::RightButton);
+        ASSERT_EQ(entries("Select all"), 1);
+        click(start, start, Qt::LeftButton);
+        EXPECT_EQ(entries("Select all"), 0);
+        EXPECT_TRUE(isOpen());
+        // With no menu, the same click chooses the entry.
+        click(start, start, Qt::LeftButton);
+        EXPECT_FALSE(isOpen());
+    };
+    controller.setActions({QVariantMap{{QStringLiteral("id"), 1}, {QStringLiteral("text"), QStringLiteral("One")}}});
+    controller.setPaletteOpen(true);
+    check(
+        [this] {
+            return controller.paletteOpen();
+        },
+        "the command palette");
+
+    QVariantMap dialog = scriptDialog("select");
+    dialog.insert(QStringLiteral("items"),
+                  QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("one")},
+                                           {QStringLiteral("title"), QStringLiteral("One")}}});
+    controller.setScriptDialog(dialog);
+    check(
+        [this] {
+            return controller.scriptDialog().value(QStringLiteral("open")).toBool();
+        },
+        "the list of a script");
+}
+
+// The text of a paste is a TextArea, which has a menu of Qt when nothing replaces it.
+TEST_F(ChromeScene, TheTextOfAPasteHasTheMenuOfTheDesign)
+{
+    controller.askPaste(QStringLiteral("one\ntwo"), 2, 10);
+    ASSERT_TRUE(comes("PasteConfirm"));
+    const QQuickItem* text = nullptr;
+    visitVisible(chrome, [&](QQuickItem* item) {
+        if (item->inherits("QQuickTextArea"))
+            text = item;
+    });
+    ASSERT_NE(text, nullptr);
+    const QPointF at = text->mapToScene(QPointF(12, 14));
+    click(at, at, Qt::RightButton);
+    EXPECT_EQ(entries("Select all"), 1);
+    key(Qt::Key_Escape);
+    EXPECT_EQ(entries("Select all"), 0);
+    EXPECT_TRUE(controller.pasteConfirmOpen()) << "Escape closes only the menu";
 }
 
 // The text size of the desktop can change while a menu is open.

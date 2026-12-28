@@ -249,26 +249,10 @@ Item {
         }
     }
 
-    // Counts the changes of the two fonts. A change takes the width of each open
-    // panel again, and an open submenu closes: its place is that of the old width.
-    property int fontRevision: 0
-    onFontRevisionChanged: closeFrom(1)
-
-    FontMetrics {
-        id: metrics
-        onFontChanged: ++menu.fontRevision
-        font.family: Metrics.fontUi
-        font.pixelSize: Metrics.textBody
-        font.weight: Metrics.weightBody
-    }
-
-    FontMetrics {
-        id: keyMetrics
-        onFontChanged: ++menu.fontRevision
-        font.family: Metrics.fontMono
-        font.pixelSize: Metrics.textCaption
-        font.weight: Metrics.weightBody
-    }
+    // The place of an open submenu is that of the old size of its menu, so a change of a font or of the
+    // text size closes it.
+    readonly property string rowFonts: [Metrics.fontUi, Metrics.textBody, Metrics.fontMono, Metrics.textCaption].join("/")
+    onRowFontsChanged: closeFrom(1)
 
     // Anything outside the panels closes the menu, whatever the button.
     MouseArea {
@@ -294,29 +278,16 @@ Item {
                     root: true
                 })
             readonly property bool hasIcons: spec.items.some(item => !item.separator && (item.icon || "").length > 0)
+            // Each row knows the width that it needs. The widths of FontMetrics are not those of Text, so a sum of
+            // them can be too small. The difference depends on the font, its size and its hinting.
+            // itemAt() has no change signal, so this follows the number of the rows that are ready.
+            property int rowsReady: 0
             readonly property real wanted: {
-                // advanceWidth() is a call: only this read measures again after a font change.
-                const revision = menu.fontRevision;
-                let w = 0;
-                for (const item of spec.items) {
-                    if (item.separator)
-                        continue;
-                    let trailing = 0;
-                    if (item.items) {
-                        trailing = Metrics.iconSmall + Metrics.space16;
-                    } else if (item.keys && item.keys.length > 0) {
-                        let kw = 0;
-                        for (const k of item.keys)
-                            kw += Math.max(22, keyMetrics.advanceWidth(k) + 14);
-                        kw += Math.max(0, item.keys.length - 1) * Metrics.space4;
-                        trailing = kw + Metrics.space16;
-                    }
-                    if (item.checked !== undefined)
-                        trailing += Metrics.iconSmall + Metrics.space10;
-                    const leading = hasIcons ? Metrics.iconSmall + Metrics.iconGap : 0;
-                    w = Math.max(w, leading + metrics.advanceWidth(item.title || "") + trailing + 2 * Metrics.space10);
-                }
-                return w + 2 * padding;
+                const ready = rowsReady;
+                let widest = 0;
+                for (let i = 0; i < rows.count; ++i)
+                    widest = Math.max(widest, rows.itemAt(i)?.wanted ?? 0);
+                return Math.ceil(widest) + 2 * padding;
             }
 
             function rowAt(i: int): Item {
@@ -372,6 +343,7 @@ Item {
                     Repeater {
                         id: rows
                         model: panel.spec.items
+                        onItemAdded: ++panel.rowsReady
                         // Another submenu in this panel starts at its top,
                         // not at the scroll of the one it replaced.
                         onModelChanged: scroller.contentY = 0
@@ -385,6 +357,15 @@ Item {
                             readonly property bool usable: !separator && modelData.enabled !== false
                             readonly property bool submenu: !separator && modelData.items !== undefined
                             readonly property bool current: menu.currents[panel.level] === index
+
+                            // The menu draws the chevron of a submenu itself, so the item has no space for it. The
+                            // implicit width of the item also holds the least width of its ground, which has that space.
+                            readonly property real wanted: {
+                                if (separator)
+                                    return 0;
+                                const text = menuItem.implicitContentWidth + menuItem.leftPadding + menuItem.rightPadding;
+                                return text + (submenu ? Metrics.iconSmall + Metrics.space16 : 0);
+                            }
 
                             width: column.width
                             height: separator ? divider.implicitHeight : menuItem.implicitHeight

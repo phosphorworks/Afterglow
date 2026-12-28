@@ -49,6 +49,8 @@ Item {
     }
 
     DialogScrim {
+        id: scrim
+
         shown: commandPalette.visible
         panels: [panel]
         onDismissed: commandPalette.controller.paletteOpen = false
@@ -75,6 +77,12 @@ Item {
             bestMatch: commandPalette.bestMatch
             onActivated: index => commandPalette.run(index)
             onDismissed: commandPalette.controller.paletteOpen = false
+        }
+
+        // The click that closes the menu of the field does not run a command.
+        MouseArea {
+            anchors.fill: palette
+            enabled: scrim.popupOpen
         }
     }
 }

@@ -28393,9 +28393,9 @@ TEST_F(NativeWindow, TheMenuFocusFollowsTheHighlightedRowForAScreenReader)
     }));
 }
 
-// The text fields of the chrome have the edit menu of Qt Quick Controls. Its
-// items reach beyond the search bar, and still take the clicks: a click on
-// Select All selects the text of the field and closes the menu.
+// The text fields of the chrome have the text menu of the design. Its items
+// reach beyond the search bar, and still take the clicks: a click on
+// Select all selects the text of the field and closes the menu.
 TEST_F(NativeWindow, TheEditMenuOfTheSearchFieldTakesItsClicks)
 {
     auto* layer = window->findChild<ChromeLayer*>();
@@ -28417,12 +28417,12 @@ TEST_F(NativeWindow, TheEditMenuOfTheSearchFieldTakesItsClicks)
     const QPointF at = field->mapToScene(QPointF(field->width() / 2, field->height() / 2));
     mouseAt(window, QEvent::MouseButtonPress, at, Qt::RightButton, Qt::RightButton);
     mouseAt(window, QEvent::MouseButtonRelease, at, Qt::RightButton, Qt::NoButton);
-    // The row of Select All in the menu of the field.
+    // The row of Select all in the menu of the field.
     QQuickItem* selectAll = nullptr;
     ASSERT_TRUE(waitFor([&] {
         for (auto* item : visualDescendants(layer->rootItem()->window()->contentItem()))
-            if (item->isVisible() && item->property("text").toString() == QLatin1String("Select All")
-                && QByteArray(item->metaObject()->className()).startsWith("MenuItem"))
+            if (item->isVisible() && item->property("text").toString() == QLatin1String("Select all")
+                && QByteArray(item->metaObject()->className()).startsWith("MenuEntry"))
                 selectAll = item;
         return selectAll != nullptr;
     }));
