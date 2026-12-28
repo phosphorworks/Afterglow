@@ -64,11 +64,20 @@ Item {
                     wrapMode: TextEdit.NoWrap
                     padding: Metrics.space10
                     background: null
+                    // The menu of the design, as in the other fields.
+                    QQC.ContextMenu.menu: null
+                    QQC.ContextMenu.onRequested: position => previewMenu.open(position)
                     Keys.onReturnPressed: event => {
                         event.accepted = true;
                     }
                     Keys.onEnterPressed: event => {
                         event.accepted = true;
+                    }
+
+                    FieldMenu {
+                        id: previewMenu
+
+                        editor: preview
                     }
                 }
             }

@@ -2,48 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
-import QtQuick.Controls as QQC
 import Phosphor.Design
 
 FindBar {
     id: bar
 
     required property QtObject controller
-    property Item editor: null
 
     width: Math.min(460, parent ? parent.width - 2 * Metrics.space8 : 460)
     count: controller.searchState.count ?? 0
     index: controller.searchState.index ?? 0
     busy: controller.searchState.busy === true
     stale: controller.searchState.stale === true
-
-    QQC.ContextMenu.menu: QQC.Menu {
-        QQC.MenuItem {
-            text: qsTr("Cut")
-            iconName: "copy"
-            enabled: bar.editor && bar.editor.selectedText.length > 0
-            onTriggered: bar.editor.cut()
-        }
-        QQC.MenuItem {
-            text: qsTr("Copy")
-            iconName: "copy"
-            enabled: bar.editor && bar.editor.selectedText.length > 0
-            onTriggered: bar.editor.copy()
-        }
-        QQC.MenuItem {
-            text: qsTr("Paste")
-            iconName: "paste"
-            enabled: bar.editor && bar.editor.canPaste
-            onTriggered: bar.editor.paste()
-        }
-        QQC.MenuSeparator {}
-        QQC.MenuItem {
-            text: qsTr("Select All")
-            iconName: "selectAll"
-            enabled: bar.editor && bar.editor.length > 0
-            onTriggered: bar.editor.selectAll()
-        }
-    }
 
     function syncVisibility() {
         if (visible && query.length > 0) {
@@ -71,8 +41,7 @@ FindBar {
     Component.onCompleted: {
         for (let i = 0; i < children.length; ++i) {
             if (children[i].selectByMouse !== undefined) {
-                editor = children[i];
-                editor.selectByMouse = true;
+                children[i].selectByMouse = true;
                 break;
             }
         }
