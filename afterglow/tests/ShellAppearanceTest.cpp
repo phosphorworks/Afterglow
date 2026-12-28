@@ -238,11 +238,12 @@ TEST(ShellAppearance, GivesTheSettingsTheColorsAndTheFontOfTheShell)
     EXPECT_NE(font(), mono);
 }
 
-QJsonObject withStyle(QJsonObject look, int cornerRadius, const char* density, bool animations)
+QJsonObject withStyle(QJsonObject look, int cornerRadius, const char* density, bool animations, int textScale = 100)
 {
     look[QStringLiteral("cornerRadius")] = cornerRadius;
     look[QStringLiteral("density")] = QLatin1String(density);
     look[QStringLiteral("animations")] = animations;
+    look[QStringLiteral("textScale")] = textScale;
     return look;
 }
 
@@ -253,8 +254,8 @@ bool showsStyle(const SettingsStore& store, const ChromeStyle& style)
     });
 }
 
-// The radius, the density and the animations of the shell, also with a theme
-// of the user, and each change of them.
+// The radius, the density, the animations and the text size of the shell, also
+// with a theme of the user, and each change of them.
 TEST(ShellAppearance, GivesTheSettingsTheLookOfTheChrome)
 {
     QTemporaryDir directory;
@@ -266,24 +267,29 @@ TEST(ShellAppearance, GivesTheSettingsTheLookOfTheChrome)
     const QString compact = QStringLiteral("compact");
     const QString comfortable = QStringLiteral("comfortable");
     ThreadShell shell;
-    ASSERT_TRUE(shell.start(socket, withStyle(plain, 6, "compact", false)));
+    ASSERT_TRUE(shell.start(socket, withStyle(plain, 6, "compact", false, 110)));
     SettingsStore settings(directory.filePath(QStringLiteral("config.json")));
     ASSERT_TRUE(settings.write(QStringLiteral("Colors"), QStringLiteral("theme"), QStringLiteral("nord")));
     // The first window has them at its start.
     const ShellAppearance follower(settings, std::chrono::seconds(10));
-    EXPECT_EQ(settings.settings().window.chromeStyle, (ChromeStyle{6, compact, false}));
+    EXPECT_EQ(settings.settings().window.chromeStyle, (ChromeStyle{6, compact, false, 110}));
     // One value at a time: each one tells its change.
-    shell.publish(withStyle(plain, 0, "compact", false));
-    EXPECT_TRUE(showsStyle(settings, {0, compact, false}));
-    shell.publish(withStyle(plain, 0, "comfortable", false));
-    EXPECT_TRUE(showsStyle(settings, {0, comfortable, false}));
-    shell.publish(withStyle(plain, 0, "comfortable", true));
-    EXPECT_TRUE(showsStyle(settings, {0, comfortable, true}));
+    shell.publish(withStyle(plain, 0, "compact", false, 110));
+    EXPECT_TRUE(showsStyle(settings, {0, compact, false, 110}));
+    shell.publish(withStyle(plain, 0, "comfortable", false, 110));
+    EXPECT_TRUE(showsStyle(settings, {0, comfortable, false, 110}));
+    shell.publish(withStyle(plain, 0, "comfortable", true, 110));
+    EXPECT_TRUE(showsStyle(settings, {0, comfortable, true, 110}));
+    // The controls have room for the text sizes that the shell offers.
+    for (const auto& [published, used] : std::vector<std::pair<int, int>>{{95, 95}, {50, 90}, {300, 115}, {100, 100}}) {
+        shell.publish(withStyle(plain, 0, "comfortable", true, published));
+        EXPECT_TRUE(showsStyle(settings, {0, comfortable, true, used})) << published;
+    }
     // An older shell publishes none of them, and a shell that ends takes them back.
     shell.publish(plain);
     EXPECT_TRUE(showsStyle(settings, {}));
     shell.publish(withStyle(plain, 24, "compact", false));
-    EXPECT_TRUE(showsStyle(settings, {24, compact, false}));
+    EXPECT_TRUE(showsStyle(settings, {24, compact, false, 100}));
     shell.publish({});
     EXPECT_TRUE(showsStyle(settings, {}));
 }
@@ -799,6 +805,55 @@ TEST(ChromeStyle, TheAnimationsFollowKdeWithoutAShell)
 
     // Another desktop does not read the file of KDE.
     ASSERT_TRUE(session.write("config/kdeglobals", plasmaAnimations("0")));
+    const Afterglow::Test::Saved gnome("XDG_CURRENT_DESKTOP", "GNOME");
+    EXPECT_EQ(SettingsStore(session.path("config.json")).settings().window.chromeStyle, ChromeStyle{});
+}
+
+// Without a shell, the text size of the chrome follows the size of the general
+// font of KDE Plasma. Its default of 10 points is the size of the design.
+TEST(ChromeStyle, TheTextSizeFollowsKdeWithoutAShell)
+{
+    PlasmaSession session;
+    const auto font = [&session](const char* size) {
+        return session.write("config/kdeglobals", QByteArray("[General]\nfont=Manrope,") + size + ",-1,5,400,0\n");
+    };
+    ASSERT_TRUE(font("11"));
+    ASSERT_TRUE(session.write("profiles/own.json", R"({"Colors": {"theme": "dracula"}})"));
+    SettingsStore store(session.path("config.json"));
+    const std::shared_ptr<SettingsStore> profile = store.profileStore(QStringLiteral("own"));
+    ASSERT_NE(profile, nullptr);
+    const auto sized = [](int textScale) {
+        return ChromeStyle{-1, QString(), true, textScale};
+    };
+    EXPECT_EQ(store.settings().window.chromeStyle, sized(110));
+    EXPECT_EQ(profile->settings().window.chromeStyle, sized(110));
+    // A size in pixels (-1 points) and a text that is no size count as none.
+    for (const auto& [size, textScale] : std::vector<std::pair<const char*, int>>{{"10", 100},
+                                                                                  {"9.5", 95},
+                                                                                  {"-1", 0},
+                                                                                  {"6", 90},
+                                                                                  {"nan", 0},
+                                                                                  {"24", 115},
+                                                                                  {"text", 0},
+                                                                                  {"10.4", 104},
+                                                                                  {"", 0}}) {
+        ASSERT_TRUE(font(size));
+        EXPECT_TRUE(showsStyle(store, sized(textScale))) << size;
+        EXPECT_EQ(profile->settings().window.chromeStyle, sized(textScale)) << size;
+    }
+
+    // The shell wins, also one that gives no text size, and KDE counts again after it.
+    ASSERT_TRUE(font("9"));
+    EXPECT_TRUE(showsStyle(store, sized(90)));
+    for (const int textScale : {105, 0}) {
+        store.setShell(std::nullopt, Manrope, sized(textScale));
+        EXPECT_EQ(store.settings().window.chromeStyle, sized(textScale));
+        EXPECT_EQ(profile->settings().window.chromeStyle, sized(textScale));
+    }
+    store.setShell(std::nullopt);
+    EXPECT_EQ(store.settings().window.chromeStyle, sized(90));
+
+    // Another desktop does not read the file of KDE.
     const Afterglow::Test::Saved gnome("XDG_CURRENT_DESKTOP", "GNOME");
     EXPECT_EQ(SettingsStore(session.path("config.json")).settings().window.chromeStyle, ChromeStyle{});
 }

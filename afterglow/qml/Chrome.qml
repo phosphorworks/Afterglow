@@ -593,6 +593,8 @@ Item {
         controller: root.controller
         anchors.fill: root
         visible: root.controller.contextMenu.open === true
+        // The overlays before it in restoreFocus().
+        covered: transferPrompt.visible || clipboardPrompt.visible || pasteConfirm.visible || confirmPrompt.visible
         onVisibleChanged: root.overlayChanged()
     }
 

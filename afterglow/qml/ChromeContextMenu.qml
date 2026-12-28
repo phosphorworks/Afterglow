@@ -19,6 +19,9 @@ Item {
     id: menu
 
     required property QtObject controller
+    // A prompt over the menu has the keyboard. The menu gets it back when the
+    // prompt closes.
+    property bool covered: false
 
     // Open panels, outermost first: { items, left, right, top, root }.
     property var levels: []
@@ -72,7 +75,7 @@ Item {
     // that panel. Keys reach `menu` from either: the rows and the panels are
     // inside it.
     function refocus() {
-        if (!visible)
+        if (!visible || covered)
             return;
         const level = levels.length - 1;
         const panel = panels.itemAt(level);
@@ -246,8 +249,14 @@ Item {
         }
     }
 
+    // Counts the changes of the two fonts. A change takes the width of each open
+    // panel again, and an open submenu closes: its place is that of the old width.
+    property int fontRevision: 0
+    onFontRevisionChanged: closeFrom(1)
+
     FontMetrics {
         id: metrics
+        onFontChanged: ++menu.fontRevision
         font.family: Metrics.fontUi
         font.pixelSize: Metrics.textBody
         font.weight: Metrics.weightBody
@@ -255,6 +264,7 @@ Item {
 
     FontMetrics {
         id: keyMetrics
+        onFontChanged: ++menu.fontRevision
         font.family: Metrics.fontMono
         font.pixelSize: Metrics.textCaption
         font.weight: Metrics.weightBody
@@ -285,6 +295,8 @@ Item {
                 })
             readonly property bool hasIcons: spec.items.some(item => !item.separator && (item.icon || "").length > 0)
             readonly property real wanted: {
+                // advanceWidth() is a call: only this read measures again after a font change.
+                const revision = menu.fontRevision;
                 let w = 0;
                 for (const item of spec.items) {
                     if (item.separator)

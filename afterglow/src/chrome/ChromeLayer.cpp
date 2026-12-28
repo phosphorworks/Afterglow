@@ -203,12 +203,14 @@ void ChromeLayer::applyStyle()
     if (!m_designCorners.isValid()) {
         m_designCorners = metrics->property("corners");
         m_designDensity = metrics->property("density");
+        m_designTextScale = metrics->property("textScale");
     }
     const ChromeStyle& style = m_controller->chromeStyle();
-    // The motion first: a change of the other two then moves as the user wants.
+    // The motion first: a change of the others then moves as the user wants.
     motion->setProperty("reduced", !style.animations);
     metrics->setProperty("corners", style.cornerRadius >= 0 ? QVariant(style.cornerRadius) : m_designCorners);
     metrics->setProperty("density", style.density.isEmpty() ? m_designDensity : QVariant(style.density));
+    metrics->setProperty("textScale", style.textScale > 0 ? QVariant(style.textScale / 100.0) : m_designTextScale);
 }
 
 void ChromeLayer::sceneCreated(bool ready)

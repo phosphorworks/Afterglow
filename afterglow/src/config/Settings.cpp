@@ -2674,11 +2674,14 @@ ChromeStyle SettingsStore::readChromeStyle()
     if (m_base)
         return m_base->m_settings.window.chromeStyle;
     m_plasmaStyle = !m_shellStyle && hasGuiApplication() && Themes::onPlasma();
-    if (m_shellStyle)
-        return *m_shellStyle;
-    ChromeStyle style;
-    if (m_plasmaStyle)
-        style.animations = Themes::plasmaAnimations(Themes::plasmaSources());
+    ChromeStyle style = m_shellStyle.value_or(ChromeStyle{});
+    if (m_plasmaStyle) {
+        const QStringList sources = Themes::plasmaSources();
+        style.animations = Themes::plasmaAnimations(sources);
+        style.textScale = Themes::plasmaTextScale(sources);
+    }
+    if (style.textScale > 0)
+        style.textScale = std::clamp(style.textScale, ChromeStyle::MinTextScale, ChromeStyle::MaxTextScale);
     return style;
 }
 

@@ -20004,8 +20004,8 @@ TEST_F(NativeWindow, TheInterfaceFontOfTheShellReachesTheChromeOfEachWindow)
 
 namespace {
 
-/// The corner radius, the density and the reduced motion that the chrome of
-/// @p window draws with, or an empty string while the scene is not made.
+/// The corner radius, the density, the reduced motion and the size of the body
+/// text that the chrome of @p window draws with, or an empty string while the scene is not made.
 QString chromeStyleOf(TerminalWindow* window)
 {
     auto* layer = window ? window->findChild<ChromeLayer*>() : nullptr;
@@ -20017,16 +20017,17 @@ QString chromeStyleOf(TerminalWindow* window)
     auto* motion = engine->singletonInstance<QObject*>(module, QStringLiteral("Motion"));
     if (!metrics || !motion)
         return {};
-    return QStringLiteral("%1 %2 %3")
+    return QStringLiteral("%1 %2 %3 %4")
         .arg(metrics->property("corners").toReal())
         .arg(metrics->property("density").toString(),
-             motion->property("reduced").toBool() ? QStringLiteral("still") : QStringLiteral("moves"));
+             motion->property("reduced").toBool() ? QStringLiteral("still") : QStringLiteral("moves"))
+        .arg(metrics->property("textBody").toInt());
 }
 
 } // namespace
 
-// The radius, the density and the animations of the shell reach each window, as
-// its font does. When the shell ends, the chrome has the values of the design again.
+// The radius, the density, the animations and the text size of the shell reach
+// each window, as its font does. When the shell ends, the chrome has the values of the design again.
 TEST_F(NativeWindow, TheLookOfTheShellReachesTheChromeOfEachWindow)
 {
     ASSERT_TRUE(waitFor([this] {
@@ -20037,11 +20038,9 @@ TEST_F(NativeWindow, TheLookOfTheShellReachesTheChromeOfEachWindow)
     const QString socket = directory.filePath(QStringLiteral("look.sock"));
     qputenv("PHOSPHOR_APPEARANCE_SOCKET", QFile::encodeName(socket));
     FakeDesktopAppearance desktop;
-    desktop.current = {{QStringLiteral("version"), 1},
-                       {QStringLiteral("mode"), QStringLiteral("dark")},
-                       {QStringLiteral("cornerRadius"), 4},
-                       {QStringLiteral("density"), QStringLiteral("compact")},
-                       {QStringLiteral("animations"), false}};
+    desktop.current = {{QStringLiteral("version"), 1},        {QStringLiteral("mode"), QStringLiteral("dark")},
+                       {QStringLiteral("cornerRadius"), 4},   {QStringLiteral("density"), QStringLiteral("compact")},
+                       {QStringLiteral("animations"), false}, {QStringLiteral("textScale"), 115}};
     PhosphorIpc::IpcRouter shell;
     ASSERT_TRUE(shell.registerTarget(QStringLiteral("appearance"), &desktop));
     ASSERT_TRUE(shell.start(socket));
@@ -20053,13 +20052,13 @@ TEST_F(NativeWindow, TheLookOfTheShellReachesTheChromeOfEachWindow)
             return chromeStyleOf(shown) == style;
         });
     };
-    EXPECT_TRUE(shows(window, QStringLiteral("4 compact still"))) << chromeStyleOf(window).toStdString();
+    EXPECT_TRUE(shows(window, QStringLiteral("4 compact still 15"))) << chromeStyleOf(window).toStdString();
     WindowOptions options;
     options.command = catWithoutEcho();
     TerminalWindow* second = application->newWindow(options);
     ASSERT_NE(second, nullptr);
     second->show();
-    EXPECT_TRUE(shows(second, QStringLiteral("4 compact still"))) << chromeStyleOf(second).toStdString();
+    EXPECT_TRUE(shows(second, QStringLiteral("4 compact still 15"))) << chromeStyleOf(second).toStdString();
 
     const auto publish = [&](const QJsonObject& next) {
         desktop.current = next;
@@ -20069,9 +20068,10 @@ TEST_F(NativeWindow, TheLookOfTheShellReachesTheChromeOfEachWindow)
     next[QStringLiteral("cornerRadius")] = 24;
     next[QStringLiteral("density")] = QStringLiteral("comfortable");
     next[QStringLiteral("animations")] = true;
+    next[QStringLiteral("textScale")] = 90;
     publish(next);
-    EXPECT_TRUE(shows(window, QStringLiteral("24 comfortable moves"))) << chromeStyleOf(window).toStdString();
-    EXPECT_TRUE(shows(second, QStringLiteral("24 comfortable moves"))) << chromeStyleOf(second).toStdString();
+    EXPECT_TRUE(shows(window, QStringLiteral("24 comfortable moves 12"))) << chromeStyleOf(window).toStdString();
+    EXPECT_TRUE(shows(second, QStringLiteral("24 comfortable moves 12"))) << chromeStyleOf(second).toStdString();
     publish({});
     EXPECT_TRUE(shows(window, design)) << chromeStyleOf(window).toStdString();
     EXPECT_TRUE(shows(second, design)) << chromeStyleOf(second).toStdString();

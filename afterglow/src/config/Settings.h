@@ -54,6 +54,13 @@ struct ChromeStyle
     QString density;
     /// False when the user turned the animations of the desktop off.
     bool animations = true;
+    /// Metrics.textScale in percent, from MinTextScale to MaxTextScale. 0: the
+    /// value of Phosphor.Design.
+    int textScale = 0;
+    /// The limits of the text size in the shell. The controls of
+    /// Phosphor.Design have room for these sizes.
+    static constexpr int MinTextScale = 90;
+    static constexpr int MaxTextScale = 115;
     bool operator==(const ChromeStyle&) const = default;
 };
 
@@ -807,8 +814,9 @@ public:
     /// at once, here and in the profiles: the colors where the user selected no
     /// theme and no ground colors, and the font (WindowSettings::interfaceFont)
     /// and the look (WindowSettings::chromeStyle) everywhere. A family that is
-    /// not installed, or that cannot draw the interface, counts as none. Call
-    /// it on the base store.
+    /// not installed, or that cannot draw the interface, counts as none. A
+    /// text size out of the limits counts as the nearest one. Call it on the
+    /// base store.
     void setShell(const std::optional<ShellColors>& colors, const QString& interfaceFont = {},
                   const std::optional<ChromeStyle>& style = {});
     /// The file that write() writes @p group.@p key to: the profile file

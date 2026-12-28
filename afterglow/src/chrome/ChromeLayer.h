@@ -114,7 +114,7 @@ private:
     /// interface font and the look of the chrome, so that the scene is laid out
     /// once.
     void setTokensBeforeTheScene();
-    /// Gives the radius, the density and the animations of
+    /// Gives the radius, the density, the animations and the text size of
     /// ChromeController::chromeStyle() to Metrics and Motion. A value that the
     /// desktop does not give is the one that the engine started with.
     void applyStyle();
@@ -145,6 +145,7 @@ private:
     ChromeController* m_controller;
     QVariant m_designCorners; ///< Metrics.corners before the first applyStyle()
     QVariant m_designDensity; ///< Metrics.density, the same
+    QVariant m_designTextScale; ///< Metrics.textScale, the same
 
     std::unique_ptr<ChromeIncubator> m_incubator;
     std::unique_ptr<ChromeRenderControl> m_control;
