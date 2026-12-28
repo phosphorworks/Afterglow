@@ -24,6 +24,7 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace Afterglow {
@@ -570,6 +571,7 @@ struct KdeScheme
     std::optional<AfterglowVt::Rgb> background, foreground, accent, selectionBackground, selectionForeground;
     QString name; ///< [General] ColorScheme, the file name of the scheme
     QString font; ///< the family of [General] font
+    double fontPoints = 0; ///< its size, 0 when it has none in points
     bool animations = true; ///< [KDE] AnimationDurationFactor is not 0
 
     // What the files so far locked, as an administrator can.
@@ -628,8 +630,12 @@ struct KdeScheme
         if (section == QLatin1String("General")) {
             if (key == QLatin1String("ColorScheme"))
                 name = value;
-            else if (key == QLatin1String("font")) // QFont::toString(): the family, a comma, the rest
+            else if (key == QLatin1String("font")) { // QFont::toString(): the family, the points, the rest
                 font = value.section(QLatin1Char(','), 0, 0).trimmed();
+                const double points = value.section(QLatin1Char(','), 1, 1).toDouble();
+                // A font with a size in pixels has -1 here.
+                fontPoints = points > 0 && points < 1000 ? points : 0;
+            }
             return;
         }
         if (section == QLatin1String("KDE")) {
@@ -682,6 +688,15 @@ bool plasmaAnimations(const QStringList& sources)
     for (const QString& source : sources)
         kde.read(source);
     return kde.animations;
+}
+
+int plasmaTextScale(const QStringList& sources)
+{
+    constexpr double DefaultPoints = 10;
+    KdeScheme kde;
+    for (const QString& source : sources)
+        kde.read(source);
+    return int(std::lround(100 * kde.fontPoints / DefaultPoints));
 }
 
 Theme plasmaColors(const QStringList& sources, bool* readable)

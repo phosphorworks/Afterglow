@@ -27,6 +27,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QSet>
 #include <QStringList>
 #include <QThread>
@@ -512,6 +513,71 @@ TEST_F(ChromeScene, ASubmenuOpensBesideItsMenu)
     key(Qt::Key_End);
     key(Qt::Key_Right);
     EXPECT_EQ(panels(), 2);
+}
+
+// The text size of the desktop can change while a menu is open.
+TEST_F(ChromeScene, AnOpenMenuFollowsTheTextSize)
+{
+    const auto metrics = [this] {
+        return engine.component().engine()->singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"),
+                                                                        QStringLiteral("Metrics"));
+    };
+    ASSERT_NE(metrics(), nullptr);
+    const auto restore = qScopeGuard([&metrics] {
+        metrics()->setProperty("textScale", 1.0);
+    });
+    const auto open = [this] {
+        const QVariantMap row{{QStringLiteral("id"), 1},
+                              {QStringLiteral("title"), QStringLiteral("A command with a long name in the menu")},
+                              {QStringLiteral("keys"), QStringList{QStringLiteral("Ctrl"), QStringLiteral("Shift")}},
+                              {QStringLiteral("enabled"), true}};
+        controller.openContextMenu({40, 40},
+                                   {row,
+                                    QVariantMap{{QStringLiteral("title"), QStringLiteral("More")},
+                                                {QStringLiteral("enabled"), true},
+                                                {QStringLiteral("items"), QVariantList{row}}}});
+        settle();
+    };
+    open();
+    const QQuickItem* const panel = shown(QStringLiteral("Surface"));
+    ASSERT_NE(panel, nullptr);
+    const qreal width = panel->width();
+    key(Qt::Key_End);
+    key(Qt::Key_Right);
+    ASSERT_EQ(panels(), 2);
+    // The keys stay in a prompt that a program opens over the menu.
+    const auto keysIn = [this](const char* type) {
+        for (const QQuickItem* item = window.activeFocusItem(); item; item = item->parentItem()) {
+            if (typeName(item) == QLatin1String(type))
+                return true;
+        }
+        return false;
+    };
+    EXPECT_TRUE(keysIn("ChromeContextMenu"));
+    controller.askClipboard(QString(), QStringLiteral("vim"));
+    settle();
+    ASSERT_TRUE(keysIn("DialogCard"));
+    metrics()->setProperty("textScale", 1.05);
+    settle();
+    EXPECT_TRUE(keysIn("DialogCard"));
+    controller.answerClipboard(0);
+    settle();
+    EXPECT_TRUE(keysIn("ChromeContextMenu"));
+    ASSERT_EQ(panels(), 1);
+    key(Qt::Key_Right);
+    ASSERT_EQ(panels(), 2);
+
+    metrics()->setProperty("textScale", 1.15);
+    settle();
+    // The submenu was beside the narrow panel.
+    EXPECT_EQ(panels(), 1);
+    const qreal large = shown(QStringLiteral("Surface"))->width();
+    EXPECT_GT(large, width);
+    // A menu that opens now has the same width.
+    controller.closeContextMenu();
+    settle();
+    open();
+    EXPECT_EQ(shown(QStringLiteral("Surface"))->width(), large);
 }
 
 TEST_F(ChromeScene, TheClipboardPromptShowsATextThatComesLater)

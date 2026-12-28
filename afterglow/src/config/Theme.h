@@ -200,6 +200,11 @@ QString plasmaFont(const QStringList& sources);
 /// AnimationDurationFactor in @p sources is 0, later files over earlier ones.
 bool plasmaAnimations(const QStringList& sources);
 
+/// The size of the interface font of KDE Plasma ([General] font) in
+/// @p sources, in percent of its default of 10 points, later files over
+/// earlier ones. 0 when no file gives a size in points.
+int plasmaTextScale(const QStringList& sources);
+
 /// The colors of @p shell over the theme @p base, which gives the palette.
 /// Each palette entry is readable on the background of the shell
 /// (ThemeRoles::readableEntry). The cursor is the focus color, the selection

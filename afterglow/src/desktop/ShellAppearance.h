@@ -17,8 +17,8 @@ namespace Afterglow {
 class SettingsStore;
 
 /// Gives the settings the colors, the interface font and the look of the
-/// chrome (its radius, density and animations) that the shell of the session
-/// publishes (SettingsStore::setShell), and each change of them.
+/// chrome (its radius, density, animations and text size) that the shell of the
+/// session publishes (SettingsStore::setShell), and each change of them.
 ///
 /// The colors come from a Theme of Phosphor.Design that follows the desktop.
 /// The window chrome and the Phosphor compositor read the same Theme, so the
