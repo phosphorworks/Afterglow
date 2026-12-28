@@ -511,6 +511,9 @@ struct GraphGate
     std::mutex mutex;
     std::condition_variable changed;
     bool closed = false;
+    /// The calls of open(). A compile that waits goes on after one, also when
+    /// close() comes before its thread wakes.
+    std::uint64_t opened = 0;
     std::vector<std::uint64_t> started;
 
     AfterglowRender::GraphCompiler::Compile compile()
@@ -519,8 +522,8 @@ struct GraphGate
             {
                 std::unique_lock lock(mutex);
                 started.push_back(graph);
-                changed.wait(lock, [this] {
-                    return !closed;
+                changed.wait(lock, [this, before = opened] {
+                    return !closed || opened != before;
                 });
             }
             return AfterglowRender::ShaderProgram::compileGraph(spec, graph, error);
@@ -536,6 +539,7 @@ struct GraphGate
         {
             std::lock_guard lock(mutex);
             closed = false;
+            ++opened;
         }
         changed.notify_all();
     }
