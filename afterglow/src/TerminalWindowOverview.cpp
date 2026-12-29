@@ -288,11 +288,13 @@ AfterglowRender::WindowRenderer::OverviewTab TerminalWindow::prepareOtherTab(int
         return other;
     const Tab& owner = *m_tabs[std::size_t(tab)];
     const bool several = showsSeveralPanes(*owner.splits);
+    const int headerPx = paneHeaderPixels(owner.splits.get());
     owner.splits->forEachPane([&](Pane* p, const QRect& r) {
         if (r.isEmpty() || (only && std::find(only->begin(), only->end(), p) == only->end()))
             return;
+        const QRect body = paneBodyRect(r, owner.splits.get());
         AfterglowRender::WindowRenderer::Pane wp;
-        preparePane(p, r, wp.params, holding, animating);
+        preparePane(p, body, wp.params, holding, animating);
         wp.snapshot = &p->snapshot();
         addPaneDocks(p, wp.params.rect, wp.docks);
         wp.params.focused = false;
@@ -302,13 +304,13 @@ AfterglowRender::WindowRenderer::OverviewTab TerminalWindow::prepareOtherTab(int
         wp.params.cursorBlinkOn = m_blinkOn;
         wp.params.textBlinkOn = m_textBlinkOn;
         const QVariantMap overrides = applyScriptOverrides(p, wp.params, backgroundAlpha);
-        prepareOverlay(p, r, wp, holding, animating);
+        prepareOverlay(p, body, wp, holding, animating);
         if (p == owner.focused)
             other.focusedPane = int(other.panes.size());
         other.panes.push_back(std::move(wp));
         // The marks and dividers the tab had while it was current, so a tab switch
         // starts from exactly what was shown.
-        addPaneShading(other.overlays, several, p, owner.focused, other.panes.back(), overrides);
+        addPaneShading(other.overlays, several, p, owner.focused, other.panes.back(), overrides, headerPx);
     });
     return other;
 }
@@ -366,7 +368,8 @@ bool TerminalWindow::showsSeveralPanes(const SplitTree& splits)
 
 void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>& shading, bool several,
                                     const Pane* pane, const Pane* active,
-                                    const AfterglowRender::WindowRenderer::Pane& drawn, const QVariantMap& overrides)
+                                    const AfterglowRender::WindowRenderer::Pane& drawn, const QVariantMap& overrides,
+                                    int headerPixels)
 {
     const WindowSettings& window = settings().window;
     const QRect shown = drawn.params.rect;
@@ -382,6 +385,8 @@ void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>
             shading.emplace_back(shown, layer);
     }
     // Dividers follow the drawn edges, so they move with split animations.
+    // Extend vertical dividers upward across the header bar so adjacent headers
+    // remain cleanly separated.
     const QRect area = paneArea();
     const QColor tokenDivider = m_controller ? m_controller->chromeDividerColor() : QColor();
     const std::uint32_t dividerColor = (!window.dividerColorExplicit && tokenDivider.isValid())
@@ -389,8 +394,10 @@ void TerminalWindow::addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>
                                     std::uint8_t(tokenDivider.blue()), std::uint8_t(tokenDivider.alpha()))
         : window.dividerColor;
     const int dividerWidth = dividerPixels();
+    const int topEdge = std::max(area.top(), shown.top() - std::max(0, headerPixels));
     if (shown.right() < area.right())
-        shading.emplace_back(QRect(shown.right() + 1, shown.top(), dividerWidth, shown.height()), dividerColor);
+        shading.emplace_back(QRect(shown.right() + 1, topEdge, dividerWidth, shown.bottom() - topEdge + 1),
+                             dividerColor);
     if (shown.bottom() < area.bottom())
         shading.emplace_back(QRect(shown.left(), shown.bottom() + 1, shown.width(), dividerWidth), dividerColor);
 }
@@ -698,6 +705,7 @@ bool TerminalWindow::openOverview()
     stopCopyMode();
     stopUrlMode();
     stopUnicodeInput();
+    clearDragPreviews();
     if (fresh) {
         // Hidden tabs were laid out again at the window's size: their cards
         // start there, not from where they were when last shown.

@@ -70,6 +70,7 @@ class ChromeController : public QObject
     Q_PROPERTY(int currentTab READ currentTab NOTIFY tabsChanged)
     Q_PROPERTY(int tabBarHeight READ tabBarHeight NOTIFY tabsChanged)
     Q_PROPERTY(bool tabDropActive READ tabDropActive NOTIFY tabDropActiveChanged)
+    Q_PROPERTY(int tabDropIndex READ tabDropIndex NOTIFY tabDropIndexChanged)
     Q_PROPERTY(QRectF paneArea READ paneArea NOTIFY paneAreaChanged)
     Q_PROPERTY(QVariantList actions READ actions NOTIFY actionsChanged)
     Q_PROPERTY(bool paletteOpen READ paletteOpen WRITE setPaletteOpen NOTIFY paletteOpenChanged)
@@ -77,6 +78,9 @@ class ChromeController : public QObject
     Q_PROPERTY(QString searchStatus READ searchStatus NOTIFY searchStatusChanged)
     Q_PROPERTY(QVariantMap searchState READ searchState NOTIFY searchStatusChanged)
     Q_PROPERTY(QVariantList paneTitles READ paneTitles NOTIFY paneTitlesChanged)
+    Q_PROPERTY(QVariantList paneHeaders READ paneHeaders NOTIFY paneHeadersChanged)
+    Q_PROPERTY(QVariantMap paneDropPreview READ paneDropPreview NOTIFY paneDropPreviewChanged)
+    Q_PROPERTY(QVariantMap paneDragSource READ paneDragSource NOTIFY paneDragSourceChanged)
     Q_PROPERTY(bool pasteConfirmOpen READ pasteConfirmOpen NOTIFY pasteConfirmChanged)
     Q_PROPERTY(QString pastePreview READ pastePreview NOTIFY pasteConfirmChanged)
     Q_PROPERTY(int pasteLines READ pasteLines NOTIFY pasteConfirmChanged)
@@ -248,11 +252,38 @@ public:
             Q_EMIT tabDropActiveChanged();
         }
     }
+    /// Insertion slot index (0..tabCount) shown in TabBar during a drop, or -1 when inactive.
+    int tabDropIndex() const
+    {
+        return m_tabDropIndex;
+    }
+    void setTabDropIndex(int index)
+    {
+        if (m_tabDropIndex != index) {
+            m_tabDropIndex = index;
+            Q_EMIT tabDropIndexChanged();
+        }
+    }
     /// Starts a system drag of tab @p index, as the tab follows the pointer
     /// outside the window. @p look is the tab under the pointer (TabDragImage.h).
     Q_INVOKABLE void startTabDrag(int index, qreal grabX, qreal grabY, const QVariantMap& look)
     {
         Q_EMIT tabDragRequested(index, QPointF(grabX, grabY), look);
+    }
+    /// Tracks an in-window drag of tab @p index over the pane area (for non-current tab docking).
+    Q_INVOKABLE void updateLocalTabDrag(int index, qreal x, qreal y)
+    {
+        Q_EMIT localTabDragUpdated(index, QPointF(x, y));
+    }
+    /// Clears any active in-window tab dock preview.
+    Q_INVOKABLE void clearLocalTabDrag()
+    {
+        Q_EMIT localTabDragCleared();
+    }
+    /// Finishes an in-window drag of tab @p index released outside the tab bar at (@p x, @p y).
+    Q_INVOKABLE void finishLocalTabDrag(int index, qreal x, qreal y)
+    {
+        Q_EMIT localTabDragFinished(index, QPointF(x, y));
     }
     void setTabs(const QStringList& titles, int current, int barHeight);
     /// The tabs changed order. A drag in the tab bar, which counts tabs by
@@ -504,6 +535,46 @@ public:
     }
     void setPaneTitles(const QVariantList& titles);
 
+    /// Per-pane compact header bar entries: { id, x, y, width, height, title,
+    /// detail, status, context, contextKind, focused, zoomed, splitTotal,
+    /// canPromote, canDetach }.
+    QVariantList paneHeaders() const
+    {
+        return m_paneHeaders;
+    }
+    void setPaneHeaders(const QVariantList& headers);
+
+    /// Active directional drop preview: { visible, x, y, width, height, zone, icon, label }.
+    QVariantMap paneDropPreview() const
+    {
+        return m_paneDropPreview;
+    }
+    void setPaneDropPreview(const QVariantMap& preview);
+
+    /// Active source pane drag-out outline: { visible, x, y, width, height, showDetachHint }.
+    QVariantMap paneDragSource() const
+    {
+        return m_paneDragSource;
+    }
+    void setPaneDragSource(const QVariantMap& source);
+
+    Q_INVOKABLE void focusPane(quint32 paneId)
+    {
+        Q_EMIT focusPaneRequested(paneId);
+    }
+    Q_INVOKABLE void renamePane(quint32 paneId)
+    {
+        Q_EMIT renamePaneRequested(paneId);
+    }
+    Q_INVOKABLE void paneAction(quint32 paneId, const QString& action)
+    {
+        Q_EMIT paneActionRequested(paneId, action);
+    }
+    Q_INVOKABLE void startPaneDrag(quint32 paneId, qreal grabX, qreal grabY, const QVariantMap& look)
+    {
+        Q_EMIT paneDragRequested(paneId, QPointF(grabX, grabY), look);
+    }
+
     bool pasteConfirmOpen() const
     {
         return m_pasteConfirmOpen;
@@ -743,6 +814,13 @@ Q_SIGNALS:
     void searchStatusChanged();
     void pasteConfirmChanged();
     void paneTitlesChanged();
+    void paneHeadersChanged();
+    void paneDropPreviewChanged();
+    void paneDragSourceChanged();
+    void focusPaneRequested(quint32 paneId);
+    void renamePaneRequested(quint32 paneId);
+    void paneActionRequested(quint32 paneId, const QString& action);
+    void paneDragRequested(quint32 paneId, const QPointF& grab, const QVariantMap& look);
     void pasteAnswered(bool paste);
     void contextMenuChanged();
     void titlePromptChanged();
@@ -770,7 +848,11 @@ Q_SIGNALS:
     void newTabRequested();
     void detachTabRequested(int index);
     void tabDragRequested(int index, const QPointF& grab, const QVariantMap& look);
+    void localTabDragUpdated(int index, const QPointF& pos);
+    void localTabDragCleared();
+    void localTabDragFinished(int index, const QPointF& pos);
     void tabDropActiveChanged();
+    void tabDropIndexChanged();
     void moveTabRequested(int from, int to);
     void renameTabRequested(int index);
     void tabMenuRequested(int index, const QPointF& at);
@@ -818,6 +900,7 @@ private:
     int m_currentTab = 0;
     int m_tabBarHeight = 0;
     bool m_tabDropActive = false;
+    int m_tabDropIndex = -1;
     QRectF m_paneArea;
     QVariantList m_actions;
     bool m_paletteOpen = false;
@@ -825,6 +908,9 @@ private:
     QString m_searchStatus;
     QVariantMap m_searchState;
     QVariantList m_paneTitles;
+    QVariantList m_paneHeaders;
+    QVariantMap m_paneDropPreview;
+    QVariantMap m_paneDragSource;
     bool m_pasteConfirmOpen = false;
     QString m_pastePreview;
     int m_pasteLines = 0;

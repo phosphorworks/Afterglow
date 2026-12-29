@@ -114,6 +114,7 @@ A held key also runs these actions once:
 - `toggle_fullscreen`
 - `toggle_redaction`
 - `toggle_pane_zoom`
+- `toggle_pane_headers`
 - `toggle_sync_input`
 - `notify_on_finish`
 - `monitor_activity`

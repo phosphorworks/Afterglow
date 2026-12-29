@@ -40,6 +40,10 @@ void TerminalWindow::releasePaneUi(Pane* pane)
     // Its overlay goes with it, and leaves what it had here.
     if (program != pane)
         dropOverlayUi(program);
+    if (m_draggingPane == pane) {
+        m_draggingPane = nullptr;
+        clearDragPreviews();
+    }
     m_dividerDrag.reset(); // the layout changes under it
     if (m_menuTab && tabOf(pane) >= 0 && m_tabs[std::size_t(tabOf(pane))]->id == m_menuTab) {
         m_controller->closeContextMenu();
@@ -211,7 +215,7 @@ QString TerminalWindow::sessionMoveError(const TerminalWindow* destination) cons
 }
 
 QString TerminalWindow::movePaneTo(Pane* pane, TerminalWindow* destination, Pane* beside,
-                                   SplitTree::Direction direction, Pane* after)
+                                   SplitTree::Direction direction, Pane* after, int insertIndex)
 {
     const int index = tabOf(pane);
     if (index < 0 || !destination || (beside && destination->tabOf(beside) < 0) || pane == beside)
@@ -246,10 +250,12 @@ QString TerminalWindow::movePaneTo(Pane* pane, TerminalWindow* destination, Pane
     // As for a split (splitFocused): both panes keep the least size, or the
     // move is refused before anything changes. The pane's own room counts
     // when it is the target's sibling, which takes it (SplitTree::canSplit).
-    if (beside
-        && !destination->m_tabs[std::size_t(destination->tabOf(beside))]->splits->canSplit(
-            beside, direction, destination->dividerPixels(), destination->minimumPaneSize(), pane))
-        return QStringLiteral("There is not enough room beside that pane");
+    if (beside) {
+        const auto& targetSplits = destination->m_tabs[std::size_t(destination->tabOf(beside))]->splits;
+        if (!targetSplits->canSplit(beside, direction, destination->dividerPixels(),
+                                    destination->minimumPaneSizeForSplit(targetSplits.get()), pane))
+            return QStringLiteral("There is not enough room beside that pane");
+    }
     const bool wasFocused = pane == m_focused;
     releasePaneUi(pane);
     auto& tab = *m_tabs[std::size_t(index)];
@@ -271,17 +277,20 @@ QString TerminalWindow::movePaneTo(Pane* pane, TerminalWindow* destination, Pane
         auto& target = *destination->m_tabs[std::size_t(destination->tabOf(beside))];
         target.splits->setZoomedPane(nullptr);
         target.splits->split(beside, pane, direction, 0.5, destination->dividerPixels(),
-                             destination->minimumPaneSize());
+                             destination->minimumPaneSizeForSplit(target.splits.get()));
         target.focused = pane;
         destination->m_currentTab = destination->tabOf(beside);
     } else {
         auto target = std::make_unique<Tab>();
         target->splits = std::make_unique<SplitTree>(pane);
         target->focused = pane;
-        // After the tab of its target, found now that the pane's own tab may
-        // have gone: as the daemon places it.
+        // At insertIndex when explicit, else after the tab of its target, found
+        // now that the pane's own tab may have gone: as the daemon places it.
         const int afterIndex = after && after != pane ? destination->tabOf(after) : -1;
-        const auto at = afterIndex >= 0 ? destination->m_tabs.begin() + afterIndex + 1 : destination->m_tabs.end();
+        const auto at = insertIndex >= 0
+            ? destination->m_tabs.begin() + std::clamp(insertIndex, 0, int(destination->m_tabs.size()))
+            : afterIndex >= 0 ? destination->m_tabs.begin() + afterIndex + 1
+                              : destination->m_tabs.end();
         // The insert first: it can move the tabs, and begin() with them.
         const auto inserted = destination->m_tabs.insert(at, std::move(target));
         destination->m_currentTab = int(inserted - destination->m_tabs.begin());
@@ -295,7 +304,7 @@ QString TerminalWindow::movePaneTo(Pane* pane, TerminalWindow* destination, Pane
     return {};
 }
 
-QString TerminalWindow::detachTabTo(Pane* pane, TerminalWindow* destination)
+QString TerminalWindow::detachTabTo(Pane* pane, TerminalWindow* destination, int insertIndex)
 {
     const int index = tabOf(pane);
     if (index < 0 || !destination || destination == this)
@@ -331,8 +340,11 @@ QString TerminalWindow::detachTabTo(Pane* pane, TerminalWindow* destination)
     auto tab = removeTabShell(index);
     for (auto* p : moved)
         reparentPane(p, destination);
-    destination->m_tabs.push_back(std::move(tab)); // retains the live tab's identity and ratios
-    destination->m_currentTab = int(destination->m_tabs.size()) - 1;
+    const auto at = insertIndex >= 0
+        ? destination->m_tabs.begin() + std::clamp(insertIndex, 0, int(destination->m_tabs.size()))
+        : destination->m_tabs.end();
+    const auto inserted = destination->m_tabs.insert(at, std::move(tab)); // retains the live tab's identity and ratios
+    destination->m_currentTab = int(inserted - destination->m_tabs.begin());
     finishTransfer(sourceTab, sourceIndex);
     destination->finishTransfer(destinationTab, destinationIndex);
     destination->requestActivate();
@@ -360,9 +372,15 @@ bool TerminalWindow::swapPane(Pane* pane, SplitTree::Neighbor direction)
     if (!m_splits || !m_splits->contains(pane))
         return false;
     // Laid out first: a pane that a split just made has its place from the next layout.
-    auto* other = neighborOf(pane, direction);
+    return swapPanes(pane, neighborOf(pane, direction));
+}
+
+bool TerminalWindow::swapPanes(Pane* first, Pane* second)
+{
+    if (!m_splits || !first || !second || first == second || !m_splits->contains(first) || !m_splits->contains(second))
+        return false;
     const bool zoomed = m_splits->zoomedPane() != nullptr;
-    if (!other || !m_splits->swap(pane, other))
+    if (!m_splits->swap(first, second))
         return false;
     settleRearrangement(zoomed);
     updateChrome();

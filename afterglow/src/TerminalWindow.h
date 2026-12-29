@@ -7,6 +7,7 @@
 #include "CloseConfirm.h"
 #include "OverviewNavigation.h"
 #include "Pane.h"
+#include "PaneDropTarget.h"
 #include "PaneOverlay.h"
 #include "ProjectStore.h"
 #include "SplitTree.h"
@@ -234,6 +235,18 @@ public:
     void toggleRedaction();
     /// Current redaction state of this window for control clients.
     QVariantMap redactionState() const;
+    /// Whether compact pane header bars show for @p splits (the current tab when null).
+    bool paneHeadersVisible(const SplitTree* splits = nullptr) const;
+    /// Reserved height of a compact pane header bar in device pixels for @p splits (0 when hidden).
+    int paneHeaderPixels(const SplitTree* splits = nullptr) const;
+    /// The pane body rectangle below its compact header bar (unchanged when headers are hidden).
+    QRect paneBodyRect(const QRect& splitRect, const SplitTree* splits = nullptr) const;
+    /// Expected pane body rectangle for a newly spawned pane before it is placed in a tree.
+    QRect expectedPaneBodyRect(const QRect& splitRect, bool multiPane) const;
+    /// Toggles compact pane header bars on this window.
+    void togglePaneHeaders();
+    /// Number of panes in tab @p tabIndex, or 0 if out of range.
+    int tabPaneCount(int tabIndex) const;
     /// The font size of this window in points, as font_bigger and
     /// font_smaller change it: @p points itself, or added to the window's
     /// size with @p relative. The other windows keep theirs, and
@@ -555,12 +568,12 @@ public:
     {
         m_projectName = name;
     }
-    /// Without @p beside, the pane goes to a new tab: after the tab of
-    /// @p after when it is given, else at the end, as the daemon places a
-    /// tab with a target.
+    /// Without @p beside, the pane goes to a new tab: at @p insertIndex when
+    /// non-negative, else after the tab of @p after when it is given, else at
+    /// the end, as the daemon places a tab with a target.
     QString movePaneTo(Pane* pane, TerminalWindow* destination, Pane* beside, SplitTree::Direction direction,
-                       Pane* after = nullptr);
-    QString detachTabTo(Pane* pane, TerminalWindow* destination);
+                       Pane* after = nullptr, int insertIndex = -1);
+    QString detachTabTo(Pane* pane, TerminalWindow* destination, int insertIndex = -1);
     /// The window shows a mux session: all of its panes are the session's.
     /// Whether the input of the tab of @p pane goes to all of its panes
     /// (Action::ToggleSyncInput).
@@ -670,6 +683,8 @@ public:
     /// The session pane of this window that shows pane @p id of the daemon.
     Pane* sessionPane(std::uint32_t id) const;
     bool swapPane(Pane* pane, SplitTree::Neighbor direction);
+    /// Swaps two arbitrary panes in the current tab's split tree.
+    bool swapPanes(Pane* first, Pane* second);
     bool rotatePanes(bool clockwise);
     /// The pane overview: every tab's panes as live cards, drawn by Shaders.overview.
     bool openOverview();
@@ -739,8 +754,11 @@ Q_SIGNALS:
     /// @p background the tab of a mux session leaves for a new session that
     /// no window shows.
     void transferRequested(Pane* pane, bool wholeTab, bool background);
-    /// A tab dragged onto this window, to attach as one of its tabs.
-    void tabDropRequested(quint32 pane);
+    /// A tab dragged onto this window, to attach as one of its tabs at @p insertIndex (-1 appends).
+    void tabDropRequested(quint32 pane, int insertIndex = -1);
+    /// A pane (or single-pane tab) dragged onto this window to split beside @p targetPane
+    /// or promote to a new tab at @p insertIndex.
+    void paneDropRequested(quint32 pane, quint32 targetPane, const QString& placement, int insertIndex = -1);
     void projectRequested(Pane* pane, bool save);
     /// Switch Session from @p pane: Control asks for the session.
     void sessionSwitchRequested(Pane* pane);
@@ -1009,8 +1027,26 @@ private:
     /// drop on another window attaches it there, and one elsewhere opens a
     /// new window. @p look is the tab under the pointer (TabDragImage.h).
     void startTabDrag(int index, const QPointF& grab, const QVariantMap& look);
+    /// Starts a system drag of pane @p paneId from its compact header bar.
+    void startPaneDrag(quint32 paneId, const QPointF& grab, const QVariantMap& look);
     /// Takes or refuses a drag of a tab, as a target window.
     bool tabDrop(QDropEvent* drop, QEvent::Type type);
+    /// Takes or refuses a drag of a pane header, as a target window.
+    bool paneDrop(QDropEvent* drop, QEvent::Type type);
+    /// Tracks an in-window drag of tab @p index over this window's pane area.
+    void updateLocalTabDrag(int index, const QPointF& pos);
+    /// Clears any active local tab dock preview.
+    void clearLocalTabDrag();
+    /// Completes an in-window drag of tab @p index released outside the tab bar.
+    void finishLocalTabDrag(int index, const QPointF& pos);
+    /// Clears all drop preview and drag-source overlays on the chrome controller.
+    void clearDragPreviews();
+    /// Builds the chrome preview map for dropping onto @p bodyRect at @p zone.
+    QVariantMap paneDropPreviewMap(const QRect& bodyRect, PaneDropZone zone, bool dockingTab) const;
+    /// Builds the chrome drag-source outline map for @p pane.
+    QVariantMap paneDragSourceMap(const Pane* pane, bool showDetachHint) const;
+    /// Looks up a pane in the current tab by its process-unique ID.
+    Pane* currentTabPaneById(quint32 paneId) const;
     void renameTab(int index);
     /// Asks for a new name of the session that the window shows.
     void askSessionName();
@@ -1087,7 +1123,10 @@ private:
     QSize dockRoom(const Pane* pane) const;
     void resizeToPixels(const QSize& pixels);
     /// The smallest pane that splits, resizes and divider drags leave, in pixels.
-    QSize minimumPaneSize() const;
+    QSize minimumPaneSize(const SplitTree* splits = nullptr) const;
+    /// Minimum size for each child pane when splitting @p splits (includes
+    /// header height if headers will be visible after the split).
+    QSize minimumPaneSizeForSplit(const SplitTree* splits = nullptr) const;
     /// The width of a divider between panes, in pixels: one logical pixel.
     int dividerPixels() const;
     /// @p pane is drawn this frame: visible in the current tab, a card of
@@ -1798,7 +1837,8 @@ private:
     void runRedactedCaptures(const std::vector<std::shared_ptr<PendingCapture>>& captures,
                              const std::vector<AfterglowRender::WindowRenderer::Pane>& basePanes,
                              const std::vector<std::pair<QRect, std::uint32_t>>& shading, std::uint32_t clear,
-                             std::uint8_t backgroundAlpha, const QVariantList& basePaneTitles);
+                             std::uint8_t backgroundAlpha, const QVariantList& basePaneTitles,
+                             const QVariantList& basePaneHeaders);
     /// @p capture waits for the end of a tab switch, or of a move of its pane.
     bool captureWaits(const PendingCapture& capture) const;
     /// Cuts @p image, the frame drawn for @p capture.
@@ -2124,7 +2164,7 @@ private:
     /// showsSeveralPanes).
     void addPaneShading(std::vector<std::pair<QRect, std::uint32_t>>& shading, bool several, const Pane* pane,
                         const Pane* active, const AfterglowRender::WindowRenderer::Pane& drawn,
-                        const QVariantMap& overrides);
+                        const QVariantMap& overrides, int headerPixels = 0);
     /// The layer that fades @p pane, which the renderer gets as @p drawn, while
     /// another pane has the keys: ThemeRoles::fadeLayer() of the colors that
     /// show and Theme.desktop, with @p opacity when the user or a script set
@@ -2356,9 +2396,15 @@ private:
     QString displayChromeText(const QString& text) const;
     QVariantMap displayStatus(const QVariantMap& status) const;
     QVariantList buildPaneTitles(const std::vector<AfterglowRender::WindowRenderer::Pane>& panes, bool multiple) const;
+    QVariantList buildPaneHeaders(const std::vector<AfterglowRender::WindowRenderer::Pane>& panes) const;
 
     std::optional<double> m_opacityOverride;
     std::optional<bool> m_redactionOverride;
+    std::optional<bool> m_paneHeadersOverride;
+    QPointer<Pane> m_draggingPane;
+    bool m_draggingTab = false;
+    bool m_paneDragInside = false;
+    QPointer<TerminalWindow> m_paneDragOver;
     bool m_screenshotRedact = false;
     std::shared_ptr<const AfterglowRender::CompiledRedaction> m_compiledRedaction;
     /// The size in pixels that setWindowState gives with the normal state,

@@ -70,7 +70,7 @@ bool TerminalWindow::resizePane(Pane* pane, SplitTree::Neighbor direction, int c
     const auto& metrics = m_renderer->fonts().fonts->metrics();
     const bool vertical = direction == SplitTree::Neighbor::Up || direction == SplitTree::Neighbor::Down;
     const bool changed = tree->resizePane(pane, direction, cells * (vertical ? metrics.cellHeight : metrics.cellWidth),
-                                          dividerPixels(), minimumPaneSize());
+                                          dividerPixels(), minimumPaneSize(tree));
     if (zoomed)
         tree->setZoomedPane(zoomed);
     if (!changed)
@@ -434,7 +434,8 @@ QSize TerminalWindow::windowSizeFor(int cols, int rows, int tabCount, const Pane
     // pane would take, not a grid that no layout gives a pane.
     const auto& m = m_renderer->fonts().fonts->metrics();
     const int pad = int(std::lround(settings().window.padding * devicePixelRatio()));
-    const QSize grid = QSize(cols * m.cellWidth + 2 * pad, rows * m.cellHeight + 2 * pad).expandedTo(minimumPaneSize());
+    const QSize grid = QSize(cols * m.cellWidth + 2 * pad, rows * m.cellHeight + 2 * pad + paneHeaderPixels())
+                           .expandedTo(minimumPaneSize());
     const QSize size = grid + dockRoom(pane);
     // A tab_bar dock replaces the bar once the window has room for it, as
     // it has at this size: then the bar takes no room. Whether it fits at
@@ -563,7 +564,7 @@ void TerminalWindow::runRedactedCaptures(const std::vector<std::shared_ptr<Pendi
                                          const std::vector<AfterglowRender::WindowRenderer::Pane>& basePanes,
                                          const std::vector<std::pair<QRect, std::uint32_t>>& shading,
                                          std::uint32_t clear, std::uint8_t backgroundAlpha,
-                                         const QVariantList& basePaneTitles)
+                                         const QVariantList& basePaneTitles, const QVariantList& basePaneHeaders)
 {
     if (captures.empty())
         return;
@@ -586,6 +587,7 @@ void TerminalWindow::runRedactedCaptures(const std::vector<std::shared_ptr<Pendi
             if (hadClosingGhost)
                 m_renderer->setPaneEffects(std::move(savedEffects));
             m_controller->setPaneTitles(basePaneTitles);
+            m_controller->setPaneHeaders(basePaneHeaders);
             updateChrome();
         });
 
@@ -645,6 +647,7 @@ void TerminalWindow::runRedactedCaptures(const std::vector<std::shared_ptr<Pendi
 
         const bool multiple = m_splits && m_splits->paneCount() > 1;
         m_controller->setPaneTitles(buildPaneTitles(redactedPanes, multiple));
+        m_controller->setPaneHeaders(buildPaneHeaders(redactedPanes));
         updateChrome();
         QRhiTexture* chrome = nullptr;
         if (chromeVisible()) {

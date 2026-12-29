@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "CloseConfirm.h"
+#include "PaneDropTarget.h"
 #include "SplitTree.h"
 #include "app/LaunchCli.h"
 
@@ -620,4 +621,120 @@ TEST(LaunchCli, InheritedSplitTargetGuardsEnvironment)
     // Rejects invalid pane IDs even with matching socket.
     EXPECT_EQ(inheritedSplitTarget(QStringLiteral("0"), shared, QString(), QString(), shared), std::nullopt);
     EXPECT_EQ(inheritedSplitTarget(QString(), shared, QString(), QString(), shared), std::nullopt);
+}
+
+TEST(PaneDropTarget, ClassifiesEdgesAndCenterSwapForPaneDrags)
+{
+    using Afterglow::classifyPaneDrop;
+    using Afterglow::PaneDropZone;
+
+    const QRectF rect(100.0, 50.0, 400.0, 200.0);
+    // Center 50% (nx in [0.25, 0.75], ny in [0.25, 0.75]) -> Swap when allowed.
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(300.0, 150.0), true), PaneDropZone::Swap);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(200.0, 100.0), true), PaneDropZone::Swap);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(400.0, 200.0), true), PaneDropZone::Swap);
+
+    // Outer strips classify to the nearest normalized edge.
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(120.0, 150.0), true), PaneDropZone::Left);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(480.0, 150.0), true), PaneDropZone::Right);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(300.0, 60.0), true), PaneDropZone::Up);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(300.0, 240.0), true), PaneDropZone::Down);
+
+    // Boundary points right on the rectangle edges still classify cleanly.
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(100.0, 150.0), true), PaneDropZone::Left);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(500.0, 150.0), true), PaneDropZone::Right);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(300.0, 50.0), true), PaneDropZone::Up);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(300.0, 250.0), true), PaneDropZone::Down);
+}
+
+TEST(PaneDropTarget, ClassifiesQuadrantsForTabDockingWithoutSwap)
+{
+    using Afterglow::classifyPaneDrop;
+    using Afterglow::PaneDropZone;
+
+    const QRectF rect(0.0, 0.0, 400.0, 200.0);
+    // Without allowSwap, points inside the center box resolve to a quadrant split, never Swap.
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(160.0, 100.0), false), PaneDropZone::Left);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(240.0, 100.0), false), PaneDropZone::Right);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(200.0, 80.0), false), PaneDropZone::Up);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(200.0, 120.0), false), PaneDropZone::Down);
+    // Exact center resolves deterministically to a directional zone, never Swap or None.
+    const PaneDropZone center = classifyPaneDrop(rect, QPointF(200.0, 100.0), false);
+    EXPECT_NE(center, PaneDropZone::Swap);
+    EXPECT_NE(center, PaneDropZone::None);
+}
+
+TEST(PaneDropTarget, HandlesEmptyNarrowAndOutOfBoundsRects)
+{
+    using Afterglow::classifyPaneDrop;
+    using Afterglow::paneDropPreviewRect;
+    using Afterglow::PaneDropZone;
+
+    EXPECT_EQ(classifyPaneDrop(QRectF(0, 0, 0, 100), QPointF(0, 50), true), PaneDropZone::None);
+    EXPECT_EQ(classifyPaneDrop(QRectF(0, 0, 100, 0), QPointF(50, 0), false), PaneDropZone::None);
+    EXPECT_EQ(classifyPaneDrop(QRectF(0, 0, -10, 100), QPointF(-5, 50), true), PaneDropZone::None);
+
+    const QRectF rect(10.0, 20.0, 100.0, 80.0);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(9.9, 50.0), true), PaneDropZone::None);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(110.1, 50.0), true), PaneDropZone::None);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(50.0, 19.9), false), PaneDropZone::None);
+    EXPECT_EQ(classifyPaneDrop(rect, QPointF(50.0, 100.1), false), PaneDropZone::None);
+
+    // Very narrow rectangle still classifies cleanly without division issues.
+    const QRectF narrow(0.0, 0.0, 4.0, 200.0);
+    EXPECT_EQ(classifyPaneDrop(narrow, QPointF(2.0, 100.0), true), PaneDropZone::Swap);
+    EXPECT_EQ(classifyPaneDrop(narrow, QPointF(0.5, 100.0), true), PaneDropZone::Left);
+    EXPECT_EQ(classifyPaneDrop(narrow, QPointF(3.5, 100.0), true), PaneDropZone::Right);
+    EXPECT_TRUE(paneDropPreviewRect(QRectF(0, 0, 0, 10), PaneDropZone::Left).isEmpty());
+    EXPECT_TRUE(paneDropPreviewRect(rect, PaneDropZone::None).isEmpty());
+}
+
+TEST(PaneDropTarget, PreviewRectsDirectionsIconsAndLabels)
+{
+    using Afterglow::paneDropDirection;
+    using Afterglow::paneDropIconName;
+    using Afterglow::paneDropLabel;
+    using Afterglow::paneDropPreviewRect;
+    using Afterglow::PaneDropZone;
+    using Afterglow::paneDropZoneName;
+
+    const QRectF rect(20.0, 40.0, 200.0, 100.0);
+    EXPECT_EQ(paneDropPreviewRect(rect, PaneDropZone::Left), QRectF(20.0, 40.0, 100.0, 100.0));
+    EXPECT_EQ(paneDropPreviewRect(rect, PaneDropZone::Right), QRectF(120.0, 40.0, 100.0, 100.0));
+    EXPECT_EQ(paneDropPreviewRect(rect, PaneDropZone::Up), QRectF(20.0, 40.0, 200.0, 50.0));
+    EXPECT_EQ(paneDropPreviewRect(rect, PaneDropZone::Down), QRectF(20.0, 90.0, 200.0, 50.0));
+    EXPECT_EQ(paneDropPreviewRect(rect, PaneDropZone::Swap), rect);
+
+    EXPECT_EQ(paneDropDirection(PaneDropZone::Left), SplitTree::Direction::Left);
+    EXPECT_EQ(paneDropDirection(PaneDropZone::Right), SplitTree::Direction::Right);
+    EXPECT_EQ(paneDropDirection(PaneDropZone::Up), SplitTree::Direction::Up);
+    EXPECT_EQ(paneDropDirection(PaneDropZone::Down), SplitTree::Direction::Down);
+    EXPECT_EQ(paneDropDirection(PaneDropZone::Swap), std::nullopt);
+    EXPECT_EQ(paneDropDirection(PaneDropZone::None), std::nullopt);
+
+    EXPECT_EQ(paneDropZoneName(PaneDropZone::Right), QStringLiteral("right"));
+    EXPECT_EQ(paneDropZoneName(PaneDropZone::Swap), QStringLiteral("swap"));
+    EXPECT_EQ(paneDropIconName(PaneDropZone::Left), QStringLiteral("paneLeft"));
+    EXPECT_EQ(paneDropIconName(PaneDropZone::Swap), QStringLiteral("swap"));
+    EXPECT_EQ(paneDropLabel(PaneDropZone::Right, false), QStringLiteral("Split right"));
+    EXPECT_EQ(paneDropLabel(PaneDropZone::Right, true), QStringLiteral("Dock right"));
+    EXPECT_EQ(paneDropLabel(PaneDropZone::Swap, false), QStringLiteral("Swap panes"));
+}
+
+TEST(SplitTree, SwapArbitraryNonAdjacentPanesPreservesGeometry)
+{
+    SplitTree t(fake(1));
+    t.split(fake(1), fake(2), SplitTree::Direction::Right);
+    t.split(fake(2), fake(3), SplitTree::Direction::Down);
+    t.layout(QRect(0, 0, 200, 100), 0);
+    const QRect r1 = t.rectOf(fake(1));
+    const QRect r2 = t.rectOf(fake(2));
+    const QRect r3 = t.rectOf(fake(3));
+
+    ASSERT_TRUE(t.swap(fake(1), fake(3)));
+    t.layout(QRect(0, 0, 200, 100), 0);
+    EXPECT_EQ(t.rectOf(fake(3)), r1);
+    EXPECT_EQ(t.rectOf(fake(2)), r2);
+    EXPECT_EQ(t.rectOf(fake(1)), r3);
+    EXPECT_FALSE(t.swap(fake(1), fake(1)));
 }

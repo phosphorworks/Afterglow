@@ -339,7 +339,9 @@ QRect TerminalWindow::placePaneDocks(Pane* pane, const QRect& paneRect)
     if (pane->docks().empty())
         return paneRect;
     const auto& m = m_renderer->fonts().fonts->metrics();
-    const QSize minimum = minimumPaneSize();
+    const int pad = int(std::lround(settings().window.padding * devicePixelRatio()));
+    // paneRect is already the body below any compact pane header bar.
+    const QSize minimum(4 * m.cellWidth + 2 * pad, 2 * m.cellHeight + 2 * pad);
     // The overview places other tabs' docks each frame: no allocation.
     std::vector<QRect>& rects = m_paneDockRects;
     const QRect area = stackDocks(pane->docks(), paneRect, &minimum, m.cellWidth, m.cellHeight, &rects, nullptr);
@@ -359,8 +361,11 @@ void TerminalWindow::layoutPane(Pane* pane, const QRect& paneRect)
         placePaneDocks(pane, QRect());
         return;
     }
+    const int tab = tabOf(pane);
+    const SplitTree* splits = tab >= 0 ? m_tabs[std::size_t(tab)]->splits.get() : m_splits;
+    const QRect body = paneBodyRect(paneRect, splits);
     const auto& m = m_renderer->fonts().fonts->metrics();
-    const QRect content = contentRect(placePaneDocks(pane, paneRect));
+    const QRect content = contentRect(placePaneDocks(pane, body));
     const int cols = std::max(2, content.width() / m.cellWidth);
     const int rows = std::max(1, content.height() / m.cellHeight);
     pane->resize(cols, rows, m.cellWidth, m.cellHeight);
@@ -374,8 +379,9 @@ void TerminalWindow::placeTabDocks(int tab)
 {
     if (tab < 0 || tab >= int(m_tabs.size()) || !m_tabs[std::size_t(tab)]->splits)
         return;
-    m_tabs[std::size_t(tab)]->splits->forEachPane([this](Pane* p, const QRect& r) {
-        placePaneDocks(p, r);
+    const SplitTree* splits = m_tabs[std::size_t(tab)]->splits.get();
+    splits->forEachPane([this, splits](Pane* p, const QRect& r) {
+        placePaneDocks(p, paneBodyRect(r, splits));
     });
 }
 

@@ -14,6 +14,7 @@ qt_add_library(afterglow_app STATIC
     src/DockArea.h
     src/NestedLoop.h
     src/Pane.cpp
+    src/PaneDropTarget.h
     src/ProgramImages.cpp
     src/ProgramImages.h
     src/mux/MuxClient.cpp
@@ -287,6 +288,7 @@ qt_add_qml_module(${target}
         qml/CommandPalette.qml
         qml/ConfirmPrompt.qml
         qml/DialogScrim.qml
+        qml/PaneHeaderBar.qml
         qml/PasteConfirm.qml
         qml/ScriptDialog.qml
         qml/SearchBar.qml

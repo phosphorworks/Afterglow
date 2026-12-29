@@ -160,6 +160,9 @@ const Choice<WindowSettings::StartMode> StartModeChoices[] = {{"normal", WindowS
 const Choice<WindowSettings::TabBar> TabBarChoices[] = {{"auto", WindowSettings::TabBar::Auto},
                                                         {"always", WindowSettings::TabBar::Always},
                                                         {"never", WindowSettings::TabBar::Never}};
+const Choice<WindowSettings::PaneHeaders> PaneHeadersChoices[] = {{"auto", WindowSettings::PaneHeaders::Auto},
+                                                                  {"always", WindowSettings::PaneHeaders::Always},
+                                                                  {"never", WindowSettings::PaneHeaders::Never}};
 const Choice<WindowSettings::Scrollbar> ScrollbarChoices[] = {{"auto", WindowSettings::Scrollbar::Auto},
                                                               {"always", WindowSettings::Scrollbar::Always},
                                                               {"never", WindowSettings::Scrollbar::Never}};
@@ -893,6 +896,13 @@ PhosphorConfig::Schema buildSchema()
          QStringLiteral("Blur content behind translucent backgrounds where the compositor supports it.")},
         {QStringLiteral("paneTitles"), d.window.paneTitles, QMetaType::Bool,
          QStringLiteral("Show pane titles in tabs with two or more panes.")},
+        enumKey(
+            QStringLiteral("paneHeaders"), PaneHeadersChoices, d.window.paneHeaders,
+            QStringLiteral("When compact pane header bars show. The auto value shows headers in tabs with two or more "
+                           "panes. The always value shows them in single-pane tabs too. The never value hides them. "
+                           "When a pane shows a header bar, its floating pane title stays hidden.")),
+        intKey(QStringLiteral("paneHeaderHeight"), d.window.paneHeaderHeight, 24, 48,
+               QStringLiteral("Height of compact pane header bars, in logical pixels.")),
         intKey(QStringLiteral("focusFrameWidth"), d.window.focusFrameWidth, 0, WindowSettings::MaxFocusFrameWidth,
                QStringLiteral(
                    "Width of the frame around the active pane of a split, in logical pixels. The frame shows while the "
@@ -3389,6 +3399,9 @@ Settings SettingsStore::read()
     s.window.backgroundOpacity = st.read<double>(Window, QStringLiteral("backgroundOpacity"));
     s.window.blur = st.read<bool>(Window, QStringLiteral("blur"));
     s.window.paneTitles = st.read<bool>(Window, QStringLiteral("paneTitles"));
+    s.window.paneHeaders =
+        readEnum(st, Window, QStringLiteral("paneHeaders"), PaneHeadersChoices, s.window.paneHeaders);
+    s.window.paneHeaderHeight = st.read<int>(Window, QStringLiteral("paneHeaderHeight"));
     s.window.focusFrameWidth = st.read<int>(Window, QStringLiteral("focusFrameWidth"));
     s.window.resizeStepCells = st.read<int>(Window, QStringLiteral("resizeStepCells"));
     s.window.popupCorners =
@@ -3832,6 +3845,8 @@ const QStringList& SettingsStore::windowScopeKeys()
         QStringLiteral("Window.initialColumns"),
         QStringLiteral("Window.initialRows"),
         QStringLiteral("Window.padding"),
+        QStringLiteral("Window.paneHeaders"),
+        QStringLiteral("Window.paneHeaderHeight"),
         QStringLiteral("Window.paneTitles"),
         QStringLiteral("Window.popupCorners"),
         QStringLiteral("Window.resizeStepCells"),

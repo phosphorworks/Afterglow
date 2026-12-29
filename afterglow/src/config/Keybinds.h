@@ -131,6 +131,7 @@ enum class Action {
     CloseTabsLeft, ///< closes the tabs to the left of the current tab
     CloseTabsRight, ///< closes the tabs to the right of the current tab
     ToggleRedaction, ///< toggles render-pass privacy text redaction on the window
+    TogglePaneHeaders, ///< toggles compact pane header bars on the window
     Count, ///< not an action: the number of the values before it, for a test that goes through them
 };
 

@@ -335,6 +335,8 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `initialColumns` | `100` | 10–1000 | window | Columns of a new window, and of a new session that afterglow mux new, afterglow mcp or a project starts. |
 | `initialRows` | `30` | 4–500 | window | Rows of a new window, and of a new session that afterglow mux new, afterglow mcp or a project starts. |
 | `padding` | `6` | 0–200 | window | Space around the grid in logical pixels. |
+| `paneHeaderHeight` | `30` | 24–48 | window | Height of compact pane header bars, in logical pixels. |
+| `paneHeaders` | `"never"` | `"auto"`, `"always"`, `"never"` | window | When compact pane header bars show. The auto value shows headers in tabs with two or more panes. The always value shows them in single-pane tabs too. The never value hides them. When a pane shows a header bar, its floating pane title stays hidden. |
 | `paneTitles` | `false` |  | window | Show pane titles in tabs with two or more panes. |
 | `popupCorners` | `"rounded"` | `"rounded"`, `"square"` | window | Corners of the border around a popup overlay. The rounded value curves each corner. The square value makes each corner a right angle. |
 | `profile` | `""` |  | app | Profile of a new window that opens from outside Afterglow or from the quick terminal, such as a launch from a desktop launcher or a shell. The profile is profiles/NAME.json beside this file. An empty value uses this file alone. A name with no file uses this file alone until the file appears, and the problem list names it. It is also the profile of a new mux session that names no profile. |
@@ -459,6 +461,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `switch_project` | `[]` |
 | `switch_session` | `[]` |
 | `toggle_fullscreen` | `"F11"` |
+| `toggle_pane_headers` | `[]` |
 | `toggle_pane_zoom` | `"Ctrl+Shift+Return"` |
 | `toggle_read_only` | `[]` |
 | `toggle_redaction` | `[]` |

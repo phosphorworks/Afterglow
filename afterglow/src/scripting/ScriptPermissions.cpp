@@ -225,6 +225,7 @@ const QSet<QString>& freeActions()
         QStringLiteral("focus_down"),
         QStringLiteral("equalize_splits"),
         QStringLiteral("toggle_pane_zoom"),
+        QStringLiteral("toggle_pane_headers"),
         QStringLiteral("toggle_sync_input"),
         QStringLiteral("resize_left"),
         QStringLiteral("resize_right"),

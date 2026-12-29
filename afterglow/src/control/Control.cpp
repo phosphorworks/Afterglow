@@ -140,12 +140,20 @@ void Control::attachWindow(TerminalWindow* window)
         Q_EMIT paneMoved(p->id());
     });
     connect(window, &TerminalWindow::tabDropRequested, this,
-            [this, guard = QPointer<TerminalWindow>(window)](quint32 pane) {
+            [this, guard = QPointer<TerminalWindow>(window)](quint32 pane, int insertIndex) {
                 // After the drop: the drag's own event loop is still running,
                 // and moving the last tab out can close the window.
-                QTimer::singleShot(0, this, [this, pane, guard] {
+                QTimer::singleShot(0, this, [this, pane, guard, insertIndex] {
                     if (guard)
-                        attachTab(pane, guard);
+                        attachTab(pane, guard, insertIndex);
+                });
+            });
+    connect(window, &TerminalWindow::paneDropRequested, this,
+            [this, guard = QPointer<TerminalWindow>(window)](quint32 pane, quint32 targetPane, const QString& placement,
+                                                             int insertIndex) {
+                QTimer::singleShot(0, this, [this, pane, guard, targetPane, placement, insertIndex] {
+                    if (guard)
+                        dropPaneInto(pane, guard, targetPane, placement, insertIndex);
                 });
             });
     connect(window, &TerminalWindow::transferRequested, this, [this](Pane* pane, bool tab, bool background) {
@@ -1171,7 +1179,7 @@ void Control::detachTab(quint32 id, const QString& placement, PaneMoved done)
     done(error, result);
 }
 
-void Control::attachTab(quint32 id, TerminalWindow* destination)
+void Control::attachTab(quint32 id, TerminalWindow* destination, int insertIndex)
 {
     if (!destination)
         return;
@@ -1179,11 +1187,43 @@ void Control::attachTab(quint32 id, TerminalWindow* destination)
     Pane* pane = find(id, &source);
     if (!pane || !source || source == destination)
         return;
-    const QString error = source->detachTabTo(pane, destination);
+    const QString error = source->detachTabTo(pane, destination, insertIndex);
     if (!error.isEmpty()) {
         if (Pane* kept = find(id))
             NotificationCenter::instance().showNotice(kept, tr("Could not attach the tab"), textPrefix(error, 2048));
     }
+}
+
+void Control::dropPaneInto(quint32 id, TerminalWindow* destination, quint32 targetPane, const QString& placement,
+                           int insertIndex)
+{
+    if (!destination)
+        return;
+    TerminalWindow* source = nullptr;
+    Pane* pane = find(id, &source);
+    if (!pane || !source)
+        return;
+    const auto reportError = [this, id](const QString& error) {
+        if (error.isEmpty())
+            return;
+        NotificationCenter::instance().showNotice(find(id), tr("Move failed"), textPrefix(error, 2048));
+    };
+    if (placement == QLatin1String("new-tab")) {
+        if (source != destination && source->showsSession() && destination->showsSession()) {
+            joinSession(
+                source, pane, destination, destination->focusedPane(), QStringLiteral("new-tab"),
+                [reportError](const QString& error, const QVariantMap&) {
+                    reportError(error);
+                },
+                insertIndex);
+            return;
+        }
+        reportError(source->movePaneTo(pane, destination, nullptr, SplitTree::Direction::Right, nullptr, insertIndex));
+        return;
+    }
+    movePane(id, targetPane, placement, [reportError](const QString& error, const QVariantMap&) {
+        reportError(error);
+    });
 }
 
 void Control::breakOut(TerminalWindow* source, Pane* pane, bool tab, bool background, PaneMoved done)
@@ -1254,7 +1294,7 @@ void Control::breakOut(TerminalWindow* source, Pane* pane, bool tab, bool backgr
 }
 
 void Control::joinSession(TerminalWindow* source, Pane* pane, TerminalWindow* destination, Pane* beside,
-                          const QString& placement, PaneMoved done)
+                          const QString& placement, PaneMoved done, int insertIndex)
 {
     // None for new-tab.
     const std::optional<SplitTree::Direction> side = splitDirection(placement);
@@ -1264,7 +1304,7 @@ void Control::joinSession(TerminalWindow* source, Pane* pane, TerminalWindow* de
     // The daemon's call runs off the GUI thread. What answers later finds
     // this object gone when Afterglow quits: the caller then hears nothing.
     const auto placed = [self = QPointer<Control>(this), destination = QPointer<TerminalWindow>(destination),
-                         beside = QPointer<Pane>(beside), side, daemonPane, command,
+                         beside = QPointer<Pane>(beside), side, daemonPane, command, insertIndex,
                          done](const QString& error, const QString& session,
                                std::shared_ptr<const TerminalWindow::BreakOut> kept) {
         if (!self)
@@ -1285,6 +1325,11 @@ void Control::joinSession(TerminalWindow* source, Pane* pane, TerminalWindow* de
         if (!shown)
             return done(QStringLiteral("the pane went to session %1, but its window cannot show it").arg(session), {});
         destination->adoptBreakOut(kept);
+        if (!side && insertIndex >= 0) {
+            const int count = int(destination->tabs().size());
+            if (count > 0)
+                (void)destination->moveTabOf(shown, std::clamp(insertIndex, 0, count - 1));
+        }
         destination->requestActivate();
         QVariantMap result;
         if (const auto info = self->paneInfo(shown->id()))

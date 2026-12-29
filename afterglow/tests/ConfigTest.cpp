@@ -2673,6 +2673,128 @@ TEST_F(ConfigTest, SplitAutoActionMetadataAndTraits)
     EXPECT_TRUE(kb.bindingsOf(Action::SplitAuto).isEmpty());
 }
 
+TEST_F(ConfigTest, WindowPaneHeadersChoicesFallbackAndScope)
+{
+    EXPECT_EQ(WindowSettings{}.paneHeaders, WindowSettings::PaneHeaders::Never);
+    EXPECT_EQ(WindowSettings{}.paneHeaderHeight, 30);
+    EXPECT_EQ(SettingsStore::scopeOf(QStringLiteral("Window"), QStringLiteral("paneHeaders")),
+              SettingsStore::Scope::Window);
+    EXPECT_EQ(SettingsStore::scopeOf(QStringLiteral("Window"), QStringLiteral("paneHeaderHeight")),
+              SettingsStore::Scope::Window);
+    EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Window"), QStringLiteral("paneHeaders")));
+    EXPECT_TRUE(SettingsStore::profileCanSet(QStringLiteral("Window"), QStringLiteral("paneHeaderHeight")));
+
+    const QString empty = write(QStringLiteral("headers-default.json"), "{}");
+    {
+        SettingsStore store(empty);
+        EXPECT_EQ(store.settings().window.paneHeaders, WindowSettings::PaneHeaders::Never);
+        EXPECT_EQ(store.settings().window.paneHeaderHeight, 30);
+        EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
+    }
+
+    const QString autoFile =
+        write(QStringLiteral("headers-auto.json"), R"({"Window": {"paneHeaders": "auto", "paneHeaderHeight": 24}})");
+    {
+        SettingsStore store(autoFile);
+        EXPECT_EQ(store.settings().window.paneHeaders, WindowSettings::PaneHeaders::Auto);
+        EXPECT_EQ(store.settings().window.paneHeaderHeight, 24);
+        EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
+    }
+
+    const QString alwaysFile = write(QStringLiteral("headers-always.json"),
+                                     R"({"Window": {"paneHeaders": "ALWAYS", "paneHeaderHeight": 48}})");
+    {
+        SettingsStore store(alwaysFile);
+        EXPECT_EQ(store.settings().window.paneHeaders, WindowSettings::PaneHeaders::Always);
+        EXPECT_EQ(store.settings().window.paneHeaderHeight, 48);
+        EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
+    }
+
+    const QString neverFile =
+        write(QStringLiteral("headers-never.json"), R"({"Window": {"paneHeaders": "never", "paneHeaderHeight": 36}})");
+    {
+        SettingsStore store(neverFile);
+        EXPECT_EQ(store.settings().window.paneHeaders, WindowSettings::PaneHeaders::Never);
+        EXPECT_EQ(store.settings().window.paneHeaderHeight, 36);
+        EXPECT_TRUE(store.problems().isEmpty()) << store.problems().join(QLatin1Char('\n')).toStdString();
+    }
+
+    const QString badFile = write(QStringLiteral("headers-bad.json"), R"({"Window": {"paneHeaders": "sometimes"}})");
+    {
+        SettingsStore bad(badFile);
+        EXPECT_EQ(bad.settings().window.paneHeaders, WindowSettings::PaneHeaders::Never);
+        EXPECT_TRUE(mentions(bad.problems(), QStringLiteral("Window.paneHeaders must be one of")))
+            << bad.problems().join(QLatin1Char('\n')).toStdString();
+    }
+
+    for (const int badHeight : {10, 90}) {
+        const QString file = write(QStringLiteral("headers-height-bad.json"),
+                                   QStringLiteral(R"({"Window": {"paneHeaderHeight": %1}})").arg(badHeight).toUtf8());
+        SettingsStore bad(file);
+        EXPECT_EQ(bad.settings().window.paneHeaderHeight, 30) << badHeight;
+        EXPECT_TRUE(
+            mentions(bad.problems(), QStringLiteral("Window.paneHeaderHeight must be a whole number from 24 to 48")))
+            << bad.problems().join(QLatin1Char('\n')).toStdString();
+    }
+
+    // write() clamps paneHeaderHeight to [24, 48] and reload() preserves updated values.
+    const QString livePath = write(QStringLiteral("headers-live.json"), R"({"Window": {"paneHeaders": "auto"}})");
+    {
+        SettingsStore store(livePath);
+        ASSERT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("paneHeaderHeight"), 10));
+        EXPECT_EQ(store.settings().window.paneHeaderHeight, 24);
+        EXPECT_TRUE(store.problems().isEmpty());
+        ASSERT_TRUE(store.write(QStringLiteral("Window"), QStringLiteral("paneHeaderHeight"), 90));
+        EXPECT_EQ(store.settings().window.paneHeaderHeight, 48);
+        EXPECT_TRUE(store.problems().isEmpty());
+        store.reload();
+        EXPECT_EQ(store.settings().window.paneHeaders, WindowSettings::PaneHeaders::Auto);
+        EXPECT_EQ(store.settings().window.paneHeaderHeight, 48);
+        EXPECT_TRUE(store.problems().isEmpty());
+    }
+
+    // CLI -o overrides win over the config file.
+    QJsonObject overrides;
+    ASSERT_TRUE(SettingsStore::addOverride(overrides, QStringLiteral("Window.paneHeaders=always")));
+    ASSERT_TRUE(SettingsStore::addOverride(overrides, QStringLiteral("Window.paneHeaderHeight=42")));
+    {
+        SettingsStore overridden(livePath, overrides);
+        EXPECT_EQ(overridden.settings().window.paneHeaders, WindowSettings::PaneHeaders::Always);
+        EXPECT_EQ(overridden.settings().window.paneHeaderHeight, 42);
+        EXPECT_TRUE(overridden.problems().isEmpty()) << overridden.problems().join(QLatin1Char('\n')).toStdString();
+    }
+
+    // Profile overlay can override both keys independently.
+    ASSERT_TRUE(QDir(m_home.path()).mkpath(QStringLiteral("profiles")));
+    const QString basePath =
+        write(QStringLiteral("config.json"), R"({"Window": {"paneHeaders": "never", "paneHeaderHeight": 30}})");
+    write(QStringLiteral("profiles/compact.json"), R"({"Window": {"paneHeaders": "always", "paneHeaderHeight": 26}})");
+    {
+        SettingsStore base(basePath);
+        const Settings prof = base.settingsOfProfile(QStringLiteral("compact"));
+        EXPECT_EQ(prof.window.paneHeaders, WindowSettings::PaneHeaders::Always);
+        EXPECT_EQ(prof.window.paneHeaderHeight, 26);
+        EXPECT_TRUE(base.problems().isEmpty()) << base.problems().join(QLatin1Char('\n')).toStdString();
+    }
+}
+
+TEST_F(ConfigTest, TogglePaneHeadersActionMetadataAndTraits)
+{
+    EXPECT_EQ(Keybinds::token(Action::TogglePaneHeaders), QStringLiteral("toggle_pane_headers"));
+    EXPECT_EQ(Keybinds::fromToken(QStringLiteral("toggle_pane_headers")), Action::TogglePaneHeaders);
+    EXPECT_EQ(Keybinds::title(Action::TogglePaneHeaders), QStringLiteral("Pane Headers"));
+    EXPECT_EQ(Keybinds::icon(Action::TogglePaneHeaders), QStringLiteral("window"));
+    EXPECT_EQ(Keybinds::group(Action::TogglePaneHeaders), QStringLiteral("Panes"));
+    EXPECT_FALSE(Keybinds::isPaneAction(Action::TogglePaneHeaders));
+    EXPECT_FALSE(Keybinds::isStructural(Action::TogglePaneHeaders));
+    EXPECT_FALSE(Keybinds::readsPaneText(Action::TogglePaneHeaders));
+    EXPECT_FALSE(Keybinds::reachesThisComputer(Action::TogglePaneHeaders));
+    QStringList errors;
+    const Keybinds kb = Keybinds::fromMap(Keybinds::defaultMap(), &errors);
+    EXPECT_TRUE(errors.isEmpty()) << errors.join(QLatin1Char('\n')).toStdString();
+    EXPECT_TRUE(kb.bindingsOf(Action::TogglePaneHeaders).isEmpty());
+}
+
 TEST_F(ConfigTest, FontRenderingDefaultsNormalizationAndReload)
 {
     const QString path = write(QStringLiteral("fonts.json"), "{}");
