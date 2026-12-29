@@ -233,14 +233,18 @@ function __afterglow_ctl
         else
             __afterglow_print ls\t'List panes' run\t'Run a command at the shell prompt of the pane' \
                 wait\t'Wait for the command, text, quiet or the end of the pane' send-text\t'Type text into the pane' paste\t'Paste text into the pane' get-text\t'Print pane text' \
-                split\t'Split the pane' move-pane\t'Move the pane beside another' \
-                detach-tab\t"Move the pane's tab to a new window or to the background" move-tab\t"Move the pane's tab to an index" new-tab\t'Open a tab' new-window\t'Open a window' \
+                split\t'Split the pane' move-pane\t'Move or swap the pane' \
+                detach-tab\t"Move the pane's tab to a new window or to the background" \
+                attach-tab\t"Move the pane's tab into another window" \
+                move-tab\t"Move the pane's tab to an index" zoom\t"Query or change pane zoom in the pane's tab" \
+                new-tab\t'Open a tab' new-window\t'Open a window' \
                 focus\t'Focus the pane' close\t'Close the pane' set-title\t"Set the pane's title" \
                 set-tab-title\t"Set the title of the pane's tab" set-window-title\t"Set the title of the pane's window" resize\t'Move an edge of the pane' \
                 send-key\t'Type keys by name' scroll\t'Scroll the pane' \
                 colors\t"Print the pane's colors" set-colors\t'Set colors of the pane' \
                 set-font-size\t'Set the font size' set-opacity\t"Set the window's background opacity" \
                 redaction\t'Query or change render-pass text redaction' \
+                pane-headers\t'Query or change compact pane header bar visibility' \
                 set-profile\t"Give the pane's window a profile" set-user-var\t'Set user variables of the pane' \
                 signal-program\t'Send a signal to the program in the foreground' \
                 rename-session\t'Give the mux session of the pane a new name' window\t"Change the pane's window" \
@@ -273,7 +277,7 @@ function __afterglow_ctl
                     complete -C (string join ' ' -- $rest "$cur")
                 end
                 return
-            case --pane --cwd --layout --direction --cells --pages --prompt --env --var --stdin-text --size --timeout --tail --until --pattern --quiet-ms --wait-text --profile --capture --title --footer -w --width -h --height --max-width --max-height --position
+            case --pane --cwd --layout --direction --cells --pages --prompt --env --var --stdin-text --size --timeout --tail --until --pattern --quiet-ms --wait-text --profile --swap --to --index --capture --title --footer -w --width -h --height --max-width --max-height --position
                 # The options after --layout are those of overlay. Elsewhere they are no option of ctl.
                 if test $command = overlay; or not contains -- $argv[$i] --capture --title --footer -w --width -h --height --max-width --max-height --position
                     if test $i -eq $n
@@ -314,11 +318,14 @@ function __afterglow_ctl
             case screenshot:0
                 __fish_complete_path "$cur"
                 return
-            case redaction:0
+            case redaction:0 pane-headers:0
                 __afterglow_print on off toggle reset status
                 return
+            case zoom:0
+                __afterglow_print on off toggle status
+                return
             case move-pane:1
-                __afterglow_print left right up down new-tab new-window
+                contains -- --swap $argv; or __afterglow_print left right up down swap new-tab new-window
                 return
             case detach-tab:0
                 __afterglow_print new-window background
@@ -425,7 +432,12 @@ function __afterglow_ctl
         case set-opacity
             # --reset takes no opacity.
             test $positional -eq 0; and not contains -- --reset $argv; and set -a offer --reset\t'The configured opacity'
-        case redaction
+        case move-pane
+            test $positional -eq 0; and not contains -- --swap $argv; and set -a offer --swap\t'Swap with a pane in the same tab'
+        case attach-tab
+            contains -- --to $argv; or set -a offer --to\t'Pane ID in the destination window'
+            contains -- --index $argv; or set -a offer --index\t'Tab position in the destination window'
+        case zoom redaction pane-headers
             contains -- --json $argv; or set -a offer --json\t'Print JSON'
         case set-profile
             # --none takes no profile name.

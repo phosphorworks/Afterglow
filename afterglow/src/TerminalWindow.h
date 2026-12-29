@@ -243,8 +243,20 @@ public:
     QRect paneBodyRect(const QRect& splitRect, const SplitTree* splits = nullptr) const;
     /// Expected pane body rectangle for a newly spawned pane before it is placed in a tree.
     QRect expectedPaneBodyRect(const QRect& splitRect, bool multiPane) const;
+    /// Sets a runtime override for compact pane header bars, surviving config reloads until reset.
+    void setPaneHeadersOverride(bool visible);
+    /// Ends setPaneHeadersOverride: the window follows Window.paneHeaders again.
+    void resetPaneHeadersOverride();
     /// Toggles compact pane header bars on this window.
     void togglePaneHeaders();
+    /// Current compact pane header bar state of this window for control clients.
+    QVariantMap paneHeadersState() const;
+    /// Whether @p pane is currently zoomed in its tab.
+    bool isPaneZoomed(const Pane* pane) const;
+    /// Current zoom state of the tab holding @p pane: {zoomed, zoomed_pane, pane_count}.
+    QVariantMap paneZoomState(const Pane* pane) const;
+    /// Sets zoom on the tab holding @p pane ("on", "off" or "toggle"). Empty on success, else the reason.
+    QString setPaneZoomState(Pane* pane, const QString& state);
     /// Number of panes in tab @p tabIndex, or 0 if out of range.
     int tabPaneCount(int tabIndex) const;
     /// The font size of this window in points, as font_bigger and
@@ -683,7 +695,7 @@ public:
     /// The session pane of this window that shows pane @p id of the daemon.
     Pane* sessionPane(std::uint32_t id) const;
     bool swapPane(Pane* pane, SplitTree::Neighbor direction);
-    /// Swaps two arbitrary panes in the current tab's split tree.
+    /// Swaps two arbitrary panes in the same tab's split tree.
     bool swapPanes(Pane* first, Pane* second);
     bool rotatePanes(bool clockwise);
     /// The pane overview: every tab's panes as live cards, drawn by Shaders.overview.

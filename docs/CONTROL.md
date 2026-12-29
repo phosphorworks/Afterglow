@@ -344,6 +344,10 @@ Another number fails with `CALL_FAILED`.
 | `resetOpacity` | pane | None. Ends `setOpacity` for the pane's window. The window takes `Window.backgroundOpacity` of its profile and the configuration file again. |
 | `redaction` | pane | An object: `enabled`, `mode` (`block`, `blur` or `mask`), `redact_titles`, `redact_chrome` and `rules` (compiled rule count). Queries render-pass privacy text redaction on the pane's window. |
 | `setRedaction` | pane, state | An object as `redaction` returns. Sets render-pass privacy text redaction on the pane's window to `on`, `off`, `toggle` or `reset` (follow `Privacy.enabled`). |
+| `paneZoom` | pane | An object: `zoomed`, `zoomed_pane` (the zoomed pane ID, or 0 when unzoomed) and `pane_count`. Queries pane zoom for the pane's tab. |
+| `setPaneZoom` | pane, state | An object as `paneZoom` returns. Sets pane zoom on the pane's tab to `on`, `off` or `toggle`. Fails with `INVALID_ARG` for another state. Refuses any state while the overview is open, and refuses `on` or `toggle` when the tab has one pane. |
+| `paneHeaders` | pane | An object: `visible`, `configured` (`auto`, `always` or `never`), `override` (`on`, `off` or `""`) and `height` in logical pixels. Queries compact pane header bar visibility on the pane's window. |
+| `setPaneHeaders` | pane, state | An object as `paneHeaders` returns. Sets compact pane header bar visibility on the pane's window to `on`, `off`, `toggle` or `reset` (follow `Window.paneHeaders`). Fails with `INVALID_ARG` for another state. |
 | `setProfile` | pane, profile | None. Gives the pane's window the [profile](PROFILES.md#switch-the-profile-of-a-window), or no profile for `""`. The window takes the settings of the profile at once. A profile that has no file fails the call, and the error lists the profiles. The window of a mux session gives the session the profile too. A call from a session of another host fails. Through the daemon, the call needs a window that shows the session. |
 | `setUserVar` | pane, name, value | None. Sets a user variable of the pane, as its program does with OSC 1337 `SetUserVar`. Scripts and `userVarChanged` hear of it. A name has 1 to 128 bytes and no `=`. A pane has at most 256 names. A new name past them fails with `pane N has 256 user variables: it takes no new name`. A pane of a mux session fails. Use `afterglow ctl --session` for it. |
 | `signalProgram` | pane, signal | None. Sends a signal to the foreground process group of the pane, as Ctrl+C sends `INT`. The signal is a name such as `INT`, `SIGTERM` or `hup`, or a number. At the prompt, the shell is the foreground process group, and it gets the signal. Fails with `pane N has no program to signal` when the program of the pane ended. Fails when the program runs as another user and the kernel refuses the signal. A pane of a mux session fails. Use `afterglow ctl --session` for it. |
@@ -355,9 +359,10 @@ Another number fails with `CALL_FAILED`.
 | `signal` | pane, channel, value | None. Channels are 0 to 7. |
 | `notify` | pane, title, body | None |
 | `runAction` | pane, action | None. Actions are keybind action names, or `script:ID.COMMAND`, which starts a [script command](#script-commands) with no arguments and returns before it ends. A keybind action runs in the pane's tab and shows it first. `close_tab`, `close_other_tabs`, `rename_tab`, `move_tab_left`, `move_tab_right` and `detach_tab` do not show it. `close_tab`, `close_other_tabs` and `close_other_panes` ask first when a program runs in a pane that they close and `Terminal.confirmClose` is on. With `Mux.onClose` at `detach`, closing the last tab of a mux session asks nothing about the programs of the session. They keep running. The same is true for an [agent session](MUX.md#agent-sessions), whatever `Mux.onClose` says. The call returns before the answer. A keybind action fails while its window shows a prompt or a script dialog, so that it cannot change the answer. For `script:ID.COMMAND`, a pane of 0 is the focused pane. When no pane has the focus, the command runs with no pane. |
-| `movePane` | pane, target, placement | An object: the pane after the move. See [projects](PROJECTS.md). The placement is `left`, `right`, `up` or `down` beside the target, `new-tab`, or `new-window` with target 0. `new-tab` goes to the window of the target, or to the pane's own window with target 0. A pane of a mux session that moves to a new window goes to a new session. A pane of a mux session that moves into the window of another session of the same daemon joins that session. The object then has its new pane ID (see [MUX.md](MUX.md#move-panes-and-tabs)). |
+| `movePane` | pane, target, placement | An object: the pane after the move. See [projects](PROJECTS.md). The placement is `left`, `right`, `up` or `down` beside the target, `swap` with a target in the same tab, `new-tab`, or `new-window` with target 0. `new-tab` goes to the window of the target, or to the pane's own window with target 0. A pane of a mux session that moves to a new window goes to a new session. A pane of a mux session that moves into the window of another session of the same daemon joins that session. The object then has its new pane ID (see [MUX.md](MUX.md#move-panes-and-tabs)). |
 | `moveTab` | pane, index | None. Moves the pane's tab to the index in its window, as `afterglow.move_tab` does. An index that is not a whole number of 0 or more fails with `a tab index is a whole number of 0 or more`. |
 | `detachTab` | pane, placement | With the placement `new-window`, an object: the pane in its new window. For a tab of a mux session, it has the new pane ID in the new session. With the placement `background`, the tab of a mux session goes to a new session that no window shows. The result is then an object with `session`, the name of the new session, and `session_pane`, the pane ID in the daemon. A window also gives `session_host`, the ssh destination of the daemon of that session, which is empty for this computer. See [MUX.md](MUX.md#move-a-tab-to-the-background). |
+| `attachTab` | pane, target, index (optional) | An object: the pane in its destination window. Moves the pane's whole tab into the window of `target`. `index` is `-1` (the default) to append, or a whole number of 0 or more to insert at that slot. Fails with `INVALID_ARG` for another index. |
 | `openDirectory` | directory, layout | An object: the window and its pane |
 | `projects` | None | The saved project names |
 | `profiles` | None | The names of the [profiles](PROFILES.md), sorted |
@@ -391,7 +396,10 @@ When the current directory no longer exists, `afterglow ctl` refuses a relative 
 | `send-key KEY...` | `sendKeys` | Types the keys of the [key names](#key-names). |
 | `scroll LINES`, `scroll --pages N`, `scroll --prompt N`, `scroll --top`, `scroll --bottom` | `scroll` | Scrolls down, or up with a negative count. Give one of these forms. |
 | `set-tab-title TITLE...` | `setTabTitle` | Sets the title of the pane's tab. `""` gives the title back to the focused pane of the tab. |
+| `move-pane TARGET PLACEMENT`, `move-pane --swap TARGET` | `movePane` | Moves the pane beside `TARGET` (`left`, `right`, `up` or `down`), or swaps it with `TARGET` in the same tab (`swap` or `--swap`). Also moves it to a `new-tab`, or to a `new-window` with `TARGET` 0. |
+| `attach-tab --to TARGET [--index N]` | `attachTab` | Moves the pane's whole tab into the window of `TARGET`, appending or inserting at slot `N`. |
 | `move-tab INDEX` | `moveTab` | Moves the pane's tab to INDEX in its window, where 0 is the first tab. The tab that shows stays on screen. An index past the last tab fails with `index INDEX is not a tab: the window has COUNT`. |
+| `zoom [on\|off\|toggle\|status] [--json]` | `paneZoom`, `setPaneZoom` | Queries or changes pane zoom in the pane's tab. Prints `on` or `off`, or the JSON state object with `--json`. |
 | `set-window-title TITLE...` | `setWindowTitle` | Sets the title of the pane's window, as Change Window Title (`rename_window`) does. The title of the focused pane does not replace it. `""` gives the title back to the focused pane. The title loses control characters and keeps its first 256 UTF-16 units. |
 | `colors [--json]` | `getColors` | Prints one `name #rrggbb` line for each color, as `kitten @ get-colors` does. With `--json`, it prints the object of the call. |
 | `set-colors [--all] [--reset] [THEME] [NAME=COLOR...]` | `setColors` | Sets the colors of a theme, then the `NAME=COLOR` words. `--reset` first gives back the configured colors. |
@@ -399,6 +407,7 @@ When the current directory no longer exists, `afterglow ctl` refuses a relative 
 | `set-opacity N` | `setOpacity` | Sets the background opacity of the window, from 0 to 1. |
 | `set-opacity --reset` | `resetOpacity` | Gives the window the opacity of its profile and the configuration file again. |
 | `redaction [on\|off\|toggle\|reset\|status] [--json]` | `redaction`, `setRedaction` | Queries or changes render-pass privacy text redaction on the pane's window without changing terminal buffers. Prints `on` or `off`, or the JSON state object with `--json`. |
+| `pane-headers [on\|off\|toggle\|reset\|status] [--json]` | `paneHeaders`, `setPaneHeaders` | Queries or changes compact pane header bar visibility on the pane's window. Prints `on` or `off`, or the JSON state object with `--json`. |
 | `set-profile NAME`, `set-profile --none` | `setProfile` | Gives the window the profile NAME, or no profile with `--none`. In a mux session, the session keeps the new profile. |
 | `set-user-var NAME=VALUE...` | `setUserVar` | Sets user variables of the pane. |
 | `signal-program SIGNAL` | `signalProgram` | Sends a signal, such as `INT`, `TERM` or `9`, to the foreground process group of the pane. |
@@ -748,6 +757,7 @@ Thus take screenshots on a connection without subscriptions.
 | `cols` | Columns |
 | `rows` | Rows |
 | `focused` | True for the focused pane of the active window |
+| `zoomed` | True when the pane is maximized inside its tab |
 | `context` | Where the shell runs when it is not local as you, such as `root` or `deploy@prod-1`. Empty otherwise. |
 | `status` | The state of the newest program status record of the pane (OSC 7501), as `statusChanged` gives it: `idle`, `working`, `done`, `blocked` or `error`. `idle` without a record. |
 | `status_text` | The text of that record: its message, else its title. Empty without a record. |
@@ -788,7 +798,7 @@ A `P` mark starts a new prompt when no command runs and no prompt shows, such as
 | Event | Arguments |
 | --- | --- |
 | `paneCreated` | pane |
-| `paneMoved` | pane. Sent when the pane moves to another split, tab or window. Also sent for each pane of a tab that moves in its window, and of each tab that the move puts at another index. Not sent for a swap or a rotation of the panes in a tab. A pane of a mux session that moves to a new window sends `paneClosed`, then `paneCreated` with its new ID. |
+| `paneMoved` | pane. Sent when the pane moves to another split, tab or window. Also sent for each pane of a tab that moves in its window, and of each tab that the move puts at another index. Sent for both panes of a swap, and not sent for a rotation of the panes in a tab. A pane of a mux session that moves to a new window sends `paneClosed`, then `paneCreated` with its new ID. |
 | `paneClosed` | pane |
 | `titleChanged` | pane, title |
 | `bell` | pane |

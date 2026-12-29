@@ -30040,6 +30040,36 @@ TEST_F(NativeWindow, PaneHeadersReserveHeightHidePaneTitlesAndToggle)
         return chrome->paneHeaders().isEmpty() && chrome->paneTitles().size() == 2;
     }));
     EXPECT_EQ(first->rows(), baseRows);
+
+    // A runtime override persists across config reloads of Window.paneHeaders until reset.
+    Control& control = application->control();
+    QVariantMap state;
+    ASSERT_EQ(control.setPaneHeaders(first->id(), QStringLiteral("on"), state), QString());
+    EXPECT_TRUE(state.value(QStringLiteral("visible")).toBool());
+    EXPECT_EQ(state.value(QStringLiteral("override")).toString(), QStringLiteral("on"));
+    setLive(window, directory.filePath(QStringLiteral("afterglow.conf")), QStringLiteral("Window"),
+            QStringLiteral("paneHeaders"), QStringLiteral("auto"));
+    if (HasFatalFailure())
+        return;
+    EXPECT_EQ(window->settings().window.paneHeaders, WindowSettings::PaneHeaders::Auto);
+    EXPECT_TRUE(window->paneHeadersVisible());
+    ASSERT_EQ(control.paneHeaders(first->id(), state), QString());
+    EXPECT_EQ(state.value(QStringLiteral("configured")).toString(), QStringLiteral("auto"));
+    EXPECT_EQ(state.value(QStringLiteral("override")).toString(), QStringLiteral("on"));
+
+    ASSERT_EQ(control.setPaneHeaders(first->id(), QStringLiteral("off"), state), QString());
+    EXPECT_FALSE(window->paneHeadersVisible());
+    setLive(window, directory.filePath(QStringLiteral("afterglow.conf")), QStringLiteral("Window"),
+            QStringLiteral("paneHeaders"), QStringLiteral("always"));
+    if (HasFatalFailure())
+        return;
+    EXPECT_EQ(window->settings().window.paneHeaders, WindowSettings::PaneHeaders::Always);
+    EXPECT_FALSE(window->paneHeadersVisible());
+
+    ASSERT_EQ(control.setPaneHeaders(first->id(), QStringLiteral("reset"), state), QString());
+    EXPECT_TRUE(state.value(QStringLiteral("visible")).toBool());
+    EXPECT_EQ(state.value(QStringLiteral("override")).toString(), QString());
+    EXPECT_TRUE(window->paneHeadersVisible());
 }
 
 TEST_F(NativeWindow, PanePromotionAtSlotSwapAndNonCurrentTabDocking)

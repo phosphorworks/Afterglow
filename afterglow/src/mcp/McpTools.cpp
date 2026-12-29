@@ -57,38 +57,51 @@ const QStringList RunRequired{QStringLiteral("status"),      QStringLiteral("exi
                               QStringLiteral("duration_ms"), QStringLiteral("output"),    QStringLiteral("truncated"),
                               QStringLiteral("notes")};
 
+/// The fields of a pane in list_panes and move_pane.
+QJsonObject paneItemSchema()
+{
+    return result({{L("id"), typed("integer")},
+                   {L("tab"), typed("integer")},
+                   {L("title"), typed("string")},
+                   {L("cwd"), typed("string")},
+                   {L("command"), typed("string")},
+                   {L("cols"), typed("integer")},
+                   {L("rows"), typed("integer")},
+                   {L("zoomed"), typed("boolean")},
+                   {L("shell"),
+                    choice({QStringLiteral("none"), QStringLiteral("prompt"), QStringLiteral("continuation"),
+                            QStringLiteral("running")},
+                           {})},
+                   {L("input"), typed("boolean")},
+                   {L("last_exit"), nullable("integer")}},
+                  {QStringLiteral("id"), QStringLiteral("tab"), QStringLiteral("shell")});
+}
+
+QJsonObject filterPaneFields(const QJsonObject& pane)
+{
+    static const char* const Fields[] = {"id",   "tab",    "title", "cwd",   "command",  "cols",
+                                         "rows", "zoomed", "shell", "input", "last_exit"};
+    QJsonObject out;
+    for (const char* field : Fields)
+        out.insert(L(field), pane.value(L(field)));
+    return out;
+}
+
 McpTool listPanesTool()
 {
     McpTool tool(QStringLiteral("list_panes"));
     tool.setTitle(QStringLiteral("List panes"))
         .setDescription(QStringLiteral(
-            "Lists the panes of this server's session: their IDs, tabs, titles, working directories, sizes and "
-            "shell states. profile is the Afterglow profile of the session, empty for none: new panes start with "
-            "its settings. Every other tool takes a pane ID from here or from open_pane. shell is prompt when the "
-            "shell waits for a command, running while a command runs, continuation when it waits for the rest of "
+            "Lists the panes of this server's session: their IDs, tabs, titles, working directories, sizes, zoom "
+            "flags and shell states. profile is the Afterglow profile of the session, empty for none: new panes start "
+            "with its settings. Every other tool takes a pane ID from here or from open_pane. shell is prompt when "
+            "the shell waits for a command, running while a command runs, continuation when it waits for the rest of "
             "an incomplete command, and none without shell integration. input is true when someone typed text at "
             "the prompt."))
-        .setOutputSchema(
-            result({{L("session"), typed("string")},
-                    {L("profile"), typed("string")},
-                    {L("panes"),
-                     QJsonObject{{L("type"), L("array")},
-                                 {L("items"),
-                                  result({{L("id"), typed("integer")},
-                                          {L("tab"), typed("integer")},
-                                          {L("title"), typed("string")},
-                                          {L("cwd"), typed("string")},
-                                          {L("command"), typed("string")},
-                                          {L("cols"), typed("integer")},
-                                          {L("rows"), typed("integer")},
-                                          {L("shell"),
-                                           choice({QStringLiteral("none"), QStringLiteral("prompt"),
-                                                   QStringLiteral("continuation"), QStringLiteral("running")},
-                                                  {})},
-                                          {L("input"), typed("boolean")},
-                                          {L("last_exit"), nullable("integer")}},
-                                         {QStringLiteral("id"), QStringLiteral("tab"), QStringLiteral("shell")})}}}},
-                   {QStringLiteral("session"), QStringLiteral("profile"), QStringLiteral("panes")}))
+        .setOutputSchema(result({{L("session"), typed("string")},
+                                 {L("profile"), typed("string")},
+                                 {L("panes"), QJsonObject{{L("type"), L("array")}, {L("items"), paneItemSchema()}}}},
+                                {QStringLiteral("session"), QStringLiteral("profile"), QStringLiteral("panes")}))
         .setHints({.readOnly = true, .destructive = false, .idempotent = true, .openWorld = false});
     return tool;
 }
@@ -113,8 +126,11 @@ McpTool openPaneTool()
                                           "inherit, the default. Without pane and cwd, a tab starts in the "
                                           "directory of the server."))},
              {L("direction"),
-              choice({QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("up"), QStringLiteral("down")},
-                     QStringLiteral("For split: the side of the new pane. The default is right."))},
+              choice({QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("up"), QStringLiteral("down"),
+                      QStringLiteral("auto")},
+                     QStringLiteral(
+                         "For split: the side of the new pane, or auto to split along the longer axis. The default is "
+                         "right."))},
              {L("cwd"), text(4096, QStringLiteral("An absolute directory, ~, or a directory that starts with ~/."))},
              {L("argv"),
               QJsonObject{{L("type"), L("array")},
@@ -306,6 +322,105 @@ McpTool closePaneTool()
     return tool;
 }
 
+McpTool zoomPaneTool()
+{
+    McpTool tool(QStringLiteral("zoom_pane"));
+    tool.setTitle(QStringLiteral("Zoom a pane"))
+        .setDescription(QStringLiteral(
+            "Queries or changes pane zoom in the tab of pane. state is status (the default), on, off or toggle. "
+            "Turning zoom on requires at least two panes in the tab."))
+        .setInputSchema(schema(
+            {{L("pane"), paneArgument()},
+             {L("state"),
+              choice({QStringLiteral("on"), QStringLiteral("off"), QStringLiteral("toggle"), QStringLiteral("status")},
+                     QStringLiteral("on zooms pane, off restores all panes in the tab, toggle switches, and status "
+                                    "reads the current state. The default is status."))}},
+            {QStringLiteral("pane")}))
+        .setOutputSchema(
+            result({{L("zoomed"), typed("boolean")},
+                    {L("zoomed_pane"), typed("integer")},
+                    {L("pane_count"), typed("integer")}},
+                   {QStringLiteral("zoomed"), QStringLiteral("zoomed_pane"), QStringLiteral("pane_count")}))
+        .setHints({.readOnly = false, .destructive = false, .idempotent = false, .openWorld = false});
+    return tool;
+}
+
+McpTool movePaneTool()
+{
+    McpTool tool(QStringLiteral("move_pane"));
+    tool.setTitle(QStringLiteral("Move a pane"))
+        .setDescription(QStringLiteral(
+            "Moves a pane beside target (left, right, up or down), or swaps it with target in the same tab (swap). "
+            "Also promotes it to a new tab (new-tab), or detaches it to a new session (new-window). left, right, up, "
+            "down and swap require target, new-tab takes an optional target, and new-window takes none."))
+        .setInputSchema(schema(
+            {{L("pane"), paneArgument(QStringLiteral("The ID of the pane to move."))},
+             {L("placement"),
+              choice({QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("up"), QStringLiteral("down"),
+                      QStringLiteral("swap"), QStringLiteral("new-tab"), QStringLiteral("new-window")},
+                     QStringLiteral("Where the pane moves."))},
+             {L("target"),
+              paneArgument(QStringLiteral(
+                  "For left, right, up, down and swap: the target pane ID. For new-tab: optional pane whose tab "
+                  "the new tab follows."))}},
+            {QStringLiteral("pane"), QStringLiteral("placement")}))
+        .setOutputSchema(paneItemSchema())
+        .setHints({.readOnly = false, .destructive = false, .idempotent = false, .openWorld = false});
+    return tool;
+}
+
+McpTool detachTabTool()
+{
+    McpTool tool(QStringLiteral("detach_tab"));
+    tool.setTitle(QStringLiteral("Detach a tab"))
+        .setDescription(QStringLiteral(
+            "Moves the tab of pane to a new session. placement is new-window (the default) or background. With "
+            "background, the new session runs with no window and the result gives its session name and session_pane "
+            "ID."))
+        .setInputSchema(schema({{L("pane"), paneArgument(QStringLiteral("The ID of a pane in the tab to detach."))},
+                                {L("placement"),
+                                 choice({QStringLiteral("new-window"), QStringLiteral("background")},
+                                        QStringLiteral("Where the tab goes. The default is new-window."))}},
+                               {QStringLiteral("pane")}))
+        .setOutputSchema(
+            result({{L("placement"), choice({QStringLiteral("new-window"), QStringLiteral("background")}, {})},
+                    {L("pane"), nullable("integer")},
+                    {L("session"), nullable("string")},
+                    {L("session_pane"), nullable("integer")}},
+                   {QStringLiteral("placement"), QStringLiteral("pane"), QStringLiteral("session"),
+                    QStringLiteral("session_pane")}))
+        .setHints({.readOnly = false, .destructive = false, .idempotent = false, .openWorld = false});
+    return tool;
+}
+
+McpTool paneHeadersTool()
+{
+    McpTool tool(QStringLiteral("pane_headers"));
+    tool.setTitle(QStringLiteral("Pane headers"))
+        .setDescription(QStringLiteral(
+            "Queries or changes compact pane header bar visibility on the window that shows the session. It needs a "
+            "window: the user opens one with afterglow mux attach and the session name. state is status (the "
+            "default), on, off, toggle or reset."))
+        .setInputSchema(schema(
+            {{L("pane"), paneArgument()},
+             {L("state"),
+              choice({QStringLiteral("on"), QStringLiteral("off"), QStringLiteral("toggle"), QStringLiteral("reset"),
+                      QStringLiteral("status")},
+                     QStringLiteral("on shows headers, off hides them, toggle switches, reset follows "
+                                    "Window.paneHeaders again, and status reads the current state. The default is "
+                                    "status."))}},
+            {QStringLiteral("pane")}))
+        .setOutputSchema(result(
+            {{L("visible"), typed("boolean")},
+             {L("configured"), choice({QStringLiteral("auto"), QStringLiteral("always"), QStringLiteral("never")}, {})},
+             {L("override"), choice({QStringLiteral("on"), QStringLiteral("off"), QString()}, {})},
+             {L("height"), typed("integer")}},
+            {QStringLiteral("visible"), QStringLiteral("configured"), QStringLiteral("override"),
+             QStringLiteral("height")}))
+        .setHints({.readOnly = false, .destructive = false, .idempotent = false, .openWorld = false});
+    return tool;
+}
+
 /// A call of run, wait or send, for PaneRuns.
 class McpRequest final : public PaneRequest
 {
@@ -385,7 +500,8 @@ PaneRunWords toolWords(const QString& session)
 QList<McpTool> McpTools::definitions()
 {
     return QList<McpTool>{listPanesTool(), openPaneTool(), runTool(),        waitTool(),
-                          sendTool(),      readTool(),     screenshotTool(), closePaneTool()}
+                          sendTool(),      readTool(),     screenshotTool(), closePaneTool(),
+                          zoomPaneTool(),  movePaneTool(), detachTabTool(),  paneHeadersTool()}
     + workflowDefinitions();
 }
 
@@ -510,6 +626,10 @@ bool McpTools::addTo(PhosphorMcp::McpServer& server, QString* error)
                                        &McpTools::read,
                                        &McpTools::screenshot,
                                        &McpTools::closePane,
+                                       &McpTools::zoomPane,
+                                       &McpTools::movePane,
+                                       &McpTools::detachTab,
+                                       &McpTools::paneHeaders,
                                        &McpTools::openProject,
                                        &McpTools::saveProject,
                                        &McpTools::listScriptCommands,
@@ -552,16 +672,9 @@ void McpTools::listPanes(McpCall call)
                         shared->fail(failure(*error));
                         return;
                     }
-                    static const char* const Fields[] = {"id",   "tab",  "title", "cwd",   "command",
-                                                         "cols", "rows", "shell", "input", "last_exit"};
                     QJsonArray panes;
-                    for (const QJsonValue& item : value.toArray()) {
-                        const QJsonObject pane = item.toObject();
-                        QJsonObject out;
-                        for (const char* field : Fields)
-                            out.insert(L(field), pane.value(L(field)));
-                        panes.append(out);
-                    }
+                    for (const QJsonValue& item : value.toArray())
+                        panes.append(filterPaneFields(item.toObject()));
                     m_paneRuns.noteListed(value.toArray());
                     withProfile([this, shared, panes](const QString& profile) {
                         McpResult result = McpResult::structured(
@@ -784,6 +897,136 @@ void McpTools::closePane(McpCall call)
                         ended ? QStringLiteral("Closed pane %1, and session %2 ended.").arg(pane).arg(m_session.name)
                               : QStringLiteral("Closed pane %1.").arg(pane)));
                 });
+}
+
+void McpTools::zoomPane(McpCall call)
+{
+    const quint32 pane = paneOf(call);
+    const QString state = call.arguments().value(L("state")).toString(QStringLiteral("status"));
+    auto shared = std::make_shared<McpCall>(std::move(call));
+    const bool query = state == L("status");
+    const QJsonArray callArgs = query ? QJsonArray{qint64(pane)} : QJsonArray{qint64(pane), state};
+    m_link.call(
+        query ? QStringLiteral("paneZoom") : QStringLiteral("setPaneZoom"), callArgs,
+        [shared, pane](const QJsonValue& value, const DaemonLink::Error* error) {
+            if (error) {
+                shared->fail(failure(*error));
+                return;
+            }
+            const QJsonObject answer = value.toObject();
+            const bool zoomed = answer.value(L("zoomed")).toBool();
+            const qint64 zoomedPane = answer.value(L("zoomed_pane")).toInteger();
+            const qint64 paneCount = answer.value(L("pane_count")).toInteger();
+            McpResult result = McpResult::structured(
+                QJsonObject{{L("zoomed"), zoomed}, {L("zoomed_pane"), zoomedPane}, {L("pane_count"), paneCount}});
+            result.addText(
+                zoomed
+                    ? QStringLiteral("Pane %1 is zoomed in a tab of %2.")
+                          .arg(zoomedPane)
+                          .arg(McpParts::panes(paneCount))
+                    : QStringLiteral("Tab of pane %1 is not zoomed (%2).").arg(pane).arg(McpParts::panes(paneCount)));
+            shared->finish(result);
+        });
+}
+
+void McpTools::movePane(McpCall call)
+{
+    const QJsonObject args = call.arguments();
+    const quint32 pane = paneOf(call);
+    const QString placement = args.value(L("placement")).toString();
+    const bool hasTarget = args.contains(L("target"));
+    const quint32 target = hasTarget ? quint32(args.value(L("target")).toInteger()) : 0;
+    if (placement == L("new-window") && hasTarget) {
+        call.fail(QStringLiteral("move_pane with placement new-window takes no target"));
+        return;
+    }
+    if (placement != L("new-tab") && placement != L("new-window") && !hasTarget) {
+        call.fail(QStringLiteral("move_pane with placement %1 needs target").arg(placement));
+        return;
+    }
+    auto shared = std::make_shared<McpCall>(std::move(call));
+    m_link.call(QStringLiteral("movePane"), {qint64(pane), qint64(target), placement},
+                [shared, pane, placement](const QJsonValue& value, const DaemonLink::Error* error) {
+                    if (error) {
+                        shared->fail(failure(*error));
+                        return;
+                    }
+                    const QJsonObject filtered = filterPaneFields(value.toObject());
+                    McpResult result = McpResult::structured(filtered);
+                    result.addText(QStringLiteral("Moved pane %1 (%2).").arg(pane).arg(placement));
+                    shared->finish(result);
+                });
+}
+
+void McpTools::detachTab(McpCall call)
+{
+    const QJsonObject args = call.arguments();
+    const quint32 pane = paneOf(call);
+    const QString placement = args.value(L("placement")).toString(QStringLiteral("new-window"));
+    const bool background = placement == L("background");
+    auto shared = std::make_shared<McpCall>(std::move(call));
+    m_link.call(
+        QStringLiteral("detachTab"), {qint64(pane), placement},
+        [shared, pane, placement, background](const QJsonValue& value, const DaemonLink::Error* error) {
+            if (error) {
+                shared->fail(failure(*error));
+                return;
+            }
+            const QJsonObject answer = value.toObject();
+            const QJsonValue movedPane = background ? QJsonValue() : answer.value(L("id"));
+            const QJsonValue session = answer.contains(L("session")) ? answer.value(L("session")) : QJsonValue();
+            const QJsonValue sessionPane =
+                answer.contains(L("session_pane")) ? answer.value(L("session_pane")) : QJsonValue();
+            McpResult result = McpResult::structured(QJsonObject{{L("placement"), placement},
+                                                                 {L("pane"), movedPane},
+                                                                 {L("session"), session},
+                                                                 {L("session_pane"), sessionPane}});
+            const QString sessionName = session.toString();
+            result.addText(
+                background
+                    ? QStringLiteral("Detached tab of pane %1 to background session %2.").arg(pane).arg(sessionName)
+                    : !sessionName.isEmpty()
+                    ? QStringLiteral("Detached tab of pane %1 to new session %2.").arg(pane).arg(sessionName)
+                    : QStringLiteral("Detached tab of pane %1 to a new session.").arg(pane));
+            shared->finish(result);
+        });
+}
+
+void McpTools::paneHeaders(McpCall call)
+{
+    const quint32 pane = paneOf(call);
+    const QString state = call.arguments().value(L("state")).toString(QStringLiteral("status"));
+    const bool query = state == L("status");
+    const QJsonArray callArgs = query ? QJsonArray{qint64(pane)} : QJsonArray{qint64(pane), state};
+    auto shared = std::make_shared<McpCall>(std::move(call));
+    m_link.call(
+        query ? QStringLiteral("paneHeaders") : QStringLiteral("setPaneHeaders"), callArgs,
+        [this, shared](const QJsonValue& value, const DaemonLink::Error* error) {
+            if (error) {
+                if (hasCode(error, AfterglowMux::Error::NotAttached)) {
+                    shared->fail(QStringLiteral("no window shows session %1, and only a window has pane headers. "
+                                                "Ask the user to run afterglow mux attach %1.")
+                                     .arg(m_session.name));
+                } else {
+                    shared->fail(failure(*error));
+                }
+                return;
+            }
+            const QJsonObject answer = value.toObject();
+            const bool visible = answer.value(L("visible")).toBool();
+            const QString configured = answer.value(L("configured")).toString();
+            const QString overrideState = answer.value(L("override")).toString();
+            const qint64 height = answer.value(L("height")).toInteger();
+            McpResult result = McpResult::structured(QJsonObject{{L("visible"), visible},
+                                                                 {L("configured"), configured},
+                                                                 {L("override"), overrideState},
+                                                                 {L("height"), height}});
+            result.addText(
+                visible
+                    ? QStringLiteral("Pane headers are visible (configured %1, %2 px).").arg(configured).arg(height)
+                    : QStringLiteral("Pane headers are hidden (configured %1, %2 px).").arg(configured).arg(height));
+            shared->finish(result);
+        });
 }
 
 void McpTools::onEvent(const QString& name, const QJsonArray& args)

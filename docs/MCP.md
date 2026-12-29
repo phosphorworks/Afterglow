@@ -123,7 +123,7 @@ Each result has a short text and the same data as structured content.
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `list_panes` | None | `session`, `profile` (the profile of the session, `""` for no profile), and for each pane `id`, `tab`, `title`, `cwd`, `command`, `cols`, `rows`, `shell`, `input` and `last_exit` |
+| `list_panes` | None | `session`, `profile` (the profile of the session, `""` for no profile), and for each pane `id`, `tab`, `title`, `cwd`, `command`, `cols`, `rows`, `zoomed`, `shell`, `input` and `last_exit` |
 | `open_pane` | `where` (`tab` or `split`), `pane`, `direction`, `cwd`, `argv`, `env` | `pane`, the ID of the new pane |
 | `run` | `pane`, `command`, `timeout_ms`, `tail_lines` | `status`, `exit_code`, `exit_codes`, `duration_ms`, `output`, `truncated`, `notes` |
 | `wait` | `pane`, `until` (`finished`, `text`, `quiet` or `closed`), `pattern`, `quiet_ms`, `timeout_ms`, `tail_lines` | As `run`, and `matched` and `match` |
@@ -131,6 +131,10 @@ Each result has a short text and the same data as structured content.
 | `read` | `pane`, `scope` (`screen`, `scrollback` or `last_output`), `tail_lines`, `max_bytes` | `text`, `truncated` |
 | `screenshot` | `pane`, `scope` (`pane`, `tab` or `window`), `redact` (optional) | A PNG image, and `width`, `height` and `scaled` |
 | `close_pane` | `pane`, `end_session` | None |
+| `zoom_pane` | `pane`, `state` (`on`, `off`, `toggle` or `status`) | `zoomed`, `zoomed_pane` and `pane_count` |
+| `move_pane` | `pane`, `placement` (`left`, `right`, `up`, `down`, `swap`, `new-tab` or `new-window`), `target` | The pane object after the move |
+| `detach_tab` | `pane`, `placement` (`new-window` or `background`) | `placement`, `pane`, `session` and `session_pane` |
+| `pane_headers` | `pane`, `state` (`on`, `off`, `toggle`, `reset` or `status`) | `visible`, `configured`, `override` and `height` |
 | `open_project` | `name` | `name`, `panes` and `warnings` |
 | `save_project` | `name`, `overwrite` | `name`, `path`, `panes` and `warnings` |
 | `list_script_commands` | None | `commands`: for each, `script`, `command`, `summary`, `usage` and `stdin` |
@@ -150,6 +154,10 @@ Each tool tells the client what it does with its hints.
 | `read` | Yes | No | Yes | No |
 | `screenshot` | Yes | No | Yes | No |
 | `close_pane` | No | Yes | No | No |
+| `zoom_pane` | No | No | No | No |
+| `move_pane` | No | No | No | No |
+| `detach_tab` | No | No | No | No |
+| `pane_headers` | No | No | No | No |
 | `open_project` | No | No | No | No |
 | `save_project` | No | Yes | Yes | No |
 | `list_script_commands` | Yes | No | Yes | No |
@@ -161,7 +169,8 @@ Each tool tells the client what it does with its hints.
 With `pane`, the tab comes after the tab of that pane.
 Without `pane`, the tab comes after the tab that has the focus.
 It then starts in the directory of the server, which is `--cwd`, else its working directory.
-`where` `split` splits `pane` on the side of `direction`, which is `left`, `right` (the default), `up` or `down`.
+`where` `split` splits `pane` on the side of `direction`, which is `left`, `right` (the default), `up`, `down` or `auto`.
+`auto` splits right when the pane is at least as wide as tall, or down otherwise.
 
 The new pane runs `argv`, or your shell with shell integration.
 The server prepares the program with the settings of your config file and the profile of the session, as `afterglow ctl --session` does.
@@ -322,6 +331,36 @@ The server scales down an image with a side longer than `Mcp.screenshotMaxSize`.
 The last pane of the session needs `end_session` true, because the session ends with it.
 The mux daemon decides in the same step as the close whether the pane is the last one.
 Thus two closes at the same time never end the session without `end_session` true.
+
+### zoom_pane
+
+`zoom_pane` queries or changes pane zoom in the tab of `pane`.
+`state` is `status` (the default), `on`, `off` or `toggle`.
+The result holds `zoomed`, `zoomed_pane` (0 when unzoomed) and `pane_count`.
+Turning zoom on requires at least two panes in the tab. Changing zoom fails while the pane overview is open.
+
+### move_pane
+
+`move_pane` rearranges `pane` inside the session or detaches it to a new session.
+`placement` is `left`, `right`, `up`, `down`, `swap`, `new-tab` or `new-window`.
+`left`, `right`, `up`, `down` and `swap` require `target`.
+`swap` exchanges `pane` and `target` in the same tab.
+`new-tab` promotes `pane` to a new tab, after the tab of `target` when given.
+`new-window` takes no `target` and moves `pane` to a new session.
+The result holds the pane fields of `list_panes`.
+
+### detach_tab
+
+`detach_tab` moves the whole tab of `pane` to a new session.
+`placement` is `new-window` (the default) or `background`.
+With `background`, the new session runs with no window, and `session` and `session_pane` identify it.
+
+### pane_headers
+
+`pane_headers` queries or changes compact pane header bar visibility on the window that shows the session.
+It needs a window. Without one, it fails and tells the agent to ask you to run `afterglow mux attach NAME`.
+`state` is `status` (the default), `on`, `off`, `toggle` or `reset` (follow `Window.paneHeaders`).
+The result holds `visible`, `configured`, `override` and `height`.
 
 ### open_project
 

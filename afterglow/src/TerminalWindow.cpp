@@ -2424,10 +2424,7 @@ QRect TerminalWindow::expectedPaneBodyRect(const QRect& splitRect, bool multiPan
 
 void TerminalWindow::togglePaneHeaders()
 {
-    m_paneHeadersOverride = !paneHeadersVisible();
-    m_layoutSize = QSize();
-    updateChrome();
-    scheduleRender();
+    setPaneHeadersOverride(!paneHeadersVisible());
 }
 
 int TerminalWindow::tabPaneCount(int tabIndex) const
@@ -7692,8 +7689,6 @@ void TerminalWindow::applySettings(const Settings& previous)
             || now.quickTerminal.screen != previous.quickTerminal.screen)) {
         setUpQuickTerminal();
     }
-    if (now.window.paneHeaders != previous.window.paneHeaders)
-        m_paneHeadersOverride.reset();
     m_layoutSize = QSize(); // padding or pane headers may have changed
     updateChrome();
     updatePaletteActions(); // the bindings shown beside the actions

@@ -330,6 +330,111 @@ QVariantMap TerminalWindow::redactionState() const
             {QStringLiteral("rules"), qint64(m_compiledRedaction ? m_compiledRedaction->ruleCount() : 0)}};
 }
 
+void TerminalWindow::setPaneHeadersOverride(bool visible)
+{
+    const bool was = paneHeadersVisible();
+    const bool changed = m_paneHeadersOverride != visible;
+    m_paneHeadersOverride = visible;
+    if (paneHeadersVisible() == was) {
+        if (changed && overviewShowing())
+            scheduleRender();
+        return;
+    }
+    m_layoutSize = QSize();
+    updateChrome();
+    updatePaletteActions();
+    scheduleRender();
+}
+
+void TerminalWindow::resetPaneHeadersOverride()
+{
+    const bool was = paneHeadersVisible();
+    if (!std::exchange(m_paneHeadersOverride, std::nullopt))
+        return;
+    if (paneHeadersVisible() == was) {
+        if (overviewShowing())
+            scheduleRender();
+        return;
+    }
+    m_layoutSize = QSize();
+    updateChrome();
+    updatePaletteActions();
+    scheduleRender();
+}
+
+QVariantMap TerminalWindow::paneHeadersState() const
+{
+    const WindowSettings& ws = settings().window;
+    const QString configured = ws.paneHeaders == WindowSettings::PaneHeaders::Always ? QStringLiteral("always")
+        : ws.paneHeaders == WindowSettings::PaneHeaders::Auto                        ? QStringLiteral("auto")
+                                                                                     : QStringLiteral("never");
+    const QString overrideState = !m_paneHeadersOverride.has_value() ? QString()
+        : *m_paneHeadersOverride                                     ? QStringLiteral("on")
+                                                                     : QStringLiteral("off");
+    return {{QStringLiteral("visible"), paneHeadersVisible()},
+            {QStringLiteral("configured"), configured},
+            {QStringLiteral("override"), overrideState},
+            {QStringLiteral("height"), ws.paneHeaderHeight}};
+}
+
+bool TerminalWindow::isPaneZoomed(const Pane* pane) const
+{
+    const int tab = pane ? tabOf(pane) : -1;
+    if (tab < 0 || !m_tabs[std::size_t(tab)]->splits)
+        return false;
+    return m_tabs[std::size_t(tab)]->splits->zoomedPane() == pane;
+}
+
+QVariantMap TerminalWindow::paneZoomState(const Pane* pane) const
+{
+    const int tab = pane ? tabOf(pane) : -1;
+    if (tab < 0 || !m_tabs[std::size_t(tab)]->splits)
+        return {};
+    const SplitTree& splits = *m_tabs[std::size_t(tab)]->splits;
+    const Pane* zoomed = splits.zoomedPane();
+    return {{QStringLiteral("zoomed"), zoomed != nullptr},
+            {QStringLiteral("zoomed_pane"), zoomed ? qint64(zoomed->id()) : qint64(0)},
+            {QStringLiteral("pane_count"), splits.paneCount()}};
+}
+
+QString TerminalWindow::setPaneZoomState(Pane* pane, const QString& state)
+{
+    const bool on = state == QLatin1String("on");
+    const bool off = state == QLatin1String("off");
+    const bool toggle = state == QLatin1String("toggle");
+    if (!on && !off && !toggle)
+        return QStringLiteral("zoom state is on, off or toggle");
+    const int tabIndex = pane ? tabOf(pane) : -1;
+    if (tabIndex < 0 || !m_tabs[std::size_t(tabIndex)]->splits)
+        return QStringLiteral("no pane");
+    // The overview restores the zooms that it saw at its open: changing zoom
+    // while it is open or easing would hide cards or be undone on close.
+    if (overviewShowing())
+        return QStringLiteral("cannot change pane zoom while the overview is open");
+    Tab& tab = *m_tabs[std::size_t(tabIndex)];
+    SplitTree& splits = *tab.splits;
+    const bool wantZoom = on || (toggle && !splits.zoomedPane());
+    if (wantZoom && splits.paneCount() < 2)
+        return QStringLiteral("cannot zoom the only pane in its tab");
+    Pane* const nextZoom = wantZoom ? pane : nullptr;
+    if (tabIndex == m_currentTab) {
+        if (nextZoom && m_focused != nextZoom)
+            setFocusedPane(nextZoom);
+        if (splits.zoomedPane() != nextZoom)
+            setPaneZoom(nextZoom);
+    } else {
+        if (nextZoom)
+            tab.focused = nextZoom;
+        if (splits.zoomedPane() != nextZoom) {
+            splits.setZoomedPane(nextZoom);
+            updateChrome();
+            scheduleSessionLayout();
+            scheduleRender();
+        }
+    }
+    return {};
+}
+
 void TerminalWindow::rebuildRedaction()
 {
     const PrivacySettings& p = settings().privacy;

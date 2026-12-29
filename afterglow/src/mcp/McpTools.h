@@ -124,6 +124,10 @@ private:
     void read(PhosphorMcp::McpCall call);
     void screenshot(PhosphorMcp::McpCall call);
     void closePane(PhosphorMcp::McpCall call);
+    void zoomPane(PhosphorMcp::McpCall call);
+    void movePane(PhosphorMcp::McpCall call);
+    void detachTab(PhosphorMcp::McpCall call);
+    void paneHeaders(PhosphorMcp::McpCall call);
     // The tools of projects and of the commands of scripts, in McpWorkflows.cpp.
     static QList<PhosphorMcp::McpTool> workflowDefinitions();
     void openProject(PhosphorMcp::McpCall call);

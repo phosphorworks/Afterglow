@@ -323,6 +323,45 @@ MuxClient::ControlAnswer answerNow(Control& control, TerminalWindow& window, con
             return failed(error);
         return {QJsonObject::fromVariantMap(out), {}};
     }
+    if (fn == QLatin1String("paneZoom")) {
+        QVariantMap out;
+        if (const QString error = control.paneZoom(id, out); !error.isEmpty())
+            return failed(error);
+        const quint32 zoomed = out.value(QStringLiteral("zoomed_pane")).toUInt();
+        out.insert(QStringLiteral("zoomed_pane"), zoomed ? daemonId(zoomed) : qint64(0));
+        return {QJsonObject::fromVariantMap(out), {}};
+    }
+    if (fn == QLatin1String("setPaneZoom")) {
+        const QString state = args.at(1).toString();
+        if (state != QLatin1String("on") && state != QLatin1String("off") && state != QLatin1String("toggle")) {
+            return failed(QStringLiteral("zoom state is on, off or toggle"),
+                          QLatin1String(AfterglowProto::IpcErrorCode::InvalidArg));
+        }
+        QVariantMap out;
+        if (const QString error = control.setPaneZoom(id, state, out); !error.isEmpty())
+            return failed(error);
+        const quint32 zoomed = out.value(QStringLiteral("zoomed_pane")).toUInt();
+        out.insert(QStringLiteral("zoomed_pane"), zoomed ? daemonId(zoomed) : qint64(0));
+        return {QJsonObject::fromVariantMap(out), {}};
+    }
+    if (fn == QLatin1String("paneHeaders")) {
+        QVariantMap out;
+        if (const QString error = control.paneHeaders(id, out); !error.isEmpty())
+            return failed(error);
+        return {QJsonObject::fromVariantMap(out), {}};
+    }
+    if (fn == QLatin1String("setPaneHeaders")) {
+        const QString state = args.at(1).toString();
+        if (state != QLatin1String("on") && state != QLatin1String("off") && state != QLatin1String("toggle")
+            && state != QLatin1String("reset")) {
+            return failed(QStringLiteral("pane header state is on, off, toggle or reset"),
+                          QLatin1String(AfterglowProto::IpcErrorCode::InvalidArg));
+        }
+        QVariantMap out;
+        if (const QString error = control.setPaneHeaders(id, state, out); !error.isEmpty())
+            return failed(error);
+        return {QJsonObject::fromVariantMap(out), {}};
+    }
     if (fn == QLatin1String("setProfile")) {
         if (const QString error = control.setProfile(id, args.at(1).toString()); !error.isEmpty())
             return failed(error);

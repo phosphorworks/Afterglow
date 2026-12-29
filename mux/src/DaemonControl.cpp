@@ -96,13 +96,13 @@ bool among(std::string_view fn, std::initializer_list<std::string_view> names)
 bool takesPane(std::string_view fn)
 {
     return among(fn,
-                 {"sendText",     "getText",      "split",        "newTab",        "focus",          "close",
-                  "setTitle",     "signal",       "notify",       "runAction",     "movePane",       "detachTab",
-                  "saveProject",  "overlay",      "screenshot",   "focusNeighbor", "resizePane",     "sendKeys",
-                  "scroll",       "setTabTitle",  "getColors",    "setColors",     "setFontSize",    "setOpacity",
-                  "resetOpacity", "redaction",    "setRedaction", "setUserVar",    "signalProgram",  "setWindowState",
-                  "mark",         "shellRegions", "paste",        "renameSession", "setWindowTitle", "moveTab",
-                  "setProfile"});
+                 {"sendText",       "getText",       "split",          "newTab",         "focus",       "close",
+                  "setTitle",       "signal",        "notify",         "runAction",      "movePane",    "detachTab",
+                  "saveProject",    "overlay",       "screenshot",     "focusNeighbor",  "resizePane",  "sendKeys",
+                  "scroll",         "setTabTitle",   "getColors",      "setColors",      "setFontSize", "setOpacity",
+                  "resetOpacity",   "redaction",     "setRedaction",   "paneZoom",       "setPaneZoom", "paneHeaders",
+                  "setPaneHeaders", "setUserVar",    "signalProgram",  "setWindowState", "mark",        "shellRegions",
+                  "paste",          "renameSession", "setWindowTitle", "moveTab",        "setProfile"});
 }
 
 /// The calls that only a window answers.
@@ -132,6 +132,8 @@ bool windowCall(std::string_view fn)
                   "resetOpacity",
                   "redaction",
                   "setRedaction",
+                  "paneHeaders",
+                  "setPaneHeaders",
                   "setWindowState",
                   "moveTab",
                   "clearGraphStrikes",
@@ -157,9 +159,9 @@ std::optional<std::size_t> arity(std::string_view fn)
 {
     if (fn == "listPanes" || fn == "focusedPane" || fn == "layout" || fn == "selectedSession")
         return 0;
-    if (fn == "focus")
+    if (fn == "focus" || fn == "paneZoom" || fn == "paneHeaders")
         return 1;
-    if (fn == "detachTab")
+    if (fn == "detachTab" || fn == "setPaneZoom" || fn == "setPaneHeaders")
         return 2;
     return std::nullopt;
 }
@@ -305,6 +307,7 @@ Json::Value paneMap(const Session& session, const MuxPane& pane, bool readText, 
         {"cols", facts.size.cols},
         {"rows", facts.size.rows},
         {"focused", session.focusedPane() == pane.id()},
+        {"zoomed", tab < layout.tabs.size() && layout.tabs[tab].zoomed == pane.id()},
         {"context", ""},
         // As titles: a program sets it with an escape sequence.
         {"status", std::move(status)},
@@ -404,6 +407,20 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
     if (fn == "split" && request.args.size() >= 2 && request.args[1].isString() && !sideOf(request.args[1])
         && request.args[1].toString() != "auto") {
         return failed(request, "direction must be left, right, up, down or auto");
+    }
+    if (fn == "setPaneZoom") {
+        if (request.args.size() != 2 || !request.args[1].isString())
+            return ipcError(request.id, IpcErrorCode::InvalidArg, "setPaneZoom takes (pane, state)");
+        const std::string& state = request.args[1].toString();
+        if (state != "on" && state != "off" && state != "toggle")
+            return ipcError(request.id, IpcErrorCode::InvalidArg, "zoom state is on, off or toggle");
+    }
+    if (fn == "setPaneHeaders") {
+        if (request.args.size() != 2 || !request.args[1].isString())
+            return ipcError(request.id, IpcErrorCode::InvalidArg, "setPaneHeaders takes (pane, state)");
+        const std::string& state = request.args[1].toString();
+        if (state != "on" && state != "off" && state != "toggle" && state != "reset")
+            return ipcError(request.id, IpcErrorCode::InvalidArg, "pane header state is on, off, toggle or reset");
     }
 
     // As a window checks them: the name of the signal before the pane.
@@ -944,14 +961,54 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
         tellWindow(session, "focus", Json::Array{std::int64_t(pane->id())});
         return ipcReply(request.id.value_or(0), nullptr);
     }
-    if (fn == "movePane" && args.size() == 3 && args[2].isString()) {
+    if (fn == "paneZoom" || fn == "setPaneZoom") {
+        if (window)
+            return forward(request, connection, session, args);
+        const auto tabIndex = session.layout().tabOf(pane->id());
+        if (!tabIndex)
+            return failed(request, "no pane " + std::to_string(pane->id()) + " in session '" + session.name() + "'");
+        const auto countPanes = [](const LayoutTab& tab) {
+            int count = 0;
+            for (const LayoutNode& node : tab.tree) {
+                if (node.pane != 0)
+                    ++count;
+            }
+            return count;
+        };
+        const int paneCount = countPanes(session.layout().tabs.at(*tabIndex));
+        if (fn == "paneZoom") {
+            const std::uint32_t zoomed = session.layout().tabs.at(*tabIndex).zoomed;
+            return ipcReply(request.id.value_or(0),
+                            Json::Object{{"zoomed", zoomed != 0},
+                                         {"zoomed_pane", std::int64_t(zoomed)},
+                                         {"pane_count", paneCount}});
+        }
+        const std::string& state = args[1].toString();
+        const std::uint32_t currentZoom = session.layout().tabs.at(*tabIndex).zoomed;
+        const bool wantZoom = state == "on" || (state == "toggle" && currentZoom == 0);
+        if (wantZoom && paneCount < 2)
+            return failed(request, "cannot zoom the only pane in its tab");
+        Layout& layout = session.changeLayout();
+        LayoutTab& tab = layout.tabs.at(*tabIndex);
+        tab.zoomed = wantZoom ? pane->id() : 0;
+        if (wantZoom)
+            tab.focused = pane->id();
+        return ipcReply(request.id.value_or(0),
+                        Json::Object{{"zoomed", tab.zoomed != 0},
+                                     {"zoomed_pane", std::int64_t(tab.zoomed)},
+                                     {"pane_count", paneCount}});
+    }
+    if (fn == "movePane" && args.size() == 3 && args[2].isString() && !session.options().agent) {
         // A target in another session of the daemon: the pane joins that
         // session with its program running (DaemonJoin.cpp), whether a
         // window shows either session or not. Its window did not ask, and
-        // hears it (paneLeft).
+        // hears it (paneLeft). An agent session never joins or probes other
+        // sessions.
         const auto target = paneArg(args[1]);
         Session* const other = target && *target != 0 && !session.pane(*target) ? sessionOfPane(*target) : nullptr;
         if (other) {
+            if (args[2].toString() == "swap")
+                return failed(request, "can only swap two panes in the same tab");
             if (!other->options().control.enabled) {
                 return failed(request, "session '" + other->name() + "' takes no control calls (Control.enabled)");
             }
@@ -1002,7 +1059,10 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
                                 Json::Object{{"session", *fresh}, {"session_pane", std::int64_t(id)}});
             }
             const auto now = find(*fresh);
-            return ipcReply(request.id.value_or(0), paneMap(**now, *(*now)->pane(id), readText));
+            Json::Object map = paneMap(**now, *(*now)->pane(id), readText).toObject();
+            map.emplace_back("session", *fresh);
+            map.emplace_back("session_pane", std::int64_t(id));
+            return ipcReply(request.id.value_or(0), std::move(map));
         };
         if (fn == "detachTab") {
             const std::string placement = args[1].isString() ? args[1].toString() : std::string();
@@ -1017,12 +1077,13 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
         const auto target = paneArg(args[1]);
         const std::string& placement = args[2].toString();
         const auto side = sideOf(args[2]);
-        if (!side && placement != "new-tab" && placement != "new-window") {
-            return failed(request, "placement must be left, right, up, down, new-tab or new-window");
+        const bool swap = placement == "swap";
+        if (!side && !swap && placement != "new-tab" && placement != "new-window") {
+            return failed(request, "placement must be left, right, up, down, swap, new-tab or new-window");
         }
         if (!target)
             return ipcError(request.id, IpcErrorCode::InvalidArg, "a pane ID is a whole number from 0 to 4294967295");
-        if (side && *target == 0)
+        if ((side || swap) && *target == 0)
             return failed(request, "a target pane is required");
         if (placement == "new-window" && *target != 0)
             return failed(request, "new-window takes no target pane");
@@ -1030,6 +1091,21 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
             Layout moved;
             moved.addTab(id);
             return movedOut(std::move(moved));
+        }
+        if (swap) {
+            if (*target == id)
+                return failed(request, "cannot swap a pane with itself");
+            if (!session.pane(*target))
+                return failed(request, "no pane " + std::to_string(*target) + " in session '" + session.name() + "'");
+            const auto fromTab = current.tabOf(id);
+            const auto targetTab = current.tabOf(*target);
+            if (!fromTab || !targetTab || *fromTab != *targetTab)
+                return failed(request, "can only swap two panes in the same tab");
+            if (!session.changeLayout().swap(id, *target))
+                return failed(request, "can only swap two panes in the same tab");
+            session.noteMoved(id);
+            session.noteMoved(*target);
+            return ipcReply(request.id.value_or(0), paneMap(session, *pane, readText));
         }
         if (placement == "new-tab") {
             // After the tab of the target, else after its own tab.

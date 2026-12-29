@@ -462,6 +462,49 @@ QVariantMap ControlApi::setRedaction(double pane, const QString& state)
     return out;
 }
 
+QVariantMap ControlApi::paneZoom(double pane)
+{
+    QVariantMap out;
+    if (const auto id = paneId(pane))
+        failed(m_control.paneZoom(*id, out));
+    return out;
+}
+
+QVariantMap ControlApi::setPaneZoom(double pane, const QString& state)
+{
+    QVariantMap out;
+    if (state != QLatin1String("on") && state != QLatin1String("off") && state != QLatin1String("toggle")) {
+        failWithCode(QStringLiteral("zoom state is on, off or toggle"),
+                     QLatin1String(AfterglowProto::IpcErrorCode::InvalidArg));
+        return out;
+    }
+    if (const auto id = paneId(pane))
+        failed(m_control.setPaneZoom(*id, state, out));
+    return out;
+}
+
+QVariantMap ControlApi::paneHeaders(double pane)
+{
+    QVariantMap out;
+    if (const auto id = paneId(pane))
+        failed(m_control.paneHeaders(*id, out));
+    return out;
+}
+
+QVariantMap ControlApi::setPaneHeaders(double pane, const QString& state)
+{
+    QVariantMap out;
+    if (state != QLatin1String("on") && state != QLatin1String("off") && state != QLatin1String("toggle")
+        && state != QLatin1String("reset")) {
+        failWithCode(QStringLiteral("pane header state is on, off, toggle or reset"),
+                     QLatin1String(AfterglowProto::IpcErrorCode::InvalidArg));
+        return out;
+    }
+    if (const auto id = paneId(pane))
+        failed(m_control.setPaneHeaders(*id, state, out));
+    return out;
+}
+
 void ControlApi::setProfile(double pane, const QString& profile)
 {
     if (const auto id = paneId(pane))
@@ -567,6 +610,30 @@ void ControlApi::detachTab(double pane, const QString& placement)
         else
             reply->finish(QJsonObject::fromVariantMap(result));
     });
+}
+
+void ControlApi::attachTab(double pane, double target)
+{
+    attachTab(pane, target, -1);
+}
+
+void ControlApi::attachTab(double pane, double target, double index)
+{
+    const auto id = paneId(pane);
+    if (!id)
+        return;
+    const auto to = paneId(target);
+    if (!to)
+        return;
+    if (!Control::isWhole(index) || index < -1 || index > double(std::numeric_limits<int>::max())) {
+        failWithCode(QStringLiteral("a tab index is -1 to append, or a whole number of 0 or more"),
+                     QLatin1String(AfterglowProto::IpcErrorCode::InvalidArg));
+        return;
+    }
+    const PendingReply reply = deferCall(QStringLiteral("attaching a tab needs a client connection"));
+    if (!reply)
+        return;
+    m_control.attachTab(*id, *to, int(index), movedReply(reply));
 }
 
 QVariantMap ControlApi::openDirectory(const QString& directory, const QString& layout)

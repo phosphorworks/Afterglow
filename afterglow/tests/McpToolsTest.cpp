@@ -385,9 +385,10 @@ TEST(McpTools, TheListIsTheSameEachTime)
     EXPECT_EQ(names,
               (QStringList{QStringLiteral("list_panes"), QStringLiteral("open_pane"), QStringLiteral("run"),
                            QStringLiteral("wait"), QStringLiteral("send"), QStringLiteral("read"),
-                           QStringLiteral("screenshot"), QStringLiteral("close_pane"), QStringLiteral("open_project"),
-                           QStringLiteral("save_project"), QStringLiteral("list_script_commands"),
-                           QStringLiteral("run_script_command")}));
+                           QStringLiteral("screenshot"), QStringLiteral("close_pane"), QStringLiteral("zoom_pane"),
+                           QStringLiteral("move_pane"), QStringLiteral("detach_tab"), QStringLiteral("pane_headers"),
+                           QStringLiteral("open_project"), QStringLiteral("save_project"),
+                           QStringLiteral("list_script_commands"), QStringLiteral("run_script_command")}));
     EXPECT_TRUE(listJson(first) == listJson(McpTools::definitions()));
 }
 
@@ -410,6 +411,10 @@ TEST(McpTools, EachToolSetsTheFourHints)
         {QStringLiteral("read"), {true, false, true}},
         {QStringLiteral("screenshot"), {true, false, true}},
         {QStringLiteral("close_pane"), {false, true, false}},
+        {QStringLiteral("zoom_pane"), {false, false, false}},
+        {QStringLiteral("move_pane"), {false, false, false}},
+        {QStringLiteral("detach_tab"), {false, false, false}},
+        {QStringLiteral("pane_headers"), {false, false, false}},
         // A project adds panes, and a save can replace a saved project.
         {QStringLiteral("open_project"), {false, false, false}},
         {QStringLiteral("save_project"), {false, true, true}},
@@ -1650,4 +1655,137 @@ TEST(McpTools, ScreenshotForwardsRedactFlagWhenRequested)
     ASSERT_EQ(calls.size(), 2);
     EXPECT_EQ(calls.at(0).args, (QJsonArray{1, QStringLiteral("pane")}));
     EXPECT_EQ(calls.at(1).args, (QJsonArray{1, QStringLiteral("window"), true}));
+}
+
+TEST(McpTools, PaneManagementToolsForwardArgumentsAndHandleNotAttached)
+{
+    Harness h;
+    bool attached = false;
+    h.daemon.answer = [&attached](const QString& fn, const QJsonArray& args) -> QJsonObject {
+        if (fn == QLatin1String("selectedSession"))
+            return reply(
+                QJsonObject{{QStringLiteral("name"), QStringLiteral("s")}, {QStringLiteral("profile"), QString()}});
+        if (fn == QLatin1String("listPanes")) {
+            QJsonObject pane = paneFacts(1, QStringLiteral("prompt"));
+            pane.insert(QStringLiteral("zoomed"), true);
+            return reply(QJsonArray{pane});
+        }
+        if (fn == QLatin1String("split"))
+            return reply(2);
+        if (fn == QLatin1String("paneZoom"))
+            return reply(QJsonObject{{QStringLiteral("zoomed"), false},
+                                     {QStringLiteral("zoomed_pane"), 0},
+                                     {QStringLiteral("pane_count"), 2}});
+        if (fn == QLatin1String("setPaneZoom")) {
+            const bool on = args.at(1).toString() != QLatin1String("off");
+            return reply(QJsonObject{{QStringLiteral("zoomed"), on},
+                                     {QStringLiteral("zoomed_pane"), on ? args.at(0).toInteger() : 0},
+                                     {QStringLiteral("pane_count"), 2}});
+        }
+        if (fn == QLatin1String("movePane")) {
+            QJsonObject pane = paneFacts(args.at(0).toInteger(), QStringLiteral("prompt"));
+            pane.insert(QStringLiteral("zoomed"), false);
+            return reply(pane);
+        }
+        if (fn == QLatin1String("detachTab")) {
+            if (args.at(1).toString() == QLatin1String("background")) {
+                return reply(QJsonObject{{QStringLiteral("session"), QStringLiteral("bg-1")},
+                                         {QStringLiteral("session_pane"), args.at(0).toInteger()}});
+            }
+            return reply(QJsonObject{{QStringLiteral("id"), args.at(0).toInteger()},
+                                     {QStringLiteral("session"), QStringLiteral("win-1")},
+                                     {QStringLiteral("session_pane"), args.at(0).toInteger()}});
+        }
+        if (fn == QLatin1String("paneHeaders") || fn == QLatin1String("setPaneHeaders")) {
+            if (!attached)
+                return error(AfterglowMux::Error::NotAttached, QStringLiteral("no window"));
+            const bool visible = fn == QLatin1String("setPaneHeaders") && args.at(1).toString() == QLatin1String("on");
+            return reply(QJsonObject{{QStringLiteral("visible"), visible},
+                                     {QStringLiteral("configured"), QStringLiteral("never")},
+                                     {QStringLiteral("override"), visible ? QStringLiteral("on") : QString()},
+                                     {QStringLiteral("height"), 30}});
+        }
+        return {};
+    };
+
+    // list_panes includes zoomed.
+    const QJsonObject listed = h.call(QStringLiteral("list_panes"), {});
+    ASSERT_FALSE(listed.value(QLatin1String("isError")).toBool()) << textOf(listed).toStdString();
+    const QJsonArray panes =
+        listed.value(QLatin1String("structuredContent")).toObject().value(QLatin1String("panes")).toArray();
+    ASSERT_EQ(panes.size(), 1);
+    EXPECT_TRUE(panes.at(0).toObject().value(QLatin1String("zoomed")).toBool());
+
+    // open_pane forwards direction="auto" to split.
+    const QJsonObject splitAuto = h.call(QStringLiteral("open_pane"),
+                                         {{QStringLiteral("where"), QStringLiteral("split")},
+                                          {QStringLiteral("pane"), 1},
+                                          {QStringLiteral("direction"), QStringLiteral("auto")}});
+    ASSERT_FALSE(splitAuto.value(QLatin1String("isError")).toBool()) << textOf(splitAuto).toStdString();
+    ASSERT_EQ(h.daemon.callsOf(QStringLiteral("split")).size(), 1);
+    EXPECT_EQ(h.daemon.callsOf(QStringLiteral("split")).at(0).args.at(1).toString(), QStringLiteral("auto"));
+
+    // zoom_pane defaults to status (paneZoom) and forwards on/off/toggle (setPaneZoom).
+    const QJsonObject zStatus = h.call(QStringLiteral("zoom_pane"), {{QStringLiteral("pane"), 1}});
+    ASSERT_FALSE(zStatus.value(QLatin1String("isError")).toBool());
+    EXPECT_FALSE(zStatus.value(QLatin1String("structuredContent")).toObject().value(QLatin1String("zoomed")).toBool());
+    const QJsonObject zOn = h.call(QStringLiteral("zoom_pane"),
+                                   {{QStringLiteral("pane"), 1}, {QStringLiteral("state"), QStringLiteral("on")}});
+    ASSERT_FALSE(zOn.value(QLatin1String("isError")).toBool());
+    EXPECT_TRUE(zOn.value(QLatin1String("structuredContent")).toObject().value(QLatin1String("zoomed")).toBool());
+    EXPECT_EQ(zOn.value(QLatin1String("structuredContent")).toObject().value(QLatin1String("zoomed_pane")).toInteger(),
+              1);
+
+    // move_pane validates target requirements and forwards swap/new-tab/new-window.
+    const QJsonObject badNoTarget =
+        h.call(QStringLiteral("move_pane"),
+               {{QStringLiteral("pane"), 1}, {QStringLiteral("placement"), QStringLiteral("swap")}});
+    EXPECT_TRUE(badNoTarget.value(QLatin1String("isError")).toBool());
+    const QJsonObject badExtraTarget = h.call(QStringLiteral("move_pane"),
+                                              {{QStringLiteral("pane"), 1},
+                                               {QStringLiteral("placement"), QStringLiteral("new-window")},
+                                               {QStringLiteral("target"), 2}});
+    EXPECT_TRUE(badExtraTarget.value(QLatin1String("isError")).toBool());
+    const QJsonObject swapOk = h.call(QStringLiteral("move_pane"),
+                                      {{QStringLiteral("pane"), 1},
+                                       {QStringLiteral("placement"), QStringLiteral("swap")},
+                                       {QStringLiteral("target"), 2}});
+    ASSERT_FALSE(swapOk.value(QLatin1String("isError")).toBool()) << textOf(swapOk).toStdString();
+    EXPECT_EQ(h.daemon.callsOf(QStringLiteral("movePane")).last().args, (QJsonArray{1, 2, QStringLiteral("swap")}));
+
+    // detach_tab supports background and new-window.
+    const QJsonObject detachedBg =
+        h.call(QStringLiteral("detach_tab"),
+               {{QStringLiteral("pane"), 1}, {QStringLiteral("placement"), QStringLiteral("background")}});
+    ASSERT_FALSE(detachedBg.value(QLatin1String("isError")).toBool()) << textOf(detachedBg).toStdString();
+    const QJsonObject bgStruct = detachedBg.value(QLatin1String("structuredContent")).toObject();
+    EXPECT_EQ(bgStruct.value(QLatin1String("placement")).toString(), QStringLiteral("background"));
+    EXPECT_EQ(bgStruct.value(QLatin1String("session")).toString(), QStringLiteral("bg-1"));
+    EXPECT_EQ(bgStruct.value(QLatin1String("session_pane")).toInteger(), 1);
+    EXPECT_TRUE(bgStruct.value(QLatin1String("pane")).isNull());
+
+    const QJsonObject detachedWin =
+        h.call(QStringLiteral("detach_tab"),
+               {{QStringLiteral("pane"), 1}, {QStringLiteral("placement"), QStringLiteral("new-window")}});
+    ASSERT_FALSE(detachedWin.value(QLatin1String("isError")).toBool()) << textOf(detachedWin).toStdString();
+    const QJsonObject winStruct = detachedWin.value(QLatin1String("structuredContent")).toObject();
+    EXPECT_EQ(winStruct.value(QLatin1String("placement")).toString(), QStringLiteral("new-window"));
+    EXPECT_EQ(winStruct.value(QLatin1String("pane")).toInteger(), 1);
+    EXPECT_EQ(winStruct.value(QLatin1String("session")).toString(), QStringLiteral("win-1"));
+    EXPECT_EQ(winStruct.value(QLatin1String("session_pane")).toInteger(), 1);
+    EXPECT_EQ(textOf(detachedWin), QStringLiteral("Detached tab of pane 1 to new session win-1."));
+
+    // pane_headers reports a helpful error when headless, and succeeds when attached.
+    const QJsonObject headlessHeaders = h.call(QStringLiteral("pane_headers"), {{QStringLiteral("pane"), 1}});
+    EXPECT_TRUE(headlessHeaders.value(QLatin1String("isError")).toBool());
+    EXPECT_TRUE(textOf(headlessHeaders).contains(QStringLiteral("afterglow mux attach")));
+
+    attached = true;
+    const QJsonObject headersOn = h.call(
+        QStringLiteral("pane_headers"), {{QStringLiteral("pane"), 1}, {QStringLiteral("state"), QStringLiteral("on")}});
+    ASSERT_FALSE(headersOn.value(QLatin1String("isError")).toBool()) << textOf(headersOn).toStdString();
+    const QJsonObject hStruct = headersOn.value(QLatin1String("structuredContent")).toObject();
+    EXPECT_TRUE(hStruct.value(QLatin1String("visible")).toBool());
+    EXPECT_EQ(hStruct.value(QLatin1String("override")).toString(), QStringLiteral("on"));
+    EXPECT_EQ(hStruct.value(QLatin1String("height")).toInteger(), 30);
 }

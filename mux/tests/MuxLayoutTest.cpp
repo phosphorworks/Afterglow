@@ -683,3 +683,24 @@ TEST(MuxLayout, ThePanesKeepTheirTitlesAndCommands)
         EXPECT_FALSE(error.empty()) << Json::write(bad);
     }
 }
+
+TEST(MuxLayout, SwapExchangesTwoPanesInTheSameTabAndClearsZoom)
+{
+    Layout layout;
+    layout.addTab(1);
+    ASSERT_TRUE(layout.split(1, 2, Side::Right));
+    layout.addTab(3);
+    layout.tabs[0].zoomed = 1;
+
+    EXPECT_FALSE(layout.swap(0, 1));
+    EXPECT_FALSE(layout.swap(1, 1));
+    EXPECT_FALSE(layout.swap(1, 3));
+    EXPECT_FALSE(layout.swap(1, 99));
+    EXPECT_EQ(layout.tabs[0].zoomed, 1u);
+
+    ASSERT_TRUE(layout.swap(1, 2));
+    EXPECT_EQ(layout.tabs[0].zoomed, 0u);
+    EXPECT_EQ(layout.panes(), (std::vector<std::uint32_t>{2, 1, 3}));
+    EXPECT_EQ(layout.neighbor(2, Side::Right), 1u);
+    EXPECT_EQ(layout.neighbor(1, Side::Left), 2u);
+}

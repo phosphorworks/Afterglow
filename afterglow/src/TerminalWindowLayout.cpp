@@ -377,14 +377,22 @@ bool TerminalWindow::swapPane(Pane* pane, SplitTree::Neighbor direction)
 
 bool TerminalWindow::swapPanes(Pane* first, Pane* second)
 {
-    if (!m_splits || !first || !second || first == second || !m_splits->contains(first) || !m_splits->contains(second))
+    if (!first || !second || first == second)
         return false;
-    const bool zoomed = m_splits->zoomedPane() != nullptr;
-    if (!m_splits->swap(first, second))
+    const int tabIndex = tabOf(first);
+    if (tabIndex < 0 || tabOf(second) != tabIndex || !m_tabs[std::size_t(tabIndex)]->splits)
         return false;
-    settleRearrangement(zoomed);
+    SplitTree& splits = *m_tabs[std::size_t(tabIndex)]->splits;
+    const bool zoomed = splits.zoomedPane() != nullptr;
+    if (!splits.swap(first, second))
+        return false;
+    if (tabIndex == m_currentTab) {
+        settleRearrangement(zoomed);
+        m_layoutSize = {};
+    }
     updateChrome();
-    m_layoutSize = {};
+    Q_EMIT paneMoved(first);
+    Q_EMIT paneMoved(second);
     scheduleSessionLayout();
     scheduleRender();
     return true;

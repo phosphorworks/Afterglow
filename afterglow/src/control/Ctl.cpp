@@ -68,7 +68,7 @@ With --session NAME, the commands act on mux session NAME (afterglow mux),
 and pane IDs are those of the mux daemon. In a pane of a session, they act
 on that session. While no window shows the session, only ls, send-text,
 paste, get-text, send-key, run, wait, colors, set-colors, set-user-var,
-signal-program, split, new-tab, move-pane, detach-tab, close, focus,
+signal-program, split, new-tab, move-pane, detach-tab, zoom, close, focus,
 rename-session and watch work. get-text
 then reads no --selection or --last-visited-output: the window has them.
 For a session, split and new-tab prepare the program with the settings of
@@ -121,14 +121,19 @@ as items.0.name.
   split [--left|--right|--up|--down|--auto] [LAUNCH...] [-- CMD...]
                                         split, run CMD or the shell, and print the new pane
   move-pane TARGET PLACEMENT            move beside pane TARGET (left, right, up or down),
-                                        to a new-tab in the window of TARGET (0: its own),
-                                        or to a new-window with TARGET 0
+                                        swap with TARGET (swap), move to a new-tab in the
+                                        window of TARGET (0: its own), or to a new-window
+                                        with TARGET 0
+  move-pane --swap TARGET               swap the pane with pane TARGET in the same tab
   detach-tab [PLACEMENT]                move the pane's whole tab to a new-window (the
                                         default), or the tab of a mux session to the
                                         background: a new session that no window shows,
                                         whose name it prints
+  attach-tab --to TARGET [--index N]    move the pane's whole tab into the window of pane
+                                        TARGET, at tab slot N (or at the end)
   move-tab INDEX                        move the pane's tab to INDEX in its window (0 is the
                                         first tab)
+  zoom [on|off|toggle|status] [--json]  query or change pane zoom in the pane's tab
   new-tab [--cwd DIR] [LAUNCH...] [-- CMD...]
                                         open a tab and print its pane
   new-window [--cwd DIR] [--profile NAME] [--env NAME=VALUE] [--var NAME=VALUE] [--hold] [-- CMD...]
@@ -175,6 +180,9 @@ as items.0.name.
   redaction [on|off|toggle|reset|status] [--json]
                                         query or change render-pass text redaction on the
                                         pane's window without modifying terminal buffers
+  pane-headers [on|off|toggle|reset|status] [--json]
+                                        query or change compact pane header bar visibility
+                                        on the pane's window
   set-profile NAME | --none             give the pane's window profile NAME, or with --none
                                         the config file alone, at once. In a mux session,
                                         the session keeps the profile
@@ -844,7 +852,9 @@ const QStringList Commands = {
     QStringLiteral("split"),
     QStringLiteral("move-pane"),
     QStringLiteral("detach-tab"),
+    QStringLiteral("attach-tab"),
     QStringLiteral("move-tab"),
+    QStringLiteral("zoom"),
     QStringLiteral("new-tab"),
     QStringLiteral("new-window"),
     QStringLiteral("focus"),
@@ -872,6 +882,7 @@ const QStringList Commands = {
     QStringLiteral("set-font-size"),
     QStringLiteral("set-opacity"),
     QStringLiteral("redaction"),
+    QStringLiteral("pane-headers"),
     QStringLiteral("set-profile"),
     QStringLiteral("set-user-var"),
     QStringLiteral("signal-program"),
@@ -1080,6 +1091,10 @@ int runCtl(int argc, char** argv)
             valueOptions += QStringLiteral("--profile");
         if (command != QLatin1String("new-window"))
             valueOptions += QStringLiteral("--stdin-text");
+    } else if (command == QLatin1String("move-pane")) {
+        valueOptions += QStringLiteral("--swap");
+    } else if (command == QLatin1String("attach-tab")) {
+        valueOptions += {QStringLiteral("--to"), QStringLiteral("--index")};
     } else if (command == QLatin1String("open-directory")) {
         valueOptions += QStringLiteral("--layout");
     } else if (command == QLatin1String("focus")) {
@@ -1834,13 +1849,64 @@ int runCtl(int argc, char** argv)
             return printPane(QStringLiteral("newTab"), callArgs);
         };
     } else if (command == QLatin1String("move-pane")) {
-        const std::optional<quint32> target = decimal(args.value(0));
-        if (const auto error = extra(2))
+        const std::optional<QString> swapTarget = takeValue(QStringLiteral("--swap"));
+        if (const auto error = extra(swapTarget ? 0 : 2))
             return usage(*error);
-        if (!target || args.size() != 2)
-            return usage(QStringLiteral("move-pane needs TARGET and PLACEMENT"));
-        act = [&, to = *target, placement = args[1]](qint64 pane) {
-            return run(QStringLiteral("movePane"), {pane, qint64(to), placement});
+        if (swapTarget) {
+            const std::optional<quint32> target = decimal(*swapTarget);
+            if (!target || *target == 0)
+                return usage(QStringLiteral("--swap takes a pane ID from 1"));
+            act = [&, to = *target](qint64 pane) {
+                return run(QStringLiteral("movePane"), {pane, qint64(to), QStringLiteral("swap")});
+            };
+        } else {
+            const std::optional<quint32> target = decimal(args.value(0));
+            if (!target || args.size() != 2)
+                return usage(QStringLiteral("move-pane needs TARGET and PLACEMENT, or --swap TARGET"));
+            act = [&, to = *target, placement = args[1]](qint64 pane) {
+                return run(QStringLiteral("movePane"), {pane, qint64(to), placement});
+            };
+        }
+    } else if (command == QLatin1String("attach-tab")) {
+        const std::optional<QString> toText = takeValue(QStringLiteral("--to"));
+        const std::optional<QString> indexText = takeValue(QStringLiteral("--index"));
+        if (const auto error = extra(0))
+            return usage(*error);
+        const std::optional<quint32> target = toText ? decimal(*toText) : std::nullopt;
+        if (!target || *target == 0)
+            return usage(QStringLiteral("attach-tab needs --to TARGET, a pane ID from 1"));
+        qint64 index = -1;
+        if (indexText) {
+            const std::optional<quint32> parsed = decimal(*indexText);
+            if (!parsed || *parsed > quint32(std::numeric_limits<int>::max()))
+                return usage(QStringLiteral("--index takes a tab position of 0 or more"));
+            index = qint64(*parsed);
+        }
+        act = [&, to = qint64(*target), index](qint64 pane) {
+            return run(QStringLiteral("attachTab"), {pane, to, index});
+        };
+    } else if (command == QLatin1String("zoom")) {
+        const bool json = takeFlag(QStringLiteral("--json"));
+        if (const auto error = extra(1))
+            return usage(*error);
+        const QString state = args.isEmpty() ? QStringLiteral("status") : args.first();
+        if (state != QLatin1String("status") && state != QLatin1String("on") && state != QLatin1String("off")
+            && state != QLatin1String("toggle")) {
+            return usage(QStringLiteral("zoom takes on, off, toggle or status"));
+        }
+        act = [&client, state, json](qint64 pane) {
+            const auto result = state == QLatin1String("status")
+                ? client.call(QStringLiteral("paneZoom"), {pane})
+                : client.call(QStringLiteral("setPaneZoom"), {pane, state});
+            if (!result)
+                return 1;
+            const QJsonObject obj = result->toObject();
+            if (json) {
+                printJson(QJsonDocument(obj), QJsonDocument::Indented);
+            } else {
+                std::printf("%s\n", obj.value(QLatin1String("zoomed")).toBool() ? "on" : "off");
+            }
+            return 0;
         };
     } else if (command == QLatin1String("focus") && indexOfOption(QStringLiteral("--direction")) >= 0) {
         const std::optional<QString> direction = takeValue(QStringLiteral("--direction"));
@@ -2087,6 +2153,29 @@ int runCtl(int argc, char** argv)
                 printJson(QJsonDocument(obj), QJsonDocument::Indented);
             } else {
                 std::printf("%s\n", obj.value(QLatin1String("enabled")).toBool() ? "on" : "off");
+            }
+            return 0;
+        };
+    } else if (command == QLatin1String("pane-headers")) {
+        const bool json = takeFlag(QStringLiteral("--json"));
+        if (const auto error = extra(1))
+            return usage(*error);
+        const QString state = args.isEmpty() ? QStringLiteral("status") : args.first();
+        if (state != QLatin1String("status") && state != QLatin1String("on") && state != QLatin1String("off")
+            && state != QLatin1String("toggle") && state != QLatin1String("reset")) {
+            return usage(QStringLiteral("pane-headers takes on, off, toggle, reset or status"));
+        }
+        act = [&client, state, json](qint64 pane) {
+            const auto result = state == QLatin1String("status")
+                ? client.call(QStringLiteral("paneHeaders"), {pane})
+                : client.call(QStringLiteral("setPaneHeaders"), {pane, state});
+            if (!result)
+                return 1;
+            const QJsonObject obj = result->toObject();
+            if (json) {
+                printJson(QJsonDocument(obj), QJsonDocument::Indented);
+            } else {
+                std::printf("%s\n", obj.value(QLatin1String("visible")).toBool() ? "on" : "off");
             }
             return 0;
         };
