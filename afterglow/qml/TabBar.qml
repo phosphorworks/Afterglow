@@ -5,8 +5,8 @@ import QtQuick
 import QtQuick.Controls as QQC
 import Phosphor.Design
 
-// The tab bar in a WindowRow below the title bar. Tabs share the width between
-// a minimum and a maximum; past that the bar scrolls (mouse wheel) and keeps
+// The tab bar below the title bar, or flush to the top-left edge when
+// decorations are off. Tabs share the width between a minimum and a maximum; past that the bar scrolls (mouse wheel) and keeps
 // the current tab in view. Press a tab to switch to it. Drag inside the bar to
 // reorder, or outside to detach. Middle-click closes, double-click renames,
 // right-click opens its menu. Double-clicking the empty bar opens a new tab.
@@ -20,11 +20,12 @@ Item {
     readonly property var agent: controller.agentMarker || ({})
     readonly property string agentLabel: agent.label || ""
     readonly property color agentColor: agent.color ?? "transparent"
+    readonly property bool flush: !controller.decorations
     readonly property int count: controller.tabTitles.length
     readonly property real minTab: 110
     readonly property real maxTab: 220
-    readonly property real tabGap: Metrics.space2
-    readonly property real tabHeight: Math.min(height, Math.max(Metrics.targetMin, Metrics.controlHeight))
+    readonly property real tabGap: flush ? 0 : Metrics.space2
+    readonly property real tabHeight: flush ? height : Math.min(height, Math.max(Metrics.targetMin, Metrics.controlHeight))
     // The tabs start after the badge inside the strip slot.
     readonly property real stripX: agentBadge.visible ? agentBadge.x + agentBadge.width + Metrics.space6 : 0
     readonly property real available: Math.max(0, stripArea.width - stripX)
@@ -158,23 +159,20 @@ Item {
     }
     onWidthChanged: Qt.callLater(revealCurrent)
 
-    WindowRow {
+    Rectangle {
         id: row
         anchors.fill: parent
-        addVisible: true
-        onAdded: bar.controller.newTab()
-        tools: IconButton {
-            objectName: "commandsButton"
-            iconName: "commands"
-            text: qsTr("Commands")
-            focusPolicy: Qt.NoFocus
-            onClicked: bar.controller.paletteOpen = true
-        }
+        color: Theme.sidebar
+
+        Accessible.role: Accessible.ToolBar
+        Accessible.name: qsTr("Tabs")
 
         Item {
             id: stripArea
-            width: row.room
-            height: row.height
+            x: bar.flush ? 0 : Metrics.space8
+            y: 0
+            width: Math.max(0, trailing.x - Metrics.space4 - x)
+            height: parent.height
 
             // The empty bar: double-click for a new tab.
             MouseArea {
@@ -192,7 +190,7 @@ Item {
                 id: agentBadge
                 objectName: "agentBadge"
                 visible: bar.agentLabel.length > 0
-                x: 0
+                x: bar.flush ? Metrics.space6 : 0
                 anchors.verticalCenter: parent.verticalCenter
                 // A long label is cut short: the tabs keep most of the bar.
                 width: visible ? Math.min(agentText.implicitWidth + 2 * Metrics.space8, Math.max(40, bar.width * 0.2)) : 0
@@ -268,6 +266,7 @@ Item {
 
                         width: bar.tabWidth
                         height: strip.height
+                        clip: true
                         z: dragged ? 10 : (current ? 2 : 1)
                         x: dragged ? bar.dragX : bar.slotOf(index) * bar.tabStep
 
@@ -285,13 +284,25 @@ Item {
                         opacity: tab.dragged ? 0 : 1
 
                         Rectangle {
+                            objectName: "tabBackground"
                             anchors.fill: parent
-                            radius: Metrics.radiusControl
-                            color: tab.current ? Theme.selected : tab.hovered ? Theme.hover : "transparent"
+                            radius: bar.flush ? 0 : Metrics.radiusControl
+                            color: tab.current ? (bar.flush ? Theme.card : Theme.selected) : tab.hovered ? Theme.hover : "transparent"
 
                             Behavior on color {
                                 Tint {}
                             }
+                        }
+
+                        // Active accent bar flush to y = 0 for top-edge pointer targeting when title bar is hidden.
+                        Rectangle {
+                            objectName: "flushActiveMarker"
+                            visible: bar.flush && tab.current
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            y: 0
+                            height: Metrics.markerWidth
+                            color: Theme.accent
                         }
 
                         // Its Tab Color: a band along the bottom edge.
@@ -303,10 +314,10 @@ Item {
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
                             // Inside the round corners of the tab.
-                            anchors.leftMargin: Math.max(Metrics.space8, Metrics.radiusControl)
+                            anchors.leftMargin: bar.flush ? 0 : Math.max(Metrics.space8, Metrics.radiusControl)
                             anchors.rightMargin: anchors.leftMargin
                             height: 3
-                            radius: 1.5
+                            radius: bar.flush ? 0 : 1.5
                             color: visible ? tint : "transparent"
                         }
 
@@ -342,11 +353,39 @@ Item {
                             }
                         }
 
-                        Text {
+                        // Shown when a multi-pane tab has a maximized (zoomed) pane.
+                        Item {
+                            id: paneChipHolder
+                            objectName: "paneZoomChip"
+                            readonly property var paneInfo: bar.controller.tabPanes[tab.index] || ({})
+                            readonly property int paneCount: paneInfo.count || 0
+                            readonly property real usedLeft: (status.visible ? Metrics.space10 + status.width : 0) + (contextHolder.visible ? (status.visible ? Metrics.space6 : Metrics.space10) + contextHolder.width : 0) + ((status.visible || contextHolder.visible) ? Metrics.space6 : Metrics.space10)
+                            readonly property real rightEdge: closeButton.visible ? tab.width - closeButton.width - Metrics.space2 : tab.width - Metrics.space4
+                            readonly property real maxWidth: Math.max(0, rightEdge - usedLeft)
+                            visible: paneInfo.zoomed === true && paneCount > 1
                             anchors.left: contextHolder.right
+                            anchors.leftMargin: visible ? ((status.visible || contextHolder.visible) ? Metrics.space6 : Metrics.space10) : 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: visible ? Math.min(paneChip.implicitWidth * 0.86, tab.width * 0.45, maxWidth) : 0
+                            height: paneChip.implicitHeight * 0.86
+                            clip: true
+                            Chip {
+                                id: paneChip
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: paneChipHolder.width / scale
+                                text: qsTr("%1 panes").arg(paneChipHolder.paneCount)
+                                tone: "accent"
+                                scale: 0.86
+                                transformOrigin: Item.Left
+                            }
+                        }
+
+                        Text {
+                            anchors.left: paneChipHolder.right
                             anchors.right: closeButton.visible ? closeButton.left : parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            anchors.leftMargin: contextHolder.visible || status.visible ? Metrics.space6 : Metrics.space10
+                            anchors.leftMargin: paneChipHolder.visible || contextHolder.visible || status.visible ? Metrics.space6 : Metrics.space10
                             anchors.rightMargin: Metrics.space4
                             text: tab.shownTitle
                             textFormat: Text.PlainText
@@ -480,6 +519,42 @@ Item {
                 }
             }
         }
+
+        Row {
+            id: trailing
+            anchors.right: parent.right
+            anchors.rightMargin: Metrics.space8
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Metrics.space2
+
+            IconButton {
+                objectName: "add"
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "plus"
+                text: qsTr("New tab")
+                focusPolicy: Qt.NoFocus
+                onClicked: bar.controller.newTab()
+            }
+
+            IconButton {
+                objectName: "commandsButton"
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "commands"
+                text: qsTr("Commands")
+                focusPolicy: Qt.NoFocus
+                onClicked: bar.controller.paletteOpen = true
+            }
+        }
+    }
+
+    Rectangle {
+        objectName: "flushDivider"
+        visible: bar.flush
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: Metrics.lineWidth
+        color: Theme.line
     }
 
     // The tab itself while it is dragged: the same size and title as the

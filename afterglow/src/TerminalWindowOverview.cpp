@@ -643,17 +643,22 @@ bool TerminalWindow::openOverview()
     const auto before = overviewPanes();
     // Every tab shows all of its panes; closing zooms them again.
     m_overview.zoomed.clear();
+    bool backgroundUnzoomed = false;
     for (std::size_t tab = 0; tab < m_tabs.size(); ++tab) {
         SplitTree* tree = m_tabs[tab]->splits.get();
         Pane* zoomed = tree ? tree->zoomedPane() : nullptr;
         if (!zoomed)
             continue;
         m_overview.zoomed.emplace_back(zoomed);
-        if (int(tab) == m_currentTab)
+        if (int(tab) == m_currentTab) {
             setPaneZoom(nullptr);
-        else
+        } else {
             tree->setZoomedPane(nullptr);
+            backgroundUnzoomed = true;
+        }
     }
+    if (backgroundUnzoomed)
+        updateChrome();
     m_overview.open = true;
     // The cards of a previous open were drawn for other positions: a pick
     // that arrives from them says nothing about this open.
@@ -748,6 +753,7 @@ void TerminalWindow::restoreOverviewZooms(Pane* target)
     // Each zoom goes back to the tab that holds it now, onto the target when
     // the target is in that tab.
     const int targetTab = target ? tabOf(target) : -1;
+    bool backgroundRestored = false;
     for (const QPointer<Pane>& zoomed : std::exchange(m_overview.zoomed, {})) {
         const int tab = zoomed ? tabOf(zoomed) : -1;
         if (tab < 0)
@@ -760,8 +766,11 @@ void TerminalWindow::restoreOverviewZooms(Pane* target)
             m_tabs[std::size_t(tab)]->splits->setZoomedPane(pane);
             placeTabDocks(tab);
             scheduleSessionLayout();
+            backgroundRestored = true;
         }
     }
+    if (backgroundRestored)
+        updateChrome();
 }
 
 void TerminalWindow::closeOverview(Pane* chosen)

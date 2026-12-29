@@ -233,6 +233,33 @@ const std::vector<SceneCase>& sceneCases()
                           QStringLiteral("make"));
          },
          &ChromeController::confirmPromptOpen},
+        {"ConfirmPromptProcesses", "ConfirmPrompt",
+         [](ChromeController& c) {
+             c.askConfirm(
+                 QStringLiteral("Close tab (3 panes)?"),
+                 QStringLiteral("cmake and ssh are still running in this tab. Closing the tab stops all 3 panes."),
+                 QStringLiteral("Close tab"), QString(),
+                 {QVariantMap{{QStringLiteral("command"), QStringLiteral("cmake")},
+                              {QStringLiteral("detail"), QStringLiteral("Running")},
+                              {QStringLiteral("status"), QStringLiteral("working")},
+                              {QStringLiteral("active"), true}},
+                  QVariantMap{{QStringLiteral("command"), QStringLiteral("ssh")},
+                              {QStringLiteral("detail"), QStringLiteral("Waiting for input")},
+                              {QStringLiteral("status"), QStringLiteral("blocked")},
+                              {QStringLiteral("active"), true}},
+                  QVariantMap{{QStringLiteral("command"), QStringLiteral("shell")},
+                              {QStringLiteral("detail"), QStringLiteral("Idle")},
+                              {QStringLiteral("status"), QString()},
+                              {QStringLiteral("active"), false}}});
+         },
+         &ChromeController::confirmPromptOpen},
+        {"FlushTabs", "TabBar",
+         [](ChromeController& c) {
+             c.setDecorations(false);
+             c.setTabs({QStringLiteral("build"), QStringLiteral("logs")}, 0, 36);
+             c.setTabPanes({QVariantMap{{QStringLiteral("count"), 3}, {QStringLiteral("zoomed"), true}},
+                            QVariantMap{{QStringLiteral("count"), 1}, {QStringLiteral("zoomed"), false}}});
+         }},
         {"PasteConfirm", "PasteConfirm",
          [](ChromeController& c) {
              c.askPaste(QStringLiteral("one\ntwo"), 2, 10);
@@ -1015,6 +1042,166 @@ TEST_F(ChromeScene, ThePaletteMarksTheCommandThatTheTextMeans)
     EXPECT_EQ(marked(), QStringLiteral("Detach Tab to New Window"));
     key(Qt::Key_Down);
     EXPECT_EQ(marked(), QStringLiteral("New Tab"));
+}
+
+TEST_F(ChromeScene, FlushTabsExtendToTopEdgeWhenDecorationsHidden)
+{
+    controller.setTabs({QStringLiteral("one"), QStringLiteral("two")}, 0, 36);
+    controller.setDecorations(false);
+    settle();
+
+    const QQuickItem* const bar = shown(QStringLiteral("TabBar"));
+    ASSERT_NE(bar, nullptr);
+    EXPECT_TRUE(bar->property("flush").toBool());
+    EXPECT_DOUBLE_EQ(bar->property("tabGap").toReal(), 0.0);
+    EXPECT_DOUBLE_EQ(bar->property("tabHeight").toReal(), bar->height());
+
+    QList<QQuickItem*> tabs;
+    visitVisible(chrome, [&](QQuickItem* item) {
+        if (item->property("shownTitle").isValid())
+            tabs.append(item);
+    });
+    ASSERT_EQ(tabs.size(), 2);
+
+    // First tab starts flush at (0, 0) for top-left Fitts' Law targeting, and
+    // both tabs extend flush to y = 0.
+    EXPECT_DOUBLE_EQ(tabs[0]->mapToScene(QPointF(0, 0)).x(), 0.0);
+    EXPECT_DOUBLE_EQ(tabs[0]->mapToScene(QPointF(0, 0)).y(), 0.0);
+    for (QQuickItem* tab : tabs) {
+        EXPECT_DOUBLE_EQ(tab->mapToScene(QPointF(0, 0)).y(), 0.0);
+        EXPECT_DOUBLE_EQ(tab->height(), bar->height());
+        const auto* bg = tab->findChild<QQuickItem*>(QStringLiteral("tabBackground"));
+        ASSERT_NE(bg, nullptr);
+        EXPECT_DOUBLE_EQ(bg->property("radius").toReal(), 0.0);
+    }
+
+    // Active tab shows the flush top accent marker at y = 0; inactive tab hides it.
+    const auto* activeMarker = tabs[0]->findChild<QQuickItem*>(QStringLiteral("flushActiveMarker"));
+    const auto* inactiveMarker = tabs[1]->findChild<QQuickItem*>(QStringLiteral("flushActiveMarker"));
+    ASSERT_NE(activeMarker, nullptr);
+    ASSERT_NE(inactiveMarker, nullptr);
+    EXPECT_TRUE(activeMarker->isVisible());
+    EXPECT_DOUBLE_EQ(activeMarker->mapToScene(QPointF(0, 0)).y(), 0.0);
+    EXPECT_FALSE(inactiveMarker->isVisible());
+
+    // Clicking the very top edge (y = 0) of the second tab activates it.
+    int activated = -1;
+    QObject::connect(&controller, &ChromeController::activateTabRequested, &controller, [&](int index) {
+        activated = index;
+    });
+    const QPointF topEdge = tabs[1]->mapToScene(QPointF(tabs[1]->width() / 2, 0.5));
+    EXPECT_LT(topEdge.y(), 1.0);
+    click(topEdge, topEdge, Qt::LeftButton);
+    EXPECT_EQ(activated, 1);
+
+    // Switching to tab 1 and clicking the top-left corner (0.5, 0.5) hits tab 0.
+    controller.setTabs({QStringLiteral("one"), QStringLiteral("two")}, 1, 36);
+    settle();
+    activated = -1;
+    click(QPointF(0.5, 0.5), QPointF(0.5, 0.5), Qt::LeftButton);
+    EXPECT_EQ(activated, 0);
+
+    // Restoring window decorations hides flush markers, restores rounded tabs,
+    // and restores the left-edge inset.
+    controller.setDecorations(true);
+    settle();
+    EXPECT_FALSE(bar->property("flush").toBool());
+    EXPECT_FALSE(activeMarker->isVisible());
+    EXPECT_GT(bar->property("tabGap").toReal(), 0.0);
+    EXPECT_GT(tabs[0]->mapToScene(QPointF(0, 0)).x(), 0.0);
+}
+
+TEST_F(ChromeScene, MaximizedPaneTabChipShowsOnlyWhenZoomedWithMultiplePanes)
+{
+    controller.setTabs({QStringLiteral("zoomed-multi"), QStringLiteral("normal-multi"), QStringLiteral("zoomed-one")},
+                       0, 36);
+    controller.setTabPanes({QVariantMap{{QStringLiteral("count"), 3}, {QStringLiteral("zoomed"), true}},
+                            QVariantMap{{QStringLiteral("count"), 3}, {QStringLiteral("zoomed"), false}},
+                            QVariantMap{{QStringLiteral("count"), 1}, {QStringLiteral("zoomed"), true}}});
+    settle();
+
+    QList<QQuickItem*> tabs;
+    visitVisible(chrome, [&](QQuickItem* item) {
+        if (item->property("shownTitle").isValid())
+            tabs.append(item);
+    });
+    ASSERT_EQ(tabs.size(), 3);
+
+    const auto* chip0 = tabs[0]->findChild<QQuickItem*>(QStringLiteral("paneZoomChip"));
+    const auto* chip1 = tabs[1]->findChild<QQuickItem*>(QStringLiteral("paneZoomChip"));
+    const auto* chip2 = tabs[2]->findChild<QQuickItem*>(QStringLiteral("paneZoomChip"));
+    ASSERT_NE(chip0, nullptr);
+    ASSERT_NE(chip1, nullptr);
+    ASSERT_NE(chip2, nullptr);
+    EXPECT_TRUE(chip0->isVisible());
+    EXPECT_FALSE(chip1->isVisible());
+    EXPECT_FALSE(chip2->isVisible());
+    EXPECT_EQ(chip0->property("paneCount").toInt(), 3);
+}
+
+TEST_F(ChromeScene, PaneZoomChipStaysWithinTabBesideContextAndCloseAtMinWidth)
+{
+    // Narrow the bar so each tab hits minTab (110 px) with context chip,
+    // zoomed pane chip and active close button all visible together.
+    QStringList titles;
+    QVariantList contexts;
+    QVariantList panes;
+    for (int i = 0; i < 8; ++i) {
+        titles.append(QStringLiteral("build-tab-%1").arg(i));
+        contexts.append(QVariantMap{{QStringLiteral("label"), QStringLiteral("deploy@prod")},
+                                    {QStringLiteral("kind"), QStringLiteral("remote")}});
+        panes.append(QVariantMap{{QStringLiteral("count"), 4}, {QStringLiteral("zoomed"), true}});
+    }
+    chrome->setWidth(600);
+    controller.setTabs(titles, 0, 36);
+    controller.setTabContexts(contexts);
+    controller.setTabPanes(panes);
+    settle();
+
+    QQuickItem* activeTab = nullptr;
+    visitVisible(chrome, [&](QQuickItem* item) {
+        if (item->property("shownTitle").isValid() && item->property("current").toBool())
+            activeTab = item;
+    });
+    ASSERT_NE(activeTab, nullptr);
+    EXPECT_DOUBLE_EQ(activeTab->width(), 110.0);
+    EXPECT_TRUE(activeTab->clip());
+
+    const auto* paneChip = activeTab->findChild<QQuickItem*>(QStringLiteral("paneZoomChip"));
+    const auto* closeBtn = activeTab->findChild<QQuickItem*>(QStringLiteral("close"));
+    ASSERT_NE(paneChip, nullptr);
+    ASSERT_NE(closeBtn, nullptr);
+    EXPECT_TRUE(paneChip->isVisible());
+    EXPECT_TRUE(closeBtn->isVisible());
+    EXPECT_LE(paneChip->x() + paneChip->width(), closeBtn->x());
+    EXPECT_LE(paneChip->x() + paneChip->width(), activeTab->width());
+}
+
+TEST_F(ChromeScene, ConfirmPromptShowsStructuredProcessesList)
+{
+    controller.askConfirm(
+        QStringLiteral("Close this pane?"),
+        QStringLiteral("cmake is still running in this pane. The other 2 panes in this tab stay open."),
+        QStringLiteral("Close pane"), QString(),
+        {QVariantMap{{QStringLiteral("command"), QStringLiteral("cmake")},
+                     {QStringLiteral("detail"), QStringLiteral("~/code · Running")},
+                     {QStringLiteral("status"), QStringLiteral("working")},
+                     {QStringLiteral("active"), true}}});
+    ASSERT_TRUE(comes("ConfirmPrompt"));
+    const QQuickItem* const card = shown(QStringLiteral("DialogCard"));
+    ASSERT_NE(card, nullptr);
+    EXPECT_DOUBLE_EQ(card->width(), 460.0);
+    const auto* processesBox = chrome->findChild<QQuickItem*>(QStringLiteral("confirmProcesses"));
+    ASSERT_NE(processesBox, nullptr);
+    EXPECT_TRUE(processesBox->isVisible());
+    EXPECT_GT(processesBox->height(), 0.0);
+
+    // Without processes, the box hides and standard width is restored.
+    controller.askConfirm(QStringLiteral("Open this link?"), QStringLiteral("The link opens."), QStringLiteral("Open"),
+                          QStringLiteral("https://example.com"));
+    settle();
+    EXPECT_DOUBLE_EQ(card->width(), 440.0);
+    EXPECT_FALSE(processesBox->isVisible());
 }
 
 // A new QML file of the chrome needs a case above that shows it.

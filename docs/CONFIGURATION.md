@@ -446,6 +446,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `show_tab_menu` | `[]` |
 | `show_urls_copy` | `"Ctrl+Shift+Y"` |
 | `show_urls_open` | `"Ctrl+Shift+G"` |
+| `split_auto` | `[]` |
 | `split_down` | `"Ctrl+Shift+O"` |
 | `split_left` | `[]` |
 | `split_right` | `"Ctrl+Shift+E"` |

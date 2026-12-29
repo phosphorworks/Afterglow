@@ -2644,8 +2644,8 @@ TEST_F(ConfigTest, DownloadsAndUploadsHaveTheirChoicesAndLimits)
 
 TEST_F(ConfigTest, StructuralActionClassification)
 {
-    for (Action action : {Action::SplitRight, Action::SplitLeft, Action::SplitDown, Action::SplitUp, Action::NewTab,
-                          Action::NewWindow, Action::ClosePane, Action::CloseTab, Action::CloseWindow,
+    for (Action action : {Action::SplitRight, Action::SplitLeft, Action::SplitDown, Action::SplitUp, Action::SplitAuto,
+                          Action::NewTab, Action::NewWindow, Action::ClosePane, Action::CloseTab, Action::CloseWindow,
                           Action::ShowLastOutput, Action::ShowFirstOutputOnScreen, Action::ShowLastVisitedOutput,
                           Action::MovePaneToTab, Action::MovePaneToWindow, Action::DetachTab, Action::SwitchProject}) {
         EXPECT_TRUE(Keybinds::isStructural(action)) << Keybinds::token(action).toStdString();
@@ -2654,6 +2654,23 @@ TEST_F(ConfigTest, StructuralActionClassification)
                           Action::EqualizeSplits, Action::None}) {
         EXPECT_FALSE(Keybinds::isStructural(action)) << Keybinds::token(action).toStdString();
     }
+}
+
+TEST_F(ConfigTest, SplitAutoActionMetadataAndTraits)
+{
+    EXPECT_EQ(Keybinds::token(Action::SplitAuto), QStringLiteral("split_auto"));
+    EXPECT_EQ(Keybinds::fromToken(QStringLiteral("split_auto")), Action::SplitAuto);
+    EXPECT_EQ(Keybinds::title(Action::SplitAuto), QStringLiteral("Split Automatically"));
+    EXPECT_EQ(Keybinds::icon(Action::SplitAuto), QStringLiteral("tiling"));
+    EXPECT_EQ(Keybinds::group(Action::SplitAuto), QStringLiteral("Panes"));
+    EXPECT_TRUE(Keybinds::isPaneAction(Action::SplitAuto));
+    EXPECT_TRUE(Keybinds::isStructural(Action::SplitAuto));
+    EXPECT_FALSE(Keybinds::readsPaneText(Action::SplitAuto));
+    EXPECT_FALSE(Keybinds::reachesThisComputer(Action::SplitAuto));
+    QStringList errors;
+    const Keybinds kb = Keybinds::fromMap(Keybinds::defaultMap(), &errors);
+    EXPECT_TRUE(errors.isEmpty()) << errors.join(QLatin1Char('\n')).toStdString();
+    EXPECT_TRUE(kb.bindingsOf(Action::SplitAuto).isEmpty());
 }
 
 TEST_F(ConfigTest, FontRenderingDefaultsNormalizationAndReload)

@@ -8,6 +8,7 @@
 #include <cstdio>
 #include "app/Application.h"
 #include "app/InstanceSocket.h"
+#include "app/LaunchCli.h"
 #include "app/QuitSignals.h"
 #include "app/Startup.h"
 #include "control/Ctl.h"
@@ -73,7 +74,8 @@ enum class ForwardResult {
 /// development build or an executable replaced by an upgrade must run its own
 /// code. @p error receives the running process's reason when it answers Failed.
 ForwardResult forwardToRunningInstance(const QString& path, const QString& cwd, const QStringList& command,
-                                       const QVariantMap& options, bool quick, QString* error)
+                                       const QVariantMap& options, bool quick,
+                                       const std::optional<QString>& splitDirection, QString* error)
 {
     Afterglow::IpcClient client;
     if (!client.connectTo(path, 2000, nullptr)) {
@@ -111,8 +113,12 @@ ForwardResult forwardToRunningInstance(const QString& path, const QString& cwd, 
         if (left <= 0)
             break;
         Afterglow::IpcClient::Error failure;
-        const auto result = quick
-            ? client.call(target, QStringLiteral("toggleQuickTerminal"), {}, int(left), &failure)
+        const auto result = quick ? client.call(target, QStringLiteral("toggleQuickTerminal"), {}, int(left), &failure)
+            : splitDirection
+            ? client.call(
+                  target, QStringLiteral("splitPane"),
+                  {*splitDirection, cwd, QJsonArray::fromStringList(command), QJsonObject::fromVariantMap(options)},
+                  int(left), &failure)
             : client.call(target, QStringLiteral("newWindow"),
                           {cwd, QJsonArray::fromStringList(command), QJsonObject::fromVariantMap(options)}, int(left),
                           &failure);
@@ -247,6 +253,14 @@ int main(int argc, char** argv)
     const QCommandLineOption classOption(
         QStringLiteral("class"), QStringLiteral("Wayland app id for window rules (starts a separate Afterglow)."),
         QStringLiteral("id"));
+    const QCommandLineOption splitOption(
+        QStringLiteral("split"),
+        QStringLiteral("Split an existing pane in the running Afterglow (<direction>: left, right, up, down or auto)."),
+        QStringLiteral("direction"));
+    const QCommandLineOption targetOption(
+        QStringLiteral("target"),
+        QStringLiteral("With --split: split pane <pane-id> instead of the current or focused pane."),
+        QStringLiteral("pane-id"));
     // afterglow mux attach runs afterglow with these: the window of a session
     // opens in the main process of the display, as the window of any launch.
     QCommandLineOption muxAttachOption(QStringLiteral("mux-attach"), QStringLiteral("Show the mux session <name>."),
@@ -260,7 +274,8 @@ int main(int argc, char** argv)
                                      QStringLiteral("destination"));
     muxHostOption.setFlags(QCommandLineOption::HiddenFromHelp);
     parser.addOptions({cwdOption, quickOption, execOption, titleOption, holdOption, profileOption, configOption,
-                       overrideOption, classOption, muxAttachOption, muxNoTakeoverOption, muxHostOption});
+                       overrideOption, classOption, splitOption, targetOption, muxAttachOption, muxNoTakeoverOption,
+                       muxHostOption});
     // Everything after the program -e runs is its own, options included.
     parser.setOptionsAfterPositionalArgumentsMode(QCommandLineParser::ParseAsPositionalArguments);
     parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral("With -e: the program and its arguments."),
@@ -300,6 +315,26 @@ int main(int argc, char** argv)
     if (parser.isSet(execOption) && parser.positionalArguments().isEmpty()) {
         return fail(QStringLiteral("-e needs a program"));
     }
+    std::optional<QString> splitDirection;
+    std::optional<quint32> splitTarget;
+    if (parser.isSet(splitOption)) {
+        splitDirection = Afterglow::LaunchCli::parseSplitDirection(parser.value(splitOption));
+        if (!splitDirection) {
+            return fail(QStringLiteral("--split direction must be left, right, up, down or auto"));
+        }
+        if (parser.isSet(quickOption) || parser.isSet(muxAttachOption) || parser.isSet(profileOption)
+            || parser.isSet(configOption) || parser.isSet(overrideOption) || parser.isSet(classOption)) {
+            return fail(
+                QStringLiteral("--split takes no --quick-terminal, --mux-attach, --profile, --config, -o or --class"));
+        }
+    }
+    if (parser.isSet(targetOption)) {
+        if (!parser.isSet(splitOption))
+            return fail(QStringLiteral("--target needs --split"));
+        splitTarget = Afterglow::LaunchCli::parsePaneId(parser.value(targetOption));
+        if (!splitTarget)
+            return fail(QStringLiteral("--target needs a positive pane ID"));
+    }
     if (parser.isSet(quickOption)
         && (parser.isSet(execOption) || parser.isSet(cwdOption) || parser.isSet(titleOption) || parser.isSet(holdOption)
             || parser.isSet(profileOption) || parser.isSet(muxAttachOption))) {
@@ -331,7 +366,8 @@ int main(int argc, char** argv)
     if (parser.isSet(classOption) && parser.value(classOption).isEmpty())
         return fail(QStringLiteral("--class needs an app id"));
     // Any QtWayland platform (wayland, wayland-egl) has the Wayland interface.
-    if (!app->nativeInterface<QNativeInterface::QWaylandApplication>()) {
+    // --split forwards over the instance socket and never opens a window of its own.
+    if (!splitDirection && !app->nativeInterface<QNativeInterface::QWaylandApplication>()) {
         return fail(
             QStringLiteral("Afterglow runs on Wayland only (platform is %1)").arg(QGuiApplication::platformName()));
     }
@@ -352,6 +388,16 @@ int main(int argc, char** argv)
     // The running Afterglow checks that the profile has a file.
     if (parser.isSet(profileOption))
         windowOptions.insert(QStringLiteral("profile"), parser.value(profileOption));
+    const QString splitShared = splitDirection ? Afterglow::InstanceSocket::sharedPath() : QString();
+    if (splitDirection) {
+        if (!splitTarget) {
+            splitTarget = Afterglow::LaunchCli::inheritedSplitTarget(
+                qEnvironmentVariable("AFTERGLOW_PANE_ID"), qEnvironmentVariable("AFTERGLOW_SOCKET"),
+                qEnvironmentVariable("AFTERGLOW_SESSION"), qEnvironmentVariable("TMUX"), splitShared);
+        }
+        if (splitTarget)
+            windowOptions.insert(QStringLiteral("target"), *splitTarget);
+    }
     qunsetenv("XDG_ACTIVATION_TOKEN");
     // An Afterglow started from a pane of another one, or of a mux session,
     // or by the program of an overlay there, must not hand that pane's
@@ -383,6 +429,26 @@ int main(int argc, char** argv)
 
     int code = 0;
     int quitSignal = 0;
+    if (splitDirection) {
+        if (splitShared.isEmpty()) {
+            return fail(
+                QStringLiteral("cannot find a running Afterglow instance to split: XDG_RUNTIME_DIR is not set"));
+        }
+        QString error;
+        const ForwardResult result =
+            forwardToRunningInstance(splitShared, cwd, command, windowOptions, false, splitDirection, &error);
+        if (result == ForwardResult::Forwarded)
+            return 0;
+        if (result == ForwardResult::Failed)
+            return fail(error);
+        if (result == ForwardResult::DifferentExecutable)
+            return fail(QStringLiteral("the running Afterglow uses a different executable; cannot split a pane in it"));
+        if (result == ForwardResult::Unverified)
+            return fail(QStringLiteral("could not verify the running Afterglow instance"));
+        if (result == ForwardResult::TooLong)
+            return fail(QStringLiteral("the command is too long to forward to the running Afterglow"));
+        return fail(QStringLiteral("no running Afterglow instance found to split"));
+    }
     {
         // The first process to listen on the display's socket is the main
         // one: of two launches at the same moment, one gets the path and the
@@ -404,7 +470,7 @@ int main(int argc, char** argv)
             while (listened == Listen::Held) {
                 QString error;
                 const ForwardResult result =
-                    forwardToRunningInstance(shared, cwd, command, windowOptions, quick, &error);
+                    forwardToRunningInstance(shared, cwd, command, windowOptions, quick, std::nullopt, &error);
                 if (result == ForwardResult::Forwarded)
                     return 0;
                 if (result == ForwardResult::Failed)

@@ -4488,8 +4488,9 @@ void ScriptHost::applyEffect(const ScriptPtr& script, const QVariantMap& raw, qu
         } else if (kind == QLatin1String("split") && effect.value(QStringLiteral("direction")) != QLatin1String("right")
                    && effect.value(QStringLiteral("direction")) != QLatin1String("down")
                    && effect.value(QStringLiteral("direction")) != QLatin1String("left")
-                   && effect.value(QStringLiteral("direction")) != QLatin1String("up")) {
-            error = QStringLiteral("split direction must be right, down, left or up");
+                   && effect.value(QStringLiteral("direction")) != QLatin1String("up")
+                   && effect.value(QStringLiteral("direction")) != QLatin1String("auto")) {
+            error = QStringLiteral("split direction must be right, down, left, up or auto");
         } else if (kind == QLatin1String("key_mode")
                    && !script->engine->hasFunction(script->module, QStringLiteral("on_key"))) {
             error = QStringLiteral("key_mode requires an on_key handler");

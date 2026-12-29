@@ -118,7 +118,7 @@ as items.0.name.
                                         PNG FILE or on standard output with - (needs
                                         Control.allowReadText). --redact applies Privacy
                                         redaction rules for this capture only
-  split [--left|--right|--up|--down] [LAUNCH...] [-- CMD...]
+  split [--left|--right|--up|--down|--auto] [LAUNCH...] [-- CMD...]
                                         split, run CMD or the shell, and print the new pane
   move-pane TARGET PLACEMENT            move beside pane TARGET (left, right, up or down),
                                         to a new-tab in the window of TARGET (0: its own),
@@ -1800,7 +1800,8 @@ int runCtl(int argc, char** argv)
             return 0;
         };
     } else if (command == QLatin1String("split")) {
-        const std::optional<QString> dir = takeOneOf({"--left", "--right", "--up", "--down"}, QStringLiteral("right"));
+        const std::optional<QString> dir =
+            takeOneOf({"--left", "--right", "--up", "--down", "--auto"}, QStringLiteral("right"));
         if (!dir)
             return usage(QStringLiteral("split takes one direction"));
         LaunchFlags launch;

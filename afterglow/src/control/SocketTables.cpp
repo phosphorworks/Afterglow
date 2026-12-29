@@ -56,6 +56,14 @@ IpcArgumentInfo directionArgument(const QString& description)
                               QStringLiteral("down")}};
 }
 
+IpcArgumentInfo splitDirectionArgument(const QString& description)
+{
+    return {.name = QStringLiteral("direction"),
+            .description = description,
+            .allowedValues = {QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("up"),
+                              QStringLiteral("down"), QStringLiteral("auto")}};
+}
+
 IpcArgumentInfo commandArgument()
 {
     return {.name = QStringLiteral("command"),
@@ -267,7 +275,7 @@ QList<IpcFunctionInfo> controlFunctions()
          .timeoutMs = DaemonMs,
          .description = QStringLiteral("Splits a pane and starts a program in the new pane."),
          .arguments = {paneArgument(QStringLiteral("The ID of the pane to split.")),
-                       directionArgument(QStringLiteral("The side of the pane that the new pane takes.")),
+                       splitDirectionArgument(QStringLiteral("The side of the pane that the new pane takes, or auto.")),
                        commandArgument(),
                        {.name = QStringLiteral("options"),
                         .description = QStringLiteral(
@@ -975,6 +983,17 @@ QList<IpcFunctionInfo> launchFunctions()
                        {.name = QStringLiteral("options"),
                         .description = QStringLiteral("The options directoryGiven, title, hold, activationToken, "
                                                       "session, takeover, sessionHost and profile.")}}},
+        {.name = QStringLiteral("splitPane"),
+         .timeoutMs = DaemonMs,
+         .description = QStringLiteral("Splits an existing pane for another start of afterglow."),
+         .arguments =
+             {splitDirectionArgument(QStringLiteral("The side of the pane that the new pane takes, or auto.")),
+              {.name = QStringLiteral("workingDirectory"),
+               .description = QStringLiteral(
+                   "The directory of the new pane when directoryGiven is true. Otherwise Afterglow ignores it.")},
+              commandArgument(),
+              {.name = QStringLiteral("options"),
+               .description = QStringLiteral("The options target, directoryGiven, title, hold and activationToken.")}}},
         {.name = QStringLiteral("toggleQuickTerminal"),
          .description = QStringLiteral("Shows or hides the quick terminal.")},
     };

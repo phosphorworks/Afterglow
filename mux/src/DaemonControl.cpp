@@ -401,8 +401,9 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
         return ipcError(request.id, "denied", "screenshots are off (Control.allowReadText)");
     if (fn == "getText" && !readText)
         return failed(request, "reading pane text is off (Control.allowReadText)");
-    if (fn == "split" && request.args.size() >= 2 && request.args[1].isString() && !sideOf(request.args[1])) {
-        return failed(request, "direction must be left, right, up or down");
+    if (fn == "split" && request.args.size() >= 2 && request.args[1].isString() && !sideOf(request.args[1])
+        && request.args[1].toString() != "auto") {
+        return failed(request, "direction must be left, right, up, down or auto");
     }
 
     // As a window checks them: the name of the signal before the pane.
@@ -782,7 +783,7 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
                             split ? "split takes (pane, direction, command[, launch])"
                                   : "newTab takes (pane, directory, command[, launch])");
         }
-        const Side side = split ? *sideOf(args[1]) : Side::Right;
+        const bool autoSide = split && args[1].toString() == "auto";
         if (session.panes().size() >= MaxSessionPanes)
             return tooManyPanes(request, session);
         // The window places the pane: a call that it has no room for waits in no queue.
@@ -821,6 +822,15 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
         if (!split && !args[1].toString().empty())
             launch.workingDirectory = args[1].toString();
         const MuxPane::Facts facts = pane->facts();
+        const auto autoDirection = [&facts]() -> Side {
+            if (facts.size.cellWidth > 0 && facts.size.cellHeight > 0) {
+                const auto width = std::int64_t(facts.size.cols) * facts.size.cellWidth;
+                const auto height = std::int64_t(facts.size.rows) * facts.size.cellHeight;
+                return width >= height ? Side::Right : Side::Down;
+            }
+            return facts.size.cols >= facts.size.rows ? Side::Right : Side::Down;
+        };
+        const Side side = !split ? Side::Right : autoSide ? autoDirection() : *sideOf(args[1]);
         // A new tab or split starts where its pane is, as in a window.
         if (launch.workingDirectory.empty())
             launch.workingDirectory = facts.directory;
@@ -875,7 +885,7 @@ std::string Daemon::control(const IpcRequest& request, IpcServerConnection& conn
             layout.insertTab(std::move(alone), pane->id());
         if (values)
             layout.values.insert(std::move(values));
-        const char* const place = split ? sideName(side) : "tab";
+        const char* const place = !split ? "tab" : autoSide ? "auto" : sideName(side);
         // Its program starts here: its first prompt is news to the window.
         tellWindow(session, "placePane",
                    Json::Array{std::int64_t(id), std::int64_t(pane->id()), place, std::move(command), "", true});

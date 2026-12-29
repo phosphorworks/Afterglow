@@ -847,18 +847,34 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow -', has('--config-reference', '--help', '--help-all', '--execute', '--override')
     # Options that are the whole command line come only first.
     yield 'afterglow --hold -', lacks('--config-reference', '--help', '--help-all', '--version')
-    # --quick-terminal takes no -e, -d, --title, --hold or --profile.
+    # --quick-terminal takes no -e, -d, --title, --hold, --profile or --split.
     yield 'afterglow --quick-terminal -', lambda got: '--config' in got and not {'-e', '-d', '--title', '--hold',
-                                                                                  '--profile'} & got
-    yield 'afterglow --title x -', lambda got: {'--hold', '--profile'} <= got and '--quick-terminal' not in got
+                                                                                  '--profile', '--split', '--target'} & got
+    yield 'afterglow --split ', {'left', 'right', 'up', 'down', 'auto'}
+    yield 'afterglow --split right -', lambda got: {'--hold', '--title', '--target', '-d', '-e'} <= got and not {
+        '--quick-terminal', '--profile', '--config', '-o', '--override', '--class', '--split'} & got
+    # Equals syntax for --split behaves identically to space-separated.
+    yield 'afterglow --split=right -', lambda got: {'--hold', '--title', '--target', '-d', '-e'} <= got and not {
+        '--quick-terminal', '--profile', '--config', '-o', '--override', '--class', '--split'} & got
+    # --target is only offered with --split, takes a pane ID (no completions), and is not offered again.
+    yield 'afterglow -', lacks('--target')
+    yield 'afterglow --title x -', lambda got: {'--hold', '--profile'} <= got and not {
+        '--quick-terminal', '--target'} & got
+    yield 'afterglow --split right --target ', set()
+    yield 'afterglow --split right --target 5 -', lambda got: {'--hold', '--title', '-d', '-e'} <= got and not {
+        '--target', '--split', '--quick-terminal', '--profile', '--config', '-o', '--override', '--class'} & got
     # The value of --profile is a profile, and the window options follow it.
     yield 'afterglow --profile ', PROFILES
     yield 'afterglow --config ../elsewhere/config.json --profile ', {'other'}
     yield 'afterglow ctl new-window --profile ', PROFILES
-    yield 'afterglow --profile work -', lambda got: '--hold' in got and not {'--quick-terminal', '--profile'} & got
+    # Symmetric exclusions: --profile, --config, -o and --class exclude --split.
+    yield 'afterglow --profile work -', lambda got: '--hold' in got and not {
+        '--quick-terminal', '--profile', '--split', '--target'} & got
+    yield 'afterglow --config /c -', lambda got: '--hold' in got and not {'--config', '--split', '--target'} & got
+    yield 'afterglow --class x -', lambda got: '--hold' in got and not {'--class', '--split', '--target'} & got
     yield 'afterglow ctl new-window --profile work -', lambda got: '--cwd' in got and '--profile' not in got
     yield 'afterglow --title=x -', lambda got: '--hold' in got and '--title' not in got
-    yield 'afterglow -o A.b=1 -', has('-o', '--override')
+    yield 'afterglow -o A.b=1 -', lambda got: {'-o', '--override'} <= got and not {'--split', '--target'} & got
     yield 'afterglow --config-reference ', set()
     yield 'afterglow -d ', {'adir'}
     yield 'afterglow --config ', files
@@ -895,6 +911,8 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow ctl --session work ls ', ctl('ls')
     yield 'afterglow ctl --session work focus ', ctl('focus')
     yield 'afterglow ctl --session work split --left -', ctl('split') - group('split') - window_only
+    yield 'afterglow ctl split --auto -', ctl('split') - group('split')
+    yield 'afterglow ctl --session work split --auto -', ctl('split') - group('split') - window_only
     yield 'afterglow ctl --session work new-tab -', ctl('new-tab') - window_only
     yield 'afterglow ctl ls ', ctl('ls')
     yield 'afterglow ctl ls --json ', set()
@@ -988,7 +1006,7 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow ctl open-project --no-session -', open_project - {'--into-session', '--no-session'}
     yield 'afterglow ctl --session work open-project -', open_project
     yield 'afterglow ctl action ', set(actions) | {'script:nav.open', 'script:nav.list'}
-    yield 'afterglow ctl action split_', {'split_right', 'split_down', 'split_left', 'split_up'}
+    yield 'afterglow ctl action split_', {'split_right', 'split_down', 'split_left', 'split_up', 'split_auto'}
     # Bash replaces only the part after the colon.
     yield 'afterglow ctl action script:', last_part(':', {'nav.open', 'nav.list'})
     yield 'afterglow ctl signal ', {str(n) for n in range(8)}

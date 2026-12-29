@@ -43,6 +43,10 @@ class ChromeController : public QObject
     Q_PROPERTY(QStringList tabTitles READ tabTitles NOTIFY tabsChanged)
     Q_PROPERTY(QVariantList tabStatus READ tabStatus NOTIFY tabStatusChanged)
     Q_PROPERTY(QVariantList tabContexts READ tabContexts NOTIFY tabContextsChanged)
+    /// Per tab: { count, zoomed }, the total panes in the tab and whether one is zoomed.
+    Q_PROPERTY(QVariantList tabPanes READ tabPanes NOTIFY tabPanesChanged)
+    /// Window.decorations: false hides the title bar so the tab strip extends flush to y = 0.
+    Q_PROPERTY(bool decorations READ decorations NOTIFY decorationsChanged)
     /// Per tab: the color of its Tab Color as #rrggbb, empty for none.
     Q_PROPERTY(QStringList tabColors READ tabColors NOTIFY tabColorsChanged)
     Q_PROPERTY(QVariantMap agentMarker READ agentMarker NOTIFY agentMarkerChanged)
@@ -302,6 +306,29 @@ public:
             Q_EMIT tabContextsChanged();
         }
     }
+    /// Per tab: { count, zoomed }.
+    QVariantList tabPanes() const
+    {
+        return m_tabPanes;
+    }
+    void setTabPanes(const QVariantList& panes)
+    {
+        if (panes != m_tabPanes) {
+            m_tabPanes = panes;
+            Q_EMIT tabPanesChanged();
+        }
+    }
+    bool decorations() const
+    {
+        return m_decorations;
+    }
+    void setDecorations(bool value)
+    {
+        if (m_decorations != value) {
+            m_decorations = value;
+            Q_EMIT decorationsChanged();
+        }
+    }
     QStringList tabColors() const
     {
         return m_tabColors;
@@ -542,7 +569,7 @@ public:
     Q_INVOKABLE void answerTitle(const QString& title);
     Q_INVOKABLE void cancelTitle();
 
-    /// Asks to go ahead with something: { open, heading, body, accept, preview }.
+    /// Asks to go ahead with something: { open, heading, body, accept, preview, processes }.
     QVariantMap confirmPrompt() const
     {
         return m_confirmPrompt;
@@ -551,7 +578,8 @@ public:
     {
         return m_confirmPrompt.value(QStringLiteral("open")).toBool();
     }
-    void askConfirm(const QString& heading, const QString& body, const QString& accept, const QString& preview = {});
+    void askConfirm(const QString& heading, const QString& body, const QString& accept, const QString& preview = {},
+                    const QVariantList& processes = {});
     Q_INVOKABLE void answerConfirm(bool accepted);
 
     /// Active file transfer question (download, upload, OSC 5113 read/write).
@@ -684,6 +712,8 @@ Q_SIGNALS:
     void paneAreaChanged();
     void tabStatusChanged();
     void tabContextsChanged();
+    void tabPanesChanged();
+    void decorationsChanged();
     void tabColorsChanged();
     void agentMarkerChanged();
     void urlHintsChanged();
@@ -766,6 +796,8 @@ private:
     QStringList m_tabTitles;
     QVariantList m_tabStatus;
     QVariantList m_tabContexts;
+    QVariantList m_tabPanes;
+    bool m_decorations = true;
     QStringList m_tabColors;
     QVariantMap m_agentMarker;
     QVariantList m_urlHints;

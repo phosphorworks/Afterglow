@@ -94,6 +94,7 @@ _afterglow_actions() {
         'split_down:split down'
         'split_left:split left'
         'split_up:split up'
+        'split_auto:split automatically'
         'rename_pane:change pane title'
         'close_pane:close pane'
         'close_other_panes:close the other panes of the tab'
@@ -380,7 +381,7 @@ _afterglow_ctl() {
     screenshot) _arguments $pane '(--tab --window)--tab[the panes of its tab]' '(--tab --window)--window[the whole window]' \
             '--redact[apply Privacy redaction rules for this capture]' \
             '1:PNG file (- for standard output):_files' ;;
-    split) _arguments $pane '(--left --right --up --down)'{--left,--right,--up,--down} "${paneLaunch[@]}" ;;
+    split) _arguments $pane '(--left --right --up --down --auto)'{--left,--right,--up,--down,--auto} "${paneLaunch[@]}" ;;
     move-pane)
         _arguments $pane '1:target pane ID (0 for new-window, and for new-tab in its own window):' \
             '2:placement:(left right up down new-tab new-window)' ;;
@@ -718,7 +719,7 @@ _afterglow() {
         _describe -t subcommands 'subcommand' subcommands
         return
     fi
-    # --quick-terminal takes no -e, -d, --title, --hold or --profile. Each of the last
+    # --quick-terminal takes no -e, -d, --title, --hold, --profile or --split. Each of the last
     # options is the whole command line, so it comes only first, and nothing
     # follows it.
     local word
@@ -734,16 +735,27 @@ _afterglow() {
         '(- *)--help-all[show the help, with the options of Qt]'
         '(- *)'{-v,--version}'[show the version]'
     )
+    local -a split_target
+    local has_split=0
+    for word in $words[2,CURRENT-1]; do
+        [[ $word == (-e|--execute) ]] && break
+        [[ $word == (--split|--split=*) ]] && has_split=1
+    done
+    (( has_split )) && split_target=(
+        '--target=[split pane with this ID instead of the current or focused pane]:pane id:'
+    )
     _arguments -s -S \
         '(-d --working-directory --quick-terminal)'{-d+,--working-directory=}'[start in the directory]:directory:_directories' \
         '(-e --execute --quick-terminal)'{-e,--execute}'[run the rest of the command line instead of the shell]:*::command:_normal' \
         '(--quick-terminal)--title=[give the window a title]:title:' \
         '(--quick-terminal)--hold[keep the window open after the program exits]' \
-        '(--quick-terminal)--profile=[open the window with the profile]:profile:{_afterglow_profiles ${opt_args[--config]}}' \
-        '(-d --working-directory -e --execute --title --hold --profile)--quick-terminal[show or hide the quick terminal]' \
-        '--config=[read settings from the file]:config file:_files' \
-        '*'{-o+,--override=}'[override a setting (Group.key=value)]:setting:' \
-        '--class=[Wayland app id for window rules]:app id:' \
+        '(--quick-terminal --split)--profile=[open the window with the profile]:profile:{_afterglow_profiles ${opt_args[--config]}}' \
+        '(-d --working-directory -e --execute --title --hold --profile --split --target)--quick-terminal[show or hide the quick terminal]' \
+        '(--split --target)--config=[read settings from the file]:config file:_files' \
+        '(--split --target)*'{-o+,--override=}'[override a setting (Group.key=value)]:setting:' \
+        '(--split --target)--class=[Wayland app id for window rules]:app id:' \
+        '(--quick-terminal --profile --config -o --override --class)--split=[split an existing pane in the running Afterglow]:direction:(left right up down auto)' \
+        $split_target \
         $alone
 }
 

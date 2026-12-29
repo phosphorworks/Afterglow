@@ -12,7 +12,7 @@
 set -g __afterglow_actions swap_left swap_right swap_up swap_down rotate_panes_clockwise \
     rotate_panes_counterclockwise pane_overview use_package_shaders move_pane_to_tab move_pane_to_window \
     detach_tab detach_tab_background save_project switch_project rename_session detach_session switch_session end_script_key_mode cancel_overlay split_right split_down split_left \
-    split_up rename_pane close_pane close_other_panes new_window new_tab close_tab close_other_tabs close_tabs_left close_tabs_right open_file_manager rename_tab choose_tab_color rename_window move_tab_left move_tab_right \
+    split_up split_auto rename_pane close_pane close_other_panes new_window new_tab close_tab close_other_tabs close_tabs_left close_tabs_right open_file_manager rename_tab choose_tab_color rename_window move_tab_left move_tab_right \
     goto_tab_1 goto_tab_2 goto_tab_3 goto_tab_4 goto_tab_5 goto_tab_6 goto_tab_7 goto_tab_8 goto_tab_9 \
     close_window toggle_fullscreen toggle_redaction next_tab previous_tab last_tab show_hints show_last_output show_first_output_on_screen \
     show_last_visited_output copy_mode copy copy_html paste \
@@ -94,7 +94,7 @@ function __afterglow_window
                 set -l rest (string escape -- $argv[(math $i + 1)..])
                 complete -C (string join ' ' -- $rest "$cur")
                 return
-            case -d --working-directory --title --profile --config -o --override --class
+            case -d --working-directory --title --profile --config -o --override --class --split --target
                 if test $i -eq $n
                     # The cursor is at the option's value.
                     switch $argv[$i]
@@ -104,6 +104,9 @@ function __afterglow_window
                             __fish_complete_path "$cur"
                         case --profile
                             __afterglow_profiles (__afterglow_value --config $argv)
+                        case --split
+                            __afterglow_print left\t'Split to the left' right\t'Split to the right' \
+                                up\t'Split above' down\t'Split below' auto\t'Split along the longer side'
                     end
                     return
                 end
@@ -136,9 +139,12 @@ function __afterglow_window
     end
     # The options without their values, for --title=x.
     set -l given (string replace -r -- '=.*' '' $argv)
-    # --quick-terminal takes no -e, -d, --title, --hold or --profile.
+    # --quick-terminal takes no -e, -d, --title, --hold, --profile or --split.
+    # --split takes no --quick-terminal, --profile, --config, -o or --class.
     set -l quick (contains -- --quick-terminal $given; and echo 1)
-    set -l window (string match -r -- '^(-d|--working-directory|--title|--hold|--profile)$' $given)
+    set -l split (contains -- --split $given; and echo 1)
+    set -l window (string match -r -- '^(-d|--working-directory|--title|--hold|--profile|--split|--target)$' $given)
+    set -l no_split (string match -r -- '^(--quick-terminal|--profile|--config|-o|--override|--class)$' $given)
     if test -z "$quick"
         contains -- -d $given; or contains -- --working-directory $given
         or set -a offer -d\t'Start in the directory' --working-directory\t'Start in the directory'
@@ -146,12 +152,19 @@ function __afterglow_window
             --execute\t'Run the rest of the command line instead of the shell'
         contains -- --title $given; or set -a offer --title\t'Give the window a title'
         contains -- --hold $given; or set -a offer --hold\t'Keep the window open after the program exits'
-        contains -- --profile $given; or set -a offer --profile\t'Open the window with the profile'
+        if test -z "$split"
+            contains -- --profile $given; or set -a offer --profile\t'Open the window with the profile'
+        else
+            contains -- --target $given; or set -a offer --target\t'Split pane with this ID'
+        end
     end
+    test -z "$split" -a -z "$no_split"; and set -a offer --split\t'Split an existing pane in the running Afterglow'
     test -z "$quick" -a -z "$window"; and set -a offer --quick-terminal\t'Show or hide the quick terminal'
-    contains -- --config $given; or set -a offer --config\t'Read settings from the file'
-    set -a offer -o\t'Override a setting (Group.key=value)' --override\t'Override a setting (Group.key=value)'
-    contains -- --class $given; or set -a offer --class\t'Wayland app id for window rules'
+    if test -z "$split"
+        contains -- --config $given; or set -a offer --config\t'Read settings from the file'
+        set -a offer -o\t'Override a setting (Group.key=value)' --override\t'Override a setting (Group.key=value)'
+        contains -- --class $given; or set -a offer --class\t'Wayland app id for window rules'
+    end
     __afterglow_print $offer
 end
 
@@ -390,8 +403,8 @@ function __afterglow_ctl
             or set -a offer --tab\t'The panes of its tab' --window\t'The whole window'
             contains -- --redact $argv; or set -a offer --redact\t'Apply Privacy redaction rules for this capture'
         case split
-            string match -q -r -- '^--(left|right|up|down)$' $argv
-            or set -a offer --left --right --up --down
+            string match -q -r -- '^--(left|right|up|down|auto)$' $argv
+            or set -a offer --left --right --up --down --auto
             set -a offer (__afterglow_launch_offer $argv)
             # A pane of a mux session takes only --env: its daemon starts the program.
             test -n "$session"; and set offer (string match -v -r -- '^--(var|hold|no-focus|stdin-text|stdin-ansi)' $offer)

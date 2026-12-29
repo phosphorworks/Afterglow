@@ -123,6 +123,14 @@ std::optional<SplitTree::Direction> Control::splitDirection(const QString& name)
     return std::nullopt;
 }
 
+std::optional<SplitTree::Direction> Control::resolveSplitDirection(TerminalWindow& window, const Pane* pane,
+                                                                   const QString& name)
+{
+    if (name == QLatin1String("auto"))
+        return window.autoSplitDirection(pane);
+    return splitDirection(name);
+}
+
 QString Control::split(quint32 id, const QString& direction, const QStringList& command, const QVariantMap& input,
                        quint32& created)
 {
@@ -133,13 +141,16 @@ QString Control::splitWith(quint32 id, const QString& direction, const QStringLi
                            const LaunchExtras* extras, quint32& created)
 {
     created = 0;
-    const auto side = splitDirection(direction);
-    if (!side)
-        return badDirection();
+    const bool isAuto = direction == QLatin1String("auto");
+    std::optional<SplitTree::Direction> side = splitDirection(direction);
+    if (!side && !isAuto)
+        return badSplitDirection();
     TerminalWindow* window = nullptr;
     auto* pane = find(id, &window);
     if (!pane)
         return noPane(id);
+    if (!side)
+        side = window->autoSplitDirection(pane);
     PaneLaunchOptions options;
     if (const auto error = prepareLaunch(*window, id, {}, command, input, extras, options); !error.isEmpty())
         return error;
@@ -165,9 +176,9 @@ void Control::split(quint32 id, const QString& direction, const QStringList& com
         const QString error = split(id, direction, command, input, created);
         return done(error, created);
     }
-    const auto side = splitDirection(direction);
+    const auto side = resolveSplitDirection(*window, pane, direction);
     if (!side)
-        return done(badDirection(), 0);
+        return done(badSplitDirection(), 0);
     PaneLaunchOptions options;
     if (const auto error = paneOptions(*window, {}, command, input, options); !error.isEmpty())
         return done(error, 0);
@@ -435,6 +446,11 @@ QString Control::clientNewWindow(const QString& cwd, const QStringList& command,
 QString Control::badDirection()
 {
     return QStringLiteral("direction must be left, right, up or down");
+}
+
+QString Control::badSplitDirection()
+{
+    return QStringLiteral("direction must be left, right, up, down or auto");
 }
 
 } // namespace Afterglow

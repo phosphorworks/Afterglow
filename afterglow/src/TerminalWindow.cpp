@@ -349,6 +349,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     followProfileFont();
 
     const WindowSettings& ws = settings().window;
+    m_decorations = !m_quick && ws.decorations;
     // The rows asked for, below the tab bar of the tabs that the window
     // opens with: one, or those of the session that it shows.
     const int openingTabs = options.session ? int(std::max<std::size_t>(1, options.session->layout().tabs.size())) : 1;
@@ -362,6 +363,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     m_controller->setInterfaceFont(ws.interfaceFont);
     m_controller->setChromeStyle(ws.chromeStyle);
     m_controller->setFocusFrameColor(focusFrameColor(ws));
+    m_controller->setDecorations(m_decorations);
     // Before the scene, so that its first frame has the theme's colors.
     const AfterglowVt::TerminalOptions& terminal = settings().terminal;
     m_themeRoles = ThemeRoles::derive(terminal.defaultForeground, terminal.defaultBackground, terminal.basePalette,
@@ -2529,6 +2531,22 @@ Pane* TerminalWindow::splitPane(Pane* pane, SplitTree::Direction direction, cons
     return splitFocused(direction, options.command, options, error);
 }
 
+SplitTree::Direction TerminalWindow::autoSplitDirection(const Pane* pane)
+{
+    if (!pane)
+        return SplitTree::Direction::Right;
+    if (const SplitTree* tree = laidOutTree(pane)) {
+        if (const auto dir = tree->autoSplitDirection(pane))
+            return *dir;
+    }
+    const auto [cellW, cellH] = pane->cellSizePx();
+    if (cellW > 0 && cellH > 0) {
+        return qint64(pane->cols()) * cellW >= qint64(pane->rows()) * cellH ? SplitTree::Direction::Right
+                                                                            : SplitTree::Direction::Down;
+    }
+    return pane->cols() >= pane->rows() ? SplitTree::Direction::Right : SplitTree::Direction::Down;
+}
+
 Pane* TerminalWindow::openTab(const PaneLaunchOptions& options, QString* error, Pane* from, bool focus)
 {
     if (const QString refused = remoteLaunchError(options); !refused.isEmpty()) {
@@ -2613,7 +2631,7 @@ QString TerminalWindow::startDirectory(const QString& inherited) const
     return !inherited.isEmpty() && QFileInfo(inherited).isDir() ? inherited : QDir::homePath();
 }
 
-QStringList TerminalWindow::closingJobs(const QList<Pane*>& panes) const
+QStringList TerminalWindow::closingJobs(const QList<Pane*>& panes, QVariantList* processes) const
 {
     QStringList jobs;
     if (!settings().confirmClose)
@@ -2635,11 +2653,15 @@ QStringList TerminalWindow::closingJobs(const QList<Pane*>& panes) const
     }
     const std::vector<std::optional<QString>> sessionJobs =
         asked.empty() ? std::vector<std::optional<QString>>() : m_session->paneJobs(asked);
+    QVariantList activeRows;
+    QVariantList idleRows;
+    const QString home = QDir::homePath();
     std::size_t next = 0;
     for (Pane* p : panes) {
         // An overlay's program runs on the pane too, and closing ends it.
         // Without one, inputPane() is the pane itself: one question each.
         Pane* const overlay = inputPane(p);
+        QString paneJob;
         for (Pane* running : {sessionRunsOn ? nullptr : p, overlay == p ? nullptr : overlay}) {
             if (!running)
                 continue;
@@ -2652,20 +2674,61 @@ QStringList TerminalWindow::closingJobs(const QList<Pane*>& panes) const
             } else if (!running->isSessionPane())
                 job = running->foregroundJob();
             // The name is the program's to choose (prctl): shown as plain text.
-            if (job = sanitizedText(job, 64); !job.isEmpty() && !jobs.contains(job))
-                jobs << job;
+            if (job = sanitizedLine(displayTitle(job), 64); !job.isEmpty()) {
+                if (paneJob.isEmpty())
+                    paneJob = job;
+                if (!jobs.contains(job))
+                    jobs << job;
+            }
+        }
+        if (processes) {
+            if (!paneJob.isEmpty()) {
+                if (activeRows.size() < MaxCloseConfirmProcesses) {
+                    const QString state = statusSummary(p).value(QStringLiteral("state")).toString();
+                    const QString mark =
+                        state == QLatin1String("blocked") ? QStringLiteral("blocked") : QStringLiteral("working");
+                    QString detail = mark == QLatin1String("blocked") ? tr("Waiting for input") : tr("Running");
+                    if (panes.size() == 1) {
+                        QString dir = p->knownDirectory();
+                        if (!dir.isEmpty()) {
+                            if (!home.isEmpty() && (dir == home || dir.startsWith(home + QLatin1Char('/'))))
+                                dir = QLatin1Char('~') + dir.mid(home.size());
+                            const QString shownDir = sanitizedLine(displayTitle(dir), 48);
+                            if (!shownDir.isEmpty())
+                                detail = shownDir + QStringLiteral(" · ") + detail;
+                        }
+                    }
+                    activeRows.append(QVariantMap{{QStringLiteral("command"), paneJob},
+                                                  {QStringLiteral("detail"), detail},
+                                                  {QStringLiteral("status"), mark},
+                                                  {QStringLiteral("active"), true}});
+                }
+            } else if (idleRows.size() < MaxCloseConfirmProcesses) {
+                const QString title = sanitizedLine(displayTitle(p->title()), 64);
+                idleRows.append(QVariantMap{{QStringLiteral("command"), title.isEmpty() ? tr("shell") : title},
+                                            {QStringLiteral("detail"), tr("Idle")},
+                                            {QStringLiteral("status"), QString()},
+                                            {QStringLiteral("active"), false}});
+            }
         }
     }
+    if (processes)
+        *processes = prioritizeCloseConfirmProcesses(activeRows, idleRows);
     return jobs;
 }
 
-void TerminalWindow::confirmClose(const QList<Pane*>& panes, const QString& what, std::function<void()> close)
+void TerminalWindow::confirmClose(const QList<Pane*>& panes, const CloseConfirmScope& scope,
+                                  std::function<void()> close)
 {
-    confirmClose(closingJobs(panes), panes, what, std::move(close));
+    QVariantList processes;
+    const bool wantProcesses = scope.kind == CloseConfirmScope::Kind::PaneInMultiPaneTab
+        || scope.kind == CloseConfirmScope::Kind::MultiPaneTab;
+    const QStringList jobs = closingJobs(panes, wantProcesses ? &processes : nullptr);
+    confirmClose(jobs, panes, scope, std::move(close), wantProcesses ? processes : QVariantList{});
 }
 
-void TerminalWindow::confirmClose(const QStringList& jobs, const QList<Pane*>& panes, const QString& what,
-                                  std::function<void()> close)
+void TerminalWindow::confirmClose(const QStringList& jobs, const QList<Pane*>& panes, const CloseConfirmScope& scope,
+                                  std::function<void()> close, const QVariantList& processes)
 {
     if (jobs.isEmpty()) {
         close();
@@ -2675,19 +2738,12 @@ void TerminalWindow::confirmClose(const QStringList& jobs, const QList<Pane*>& p
     // waits) would take over the answer to the first.
     if (m_controller->confirmPromptOpen())
         return;
-    QString names = jobs.constLast();
-    if (jobs.size() > 1) {
-        names = jobs.mid(0, jobs.size() - 1).join(QStringLiteral(", ")) + QStringLiteral(" and ") + names;
-    }
+    const CloseConfirmPrompt prompt = formatCloseConfirm(jobs, scope);
     m_pendingConfirm = std::move(close);
     m_pendingConfirmPanes.clear();
     for (Pane* p : panes)
         m_pendingConfirmPanes.append(p);
-    m_controller->askConfirm(QStringLiteral("Close %1?").arg(what),
-                             QStringLiteral("%1 %2 still running, and closing ends %3.")
-                                 .arg(names, jobs.size() == 1 ? QStringLiteral("is") : QStringLiteral("are"),
-                                      jobs.size() == 1 ? QStringLiteral("it") : QStringLiteral("them")),
-                             QStringLiteral("Close"));
+    m_controller->askConfirm(prompt.heading, prompt.body, prompt.accept, {}, processes);
 }
 
 void TerminalWindow::requestCloseTabs(const QList<int>& indices)
@@ -2708,21 +2764,36 @@ void TerminalWindow::requestCloseTabs(const QList<int>& indices)
     if (tabs.isEmpty()) {
         return;
     }
-    QString what = QStringLiteral("this tab");
-    if (tabs.size() > 1) {
-        what = QStringLiteral("%1 tabs").arg(tabs.size());
+    CloseConfirmScope scope;
+    const bool detachingWindow =
+        m_session && windowCloseRelease() == MuxRelease::Nothing && tabs.size() == int(m_tabs.size());
+    if (detachingWindow) {
+        scope.what = QStringLiteral("this window");
+    } else if (tabs.size() > 1) {
+        scope.what = QStringLiteral("%1 tabs").arg(tabs.size());
+    } else if (panes.size() > 1) {
+        scope.kind = CloseConfirmScope::Kind::MultiPaneTab;
+        scope.paneCount = int(panes.size());
+        if (first != m_currentTab) {
+            const Tab& tab = *m_tabs[std::size_t(first)];
+            const QString title = displayTitle(tabTitle(tab, tab.focused.data()));
+            if (!title.isEmpty())
+                scope.tabTitle = sanitizedText(title, 80);
+        }
     } else if (m_tabs.size() == 1) {
-        what = QStringLiteral("this window");
+        scope.what = QStringLiteral("this window");
     } else if (first != m_currentTab) {
         // Not the tab on screen: name it.
         const Tab& tab = *m_tabs[std::size_t(first)];
         const QString title = displayTitle(tabTitle(tab, tab.focused.data()));
-        if (!title.isEmpty())
-            what = QStringLiteral("the tab “%1”").arg(sanitizedText(title, 80));
+        scope.what = !title.isEmpty() ? QStringLiteral("the tab “%1”").arg(sanitizedText(title, 80))
+                                      : QStringLiteral("this tab");
+    } else {
+        scope.what = QStringLiteral("this tab");
     }
     // By tab id, not index or address: tabs may move, close or be replaced
     // while the prompt is open.
-    confirmClose(panes, what, [this, tabs] {
+    confirmClose(panes, scope, [this, tabs] {
         // Every tab of a session's window: the window closes, and
         // windowCloseRelease says what goes, as when its close button closes
         // it. By id: a tab may have closed, and another opened, while the
@@ -3241,7 +3312,7 @@ bool TerminalWindow::closeOtherPanes(Pane* pane)
         closing << p;
     const QString what =
         others.size() == 1 ? QStringLiteral("the other split") : QStringLiteral("%1 splits").arg(others.size());
-    confirmClose(others, what, [this, closing] {
+    confirmClose(others, CloseConfirmScope{.what = what}, [this, closing] {
         for (const QPointer<Pane>& p : closing) {
             if (p)
                 closePane(p);
@@ -3425,6 +3496,7 @@ void TerminalWindow::setPaneZoom(Pane* pane)
     });
     m_layoutSize = QSize();
     updatePaneVisibility();
+    updateChrome();
     // Now, not at the next layout: a hidden window lays nothing out.
     scheduleSessionLayout();
     scheduleRender();
@@ -4354,7 +4426,7 @@ bool TerminalWindow::event(QEvent* e)
             // covers the other.
             if (m_controller->confirmPromptOpen())
                 m_controller->answerConfirm(false);
-            confirmClose(jobs, all, QStringLiteral("this window"), [this] {
+            confirmClose(jobs, all, CloseConfirmScope{.what = QStringLiteral("this window")}, [this] {
                 m_closeConfirmed = true;
                 close();
             });
@@ -4595,6 +4667,7 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
                                               Action::SplitDown,
                                               Action::SplitLeft,
                                               Action::SplitUp,
+                                              Action::SplitAuto,
                                               Action::ClosePane,
                                               Action::CloseOtherPanes,
                                               Action::CloseTab,
@@ -4827,14 +4900,18 @@ bool TerminalWindow::performAction(Action action)
     case Action::SplitRight:
     case Action::SplitDown:
     case Action::SplitLeft:
-    case Action::SplitUp: {
-        const SplitTree::Direction direction = action == Action::SplitRight ? SplitTree::Direction::Right
-            : action == Action::SplitDown                                   ? SplitTree::Direction::Down
-            : action == Action::SplitLeft                                   ? SplitTree::Direction::Left
-                                                                            : SplitTree::Direction::Up;
-        QString error;
-        if (m_focused && !splitFocused(direction, {}, {}, &error)) {
-            NotificationCenter::instance().showNotice(m_focused, tr("Could not split the pane"), error);
+    case Action::SplitUp:
+    case Action::SplitAuto: {
+        if (m_focused) {
+            const SplitTree::Direction direction = action == Action::SplitAuto ? autoSplitDirection(m_focused)
+                : action == Action::SplitRight                                 ? SplitTree::Direction::Right
+                : action == Action::SplitDown                                  ? SplitTree::Direction::Down
+                : action == Action::SplitLeft                                  ? SplitTree::Direction::Left
+                                                                               : SplitTree::Direction::Up;
+            QString error;
+            if (!splitFocused(direction, {}, {}, &error)) {
+                NotificationCenter::instance().showNotice(m_focused, tr("Could not split the pane"), error);
+            }
         }
         return true;
     }
@@ -4945,11 +5022,16 @@ bool TerminalWindow::performAction(Action action)
     case Action::ClosePane:
         if (m_focused) {
             const QPointer<Pane> pane = m_focused.data();
-            const bool alone = tabOf(pane) >= 0 && m_tabs[std::size_t(tabOf(pane))]->splits->paneCount() == 1;
-            const QString what = !alone ? QStringLiteral("this split")
-                : m_tabs.size() == 1    ? QStringLiteral("this window")
-                                        : QStringLiteral("this tab");
-            confirmClose({pane}, what, [this, pane] {
+            const int tabIdx = tabOf(pane);
+            const int paneCount = tabIdx >= 0 ? m_tabs[std::size_t(tabIdx)]->splits->paneCount() : 1;
+            CloseConfirmScope scope;
+            if (paneCount > 1) {
+                scope.kind = CloseConfirmScope::Kind::PaneInMultiPaneTab;
+                scope.paneCount = paneCount;
+            } else {
+                scope.what = m_tabs.size() == 1 ? QStringLiteral("this window") : QStringLiteral("this tab");
+            }
+            confirmClose({pane}, scope, [this, pane] {
                 if (pane) {
                     closePane(pane);
                 }
@@ -5292,6 +5374,7 @@ void TerminalWindow::updateChrome()
     m_controller->setScriptStatus(scriptStatus.join(QStringLiteral(" · ")));
     QVariantList tabStatus;
     QVariantList tabContexts;
+    QVariantList tabPanes;
     QStringList tabColors;
     for (const auto& tab : m_tabs) {
         Pane* focused = tab->splits.get() == m_splits ? m_focused : tab->focused;
@@ -5301,6 +5384,8 @@ void TerminalWindow::updateChrome()
         tabContexts.append(
             QVariantMap{{QStringLiteral("label"), displayTitle(focused ? focused->contextLabel() : QString())},
                         {QStringLiteral("kind"), focused ? focused->contextKind() : QString()}});
+        tabPanes.append(QVariantMap{{QStringLiteral("count"), tab->splits->paneCount()},
+                                    {QStringLiteral("zoomed"), tab->splits->zoomedPane() != nullptr}});
         // The tab shows the most pressing status among its panes.
         QVariantMap best;
         tab->splits->forEachPane([&](Pane* p, const QRect&) {
@@ -5315,11 +5400,13 @@ void TerminalWindow::updateChrome()
     m_controller->setInterfaceFont(settings().window.interfaceFont);
     m_controller->setChromeStyle(settings().window.chromeStyle);
     m_controller->setFocusFrameColor(focusFrameColor(settings().window));
+    m_controller->setDecorations(m_decorations);
     m_controller->setTabs(titles, m_currentTab, tabBarHeight() > 0 ? settings().window.tabBarHeight : 0);
     m_controller->setSyncInput(m_currentTab < int(m_tabs.size()) && m_tabs[std::size_t(m_currentTab)]->syncInput);
     m_controller->setReadOnly(m_focused && m_focused->readOnly());
     m_controller->setTabStatus(tabStatus);
     m_controller->setTabContexts(tabContexts);
+    m_controller->setTabPanes(tabPanes);
     m_controller->setTabColors(tabColors);
     syncTransferPrompts();
 }
@@ -6159,8 +6246,8 @@ void TerminalWindow::openContextMenu(const QPointF& pos, const LinkHover& link)
                         return data && data->hasText();
                     }())
           << action(Action::Search, pane) << separator << action(Action::SplitRight, pane)
-          << action(Action::SplitDown, pane) << action(Action::ClosePane, pane) << separator
-          << action(Action::CommandPalette);
+          << action(Action::SplitDown, pane) << action(Action::SplitAuto, pane) << action(Action::ClosePane, pane)
+          << separator << action(Action::CommandPalette);
     m_controller->openContextMenu(pos, items);
 }
 

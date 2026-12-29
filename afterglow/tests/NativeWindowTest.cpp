@@ -3307,6 +3307,7 @@ TEST_F(NativeWindow, AccessiblePaneRunsThePaneActionsOfThePalette)
                                     Action::SplitDown,
                                     Action::SplitLeft,
                                     Action::SplitUp,
+                                    Action::SplitAuto,
                                     Action::ClosePane,
                                     Action::CloseOtherPanes,
                                     Action::TogglePaneZoom,
@@ -22233,7 +22234,8 @@ TEST_F(NativeWindow, ClosingAPaneOfASessionsWindowEndsOnlyItsProgram)
     };
     // The daemon names the program that the close ends.
     ASSERT_TRUE(shown->runAction(split, Action::ClosePane));
-    answerClose(QStringLiteral("Close this split?"), QStringLiteral("sh is still running, and closing ends it."));
+    answerClose(QStringLiteral("Close this pane?"),
+                QStringLiteral("sh is still running in this pane. The other pane in this tab stays open."));
     if (HasFatalFailure())
         return;
     ASSERT_TRUE(waitDeleting(
@@ -25405,7 +25407,7 @@ return {
     const auto refused = std::make_shared<Made>();
     control.split(pane->id(), QStringLiteral("diagonal"), {}, {}, record(refused));
     EXPECT_TRUE(refused->done);
-    EXPECT_EQ(refused->error, QStringLiteral("direction must be left, right, up or down"));
+    EXPECT_EQ(refused->error, QStringLiteral("direction must be left, right, up, down or auto"));
     // A script's split, which the script awaits.
     shown->revealPane(pane);
     ASSERT_EQ(control.runAction(pane->id(), QStringLiteral("script:splitter.go")), QString());

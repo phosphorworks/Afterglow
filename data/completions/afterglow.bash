@@ -23,7 +23,7 @@ f4 f5 f6 f7 f8 f9 f10 f11 f12 ctrl+c ctrl+d ctrl+l ctrl+z"
 # The keybind actions that ctl action runs (afterglow/src/config/Keybinds.cpp).
 _afterglow_actions="swap_left swap_right swap_up swap_down rotate_panes_clockwise rotate_panes_counterclockwise
 pane_overview use_package_shaders move_pane_to_tab move_pane_to_window detach_tab detach_tab_background save_project switch_project
-rename_session detach_session switch_session end_script_key_mode cancel_overlay split_right split_down split_left split_up rename_pane close_pane close_other_panes new_window
+rename_session detach_session switch_session end_script_key_mode cancel_overlay split_right split_down split_left split_up split_auto rename_pane close_pane close_other_panes new_window
 new_tab close_tab close_other_tabs close_tabs_left close_tabs_right open_file_manager rename_tab choose_tab_color rename_window move_tab_left move_tab_right goto_tab_1 goto_tab_2 goto_tab_3 goto_tab_4 goto_tab_5
 goto_tab_6 goto_tab_7 goto_tab_8 goto_tab_9 close_window toggle_fullscreen toggle_redaction next_tab previous_tab last_tab show_hints
 show_last_output show_first_output_on_screen show_last_visited_output copy_mode copy copy_html paste select_all clear_screen clear_scrollback save_scrollback reset notify_on_finish monitor_activity monitor_silence toggle_read_only focus_left focus_right focus_up
@@ -368,10 +368,10 @@ _afterglow_ctl()
         # --env and --var can come again. A pane of a mux session takes
         # only --env: its daemon starts the program.
         if [[ $session ]]; then
-            _afterglow_unused $pane "--left|--right|--up|--down"
+            _afterglow_unused $pane "--left|--right|--up|--down|--auto"
             _afterglow_matching --env
         else
-            _afterglow_unused $pane "--left|--right|--up|--down" --hold --no-focus --stdin-text --stdin-ansi
+            _afterglow_unused $pane "--left|--right|--up|--down|--auto" --hold --no-focus --stdin-text --stdin-ansi
             _afterglow_matching --env --var
         fi
         ;;
@@ -700,7 +700,7 @@ _afterglow()
             _afterglow_offset $((i + 1))
             return
             ;;
-        -d | --working-directory | --title | --profile | --config | -o | --override | --class) ((i++)) ;;
+        -d | --working-directory | --title | --profile | --config | -o | --override | --class | --split | --target) ((i++)) ;;
         # Each of these is the whole command line.
         --config-reference | -h | --help | --help-all | -v | --version) return ;;
         esac
@@ -720,7 +720,11 @@ _afterglow()
         _afterglow_files
         return
         ;;
-    --title | -o | --override | --class) return ;;
+    --title | -o | --override | --class | --target) return ;;
+    --split)
+        _afterglow_matching left right up down auto
+        return
+        ;;
     --profile)
         local start=1 REPLY=""
         _afterglow_value --config
@@ -736,14 +740,26 @@ _afterglow()
     if ((cword == 1)); then
         _afterglow_matching --config-reference -h --help --help-all -v --version
     fi
-    # --quick-terminal takes no -e, -d, --title, --hold or --profile.
-    if _afterglow_given --quick-terminal; then
+    # --quick-terminal takes no -e, -d, --title, --hold, --profile or --split.
+    # --split takes no --quick-terminal, --profile, --config, -o or --class.
+    if _afterglow_given --split; then
+        _afterglow_unused "-d|--working-directory" "-e|--execute" --title --hold --target
+        return
+    elif _afterglow_given --quick-terminal; then
         _afterglow_unused --config --class
+    elif _afterglow_given --profile || _afterglow_given --config || _afterglow_given -o || _afterglow_given --override \
+        || _afterglow_given --class; then
+        if _afterglow_given -d || _afterglow_given --working-directory || _afterglow_given --title \
+            || _afterglow_given --hold || _afterglow_given --profile; then
+            _afterglow_unused "-d|--working-directory" "-e|--execute" --title --hold --profile --config --class
+        else
+            _afterglow_unused "-d|--working-directory" "-e|--execute" --title --hold --profile --quick-terminal --config --class
+        fi
     elif _afterglow_given -d || _afterglow_given --working-directory || _afterglow_given --title \
-        || _afterglow_given --hold || _afterglow_given --profile; then
-        _afterglow_unused "-d|--working-directory" "-e|--execute" --title --hold --profile --config --class
+        || _afterglow_given --hold; then
+        _afterglow_unused "-d|--working-directory" "-e|--execute" --title --hold --profile --split --config --class
     else
-        _afterglow_unused "-d|--working-directory" "-e|--execute" --title --hold --profile --quick-terminal --config --class
+        _afterglow_unused "-d|--working-directory" "-e|--execute" --title --hold --profile --split --quick-terminal --config --class
     fi
     # Repeatable.
     _afterglow_matching -o --override

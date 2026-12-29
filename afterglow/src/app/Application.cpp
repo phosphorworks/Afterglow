@@ -3,6 +3,7 @@
 
 #include "Application.h"
 #include "InstanceSocket.h"
+#include "LaunchCli.h"
 
 #include "NotificationCenter.h"
 #include "ScriptSettings.h"
@@ -46,6 +47,7 @@
 #include <csignal>
 #include <functional>
 #include <initializer_list>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <system_error>
@@ -998,6 +1000,67 @@ QString Application::toggleQuickTerminal()
     return {};
 }
 
+void Application::openSplit(const QString& direction, const QString& workingDirectory, const QStringList& command,
+                            const QVariantMap& options, LaunchDone done)
+{
+    const auto normalized = LaunchCli::parseSplitDirection(direction);
+    if (!normalized)
+        return done(QStringLiteral("direction must be left, right, up, down or auto"));
+    quint32 target = 0;
+    if (const QVariant given = options.value(QStringLiteral("target")); given.isValid()) {
+        const int type = given.metaType().id();
+        const bool number = type == QMetaType::Double || type == QMetaType::Float || type == QMetaType::Int
+            || type == QMetaType::UInt || type == QMetaType::LongLong || type == QMetaType::ULongLong;
+        bool ok = false;
+        const double value = number ? given.toDouble(&ok) : -1.0;
+        if (!ok || !Control::isWhole(value) || value < 0 || value > double(std::numeric_limits<quint32>::max()))
+            return done(QStringLiteral("target must be a whole pane ID (or 0 for the focused pane)"));
+        target = quint32(value);
+    }
+    if (target == 0) {
+        const auto focused = m_control.focusedPane();
+        if (!focused)
+            return done(QStringLiteral("no focused pane to split"));
+        target = *focused;
+    }
+    QVariantMap splitOptions;
+    if (options.value(QStringLiteral("directoryGiven")).toBool() && !workingDirectory.isEmpty())
+        splitOptions.insert(QStringLiteral("cwd"), workingDirectory);
+    const bool hold = options.value(QStringLiteral("hold")).toBool();
+    if (hold)
+        splitOptions.insert(QStringLiteral("hold"), true);
+    auto finish = [guard = QPointer<Application>(this), options, done = std::move(done)](const QString& error,
+                                                                                         quint32 created) {
+        if (!error.isEmpty())
+            return done(error);
+        if (!guard)
+            return done(QStringLiteral("Afterglow is closing"));
+        if (const QString title = options.value(QStringLiteral("title")).toString(); !title.isEmpty())
+            (void)guard->m_control.setTitle(created, title);
+        for (TerminalWindow* w : TerminalWindow::windows()) {
+            for (Pane* p : w->panes()) {
+                if (p->id() == created) {
+                    if (w == guard->m_quick) {
+                        if (!w->quickShown())
+                            w->toggleQuick();
+                    } else {
+                        guard->raiseForLaunch(w, options);
+                    }
+                    return done({});
+                }
+            }
+        }
+        done({});
+    };
+    if (!hold) {
+        m_control.split(target, *normalized, command, splitOptions, std::move(finish));
+        return;
+    }
+    quint32 created = 0;
+    const QString error = m_control.clientSplit(target, *normalized, command, splitOptions, created);
+    finish(error, created);
+}
+
 void Application::quitWhenNoWindowsRemain()
 {
     if (TerminalWindow::windows().isEmpty()) {
@@ -1022,6 +1085,20 @@ void LaunchApi::newWindow(const QString& workingDirectory, const QStringList& co
     if (!reply->isValid() && connectionId() != 0)
         return;
     m_application.openLaunch(workingDirectory, command, options, [reply](const QString& error) {
+        if (error.isEmpty())
+            reply->finish();
+        else
+            reply->fail(error);
+    });
+}
+
+void LaunchApi::splitPane(const QString& direction, const QString& workingDirectory, const QStringList& command,
+                          const QVariantMap& options)
+{
+    auto reply = std::make_shared<PhosphorIpc::IpcPendingReply>(deferReply());
+    if (!reply->isValid() && connectionId() != 0)
+        return;
+    m_application.openSplit(direction, workingDirectory, command, options, [reply](const QString& error) {
         if (error.isEmpty())
             reply->finish();
         else

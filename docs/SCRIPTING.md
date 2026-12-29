@@ -1530,7 +1530,7 @@ The tab of `new_tab(pane)` opens after the tab of `pane`.
 An empty `profile` opens a window with no profile.
 Without `profile`, a window from an event of a pane takes the profile of the window of that pane.
 A window from an event of a pane of the quick terminal, or from an event without a pane, takes `Window.profile`.
-Split directions are `left`, `right`, `up` and `down`. The default direction is `right`.
+Split directions are `left`, `right`, `up`, `down` and `auto`. The default direction is `right`. `auto` splits right when the pane is at least as wide as tall, or down otherwise.
 Failed launches return errors and remove the incomplete ordinary pane.
 
 In the window of a mux session of another host, `split` and `new_tab` start the command on that host.
@@ -1939,7 +1939,7 @@ The [typed declarations](../afterglow/src/scripting/afterglow.d.luau) give the s
 | `afterglow.undock` | `(pane: PaneRef, id: string, scope: ("window" \| "pane")?) -> Effect` |
 | `afterglow.send_text` | `(pane: PaneRef, text: string) -> Effect` |
 | `afterglow.notify` | `(title: string, body: string?, pane: PaneRef?) -> Effect` |
-| `afterglow.split` | `(pane: PaneRef, direction: ("right" \| "down" \| "left" \| "up")?, command: (string \| { string })?, options: LaunchOptions?) -> Effect` |
+| `afterglow.split` | `(pane: PaneRef, direction: ("right" \| "down" \| "left" \| "up" \| "auto")?, command: (string \| { string })?, options: LaunchOptions?) -> Effect` |
 | `afterglow.new_tab` | `(pane: PaneRef, cwd: string?, command: (string \| { string })?, options: LaunchOptions?) -> Effect` |
 | `afterglow.new_window` | `(cwd: string?, command: (string \| { string })?, options: LaunchOptions?) -> Effect` |
 | `afterglow.focus` | `(pane: PaneRef) -> Effect` |
