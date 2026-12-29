@@ -281,7 +281,7 @@ Native desktop tests use KDE Plasma and KWin. Other compositors and screen reade
 - A `select` item can have a `detail` and `actions`: a panel beside the list with a title, the actions and a note. The answer names the chosen action. A `select` shows its title above the field and `hints`, a line of keys, below the list.
 - A popup overlay shows a `footer` in the bottom edge of its border, for example the keys of its program. `afterglow ctl overlay --footer` sets it.
 - A popup can take the size of its text: `width = "fit"` and `height = "fit"` measure the `stdin` text. `max_width` and `max_height` set the largest size. `afterglow ctl overlay` takes `fit`, `--max-width` and `--max-height`.
-- A command of a package can have a `tone`, which colors it in the command palette. The command palette shows what the current command does in one line below the list.
+- A command of a package can have a `tone`, which colors it in the command palette. The command palette underlines the matched characters and shows what the current command does in one line below the list.
 - While you type in the command palette, the current command is the one with that name, else the first whose name starts with the text, else the first of the list. The list keeps its order.
 - The fzf picker example package picks a saved project or a file with fzf in a popup overlay. Without fzf, it uses the select dialog.
 - Shell completion of `afterglow` and `aglow` for Bash, Zsh and Fish, with the commands of the running scripts. The completion reads the commands from `aglow run`, which starts faster than `afterglow`. The Fish completion needs Fish 4 or later.
