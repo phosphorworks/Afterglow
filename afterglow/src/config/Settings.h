@@ -745,7 +745,10 @@ public:
 
     static QString defaultPath();
     /// Machine-readable reference generated from the runtime Phosphor schema.
-    /// Each key has its scope: "window" or "app" (scopeOf).
+    /// Each key has its scope: "window" or "app" (scopeOf), and its JSON type.
+    /// A string key also has the kind of its text, such as "color" or "file".
+    /// A number key has "special" when that value and less have a meaning of
+    /// their own below the range.
     static QJsonObject reference();
 
     /// Whether a key has a value for each window, which a profile can set,

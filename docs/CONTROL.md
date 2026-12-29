@@ -1324,5 +1324,9 @@ It sends the text in one `paste` call.
 
 `afterglow --help` lists the launch options of the application.
 `afterglow --config-reference` prints the runtime configuration schema.
+Each key has a `type` with the name that JSON Schema uses.
+A key of the type `string` also has a `kind`, such as `color`, `curve`, `shortcut`, `file` or `directory`.
+A number key can have a `special` value below its `minimum`. That value and lower values have the meaning that the description gives.
 Use the option alone.
 This command does not open a window or read the user configuration.
+Afterglow installs the same schema as `share/phosphor-works/afterglow/config-schema.json`.
