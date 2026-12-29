@@ -352,6 +352,13 @@ if(BUILD_TESTING)
         AFTERGLOW_TEST_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     afterglow_add_chrome(afterglow_chrome_tests)
     phosphor_gtest_discover_tests(afterglow_chrome_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
+    # ChromeLayer recovery across QRhi::Null teardown and recreation (workspace#305).
+    qt_add_executable(afterglow_chrome_recovery_tests tests/ChromeDeviceLostTest.cpp)
+    target_link_libraries(afterglow_chrome_recovery_tests PRIVATE afterglow_app GTest::gtest)
+    afterglow_add_chrome(afterglow_chrome_recovery_tests)
+    phosphor_gtest_discover_tests(afterglow_chrome_recovery_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 60)
 endif()
 
 # The app id matches QGuiApplication::desktopFileName, which Wayland uses to

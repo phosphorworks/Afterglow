@@ -292,6 +292,7 @@ Native desktop tests use KDE Plasma and KWin. Other compositors and screen reade
 
 - Afterglow draws only when content changes. A static window submits no frames.
 - All windows of one process share one GPU device, one glyph atlas for each display scale and one shader library.
+- After a GPU device loss, Afterglow tears down and recreates the GPU device, swapchains, shader resources and window chrome across open windows without dropping sessions. ([workspace#305](https://github.com/phosphorworks/workspace/issues/305))
 - Layer textures, text history and shader buffers exist only while a configured shader needs them.
 - Resize reuses history rows that still fit on one line, without rebuilding their cells.
 - Search captures text in small parts and matches it in a worker thread.

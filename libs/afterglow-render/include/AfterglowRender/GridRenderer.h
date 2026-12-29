@@ -11,12 +11,13 @@
 #include <AfterglowRender/ShaderProgram.h>
 #include <AfterglowRender/afterglowrender_export.h>
 
+#include <QColor>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QMetaObject>
 #include <QPointF>
 #include <QRect>
 #include <QRectF>
-#include <QColor>
 #include <QSize>
 
 #include <array>
@@ -408,7 +409,18 @@ public:
     /// Returns false while the window has no usable surface.
     bool ensureSwapChain();
     void releaseSwapChain();
+    /// Releases every QRhi-dependent resource owned by this renderer (swapchain,
+    /// PostChain, PointerMaps, offscreen targets, pipelines, layouts and buffers)
+    /// so GpuDevice can destroy and recreate QRhi without dangling handles.
+    void releaseDeviceResources();
     QSize pixelSize() const;
+    bool isDeviceLost() const noexcept
+    {
+        return m_deviceLost;
+    }
+    /// For the tests: causes the next render() to observe a simulated
+    /// QRhi::FrameOpDeviceLost on endFrame() (or beginFrame() when @p onBegin), once.
+    void injectDeviceLostForTest(bool onBegin = false);
 
     /// Optional diagnostic sampling. GPU time is asynchronous, in seconds;
     /// zero means unavailable. It need not describe the most recent frame.
@@ -594,10 +606,16 @@ public:
         /// swapchain is made again on the next frame, which the host must
         /// schedule: output that arrives later may never ask for it.
         Retry,
+        /// The GPU device is lost (QRhi::FrameOpDeviceLost). The renderer
+        /// records in-flight script graphs for takeDeviceLostGraphs(), releases
+        /// GPU resources, and asks GpuDevice to recover. The host must not retry
+        /// in a loop. GpuDevice::deviceRecreated() signals when rendering can
+        /// resume.
+        DeviceLost,
         /// Nothing was presented and the next frame would fail the same way
-        /// (no swapchain, a lost device, a GPU error). Nothing in Afterglow
-        /// recovers a lost device, so the host must not retry in a loop. The
-        /// failure is logged once until a frame presents again.
+        /// (no swapchain, a GPU error, or recovery exhausted). The host must
+        /// not retry in a loop. The failure is logged once until a frame
+        /// presents again.
         Failed,
     };
     /// Renders one frame. @p overlays are solid rectangles (split dividers,
@@ -737,6 +755,7 @@ private:
         CaptureDone done;
     };
     std::vector<Capture> m_captures;
+    std::vector<Capture>* m_inFlightCaptures = nullptr;
     std::uint64_t m_lastCapture = 0;
     bool m_readbackFailureLogged = false;
     bool m_gpuTimingEnabled = false;
@@ -757,6 +776,13 @@ private:
     std::vector<GraphTimePolicy::Change> m_graphTimeChanges;
     std::vector<std::uint64_t> m_deviceLostGraphs;
     bool m_deviceLost = false;
+    std::optional<bool> m_injectDeviceLost; ///< test hook: false = endFrame, true = beginFrame
+    QMetaObject::Connection m_deviceResetConn;
+    QMetaObject::Connection m_deviceRecreatedConn;
+    /// Records script graphs from in-flight frames for GraphStrikes once per loss.
+    void recordDeviceLostGraphs(const GraphFrame* extra);
+    void handleDeviceReset();
+    void handleDeviceRecreated();
     /// At the begin of a frame in @p slot of @p frames: counts the frame
     /// that the slot held before, with @p gpuSeconds, its GPU time.
     void beginGraphFrame(std::array<GraphFrame, 3>& frames, int slot, double gpuSeconds);

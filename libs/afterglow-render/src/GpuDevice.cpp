@@ -6,6 +6,7 @@
 #include <AfterglowRender/GraphProgram.h>
 
 #include <QLoggingCategory>
+#include <QScopeGuard>
 #include <QVulkanFunctions>
 #include <QVersionNumber>
 #include <QWindow>
@@ -94,39 +95,68 @@ bool GpuDevice::vulkanAvailable()
 }
 
 GpuDevice::GpuDevice(const FontSpec& fontSpec, QObject* parent)
+    : GpuDevice(fontSpec, Backend::Vulkan, parent)
+{
+}
+
+GpuDevice::GpuDevice(const FontSpec& fontSpec, Backend backend, QObject* parent)
     : QObject(parent)
+    , m_backend(backend)
     , m_fontSpec(fontSpec)
 {
     m_fontPrune.setSingleShot(true);
     connect(&m_fontPrune, &QTimer::timeout, this, [this] {
         pruneFonts();
     });
-    m_vulkan.setApiVersion(VulkanApi);
-    // QRhi can select Wayland surface color spaces that require instance
-    // extensions. QVulkanInstance filters out extensions the loader lacks.
-    m_vulkan.setExtensions(QRhiVulkanInitParams::preferredInstanceExtensions());
-    if (qEnvironmentVariableIntValue("AFTERGLOW_VULKAN_VALIDATION")) {
-        m_vulkan.setLayers({"VK_LAYER_KHRONOS_validation"});
-    }
-    if (!m_vulkan.create()) {
-        throw std::runtime_error("failed to create the Vulkan instance");
+    m_recoveryTimer.setSingleShot(true);
+    connect(&m_recoveryTimer, &QTimer::timeout, this, &GpuDevice::attemptRecovery);
+    if (m_backend == Backend::Vulkan) {
+        m_vulkan.setApiVersion(VulkanApi);
+        // QRhi can select Wayland surface color spaces that require instance
+        // extensions. QVulkanInstance filters out extensions the loader lacks.
+        m_vulkan.setExtensions(QRhiVulkanInitParams::preferredInstanceExtensions());
+        if (qEnvironmentVariableIntValue("AFTERGLOW_VULKAN_VALIDATION")) {
+            m_vulkan.setLayers({"VK_LAYER_KHRONOS_validation"});
+        }
+        if (!m_vulkan.create()) {
+            throw std::runtime_error("failed to create the Vulkan instance");
+        }
     }
 }
 
 GpuDevice::~GpuDevice()
 {
-    // Every resource goes before the QRhi that made it.
+    m_recoveryTimer.stop();
+    m_fontPrune.stop();
+    // Every GPU resource goes before the QRhi that made it.
+    releaseGpuResources();
     m_fonts.clear();
+}
+
+void GpuDevice::releaseGpuResources()
+{
+    // Keep FontSet and GlyphCache CPU state alive so windows keep valid
+    // FontResources* references and metrics. prepareAtlases() re-uploads each
+    // existing page onto the recreated QRhi.
+    for (auto& [key, res] : m_fonts) {
+        res->grayTextures.clear();
+        res->colorTextures.clear();
+        res->textureGeneration = ++m_textureSerial;
+    }
     m_imageTextures.clear();
     m_audioTexture.reset();
+    m_audioDirty = true;
     m_imageSampler.reset();
     m_sampler.reset();
     releaseWakeMemory();
+    m_graphCaps = {.storagePerPass = 0, .compute = false};
     m_rhi.reset();
 }
 
 void GpuDevice::createWakeMemory()
 {
+    if (!m_rhi || m_rhi->backend() != QRhi::Vulkan)
+        return;
     // An integrated GPU's memory is the system's: the CPU waits for nothing.
     const auto* handles = static_cast<const QRhiVulkanNativeHandles*>(m_rhi->nativeHandles());
     if (!handles || !handles->dev || !handles->physDev)
@@ -169,6 +199,9 @@ void GpuDevice::createWakeMemory()
 
 void GpuDevice::readGraphLimits()
 {
+    m_graphCaps = {.storagePerPass = 0, .compute = false};
+    if (!m_rhi)
+        return;
     m_graphCaps.compute = m_rhi->isFeatureSupported(QRhi::Compute);
     if (m_graphCaps.compute) {
         const auto limit = [this](QRhi::ResourceLimit which, std::uint32_t most) {
@@ -179,6 +212,10 @@ void GpuDevice::readGraphLimits()
                                      limit(QRhi::MaxThreadGroupY, GraphLimits::LocalSize),
                                      limit(QRhi::MaxThreadGroupZ, GraphLimits::LocalSize)};
         m_graphCaps.groups = limit(QRhi::MaxThreadGroupsPerDimension, GraphLimits::Groups);
+    }
+    if (m_rhi->backend() != QRhi::Vulkan) {
+        m_graphCaps.storagePerPass = GraphLimits::StoragePerPass;
+        return;
     }
     // QRhi gives no count of storage buffers for each stage: Vulkan's is at
     // least 4, and every pass of a graph binds the pane cards beside its own.
@@ -196,10 +233,15 @@ void GpuDevice::releaseWakeMemory()
 {
     if (!m_wakeMemory)
         return;
-    const auto* handles = static_cast<const QRhiVulkanNativeHandles*>(m_rhi->nativeHandles());
-    QVulkanDeviceFunctions* device = m_vulkan.deviceFunctions(handles->dev);
-    device->vkUnmapMemory(handles->dev, m_wakeMemory);
-    device->vkFreeMemory(handles->dev, m_wakeMemory, nullptr);
+    if (m_rhi && m_rhi->backend() == QRhi::Vulkan) {
+        const auto* handles = static_cast<const QRhiVulkanNativeHandles*>(m_rhi->nativeHandles());
+        if (handles && handles->dev) {
+            if (QVulkanDeviceFunctions* device = m_vulkan.deviceFunctions(handles->dev)) {
+                device->vkUnmapMemory(handles->dev, m_wakeMemory);
+                device->vkFreeMemory(handles->dev, m_wakeMemory, nullptr);
+            }
+        }
+    }
     m_wakeMemory = VK_NULL_HANDLE;
     m_wakeWord = nullptr;
 }
@@ -247,31 +289,211 @@ void GpuDevice::prepareAudio(QRhiResourceUpdateBatch* updates)
     }
 }
 
-QRhi* GpuDevice::rhi(QWindow* window)
+bool GpuDevice::createRhiAndResources(QWindow* window)
 {
-    if (m_rhi) {
-        return m_rhi.get();
+    std::unique_ptr<QRhi> created;
+    if (m_rhiFactory) {
+        created = m_rhiFactory(window);
+    } else if (m_backend == Backend::Null) {
+        QRhiNullInitParams params;
+        created.reset(QRhi::create(QRhi::Null, &params));
+    } else {
+        QRhiVulkanInitParams params;
+        params.inst = &m_vulkan;
+        params.window = window;
+        created.reset(QRhi::create(QRhi::Vulkan, &params, QRhi::EnableTimestamps));
     }
-    QRhiVulkanInitParams params;
-    params.inst = &m_vulkan;
-    params.window = window;
-    m_rhi.reset(QRhi::create(QRhi::Vulkan, &params, QRhi::EnableTimestamps));
-    if (!m_rhi) {
-        throw std::runtime_error("failed to create the Vulkan device");
+    if (!created) {
+        return false;
     }
-    qCInfo(lcGpu) << "Vulkan device:" << m_rhi->driverInfo().deviceName;
-    createWakeMemory();
+    m_rhi = std::move(created);
+    if (m_rhi->backend() == QRhi::Vulkan) {
+        qCInfo(lcGpu) << "Vulkan device:" << m_rhi->driverInfo().deviceName;
+        createWakeMemory();
+    }
     readGraphLimits();
 
     m_sampler.reset(m_rhi->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
                                       QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
-    if (!m_sampler->create())
-        throw std::runtime_error("failed to create the atlas sampler");
+    if (!m_sampler || !m_sampler->create()) {
+        releaseGpuResources();
+        return false;
+    }
     m_imageSampler.reset(m_rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
                                            QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
-    if (!m_imageSampler->create())
-        throw std::runtime_error("failed to create the image sampler");
+    if (!m_imageSampler || !m_imageSampler->create()) {
+        releaseGpuResources();
+        return false;
+    }
+    return true;
+}
+
+QWindow* GpuDevice::pickRecoveryWindow(QWindow* preferred)
+{
+    if (preferred) {
+        return preferred;
+    }
+    if (m_lastWindow) {
+        return m_lastWindow.data();
+    }
+    std::erase_if(m_windows, [](const QPointer<QWindow>& w) {
+        return w.isNull();
+    });
+    return m_windows.empty() ? nullptr : m_windows.front().data();
+}
+
+void GpuDevice::registerWindow(QWindow* window)
+{
+    if (!window) {
+        return;
+    }
+    std::erase_if(m_windows, [](const QPointer<QWindow>& w) {
+        return w.isNull();
+    });
+    if (!std::ranges::contains(m_windows, QPointer<QWindow>(window))) {
+        m_windows.emplace_back(window);
+    }
+}
+
+void GpuDevice::unregisterWindow(QWindow* window)
+{
+    if (!window) {
+        return;
+    }
+    std::erase_if(m_windows, [window](const QPointer<QWindow>& w) {
+        return w.isNull() || w.data() == window;
+    });
+    if (m_lastWindow == window) {
+        m_lastWindow = nullptr;
+    }
+}
+
+void GpuDevice::setRecoveryBackoffForTest(std::vector<int> delaysMs)
+{
+    m_recoveryBackoff = std::move(delaysMs);
+}
+
+void GpuDevice::setRhiFactoryForTest(RhiFactory factory)
+{
+    m_rhiFactory = std::move(factory);
+}
+
+QRhi* GpuDevice::rhi(QWindow* window)
+{
+    if (window) {
+        m_lastWindow = window;
+    }
+    if (m_rhi) {
+        return m_rhi.get();
+    }
+    // While recovering from or after a fatal device loss, return null instead
+    // of throwing or bypassing the recovery backoff timer.
+    if (m_recoveryState != RecoveryState::Ready) {
+        return nullptr;
+    }
+    if (!createRhiAndResources(window)) {
+        throw std::runtime_error(m_backend == Backend::Null ? "failed to create the Null RHI device"
+                                                            : "failed to create the Vulkan device");
+    }
+    ++m_deviceGeneration;
     return m_rhi.get();
+}
+
+void GpuDevice::notifyDeviceLost(QWindow* window)
+{
+    if (window) {
+        m_lastWindow = window;
+    }
+    if (m_inReset || m_recoveryState == RecoveryState::Recovering || m_recoveryState == RecoveryState::Failed) {
+        return;
+    }
+    qCWarning(lcGpu) << "GPU device lost. Releasing GPU resources and starting recovery";
+    m_recoveryState = RecoveryState::Recovering;
+    m_recoveryAttempt = 0;
+    m_recoveryTimer.stop();
+
+    {
+        m_inReset = true;
+        const auto resetGuard = qScopeGuard([this] {
+            m_inReset = false;
+        });
+        Q_EMIT deviceAboutToReset();
+        releaseGpuResources();
+    }
+
+    attemptRecovery();
+}
+
+bool GpuDevice::recreate(QWindow* window)
+{
+    if (window) {
+        m_lastWindow = window;
+    }
+    if (m_inReset) {
+        return false;
+    }
+    m_recoveryTimer.stop();
+    if (m_rhi) {
+        m_inReset = true;
+        const auto resetGuard = qScopeGuard([this] {
+            m_inReset = false;
+        });
+        Q_EMIT deviceAboutToReset();
+        releaseGpuResources();
+    }
+    if (!createRhiAndResources(pickRecoveryWindow(nullptr))) {
+        if (m_recoveryState != RecoveryState::Recovering) {
+            m_recoveryState = RecoveryState::Recovering;
+            m_recoveryAttempt = 0;
+        }
+        scheduleRecoveryRetryOrFail();
+        return false;
+    }
+    m_recoveryState = RecoveryState::Ready;
+    m_recoveryAttempt = 0;
+    ++m_deviceGeneration;
+    qCInfo(lcGpu) << "GPU device recreated, generation" << m_deviceGeneration;
+    Q_EMIT deviceRecreated();
+    return true;
+}
+
+void GpuDevice::scheduleRecoveryRetryOrFail()
+{
+    if (m_recoveryAttempt < m_recoveryBackoff.size()) {
+        const int delayMs = m_recoveryBackoff[m_recoveryAttempt++];
+        qCWarning(lcGpu) << "GPU device recreation attempt" << m_recoveryAttempt << "failed. Retrying in" << delayMs
+                         << "ms";
+        m_recoveryTimer.start(delayMs);
+        return;
+    }
+    m_recoveryState = RecoveryState::Failed;
+    m_recoveryTimer.stop();
+    qCCritical(lcGpu) << "GPU device recovery failed after" << (m_recoveryAttempt + 1)
+                      << "attempts. Stopping recovery retries";
+    Q_EMIT deviceRecoveryFailed();
+}
+
+void GpuDevice::attemptRecovery()
+{
+    if (m_recoveryState != RecoveryState::Recovering || m_inReset) {
+        return;
+    }
+    if (createRhiAndResources(pickRecoveryWindow(nullptr))) {
+        const std::size_t retries = m_recoveryAttempt;
+        m_recoveryState = RecoveryState::Ready;
+        m_recoveryAttempt = 0;
+        m_recoveryTimer.stop();
+        ++m_deviceGeneration;
+        if (retries == 0) {
+            qCInfo(lcGpu) << "GPU device recovered immediately, generation" << m_deviceGeneration;
+        } else {
+            qCInfo(lcGpu) << "GPU device recovered after" << retries
+                          << (retries == 1 ? "retry, generation" : "retries, generation") << m_deviceGeneration;
+        }
+        Q_EMIT deviceRecreated();
+        return;
+    }
+    scheduleRecoveryRetryOrFail();
 }
 
 QRhiTexture* GpuDevice::imageTexture(const AfterglowVt::FramePtr& frame, QRhiResourceUpdateBatch* updates,

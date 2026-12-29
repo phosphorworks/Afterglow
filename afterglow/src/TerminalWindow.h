@@ -1154,6 +1154,9 @@ private:
     void setFocusedPane(Pane* pane);
     void scheduleRender();
     void renderNow();
+    void onDeviceAboutToReset();
+    void onDeviceRecreated();
+    void onDeviceRecoveryFailed();
     void relayout();
     /// The panes' rectangles are from another window size, scale, font or
     /// padding than now, or from before a split or a tab switch.
@@ -1858,8 +1861,8 @@ private:
     /// Gives @p capture its answer and forgets it.
     void finishCapture(std::shared_ptr<PendingCapture> capture, const QString& error, const QString& code,
                        const QImage& image = {});
-    /// Answers every pending capture with @p error (not_shown).
-    void abortCaptures(const QString& error);
+    /// Answers every pending capture with @p error and @p code.
+    void abortCaptures(const QString& error, const QString& code = QStringLiteral("not_shown"));
     /// Answers the captures whose deadline has passed with failed.
     void expireCaptures();
     /// Starts m_captureTimer for the first deadline, or stops it.

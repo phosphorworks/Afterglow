@@ -67,6 +67,10 @@ public:
     void renderIfNeeded(const QSize& pixelSize);
 
     QRhiTexture* texture() const;
+    bool isInitialized() const noexcept
+    {
+        return m_initialized;
+    }
     /// Changes whenever the texture object is replaced.
     std::uint64_t serial() const noexcept
     {
@@ -139,6 +143,9 @@ private:
     /// Frees the render target and the texture: after a failed allocation,
     /// and from the destructor once the scene graph is invalidated.
     void releaseResources();
+    /// Invalidates QQuickRenderControl and frees all QRhi resources before
+    /// GpuDevice tears down and recreates QRhi after device loss.
+    void releaseDeviceResources();
 
     AfterglowRender::GpuDevice& m_device;
     QWindow* m_host;

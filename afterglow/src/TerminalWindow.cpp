@@ -333,8 +333,10 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     connect(this, &QWindow::visibilityChanged, this, &TerminalWindow::updateAudioCapture);
     m_quick = options.quick;
     AfterglowRender::GpuDevice& device = m_device;
-    setSurfaceType(QSurface::VulkanSurface);
-    setVulkanInstance(device.vulkanInstance());
+    if (QVulkanInstance* vk = device.vulkanInstance()) {
+        setSurfaceType(QSurface::VulkanSurface);
+        setVulkanInstance(vk);
+    }
     // Qt marks a surface without alpha in its format as opaque, and the
     // compositor then stops drawing what is behind it: a translucent
     // background shows stale pixels, which flash on repaints such as focus
@@ -344,6 +346,12 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     setFormat(surfaceFormat);
     setTitle(QStringLiteral("afterglow"));
     m_renderer = std::make_unique<AfterglowRender::WindowRenderer>(device, this);
+    // Connect after m_renderer so WindowRenderer handles resets and recreations
+    // before TerminalWindow drains lost graphs or schedules a redraw.
+    connect(&m_device, &AfterglowRender::GpuDevice::deviceAboutToReset, this, &TerminalWindow::onDeviceAboutToReset);
+    connect(&m_device, &AfterglowRender::GpuDevice::deviceRecreated, this, &TerminalWindow::onDeviceRecreated);
+    connect(&m_device, &AfterglowRender::GpuDevice::deviceRecoveryFailed, this,
+            &TerminalWindow::onDeviceRecoveryFailed);
     rebuildRedaction();
     // No pointer over the window until it moves there (the shader contract's "outside").
     m_renderer->setMousePosition(QPointF(-1, -1));
@@ -869,6 +877,12 @@ TerminalWindow::~TerminalWindow()
                                 {QStringLiteral("cards"), QVariantList()}});
     if (m_scriptKeyMode)
         Q_EMIT scriptKeyModeEnded(m_scriptKeyMode->owner, id(), QStringLiteral("window_closed"));
+    // Drain any unrecorded device-lost script graph strikes before ending the graphs.
+    if (m_renderer) {
+        if (const std::vector<std::uint64_t> lost = m_renderer->takeDeviceLostGraphs(); !lost.empty()) {
+            m_scripts.strikeGraphs(lost);
+        }
+    }
     // The script render graphs of its panes end with it. Their state goes with the renderer below.
     for (const std::uint64_t graph : m_shaderControls.graphs())
         m_scripts.graphChanged(graph, QStringLiteral("ended"), QStringLiteral("window_closed"));
@@ -4343,7 +4357,9 @@ void TerminalWindow::renderNow()
         m_contentTranslucent = true;
         m_renderer->setTranslucent(true);
         if (!m_renderer->ensureSwapChain()) {
-            scheduleRender();
+            if (m_device.recoveryState() == AfterglowRender::GpuDevice::RecoveryState::Ready) {
+                scheduleRender();
+            }
             return;
         }
     }
@@ -4351,6 +4367,11 @@ void TerminalWindow::renderNow()
     if (chromeVisible()) {
         // Qt Quick records its own offscreen frame, so this precedes ours.
         m_chrome->renderIfNeeded(m_renderer->pixelSize());
+        if (m_renderer->pixelSize().isEmpty()) {
+            // Chrome detects device loss and tears down GPU resources. Recovery
+            // schedules a fresh frame once the device returns.
+            return;
+        }
         chrome = m_chrome->texture();
     }
     // A window dock with hide_in_overview fades out while the overview
@@ -4378,25 +4399,26 @@ void TerminalWindow::renderNow()
     }
     m_renderer->setDocks(std::move(docks));
     // A swapchain out of date presented nothing: the frame is owed, and output
-    // that arrives later may never ask for it. A failed frame (a lost device)
-    // is not retried, not even for an animation: every retry would fail the
-    // same way and spin the loop.
+    // that arrives later may never ask for it. A failed or device-lost frame is
+    // not retried in a tight loop: device-loss recovery schedules a redraw when
+    // GpuDevice::deviceRecreated() fires.
     using FrameResult = AfterglowRender::WindowRenderer::FrameResult;
     std::vector<std::shared_ptr<PendingCapture>> tempRedacted;
     prepareCaptures(tempRedacted);
     const FrameResult frame = m_renderer->render(panes, shading, clear, chrome, m_chrome->serial());
+    const bool frameFailed = frame == FrameResult::Failed || frame == FrameResult::DeviceLost;
     if (frame == FrameResult::Retry)
         scheduleRender();
-    else if (frame == FrameResult::Failed && !tempRedacted.empty()) {
+    else if (frameFailed && !tempRedacted.empty()) {
         for (const auto& capture : tempRedacted) {
             if (std::find(m_pendingCaptures.begin(), m_pendingCaptures.end(), capture) != m_pendingCaptures.end())
                 captureDrawn(capture, {});
         }
-    } else if (frame != FrameResult::Failed && !tempRedacted.empty())
+    } else if (!frameFailed && !tempRedacted.empty())
         runRedactedCaptures(tempRedacted, panes, shading, clear, backgroundAlpha, titles, headers);
     // A lost device: the scripts whose graphs ran in the frames in flight
     // possibly hung the GPU, and get a strike that outlasts this run.
-    if (frame == FrameResult::Failed) {
+    if (frameFailed) {
         if (const std::vector<std::uint64_t> lost = m_renderer->takeDeviceLostGraphs(); !lost.empty())
             m_scripts.strikeGraphs(lost);
     }
@@ -4432,16 +4454,79 @@ void TerminalWindow::renderNow()
         QGuiApplication::inputMethod()->update(Qt::ImQueryInput);
     }
     updateTerminalAccessibility(this);
-    if (frame != FrameResult::Failed && (animating || sliding || m_renderer->animating())) {
+    const bool deviceReady = !frameFailed
+        && m_device.recoveryState() == AfterglowRender::GpuDevice::RecoveryState::Ready && !m_renderer->isDeviceLost();
+    if (deviceReady && (animating || sliding || m_renderer->animating())) {
         scheduleRender(); // something is moving: keep frames coming
     }
 
-    if (holding && (!m_holdRetry.isActive() || m_holdRetry.remainingTime() > m_holdWait)) {
+    if (deviceReady && holding && (!m_holdRetry.isActive() || m_holdRetry.remainingTime() > m_holdWait)) {
         // A pane is holding its previous frame: look again when the first
         // hold times out. New output re-renders sooner on its own. One look
         // at a time, however many held frames come before it.
         m_holdRetry.start(int(std::clamp<qint64>(m_holdWait, 1, std::numeric_limits<int>::max())));
     }
+}
+
+void TerminalWindow::onDeviceAboutToReset()
+{
+    m_holdRetry.stop();
+    if (m_renderer) {
+        if (const std::vector<std::uint64_t> lost = m_renderer->takeDeviceLostGraphs(); !lost.empty()) {
+            m_scripts.strikeGraphs(lost);
+        }
+    }
+}
+
+void TerminalWindow::onDeviceRecreated()
+{
+    if (m_renderer) {
+        if (const std::vector<std::uint64_t> lost = m_renderer->takeDeviceLostGraphs(); !lost.empty()) {
+            m_scripts.strikeGraphs(lost);
+        }
+        reportScriptGraphs();
+    }
+    m_pointerMapSerial = 0;
+    if (m_overview.open) {
+        m_overviewPick.reset();
+        m_overviewPickFresh = false;
+        m_overviewPickPoint.reset();
+        m_overviewPickSerial = 0;
+        m_overviewAppliedSerial = 0;
+        m_overviewHoverPending = false;
+        m_overviewHoverSinceSerial = 0;
+        if (m_overviewChooseAt) {
+            if (m_renderer && m_renderer->hasOverviewCardMap()) {
+                m_overviewPickPoint = *m_overviewChooseAt * devicePixelRatio();
+                m_overviewChooseSerial = m_renderer->requestOverviewCard(*m_overviewPickPoint);
+            } else {
+                m_overviewChooseAt.reset();
+                m_overviewChooseSerial = 0;
+                closeOverview(m_overview.highlighted.data());
+            }
+        } else {
+            requestOverviewCardPick(false, true);
+        }
+    }
+    m_layoutSize = QSize();
+    if (isExposed()) {
+        scheduleRender();
+    }
+}
+
+void TerminalWindow::onDeviceRecoveryFailed()
+{
+    m_holdRetry.stop();
+    if (m_renderer) {
+        if (const std::vector<std::uint64_t> lost = m_renderer->takeDeviceLostGraphs(); !lost.empty()) {
+            m_scripts.strikeGraphs(lost);
+        }
+        reportScriptGraphs();
+    }
+    m_overviewChooseSerial = 0;
+    m_overviewChooseAt.reset();
+    m_overviewHoverPending = false;
+    abortCaptures(QStringLiteral("the GPU device was lost"), QStringLiteral("failed"));
 }
 
 // --- animation -------------------------------------------------------------

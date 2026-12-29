@@ -579,6 +579,10 @@ void TerminalWindow::setTabTitle(Pane* pane, const QString& title)
 
 void TerminalWindow::captureFrame(Pane* pane, CaptureScope scope, CaptureReply reply, bool redact)
 {
+    if (m_device.recoveryState() == AfterglowRender::GpuDevice::RecoveryState::Failed) {
+        reply(QStringLiteral("the GPU device was lost"), QStringLiteral("failed"), {});
+        return;
+    }
     const QString windowHidden = QStringLiteral("the window is not on screen");
     if (!isExposed() || windowState() == Qt::WindowMinimized || (m_quick && !m_quickShown)) {
         reply(windowHidden, QStringLiteral("not_shown"), {});
@@ -760,11 +764,13 @@ void TerminalWindow::runRedactedCaptures(const std::vector<std::shared_ptr<Pendi
             chrome = m_chrome->texture();
         }
 
-        try {
-            image = m_renderer->renderToImage(m_renderer->pixelSize(), redactedPanes, shading, clear, chrome,
-                                              m_chrome->serial(), true);
-        } catch (...) {
-            image = {};
+        if (!m_renderer->pixelSize().isEmpty()) {
+            try {
+                image = m_renderer->renderToImage(m_renderer->pixelSize(), redactedPanes, shading, clear, chrome,
+                                                  m_chrome->serial(), true);
+            } catch (...) {
+                image = {};
+            }
         }
     }
     for (const auto& capture : captures) {
@@ -822,14 +828,14 @@ void TerminalWindow::finishCapture(std::shared_ptr<PendingCapture> capture, cons
         reply(error, code, image);
 }
 
-void TerminalWindow::abortCaptures(const QString& error)
+void TerminalWindow::abortCaptures(const QString& error, const QString& code)
 {
     m_captureTimer.stop();
     for (const auto& capture : std::exchange(m_pendingCaptures, {})) {
         if (capture->ticket)
             m_renderer->cancelCapture(std::exchange(capture->ticket, 0));
         if (const CaptureReply reply = std::exchange(capture->reply, {}))
-            reply(error, QStringLiteral("not_shown"), {});
+            reply(error, code, {});
     }
 }
 

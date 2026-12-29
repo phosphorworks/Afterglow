@@ -1147,16 +1147,74 @@ WindowRenderer::WindowRenderer(GpuDevice& device, QWindow* window)
     , m_window(window)
 {
     m_clock.start();
+    if (m_window) {
+        m_device.registerWindow(m_window);
+    }
+    m_deviceResetConn = QObject::connect(&m_device, &GpuDevice::deviceAboutToReset, [this] {
+        handleDeviceReset();
+    });
+    m_deviceRecreatedConn = QObject::connect(&m_device, &GpuDevice::deviceRecreated, [this] {
+        handleDeviceRecreated();
+    });
 }
 
 WindowRenderer::~WindowRenderer()
 {
-    // Before the frames of this window are released: a map's readback in
-    // flight finishes, or is left to Qt, while the device can still end it.
-    m_pointerMaps.reset();
-    releaseSwapChain();
+    QObject::disconnect(m_deviceResetConn);
+    QObject::disconnect(m_deviceRecreatedConn);
+    if (m_window) {
+        m_device.unregisterWindow(m_window);
+    }
+    releaseDeviceResources();
     if (m_heldFonts)
         m_device.releaseFonts(*m_heldFonts);
+}
+
+void WindowRenderer::recordDeviceLostGraphs(const GraphFrame* extra)
+{
+    if (std::exchange(m_deviceLost, true)) {
+        return;
+    }
+    // The frames in flight and this one possibly hung the GPU: their
+    // scripts get a strike (GraphStrikes), which their owner writes.
+    std::set<std::uint64_t> graphs;
+    if (extra) {
+        graphs.insert(extra->graphs.begin(), extra->graphs.end());
+    }
+    for (const GraphFrame& frame : m_graphFrames) {
+        graphs.insert(frame.graphs.begin(), frame.graphs.end());
+    }
+    for (const GraphFrame& frame : m_offscreenGraphFrames) {
+        graphs.insert(frame.graphs.begin(), frame.graphs.end());
+    }
+    if (!graphs.empty()) {
+        // Merge in case a previous loss's list was not yet drained.
+        graphs.insert(m_deviceLostGraphs.begin(), m_deviceLostGraphs.end());
+        m_deviceLostGraphs.assign(graphs.begin(), graphs.end());
+        qCWarning(lcRender) << "The GPU device was lost while" << m_deviceLostGraphs.size()
+                            << "script graphs ran in the frames in flight";
+    }
+    m_graphFrames = {};
+    m_offscreenGraphFrames = {};
+}
+
+void WindowRenderer::handleDeviceReset()
+{
+    // If another window triggered device loss, collect any script graphs that
+    // were still in flight on this window before dropping GPU state.
+    recordDeviceLostGraphs(nullptr);
+    releaseDeviceResources();
+}
+
+void WindowRenderer::handleDeviceRecreated()
+{
+    m_deviceLost = false;
+    m_frameFailureLogged = false;
+}
+
+void WindowRenderer::injectDeviceLostForTest(bool onBegin)
+{
+    m_injectDeviceLost = onBegin;
 }
 
 bool WindowRenderer::hasPointerMaps() const
@@ -1356,11 +1414,29 @@ void WindowRenderer::cancelCapture(std::uint64_t ticket)
     std::erase_if(m_captures, [ticket](const Capture& capture) {
         return capture.ticket == ticket;
     });
+    if (m_inFlightCaptures) {
+        for (Capture& capture : *m_inFlightCaptures) {
+            if (capture.ticket == ticket) {
+                capture.done = nullptr;
+            }
+        }
+    }
 }
 
 bool WindowRenderer::ensureSwapChain()
 {
     QRhi* rhi = m_device.rhi(m_window);
+    if (!rhi) {
+        return false;
+    }
+    if (rhi->isDeviceLost()) {
+        recordDeviceLostGraphs(nullptr);
+        m_device.notifyDeviceLost(m_window);
+        rhi = m_device.rhi();
+        if (!rhi) {
+            return false;
+        }
+    }
     if (!m_swapChain) {
         m_swapChain.reset(rhi->newSwapChain());
         m_swapChain->setWindow(m_window);
@@ -1383,6 +1459,11 @@ bool WindowRenderer::ensureSwapChain()
     }
     if (!m_hasSwapChain || m_swapChain->currentPixelSize() != surface) {
         m_hasSwapChain = m_swapChain->createOrResize();
+        if (!m_hasSwapChain && rhi->isDeviceLost()) {
+            recordDeviceLostGraphs(nullptr);
+            m_device.notifyDeviceLost(m_window);
+            return false;
+        }
     }
     return m_hasSwapChain;
 }
@@ -1391,15 +1472,16 @@ void WindowRenderer::releaseSwapChain()
 {
     // GPU resources only: the shader chains stay, and their textures and
     // pipelines are made again on the next frame.
+    m_postPipelines = {};
+    m_postPipelinePass.reset();
     if (m_post) {
         m_post->release();
     }
-    m_postPipelines = {};
-    m_postPipelinePass.reset();
     m_swapPipelines = {};
     releaseDockFade();
     m_imageBindings.clear();
     m_pageBindings.clear();
+    m_pendingImages.clear();
     m_uniforms.reset();
     m_instances.reset();
     if (m_swapChain) {
@@ -1409,6 +1491,44 @@ void WindowRenderer::releaseSwapChain()
     m_renderPass.reset();
     m_hasSwapChain = false;
     m_boundTextureGeneration = 0;
+    m_frameUploaded = false;
+    m_lastFrameHeld = false;
+}
+
+void WindowRenderer::releaseDeviceResources()
+{
+    // PointerMaps readbacks finish (or detach) while the device still exists.
+    m_pointerMaps.reset();
+    m_postPipelines = {};
+    m_postPipelinePass.reset();
+    if (m_post) {
+        m_post->release(/*deviceReset=*/true);
+    }
+    m_swapPipelines = {};
+    m_offscreenPipelines = {};
+    m_offscreenTarget.reset();
+    m_offscreenPass.reset();
+    m_offscreenTexture.reset();
+    releaseDockFade();
+    m_imageBindings.clear();
+    m_pageBindings.clear();
+    m_pendingImages.clear();
+    m_uniforms.reset();
+    m_instances.reset();
+    // Layout SRBs go after every PipelineSet that referenced their layouts.
+    m_gridLayout.reset();
+    m_imageLayout.reset();
+    if (m_swapChain) {
+        m_swapChain->destroy();
+    }
+    m_swapChain.reset();
+    m_renderPass.reset();
+    m_hasSwapChain = false;
+    m_boundTextureGeneration = 0;
+    m_frameUploaded = false;
+    m_lastFrameHeld = false;
+    m_graphFrames = {};
+    m_offscreenGraphFrames = {};
 }
 
 void WindowRenderer::setTranslucent(bool translucent)
@@ -2125,24 +2245,32 @@ WindowRenderer::FrameResult WindowRenderer::render(const std::vector<Pane>& pane
     // no pointer to a dock outlives the call.
     const std::vector<Pane> docks = std::exchange(m_docks, {});
     m_completedGpuSeconds = 0;
-    if (!m_hasSwapChain) {
+    QRhi* rhi = m_device.rhi();
+    const std::uint64_t deviceGen = m_device.deviceGeneration();
+    if (!m_hasSwapChain || !rhi) {
         return FrameResult::Failed;
     }
+    const std::optional<bool> injectedLoss = std::exchange(m_injectDeviceLost, std::nullopt);
     FrameResult result = FrameResult::Failed;
     int frameSlot = -1;
     bool deviceLost = false;
     // A failure that repeats every frame (a lost device) is logged once, until
     // a frame presents again.
-    auto failed = [this, &deviceLost](const char* call, QRhi::FrameOpResult r) {
-        if (r == QRhi::FrameOpDeviceLost)
+    auto failed = [this, rhi, &deviceLost, &result](const char* call, QRhi::FrameOpResult r) {
+        if (r == QRhi::FrameOpDeviceLost || (r != QRhi::FrameOpSuccess && rhi->isDeviceLost())) {
             deviceLost = true;
+            result = FrameResult::DeviceLost;
+        }
         if (!std::exchange(m_frameFailureLogged, true))
             qCWarning(lcRender, "Vulkan %s failed: %s", call, frameOpName(r));
     };
-    QRhi* rhi = m_device.rhi();
     Target target;
     target.size = m_swapChain->currentPixelSize();
-    target.begin = [this, rhi, &target, &result, &failed, &frameSlot]() -> QRhiCommandBuffer* {
+    target.begin = [this, rhi, deviceGen, &target, &result, &failed, &frameSlot, injectedLoss]() -> QRhiCommandBuffer* {
+        if (injectedLoss && *injectedLoss) {
+            failed("beginFrame", QRhi::FrameOpDeviceLost);
+            return nullptr;
+        }
         auto begin = [this, rhi] {
             const auto r = rhi->beginFrame(m_swapChain.get());
 #ifdef AFTERGLOW_QT_612_FRAME_RECOVERY
@@ -2157,8 +2285,20 @@ WindowRenderer::FrameResult WindowRenderer::render(const std::vector<Pane>& pane
             // can become out of date during window mapping or transfer.
             m_hasSwapChain = false;
             if (!ensureSwapChain()) {
-                // No surface yet: the host's next frame waits for one.
-                result = FrameResult::Retry;
+                // If ensureSwapChain() discovered a lost device and started
+                // recovery, do not spin with Retry.
+                if (m_device.deviceGeneration() != deviceGen || m_device.rhi() != rhi) {
+                    result = m_device.rhi() ? FrameResult::Retry : FrameResult::DeviceLost;
+                } else {
+                    result = m_deviceLost ? FrameResult::DeviceLost : FrameResult::Retry;
+                }
+                return nullptr;
+            }
+            // If ensureSwapChain() triggered an immediate device reset and
+            // recreation, the local rhi pointer and target.renderPass are stale.
+            // Let the next frame render against the new QRhi.
+            if (m_device.deviceGeneration() != deviceGen || m_device.rhi() != rhi) {
+                result = m_device.rhi() ? FrameResult::Retry : FrameResult::DeviceLost;
                 return nullptr;
             }
             r = begin();
@@ -2169,8 +2309,6 @@ WindowRenderer::FrameResult WindowRenderer::render(const std::vector<Pane>& pane
             return nullptr;
         }
         if (r != QRhi::FrameOpSuccess) {
-            // A lost device or an error: nothing in Afterglow recovers either,
-            // so the next frame fails the same way.
             failed("beginFrame", r);
             return nullptr;
         }
@@ -2185,8 +2323,11 @@ WindowRenderer::FrameResult WindowRenderer::render(const std::vector<Pane>& pane
     };
     target.renderPass = m_renderPass.get();
     target.pipelines = &m_swapPipelines;
-    target.end = [this, rhi, &result, &failed] {
-        const auto r = rhi->endFrame(m_swapChain.get());
+    target.end = [this, rhi, &result, &failed, injectedLoss] {
+        auto r = rhi->endFrame(m_swapChain.get());
+        if (injectedLoss && !*injectedLoss) {
+            r = QRhi::FrameOpDeviceLost;
+        }
         if (r == QRhi::FrameOpSuccess) {
             ++m_submittedFrames;
             m_frameFailureLogged = false;
@@ -2201,6 +2342,10 @@ WindowRenderer::FrameResult WindowRenderer::render(const std::vector<Pane>& pane
     // A capture reads the backbuffer after the last pass, and waits for it
     // once the frame ends: a screenshot is wanted at once, not frames later.
     std::vector<Capture> captures = std::exchange(m_captures, {});
+    m_inFlightCaptures = &captures;
+    const auto clearInFlightCaptures = qScopeGuard([this] {
+        m_inFlightCaptures = nullptr;
+    });
     // Qt holds a pointer to the result from the last pass until the readback
     // completes: in finish(), or in a later beginFrame of any window when
     // endFrame fails. So finish() runs whenever the readback was queued,
@@ -2220,49 +2365,69 @@ WindowRenderer::FrameResult WindowRenderer::render(const std::vector<Pane>& pane
             return u;
         };
     }
-    renderTo(target, panes, docks, overlays, clearColor, overlayTexture, overlaySerial);
+    try {
+        renderTo(target, panes, docks, overlays, clearColor, overlayTexture, overlaySerial);
+    } catch (const std::runtime_error&) {
+        if (!deviceLost
+            && !(m_device.deviceGeneration() == deviceGen && m_device.rhi() == rhi && rhi->isDeviceLost())) {
+            throw;
+        }
+        deviceLost = true;
+        result = FrameResult::DeviceLost;
+    }
     GraphFrame recorded = takeGraphFrame();
-    if (deviceLost && !std::exchange(m_deviceLost, true)) {
-        // The frames in flight and this one possibly hung the GPU: their
-        // scripts get a strike (GraphStrikes), which their owner writes.
-        std::set<std::uint64_t> graphs(recorded.graphs.begin(), recorded.graphs.end());
-        for (const GraphFrame& frame : m_graphFrames)
-            graphs.insert(frame.graphs.begin(), frame.graphs.end());
-        m_deviceLostGraphs.assign(graphs.begin(), graphs.end());
-        if (!m_deviceLostGraphs.empty())
-            qCWarning(lcRender) << "The GPU device was lost while" << m_deviceLostGraphs.size()
-                                << "script graphs ran in the frames in flight";
-        m_graphFrames = {};
+    if (deviceLost) {
+        recordDeviceLostGraphs(&recorded);
     } else if (frameSlot >= 0) {
         m_graphFrames[std::size_t(frameSlot) % m_graphFrames.size()] = std::move(recorded);
+    }
+    QImage image;
+    if (!captures.empty() && !deviceLost && queued) {
+        if (rhi->isDeviceLost()) {
+            failed("finish", QRhi::FrameOpDeviceLost);
+            recordDeviceLostGraphs(nullptr);
+        } else {
+            const auto finishResult = rhi->finish();
+            if (finishResult == QRhi::FrameOpSuccess) {
+                if (result == FrameResult::Presented) {
+                    const bool read = !readback->data.isEmpty();
+                    const auto format = readback->format;
+                    if (read)
+                        image = readbackImage(*readback, rhi->isYUpInFramebuffer(), !m_translucent);
+                    if (image.isNull() && !std::exchange(m_readbackFailureLogged, true)) {
+                        if (read)
+                            qCWarning(lcRender, "A screenshot cannot use the swapchain format %d", int(format));
+                        else
+                            qCWarning(lcRender, "A screenshot cannot read the swapchain back on this GPU driver");
+                    }
+                }
+                readback.reset();
+            } else if (finishResult == QRhi::FrameOpDeviceLost || rhi->isDeviceLost()) {
+                failed("finish", finishResult);
+                recordDeviceLostGraphs(nullptr);
+            }
+        }
+    }
+    if (deviceLost) {
+        m_device.notifyDeviceLost(m_window);
     }
     if (captures.empty()) {
         return result;
     }
-    QImage image;
-    if (queued && rhi->finish() == QRhi::FrameOpSuccess) {
-        if (result == FrameResult::Presented) {
-            const bool read = !readback->data.isEmpty();
-            const auto format = readback->format;
-            if (read)
-                image = readbackImage(*readback, rhi->isYUpInFramebuffer(), !m_translucent);
-            if (image.isNull() && !std::exchange(m_readbackFailureLogged, true)) {
-                if (read)
-                    qCWarning(lcRender, "A screenshot cannot use the swapchain format %d", int(format));
-                else
-                    qCWarning(lcRender, "A screenshot cannot read the swapchain back on this GPU driver");
-            }
-        }
-        readback.reset();
-    }
     if (result == FrameResult::Retry) {
         // The frame is drawn again (a resize, a surface that went out of
         // date): that frame serves these captures, before later ones.
+        std::erase_if(captures, [](const Capture& capture) {
+            return !capture.done;
+        });
         m_captures.insert(m_captures.begin(), std::make_move_iterator(captures.begin()),
                           std::make_move_iterator(captures.end()));
     } else {
-        for (const auto& capture : captures)
-            capture.done(image);
+        for (Capture& capture : captures) {
+            if (CaptureDone done = std::exchange(capture.done, nullptr)) {
+                done(image);
+            }
+        }
     }
     return result;
 }
@@ -2274,6 +2439,15 @@ QImage WindowRenderer::renderToImage(const QSize& size, const std::vector<Pane>&
 {
     const std::vector<Pane> docks = std::exchange(m_docks, {}); // as render() takes them
     QRhi* rhi = m_device.rhi(m_window);
+    if (!rhi) {
+        return {};
+    }
+    const std::uint64_t deviceGen = m_device.deviceGeneration();
+    if (rhi->isDeviceLost()) {
+        recordDeviceLostGraphs(nullptr);
+        m_device.notifyDeviceLost(m_window);
+        return {};
+    }
     if (!m_offscreenTexture || m_offscreenTexture->pixelSize() != size) {
         m_offscreenPipelines = {};
         m_offscreenTarget.reset();
@@ -2284,22 +2458,52 @@ QImage WindowRenderer::renderToImage(const QSize& size, const std::vector<Pane>&
         m_offscreenPass.reset();
         m_offscreenTexture.reset(rhi->newTexture(QRhiTexture::RGBA8, size, 1,
                                                  QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
-        if (!m_offscreenTexture->create())
+        if (!m_offscreenTexture->create()) {
+            m_offscreenTexture.reset();
+            if (rhi->isDeviceLost()) {
+                recordDeviceLostGraphs(nullptr);
+                m_device.notifyDeviceLost(m_window);
+                return {};
+            }
             throw std::runtime_error("offscreen texture allocation failed");
+        }
         m_offscreenTarget.reset(rhi->newTextureRenderTarget({m_offscreenTexture.get()}));
         m_offscreenPass.reset(m_offscreenTarget->newCompatibleRenderPassDescriptor());
         m_offscreenTarget->setRenderPassDescriptor(m_offscreenPass.get());
-        if (!m_offscreenTarget->create())
+        if (!m_offscreenTarget->create()) {
+            m_offscreenTarget.reset();
+            m_offscreenPass.reset();
+            m_offscreenTexture.reset();
+            if (rhi->isDeviceLost()) {
+                recordDeviceLostGraphs(nullptr);
+                m_device.notifyDeviceLost(m_window);
+                return {};
+            }
             throw std::runtime_error("offscreen target allocation failed");
+        }
     }
-    QRhiReadbackResult readback;
+    // Heap-allocated so Qt never writes to a freed stack object if endOffscreenFrame()
+    // fails on device loss or an exception unwinds before the readback completes.
+    auto readback = std::make_unique<QRhiReadbackResult>();
+    bool queued = false;
+    const auto keep = qScopeGuard([&readback, &queued] {
+        if (queued) {
+            static_cast<void>(readback.release());
+        }
+    });
     QRhiCommandBuffer* cb = nullptr;
     int frameSlot = -1;
+    bool deviceLost = false;
     Target target;
     target.size = size;
-    target.begin = [this, rhi, &cb, &frameSlot]() -> QRhiCommandBuffer* {
-        if (rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess)
+    target.begin = [this, rhi, &cb, &frameSlot, &deviceLost]() -> QRhiCommandBuffer* {
+        const auto r = rhi->beginOffscreenFrame(&cb);
+        if (r != QRhi::FrameOpSuccess) {
+            if (r == QRhi::FrameOpDeviceLost || rhi->isDeviceLost()) {
+                deviceLost = true;
+            }
             return nullptr;
+        }
         // As for the swapchain: the time is that of the offscreen frame
         // that this slot held before.
         frameSlot = rhi->currentFrameSlot();
@@ -2311,21 +2515,40 @@ QImage WindowRenderer::renderToImage(const QSize& size, const std::vector<Pane>&
     };
     target.renderPass = m_offscreenPass.get();
     target.pipelines = &m_offscreenPipelines;
-    target.finalUpdates = [this, rhi, &readback] {
+    target.finalUpdates = [this, rhi, pending = readback.get(), &queued] {
         QRhiResourceUpdateBatch* u = rhi->nextResourceUpdateBatch();
-        u->readBackTexture(QRhiReadbackDescription(m_offscreenTexture.get()), &readback);
+        u->readBackTexture(QRhiReadbackDescription(m_offscreenTexture.get()), pending);
+        queued = true;
         return u;
     };
     // An offscreen frame completes, readbacks included, when it ends.
-    target.end = [rhi] {
-        rhi->endOffscreenFrame();
+    target.end = [rhi, &deviceLost, &queued] {
+        const auto r = rhi->endOffscreenFrame();
+        if (r == QRhi::FrameOpSuccess) {
+            queued = false;
+        } else if (r == QRhi::FrameOpDeviceLost || rhi->isDeviceLost()) {
+            deviceLost = true;
+        }
     };
     target.isolated = isolated || m_window != nullptr;
-    renderTo(target, panes, docks, overlays, clearColor, overlayTexture, overlaySerial);
+    try {
+        renderTo(target, panes, docks, overlays, clearColor, overlayTexture, overlaySerial);
+    } catch (const std::runtime_error&) {
+        if (!deviceLost
+            && !(m_device.deviceGeneration() == deviceGen && m_device.rhi() == rhi && rhi->isDeviceLost())) {
+            throw;
+        }
+        deviceLost = true;
+    }
     GraphFrame recorded = takeGraphFrame();
+    if (deviceLost) {
+        recordDeviceLostGraphs(&recorded);
+        m_device.notifyDeviceLost(m_window);
+        return {};
+    }
     if (frameSlot >= 0)
         m_offscreenGraphFrames[std::size_t(frameSlot) % m_offscreenGraphFrames.size()] = std::move(recorded);
-    return readbackImage(readback, false, false);
+    return readbackImage(*readback, false, false);
 }
 
 void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& givenPanes, const std::vector<Pane>& docks,
