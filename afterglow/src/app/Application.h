@@ -73,6 +73,12 @@ public:
     /// show. The answer for a session comes once its
     /// window shows: the attach waits for the daemon off the GUI thread.
     Q_INVOKABLE void newWindow(const QString& workingDirectory, const QStringList& command, const QVariantMap& options);
+    /// Splits an existing pane in this process for another launch
+    /// (`afterglow --split <dir>`). @p options: target (optional pane ID; 0 or
+    /// omitted uses the focused pane), directoryGiven, title, hold and
+    /// activationToken.
+    Q_INVOKABLE void splitPane(const QString& direction, const QString& workingDirectory, const QStringList& command,
+                               const QVariantMap& options);
     /// Fails when the quick terminal's shell cannot start.
     Q_INVOKABLE void toggleQuickTerminal();
 
@@ -120,6 +126,10 @@ public:
     /// goes first. Every other launch ends before this returns.
     void openLaunch(const QString& workingDirectory, const QStringList& command, const QVariantMap& options,
                     LaunchDone done);
+    /// Splits an existing pane for a forwarded `afterglow --split` launch
+    /// (the options of LaunchApi::splitPane). @p done gets the outcome once.
+    void openSplit(const QString& direction, const QString& workingDirectory, const QStringList& command,
+                   const QVariantMap& options, LaunchDone done);
     /// An error message, empty on success.
     QString toggleQuickTerminal();
     /// The control of the windows, as `afterglow ctl` reaches it. Only the

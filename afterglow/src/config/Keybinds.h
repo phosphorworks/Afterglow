@@ -60,6 +60,7 @@ enum class Action {
     SelectAll,
     SplitLeft,
     SplitUp,
+    SplitAuto,
     ClearScreen,
     ClearScrollback,
     SaveScrollback,

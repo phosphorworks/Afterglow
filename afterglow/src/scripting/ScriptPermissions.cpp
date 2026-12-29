@@ -179,6 +179,7 @@ const QSet<QString>& freeActions()
         QStringLiteral("split_down"),
         QStringLiteral("split_left"),
         QStringLiteral("split_up"),
+        QStringLiteral("split_auto"),
         QStringLiteral("rename_pane"),
         QStringLiteral("close_pane"),
         QStringLiteral("close_other_panes"),

@@ -77,6 +77,14 @@ bool SplitTree::canSplit(const Pane* target, Direction direction, int dividerWid
     return least <= 0 || (vertical ? room.height() : room.width()) - dividerWidth >= 2 * least;
 }
 
+std::optional<SplitTree::Direction> SplitTree::autoSplitDirection(const Pane* target) const
+{
+    const Node* leaf = find(m_root.get(), target);
+    if (!leaf || leaf->rect.isEmpty())
+        return std::nullopt;
+    return leaf->rect.width() >= leaf->rect.height() ? Direction::Right : Direction::Down;
+}
+
 bool SplitTree::remove(Pane* pane)
 {
     Node* leaf = find(m_root.get(), pane);

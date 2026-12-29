@@ -594,7 +594,7 @@ declare afterglow: {
     send_text: (pane: PaneRef, text: string) -> Effect,
     -- pane defaults to the event's pane; an event without one needs it given
     notify: (title: string, body: string?, pane: PaneRef?) -> Effect,
-    split: (pane: PaneRef, direction: ("right" | "down" | "left" | "up")?, command: (string | { string })?, options: LaunchOptions?) -> Effect,
+    split: (pane: PaneRef, direction: ("right" | "down" | "left" | "up" | "auto")?, command: (string | { string })?, options: LaunchOptions?) -> Effect,
     new_tab: (pane: PaneRef, cwd: string?, command: (string | { string })?, options: LaunchOptions?) -> Effect,
     new_window: (cwd: string?, command: (string | { string })?, options: LaunchOptions?) -> Effect,
     focus: (pane: PaneRef) -> Effect,

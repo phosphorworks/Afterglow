@@ -2502,6 +2502,29 @@ return {
     }
 }
 
+TEST_F(ScriptHostTest, SplitAllowsAutoDirection)
+{
+    WRITE(user, QStringLiteral("auto_split.luau"), R"(
+return {
+    metadata = { commands={go={summary="go",palette="go"}} },
+    run_command = function(command, ev)
+        return {
+            afterglow.split(ev.pane, "auto"),
+            afterglow.split(ev.pane, "sideways"),
+        }
+    end,
+}
+)");
+    host->setEnabled(true);
+    ASSERT_TRUE(run(QStringLiteral("auto_split.go"), 7));
+    ASSERT_EQ(rec.applied.size(), 1);
+    EXPECT_EQ(rec.applied[0].value(QStringLiteral("kind")), QStringLiteral("split"));
+    EXPECT_EQ(rec.applied[0].value(QStringLiteral("direction")), QStringLiteral("auto"));
+    ASSERT_EQ(rec.results.size(), 2);
+    EXPECT_TRUE(rec.results[0].second.isEmpty());
+    EXPECT_EQ(rec.results[1].second, QStringLiteral("split direction must be right, down, left, up or auto"));
+}
+
 TEST_F(ScriptHostTest, EffectsAndHelpersRefuseWhatTheyWouldMisread)
 {
     WRITE(user, QStringLiteral("misread.luau"), R"(

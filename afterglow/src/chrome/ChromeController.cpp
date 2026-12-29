@@ -210,13 +210,11 @@ void ChromeController::cancelTitle()
 }
 
 void ChromeController::askConfirm(const QString& heading, const QString& body, const QString& accept,
-                                  const QString& preview)
+                                  const QString& preview, const QVariantList& processes)
 {
-    m_confirmPrompt = {{QStringLiteral("open"), true},
-                       {QStringLiteral("heading"), heading},
-                       {QStringLiteral("body"), body},
-                       {QStringLiteral("accept"), accept},
-                       {QStringLiteral("preview"), preview}};
+    m_confirmPrompt = {{QStringLiteral("open"), true},       {QStringLiteral("heading"), heading},
+                       {QStringLiteral("body"), body},       {QStringLiteral("accept"), accept},
+                       {QStringLiteral("preview"), preview}, {QStringLiteral("processes"), processes}};
     Q_EMIT confirmPromptChanged();
 }
 

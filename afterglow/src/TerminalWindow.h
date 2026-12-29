@@ -4,6 +4,7 @@
 #pragma once
 #include "PaneLaunchOptions.h"
 
+#include "CloseConfirm.h"
 #include "OverviewNavigation.h"
 #include "Pane.h"
 #include "PaneOverlay.h"
@@ -346,6 +347,9 @@ public:
     }
     /// Splits @p pane using @p options (empty command: the shell); returns the new pane.
     Pane* splitPane(Pane* pane, SplitTree::Direction direction, const PaneLaunchOptions& options, QString* error);
+    /// The direction chosen by Split Automatically for @p pane: Right when
+    /// the pane's width is at least its height, Down otherwise.
+    SplitTree::Direction autoSplitDirection(const Pane* pane);
     /// The error of a split that has no room for another pane, as a notice
     /// shows it: afterglow ctl and scripts give their own text for it.
     static QString noRoomForPane()
@@ -960,18 +964,21 @@ private:
     /// Closes tabs from the tab bar, menus and keys: asks first where a program runs.
     void requestCloseTabs(const QList<int>& indices);
     /// Runs @p close, first asking when confirmClose is on and a program
-    /// runs in one of @p panes. @p what names what closes: "this tab".
-    void confirmClose(const QList<Pane*>& panes, const QString& what, std::function<void()> close);
-    /// confirmClose with the @p jobs that closingJobs gave for @p panes.
-    void confirmClose(const QStringList& jobs, const QList<Pane*>& panes, const QString& what,
-                      std::function<void()> close);
+    /// runs in one of @p panes. @p scope names what closes and how the dialog
+    /// explains the scope.
+    void confirmClose(const QList<Pane*>& panes, const CloseConfirmScope& scope, std::function<void()> close);
+    /// confirmClose with the @p jobs (and optional @p processes rows) that
+    /// closingJobs gave for @p panes.
+    void confirmClose(const QStringList& jobs, const QList<Pane*>& panes, const CloseConfirmScope& scope,
+                      std::function<void()> close, const QVariantList& processes = {});
     /// The jobs that confirmClose names for @p panes, as it shows them (an
     /// overlay's program too); empty when confirmClose is off or none runs.
     /// When the whole window of a session closes and the session runs on
     /// (windowCloseRelease: Mux.onClose detach, a quit, the session that a
     /// project opened into, an agent's session), only the overlays' programs
-    /// end.
-    QStringList closingJobs(const QList<Pane*>& panes) const;
+    /// end. When @p processes is non-null, appends per-pane rows for the
+    /// scoped close dialog.
+    QStringList closingJobs(const QList<Pane*>& panes, QVariantList* processes = nullptr) const;
     /// Where a new tab, split or window starts, given the directory it
     /// would inherit (the workingDirectory setting).
     QString startDirectory(const QString& inherited) const;
@@ -1751,6 +1758,7 @@ private:
 
     std::unique_ptr<FrameClock> m_clock;
     bool m_quick = false;
+    bool m_decorations = true;
     bool m_blurBehind = false; ///< the compositor blurs what shows through the window
     bool m_blurRegionSet = false; ///< BackgroundEffect holds a blur region for the window
     bool m_quickShown = false;

@@ -59,6 +59,10 @@ public:
     /// tree that was never laid out has no room to measure, and passes.
     bool canSplit(const Pane* target, Direction direction, int dividerWidth, const QSize& minimum,
                   const Pane* leaving = nullptr) const;
+    /// Direction chosen by Split Automatically for @p target from its last
+    /// laid-out rectangle (which a zoom does not change): Right when
+    /// width >= height, Down otherwise, or nullopt if unlaid-out or absent.
+    std::optional<Direction> autoSplitDirection(const Pane* target) const;
     /// Removes @p pane; its sibling takes the freed space. Returns false if
     /// the pane was the last one.
     bool remove(Pane* pane);

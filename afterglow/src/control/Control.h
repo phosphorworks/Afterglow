@@ -399,6 +399,9 @@ public:
     /// The side that @p name (left, right, up or down) names, for a split
     /// or a move.
     static std::optional<SplitTree::Direction> splitDirection(const QString& name);
+    /// The side that @p name (left, right, up, down or auto) names for splitting @p pane in @p window.
+    static std::optional<SplitTree::Direction> resolveSplitDirection(TerminalWindow& window, const Pane* pane,
+                                                                     const QString& name);
     /// The longest name of a user variable, in bytes, as OSC 1337 takes it.
     static constexpr qsizetype MaxUserVarName = qsizetype(AfterglowVt::ITerminalHost::MaxUserVarName);
     /// Why @p name cannot name a user variable, as OSC 1337 SetUserVar
@@ -778,6 +781,8 @@ private:
     static bool notSynced(const Pane& pane, QString& error, QString* code);
     /// The refusal of a side that is not left, right, up or down.
     static QString badDirection();
+    /// The refusal of a split direction that is not left, right, up, down or auto.
+    static QString badSplitDirection();
     /// What a control client's launch asks for besides a script's.
     struct LaunchExtras;
     static QString readLaunchExtras(const QVariantMap& options, const QStringList& command, LaunchExtras& extras);

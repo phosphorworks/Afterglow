@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "CloseConfirm.h"
 #include "SplitTree.h"
+#include "app/LaunchCli.h"
 
 #include <QJsonObject>
 #include <QString>
@@ -393,4 +395,229 @@ TEST(SplitTree, RestoredRatiosKeepTheBoundsOfSplit)
     EXPECT_DOUBLE_EQ(fromNodes->preorder()[0].ratio, 0.001);
     fromNodes->layout(QRect(0, 0, 1000, 100), 0);
     EXPECT_GE(fromNodes->rectOf(fake(1)).width(), 1);
+}
+
+TEST(SplitTree, AutoSplitDirectionPrefersLongerAxis)
+{
+    SplitTree t(fake(1));
+    // Unlaid-out tree and absent/null panes give no direction.
+    EXPECT_EQ(t.autoSplitDirection(fake(1)), std::nullopt);
+    EXPECT_EQ(t.autoSplitDirection(fake(9)), std::nullopt);
+    EXPECT_EQ(t.autoSplitDirection(nullptr), std::nullopt);
+
+    // Wide rectangle splits right.
+    t.layout(QRect(0, 0, 800, 400), 2);
+    EXPECT_EQ(t.autoSplitDirection(fake(1)), SplitTree::Direction::Right);
+
+    // Square rectangle splits right (width >= height).
+    t.layout(QRect(0, 0, 400, 400), 2);
+    EXPECT_EQ(t.autoSplitDirection(fake(1)), SplitTree::Direction::Right);
+
+    // Tall rectangle splits down.
+    t.layout(QRect(0, 0, 300, 600), 2);
+    EXPECT_EQ(t.autoSplitDirection(fake(1)), SplitTree::Direction::Down);
+
+    // After splitting a wide area into two tall halves, each half splits down,
+    // even while one pane is zoomed to fill the wide window.
+    t.split(fake(1), fake(2), SplitTree::Direction::Right);
+    t.layout(QRect(0, 0, 600, 500), 0);
+    EXPECT_EQ(t.autoSplitDirection(fake(1)), SplitTree::Direction::Down);
+    t.setZoomedPane(fake(1));
+    t.layout(QRect(0, 0, 600, 500), 0);
+    EXPECT_EQ(t.autoSplitDirection(fake(1)), SplitTree::Direction::Down);
+}
+
+TEST(SplitTree, ConsecutiveAutoSplitsAndZoomedAutoSplit)
+{
+    // Consecutive auto splits alternate axes as each new leaf is laid out.
+    SplitTree t(fake(1));
+    const QRect area(0, 0, 800, 500);
+    t.layout(area, 0);
+    const auto firstDir = t.autoSplitDirection(fake(1));
+    ASSERT_EQ(firstDir, SplitTree::Direction::Right);
+    t.split(fake(1), fake(2), *firstDir);
+    // Before a fresh layout, the newly inserted leaf has no rectangle.
+    EXPECT_EQ(t.autoSplitDirection(fake(2)), std::nullopt);
+    // After re-layout (as laidOutTree performs), fake(2) is 400x500 (tall) -> Down.
+    t.layout(area, 0);
+    const auto secondDir = t.autoSplitDirection(fake(2));
+    ASSERT_EQ(secondDir, SplitTree::Direction::Down);
+    t.split(fake(2), fake(3), *secondDir);
+    // After re-layout, fake(3) is 400x250 (wide) -> Right.
+    t.layout(area, 0);
+    EXPECT_EQ(t.autoSplitDirection(fake(3)), SplitTree::Direction::Right);
+
+    // Zooming a pane and resizing the window still computes its unzoomed leaf
+    // dimensions when layout() runs, so autoSplitDirection uses the unzoomed rect.
+    t.setZoomedPane(fake(3));
+    t.layout(QRect(0, 0, 500, 800), 0);
+    // Unzoomed fake(3) is 250x400 (tall) -> Down, even though zoomed rect is 500x800.
+    EXPECT_EQ(t.autoSplitDirection(fake(3)), SplitTree::Direction::Down);
+    t.layout(QRect(0, 0, 900, 400), 0);
+    // Unzoomed fake(3) is 450x200 (wide) -> Right.
+    EXPECT_EQ(t.autoSplitDirection(fake(3)), SplitTree::Direction::Right);
+}
+
+TEST(CloseConfirm, ScopedHeadingsBodiesAndAcceptLabels)
+{
+    using Afterglow::CloseConfirmScope;
+    using Afterglow::formatCloseConfirm;
+
+    // Single pane inside a 2-pane tab.
+    {
+        CloseConfirmScope scope;
+        scope.kind = CloseConfirmScope::Kind::PaneInMultiPaneTab;
+        scope.paneCount = 2;
+        const auto prompt = formatCloseConfirm({QStringLiteral("cmake")}, scope);
+        EXPECT_EQ(prompt.heading, QStringLiteral("Close this pane?"));
+        EXPECT_EQ(prompt.body,
+                  QStringLiteral("cmake is still running in this pane. The other pane in this tab stays open."));
+        EXPECT_EQ(prompt.accept, QStringLiteral("Close pane"));
+    }
+
+    // Single pane inside a 3-pane tab with multiple jobs.
+    {
+        CloseConfirmScope scope;
+        scope.kind = CloseConfirmScope::Kind::PaneInMultiPaneTab;
+        scope.paneCount = 3;
+        const auto prompt = formatCloseConfirm({QStringLiteral("cmake"), QStringLiteral("ssh")}, scope);
+        EXPECT_EQ(prompt.heading, QStringLiteral("Close this pane?"));
+        EXPECT_EQ(
+            prompt.body,
+            QStringLiteral("cmake and ssh are still running in this pane. The other 2 panes in this tab stay open."));
+        EXPECT_EQ(prompt.accept, QStringLiteral("Close pane"));
+    }
+
+    // Current or untitled multi-pane tab.
+    {
+        CloseConfirmScope scope;
+        scope.kind = CloseConfirmScope::Kind::MultiPaneTab;
+        scope.paneCount = 3;
+        const auto prompt = formatCloseConfirm({QStringLiteral("cmake"), QStringLiteral("ssh")}, scope);
+        EXPECT_EQ(prompt.heading, QStringLiteral("Close tab (3 panes)?"));
+        EXPECT_EQ(prompt.body,
+                  QStringLiteral("cmake and ssh are still running in this tab. Closing the tab stops all 3 panes."));
+        EXPECT_EQ(prompt.accept, QStringLiteral("Close tab"));
+    }
+
+    // Non-current titled multi-pane tab.
+    {
+        CloseConfirmScope scope;
+        scope.kind = CloseConfirmScope::Kind::MultiPaneTab;
+        scope.paneCount = 4;
+        scope.tabTitle = QStringLiteral("build");
+        const auto prompt = formatCloseConfirm({QStringLiteral("ninja")}, scope);
+        EXPECT_EQ(prompt.heading, QStringLiteral("Close tab “build” (4 panes)?"));
+        EXPECT_EQ(prompt.body,
+                  QStringLiteral("ninja is still running in this tab. Closing the tab stops all 4 panes."));
+        EXPECT_EQ(prompt.accept, QStringLiteral("Close tab"));
+    }
+
+    // Single-pane tab and window close stay concise and unchanged.
+    {
+        const auto tabPrompt =
+            formatCloseConfirm({QStringLiteral("cat")}, CloseConfirmScope{.what = QStringLiteral("this tab")});
+        EXPECT_EQ(tabPrompt.heading, QStringLiteral("Close this tab?"));
+        EXPECT_EQ(tabPrompt.body, QStringLiteral("cat is still running, and closing ends it."));
+        EXPECT_EQ(tabPrompt.accept, QStringLiteral("Close"));
+
+        const auto winPrompt =
+            formatCloseConfirm({QStringLiteral("cat")}, CloseConfirmScope{.what = QStringLiteral("this window")});
+        EXPECT_EQ(winPrompt.heading, QStringLiteral("Close this window?"));
+        EXPECT_EQ(winPrompt.body, QStringLiteral("cat is still running, and closing ends it."));
+        EXPECT_EQ(winPrompt.accept, QStringLiteral("Close"));
+    }
+}
+
+TEST(CloseConfirm, PrioritizesActiveRowsOverIdleWhenOverLimit)
+{
+    using Afterglow::MaxCloseConfirmProcesses;
+    using Afterglow::prioritizeCloseConfirmProcesses;
+
+    QVariantList active;
+    QVariantList idle;
+    for (int i = 0; i < 6; ++i)
+        idle.append(QVariantMap{{QStringLiteral("command"), QStringLiteral("idle-%1").arg(i)},
+                                {QStringLiteral("active"), false}});
+    for (int i = 0; i < 4; ++i)
+        active.append(QVariantMap{{QStringLiteral("command"), QStringLiteral("job-%1").arg(i)},
+                                  {QStringLiteral("active"), true}});
+
+    // 4 active + 6 idle -> all 4 active rows come first, followed by 2 idle rows.
+    const QVariantList merged = prioritizeCloseConfirmProcesses(active, idle);
+    ASSERT_EQ(merged.size(), MaxCloseConfirmProcesses);
+    for (int i = 0; i < 4; ++i) {
+        const QVariantMap row = merged[i].toMap();
+        EXPECT_TRUE(row.value(QStringLiteral("active")).toBool()) << i;
+        EXPECT_EQ(row.value(QStringLiteral("command")).toString(), QStringLiteral("job-%1").arg(i));
+    }
+    for (int i = 4; i < MaxCloseConfirmProcesses; ++i) {
+        const QVariantMap row = merged[i].toMap();
+        EXPECT_FALSE(row.value(QStringLiteral("active")).toBool()) << i;
+        EXPECT_EQ(row.value(QStringLiteral("command")).toString(), QStringLiteral("idle-%1").arg(i - 4));
+    }
+
+    // When more than 6 active rows exist, all 6 slots hold active rows.
+    for (int i = 4; i < 8; ++i)
+        active.append(QVariantMap{{QStringLiteral("command"), QStringLiteral("job-%1").arg(i)},
+                                  {QStringLiteral("active"), true}});
+    const QVariantList allActive = prioritizeCloseConfirmProcesses(active, idle);
+    ASSERT_EQ(allActive.size(), MaxCloseConfirmProcesses);
+    for (int i = 0; i < MaxCloseConfirmProcesses; ++i) {
+        const QVariantMap row = allActive[i].toMap();
+        EXPECT_TRUE(row.value(QStringLiteral("active")).toBool()) << i;
+        EXPECT_EQ(row.value(QStringLiteral("command")).toString(), QStringLiteral("job-%1").arg(i));
+    }
+}
+
+TEST(LaunchCli, ParsesSplitDirectionAndPaneId)
+{
+    using Afterglow::LaunchCli::parsePaneId;
+    using Afterglow::LaunchCli::parseSplitDirection;
+
+    EXPECT_EQ(parseSplitDirection(QStringLiteral("left")), QStringLiteral("left"));
+    EXPECT_EQ(parseSplitDirection(QStringLiteral("RIGHT")), QStringLiteral("right"));
+    EXPECT_EQ(parseSplitDirection(QStringLiteral(" Up ")), QStringLiteral("up"));
+    EXPECT_EQ(parseSplitDirection(QStringLiteral("Down")), QStringLiteral("down"));
+    EXPECT_EQ(parseSplitDirection(QStringLiteral("Auto")), QStringLiteral("auto"));
+    EXPECT_EQ(parseSplitDirection(QString()), std::nullopt);
+    EXPECT_EQ(parseSplitDirection(QStringLiteral("diagonal")), std::nullopt);
+
+    EXPECT_EQ(parsePaneId(QStringLiteral("1")), 1u);
+    EXPECT_EQ(parsePaneId(QStringLiteral("42")), 42u);
+    EXPECT_EQ(parsePaneId(QStringLiteral("4294967295")), 4294967295u);
+    EXPECT_EQ(parsePaneId(QString()), std::nullopt);
+    EXPECT_EQ(parsePaneId(QStringLiteral("0")), std::nullopt);
+    EXPECT_EQ(parsePaneId(QStringLiteral("-1")), std::nullopt);
+    EXPECT_EQ(parsePaneId(QStringLiteral("+1")), std::nullopt);
+    EXPECT_EQ(parsePaneId(QStringLiteral("4294967296")), std::nullopt);
+    EXPECT_EQ(parsePaneId(QStringLiteral("1a")), std::nullopt);
+    EXPECT_EQ(parsePaneId(QStringLiteral(" 1")), std::nullopt);
+}
+
+TEST(LaunchCli, InheritedSplitTargetGuardsEnvironment)
+{
+    using Afterglow::LaunchCli::inheritedSplitTarget;
+    const QString shared = QStringLiteral("/run/user/1000/afterglow-wayland-0.sock");
+
+    // Inherits AFTERGLOW_PANE_ID only when socket matches and neither mux nor tmux is active.
+    EXPECT_EQ(inheritedSplitTarget(QStringLiteral("12"), shared, QString(), QString(), shared), 12u);
+
+    // Rejects when inside a mux session or tmux.
+    EXPECT_EQ(inheritedSplitTarget(QStringLiteral("12"), shared, QStringLiteral("work"), QString(), shared),
+              std::nullopt);
+    EXPECT_EQ(
+        inheritedSplitTarget(QStringLiteral("12"), shared, QString(), QStringLiteral("/tmp/tmux-1000/default"), shared),
+        std::nullopt);
+
+    // Rejects when AFTERGLOW_SOCKET is empty, points to another instance, or sharedSocket is empty.
+    EXPECT_EQ(inheritedSplitTarget(QStringLiteral("12"), QString(), QString(), QString(), shared), std::nullopt);
+    EXPECT_EQ(inheritedSplitTarget(QStringLiteral("12"), QStringLiteral("/run/user/1000/afterglow-wayland-0-99.sock"),
+                                   QString(), QString(), shared),
+              std::nullopt);
+    EXPECT_EQ(inheritedSplitTarget(QStringLiteral("12"), shared, QString(), QString(), QString()), std::nullopt);
+
+    // Rejects invalid pane IDs even with matching socket.
+    EXPECT_EQ(inheritedSplitTarget(QStringLiteral("0"), shared, QString(), QString(), shared), std::nullopt);
+    EXPECT_EQ(inheritedSplitTarget(QString(), shared, QString(), QString(), shared), std::nullopt);
 }

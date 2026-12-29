@@ -28,7 +28,7 @@ The socket has four targets:
 | `control` | The calls and events of external control, while `Control.enabled` is on |
 | `commands` | The [commands of scripts](#script-commands), while `Control.enabled` and `Scripts.enabled` are on |
 | `media` | Sideband media forwarding for `afterglow ssh`, while `Media.enabled` is on |
-| `launch` | A later launch of Afterglow hands its window to the main process |
+| `launch` | A later launch of Afterglow hands its window or `--split` pane to the main process |
 
 Afterglow uses D-Bus only as a client of desktop services, such as notifications, taskbar progress and global shortcuts.
 It owns no D-Bus name.
@@ -163,7 +163,7 @@ The overlays that control clients opened close, and their `overlay` calls fail w
 The sockets of the ssh sessions for [remote commands](#remote-commands) close, and their runs fail.
 The socket stays open with the `launch` target, because later launches of Afterglow use it.
 When `Media.enabled` is on, the socket also keeps the `media` target for `afterglow ssh` sideband media forwarding (`Media.sshForward`), independent of `Control.enabled`, `Scripts.enabled` and `Terminal.sshRemoteCommands`.
-Any program of the same user can call `launch.newWindow`, and that window can run a command or show a mux session.
+Any program of the same user can call `launch.newWindow` or `launch.splitPane`, and that window or pane can run a command or show a mux session.
 With `sessionHost`, the call also runs ssh to that destination, with your keys and your SSH configuration.
 
 ## Protocol
@@ -296,12 +296,14 @@ Start Afterglow with `-o`, `--config` or `--class` when a window needs the envir
 | Call | Arguments | Result |
 | --- | --- | --- |
 | `newWindow` | working directory, command, options | None. Fails with `CALL_FAILED` when the program cannot start, when the profile has no file, or when the session cannot show. |
+| `splitPane` | direction, working directory, command, options | None. Splits an existing pane for `afterglow --split`. Fails with `CALL_FAILED` when the direction or target is invalid, no pane has the focus, or the pane cannot split. |
 | `toggleQuickTerminal` | None | None. Fails with `CALL_FAILED` when the quick terminal's shell cannot start. |
 
 | Option | Type | Function |
 | --- | --- | --- |
-| `directoryGiven` | boolean | Start in the working directory, whatever `Window.workingDirectory` says |
-| `title` | string | The title of the window |
+| `target` | integer | With `splitPane`, the pane ID to split. `0` or omitted splits the focused pane. |
+| `directoryGiven` | boolean | For `newWindow`, start in the working directory whatever `Window.workingDirectory` says. For `splitPane`, start in the working directory when true. Otherwise inherit from the target pane. |
+| `title` | string | For `newWindow`, the title of the window. For `splitPane`, the user title of the new pane. |
 | `hold` | boolean | Keep the pane open after its program exits |
 | `activationToken` | string | The launcher's `XDG_ACTIVATION_TOKEN`, which lets the window take the focus |
 | `session` | string | Show this [mux session](MUX.md#windows-of-a-session) in place of a program. When a window of this process shows it already, that window comes to the front, and the call succeeds. |
@@ -326,7 +328,7 @@ Another number fails with `CALL_FAILED`.
 | `getText` | pane, scope, options (optional) | An object: `text`, and `truncated`, which is true when the limit of 1 MiB cut the text. Scopes are `screen`, `scrollback`, `selection`, `last-output`, `first-output-on-screen`, `last-visited-output` and `since`. `first-output-on-screen` and `last-visited-output` are the outputs of the [command output actions](INPUT.md#command-output), and empty when there is none. `since` is the text from a mark of the `mark` call to the cursor, and its answer also has `trimmed` (see [text since a mark](#text-since-a-mark)). A cut text of `last-output` and `since` keeps its end, where the result of a command is. A cut text of the other scopes keeps its start, unless the option `keep_end` is true. For a pane of a mux session, it can fail with `TRY_AGAIN` (see [protocol](#protocol)). See [text options](#text-options). |
 | `mark` | pane | An object: `row` and `col`, the cursor's place, and `epoch`, the layout of the rows. Give it to `getText` with the scope `since`. |
 | `shellRegions` | pane, after (optional) | A list of the shell's regions (shell integration) whose ID is larger than `after`, oldest first. An `after` that is not a whole number from 0 fails with `INVALID_ARG`: `shellRegions takes (pane[, after])`. See [shell regions](#shell-regions). |
-| `split` | pane, direction, command, options (optional) | The new pane. Directions are `left`, `right`, `up` and `down`. A pane that has no room for another pane fails with `NO_ROOM`. See [launch options](#launch-options). |
+| `split` | pane, direction, command, options (optional) | The new pane. Directions are `left`, `right`, `up`, `down` and `auto`. `auto` splits right when the pane is at least as wide as tall, or down otherwise. A pane that has no room for another pane fails with `NO_ROOM`. See [launch options](#launch-options). |
 | `newTab` | pane, working directory, command, options (optional) | The new tab's pane. See [launch options](#launch-options). |
 | `newWindow` | working directory, command, options (optional) | The new window's pane. See [launch options](#launch-options). |
 | `focus` | pane | None |

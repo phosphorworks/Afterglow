@@ -3,12 +3,14 @@
 
 #include "SavedEnvironment.h"
 #include "SocketTableChecks.h"
+#include "app/Application.h"
 #include "app/InstanceSocket.h"
 #include "config/Settings.h"
 #include "control/Control.h"
 #include "control/ControlSocket.h"
 #include "control/Ctl.h"
 #include "control/IpcClient.h"
+#include "control/SocketTables.h"
 
 #include "MuxProtocol.h"
 
@@ -26,6 +28,7 @@
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
@@ -1159,12 +1162,182 @@ TEST_F(ControlSocketTest, TheReferencePageNamesEachCallAndEvent)
         const qsizetype from = text.indexOf(QStringLiteral("\n## %1\n").arg(title));
         return from < 0 ? QString() : text.sliced(from, text.indexOf(QStringLiteral("\n## "), from + 1) - from);
     };
-    const QString calls = section(QStringLiteral("Control calls")), events = section(QStringLiteral("Events"));
+    const QString calls = section(QStringLiteral("Control calls")), events = section(QStringLiteral("Events")),
+                  launches = section(QStringLiteral("Launches"));
     const QString target = QLatin1String(ControlSocket::Target);
     for (const auto& call : m_instance->router().functionInfo(target))
         EXPECT_TRUE(calls.contains(QStringLiteral("\n| `%1` |").arg(call.name))) << qPrintable(call.name);
     for (const auto& event : m_instance->router().eventInfo(target))
         EXPECT_TRUE(events.contains(QStringLiteral("\n| `%1` |").arg(event.name))) << qPrintable(event.name);
+    for (const auto& call : SocketTables::launchFunctions())
+        EXPECT_TRUE(launches.contains(QStringLiteral("\n| `%1` |").arg(call.name))) << qPrintable(call.name);
+}
+
+TEST_F(ControlSocketTest, SplitAcceptsAutoDirectionAndRejectsInvalid)
+{
+    ASSERT_TRUE(start());
+    // Schema documents "auto" on control.split and launch.splitPane.
+    auto hasAuto = [](const QList<PhosphorIpc::IpcFunctionInfo>& list, QLatin1StringView fnName) {
+        for (const auto& fn : list) {
+            if (fn.name != fnName)
+                continue;
+            for (const auto& arg : fn.arguments) {
+                if (arg.name == QLatin1String("direction"))
+                    return arg.allowedValues.contains(QStringLiteral("auto"));
+            }
+        }
+        return false;
+    };
+    EXPECT_TRUE(hasAuto(SocketTables::controlFunctions(), QLatin1StringView("split")));
+    EXPECT_TRUE(hasAuto(SocketTables::launchFunctions(), QLatin1StringView("splitPane")));
+
+    // "auto" passes direction validation and reaches pane lookup; an unknown
+    // direction fails before pane lookup.
+    QLocalSocket client;
+    ASSERT_TRUE(connect(client));
+    const QJsonObject autoReply = call(client, QStringLiteral("split"), {7, QStringLiteral("auto"), QJsonArray{}});
+    EXPECT_EQ(autoReply.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+    EXPECT_EQ(autoReply.value(QStringLiteral("message")).toString(), QStringLiteral("no pane 7"));
+
+    const QJsonObject badReply = call(client, QStringLiteral("split"), {7, QStringLiteral("diagonal"), QJsonArray{}});
+    EXPECT_EQ(badReply.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+    EXPECT_EQ(badReply.value(QStringLiteral("message")).toString(),
+              QStringLiteral("direction must be left, right, up, down or auto"));
+
+    // `afterglow ctl split --auto` forwards "auto" to the control socket, and
+    // combining two direction flags is rejected as a usage error.
+    const auto runCtl = [this](const QStringList& args) {
+        QProcess proc;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+        env.insert(QStringLiteral("QT_QPA_PLATFORMTHEME"), QStringLiteral("generic"));
+        env.insert(QStringLiteral("XDG_RUNTIME_DIR"), m_runtime);
+        env.remove(QStringLiteral("AFTERGLOW_SOCKET"));
+        env.remove(QStringLiteral("AFTERGLOW_SESSION"));
+        env.remove(QStringLiteral("AFTERGLOW_PANE_ID"));
+        proc.setProcessEnvironment(env);
+        proc.start(QStringLiteral(AFTERGLOW_BINARY), args);
+        EXPECT_TRUE(waitFor(
+            [&proc] {
+                return proc.state() == QProcess::NotRunning;
+            },
+            15000));
+        return std::make_pair(proc.exitCode(), QString::fromUtf8(proc.readAllStandardError()));
+    };
+    {
+        const auto [code, err] =
+            runCtl({QStringLiteral("ctl"), QStringLiteral("--socket"), socketPath(), QStringLiteral("split"),
+                    QStringLiteral("--pane"), QStringLiteral("7"), QStringLiteral("--auto")});
+        EXPECT_NE(code, 0);
+        EXPECT_TRUE(err.contains(QStringLiteral("no pane 7"))) << err.toStdString();
+    }
+    {
+        const auto [code, err] =
+            runCtl({QStringLiteral("ctl"), QStringLiteral("--socket"), socketPath(), QStringLiteral("split"),
+                    QStringLiteral("--pane"), QStringLiteral("7"), QStringLiteral("--auto"), QStringLiteral("--left")});
+        EXPECT_NE(code, 0);
+        EXPECT_TRUE(err.contains(QStringLiteral("split takes one direction"))) << err.toStdString();
+    }
+}
+
+TEST_F(ControlSocketTest, LaunchCliValidatesSplitAndTargetFlags)
+{
+    const auto runAfterglow = [this](const QStringList& args, const QString& waylandDisplay = QStringLiteral("test-wl"),
+                                     const QString& paneId = {}) {
+        QProcess proc;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+        env.insert(QStringLiteral("QT_QPA_PLATFORMTHEME"), QStringLiteral("generic"));
+        env.insert(QStringLiteral("XDG_RUNTIME_DIR"), m_runtime);
+        env.insert(QStringLiteral("WAYLAND_DISPLAY"), waylandDisplay);
+        env.remove(QStringLiteral("AFTERGLOW_SOCKET"));
+        env.remove(QStringLiteral("AFTERGLOW_SESSION"));
+        env.remove(QStringLiteral("AFTERGLOW_OVERLAY"));
+        if (paneId.isEmpty())
+            env.remove(QStringLiteral("AFTERGLOW_PANE_ID"));
+        else
+            env.insert(QStringLiteral("AFTERGLOW_PANE_ID"), paneId);
+        proc.setProcessEnvironment(env);
+        proc.start(QStringLiteral(AFTERGLOW_BINARY), args);
+        EXPECT_TRUE(proc.waitForFinished(15000));
+        return std::make_pair(proc.exitCode(), QString::fromUtf8(proc.readAllStandardError()));
+    };
+
+    // Invalid direction.
+    {
+        const auto [code, err] = runAfterglow({QStringLiteral("--split"), QStringLiteral("diagonal")});
+        EXPECT_NE(code, 0);
+        EXPECT_TRUE(err.contains(QStringLiteral("--split direction must be left, right, up, down or auto")))
+            << err.toStdString();
+    }
+    // --target without --split.
+    {
+        const auto [code, err] = runAfterglow({QStringLiteral("--target"), QStringLiteral("5")});
+        EXPECT_NE(code, 0);
+        EXPECT_TRUE(err.contains(QStringLiteral("--target needs --split"))) << err.toStdString();
+    }
+    // Invalid --target values.
+    for (const QString& bad : {QStringLiteral("0"), QStringLiteral("-1"), QStringLiteral("abc")}) {
+        const auto [code, err] =
+            runAfterglow({QStringLiteral("--split"), QStringLiteral("right"), QStringLiteral("--target"), bad});
+        EXPECT_NE(code, 0) << bad.toStdString();
+        EXPECT_TRUE(err.contains(QStringLiteral("--target needs a positive pane ID"))) << err.toStdString();
+    }
+    // Incompatible options with --split.
+    for (const QStringList& combo : {
+             QStringList{QStringLiteral("--split"), QStringLiteral("right"), QStringLiteral("--quick-terminal")},
+             QStringList{QStringLiteral("--split"), QStringLiteral("right"), QStringLiteral("--profile"),
+                         QStringLiteral("work")},
+             QStringList{QStringLiteral("--split"), QStringLiteral("right"), QStringLiteral("--config"),
+                         QStringLiteral("/tmp/c.json")},
+             QStringList{QStringLiteral("--split"), QStringLiteral("right"), QStringLiteral("-o"),
+                         QStringLiteral("Font.size=14")},
+             QStringList{QStringLiteral("--split"), QStringLiteral("right"), QStringLiteral("--class"),
+                         QStringLiteral("test.app")},
+             QStringList{QStringLiteral("--split"), QStringLiteral("right"), QStringLiteral("--mux-attach"),
+                         QStringLiteral("sess")},
+         }) {
+        const auto [code, err] = runAfterglow(combo);
+        EXPECT_NE(code, 0) << combo.join(QLatin1Char(' ')).toStdString();
+        EXPECT_TRUE(err.contains(QStringLiteral("--split takes no"))) << err.toStdString();
+    }
+    // No running instance found on an isolated runtime socket.
+    {
+        const auto [code, err] = runAfterglow({QStringLiteral("--split"), QStringLiteral("auto")});
+        EXPECT_NE(code, 0);
+        EXPECT_TRUE(err.contains(QStringLiteral("no running Afterglow instance found to split"))) << err.toStdString();
+    }
+    // When a listener with a different executable holds the socket, --split
+    // refuses to forward instead of opening a new window.
+    {
+        const Afterglow::Test::Saved savedDisplay("WAYLAND_DISPLAY", "test-wl-diff");
+        const QString shared = InstanceSocket::sharedPath();
+        ASSERT_FALSE(shared.isEmpty());
+        InstanceSocket fakeRunning;
+        ASSERT_EQ(fakeRunning.listen(shared), InstanceSocket::Listen::Listening);
+        const auto [code, err] = runAfterglow({QStringLiteral("--split"), QStringLiteral("right")},
+                                              QStringLiteral("test-wl-diff"), QStringLiteral("7"));
+        EXPECT_NE(code, 0);
+        EXPECT_TRUE(err.contains(QStringLiteral("different executable"))) << err.toStdString();
+    }
+}
+
+TEST(LaunchApiSchema, MatchesSocketTables)
+{
+    // Verify LaunchApi Q_INVOKABLE signatures match SocketTables::launchFunctions().
+    const QMetaObject& api = LaunchApi::staticMetaObject;
+    QSet<QString> methods;
+    for (int i = QObject::staticMetaObject.methodCount(); i < api.methodCount(); ++i) {
+        if (api.method(i).methodType() == QMetaMethod::Method)
+            methods.insert(QString::fromLatin1(api.method(i).name()));
+    }
+    const auto functions = SocketTables::launchFunctions();
+    QSet<QString> documented;
+    for (const auto& fn : functions) {
+        documented.insert(fn.name);
+        EXPECT_TRUE(methods.contains(fn.name)) << fn.name.toStdString();
+    }
+    EXPECT_EQ(methods, documented);
 }
 
 } // namespace

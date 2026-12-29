@@ -168,16 +168,17 @@ MuxClient::ControlAnswer answerNow(Control& control, TerminalWindow& window, con
         const qint64 id = args.at(0).toInteger(-1);
         if (id <= 0 || id > 0xffffffffLL)
             return failed(QStringLiteral("placePane takes a pane"));
+        Pane* const target = paneAt(window, args, 1);
         // No side: a tab of its own.
-        const std::optional<SplitTree::Direction> direction = Control::splitDirection(args.at(2).toString());
+        const std::optional<SplitTree::Direction> direction =
+            Control::resolveSplitDirection(window, target, args.at(2).toString());
         QStringList command;
         for (const QJsonValue& word : args.at(3).toArray())
             command << word.toString();
         // A refusal goes back for a call that waits for an answer: the
         // daemon's own placement (ID 0) gets none.
         const bool started = args.at(5).toBool(false);
-        Pane* placed =
-            window.placeSessionPane(std::uint32_t(id), paneAt(window, args, 1), direction, command, 0.5, started);
+        Pane* placed = window.placeSessionPane(std::uint32_t(id), target, direction, command, 0.5, started);
         if (!placed)
             placed = window.sessionPane(std::uint32_t(id));
         if (!placed) {

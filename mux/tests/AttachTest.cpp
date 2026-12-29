@@ -7072,7 +7072,7 @@ TEST(MuxControl, TheDaemonRefusesWhatAWindowRefuses)
     EXPECT_EQ(ctl.error.code, IpcErrorCode::InvalidArg);
     EXPECT_EQ(ctl.error.message, "argument count mismatch: 'control.focus' expects 1, got 2");
     EXPECT_FALSE(ctl.call("split", Json::Array{0, "sideways", Json::Array{}}));
-    EXPECT_EQ(ctl.error.message, "direction must be left, right, up or down");
+    EXPECT_EQ(ctl.error.message, "direction must be left, right, up, down or auto");
     EXPECT_EQ(sessionNamed(daemon, "narrow").value_or(SessionInfo{}).panes, 1);
 
     // A command launch: a split without a launch runs the login shell.
@@ -7091,6 +7091,72 @@ TEST(MuxControl, TheDaemonRefusesWhatAWindowRefuses)
     // The prompt of the shell (SHELL of the test's sessions is /bin/sh): the
     // first pane's sleep prints nothing.
     EXPECT_TRUE(screenShows(ctl, *split->toInteger(), "$")) << ctl.error.message;
+}
+
+TEST(MuxControl, SplitAutoChoosesSideFromPaneDimensions)
+{
+    TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+
+    // Wide headless pane (80x24) splits right (vertical == false).
+    {
+        SessionOptions wide = daemon.options(Waiting, "wide");
+        wide.size = PaneSize{80, 24, 8, 16};
+        ASSERT_TRUE(daemon.newSession(wide)) << daemon.lastError();
+        ControlClient ctl(daemon);
+        ASSERT_EQ(ctl.select("wide"), "");
+        const std::int64_t first = firstPane(ctl);
+        const auto added = ctl.call("split", Json::Array{first, "auto", Json::Array{}});
+        ASSERT_TRUE(added) << ctl.error.message;
+        const auto layout = ctl.call("layout", {});
+        ASSERT_TRUE(layout) << ctl.error.message;
+        std::string error;
+        const auto read = layoutFrom(*layout, &error);
+        ASSERT_TRUE(read) << error;
+        ASSERT_EQ(read->tabs.size(), 1u);
+        ASSERT_EQ(read->tabs[0].tree.size(), 3u);
+        EXPECT_FALSE(read->tabs[0].tree[0].down);
+    }
+
+    // Tall headless pane (20x60) splits down (vertical == true).
+    {
+        SessionOptions tall = daemon.options(Waiting, "tall");
+        tall.size = PaneSize{20, 60, 8, 16};
+        ASSERT_TRUE(daemon.newSession(tall)) << daemon.lastError();
+        ControlClient ctl(daemon);
+        ASSERT_EQ(ctl.select("tall"), "");
+        const std::int64_t first = firstPane(ctl);
+        const auto added = ctl.call("split", Json::Array{first, "auto", Json::Array{}});
+        ASSERT_TRUE(added) << ctl.error.message;
+        const auto layout = ctl.call("layout", {});
+        ASSERT_TRUE(layout) << ctl.error.message;
+        std::string error;
+        const auto read = layoutFrom(*layout, &error);
+        ASSERT_TRUE(read) << error;
+        ASSERT_EQ(read->tabs.size(), 1u);
+        ASSERT_EQ(read->tabs[0].tree.size(), 3u);
+        EXPECT_TRUE(read->tabs[0].tree[0].down);
+    }
+
+    // Portrait headless pane with cols > rows (80x50 at 8x16 px = 640x800 px) splits down.
+    {
+        SessionOptions portrait = daemon.options(Waiting, "portrait");
+        portrait.size = PaneSize{80, 50, 8, 16};
+        ASSERT_TRUE(daemon.newSession(portrait)) << daemon.lastError();
+        ControlClient ctl(daemon);
+        ASSERT_EQ(ctl.select("portrait"), "");
+        const std::int64_t first = firstPane(ctl);
+        const auto added = ctl.call("split", Json::Array{first, "auto", Json::Array{}});
+        ASSERT_TRUE(added) << ctl.error.message;
+        const auto layout = ctl.call("layout", {});
+        ASSERT_TRUE(layout) << ctl.error.message;
+        std::string error;
+        const auto read = layoutFrom(*layout, &error);
+        ASSERT_TRUE(read) << error;
+        ASSERT_EQ(read->tabs.size(), 1u);
+        ASSERT_EQ(read->tabs[0].tree.size(), 3u);
+        EXPECT_TRUE(read->tabs[0].tree[0].down);
+    }
 }
 
 // A split or a tab without a launch runs the shell of a shell launch

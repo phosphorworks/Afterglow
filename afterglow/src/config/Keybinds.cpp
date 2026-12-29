@@ -104,6 +104,7 @@ const ActionInfo Actions[] = {
     {Action::SplitDown, "split_down", "Split Down", "paneDown", "Panes", OfPane | Structural, {"Ctrl+Shift+O"}},
     {Action::SplitLeft, "split_left", "Split Left", "paneLeft", "Panes", OfPane | Structural, {}},
     {Action::SplitUp, "split_up", "Split Up", "paneUp", "Panes", OfPane | Structural, {}},
+    {Action::SplitAuto, "split_auto", "Split Automatically", "tiling", "Panes", OfPane | Structural, {}},
     {Action::RenamePane, "rename_pane", "Change Pane Title…", "edit", "Panes", OfPane, {}},
     {Action::ClosePane, "close_pane", "Close Pane", "close", "Panes", OfPane | Structural, {"Ctrl+Shift+W"}},
     {Action::CloseOtherPanes,

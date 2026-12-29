@@ -82,6 +82,8 @@ Group names and key names are case-sensitive.
 | `-d`, `--working-directory` | Starts in the given directory |
 | `--quick-terminal` | Shows or hides the quick terminal |
 | `--profile NAME` | Opens the window with the [profile](PROFILES.md) `NAME` |
+| `--split DIRECTION` | Splits a pane in the running Afterglow (`left`, `right`, `up`, `down` or `auto`). `auto` splits right when the pane is at least as wide as tall, or down otherwise. |
+| `--target PANE_ID` | With `--split`, splits pane `PANE_ID` instead of the current or focused pane. |
 
 ```sh
 afterglow -o Font.size=14 -o Colors.theme=afterglow-light
