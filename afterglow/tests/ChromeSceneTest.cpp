@@ -39,7 +39,6 @@
 #include <chrono>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <ostream>
 #include <vector>
 
@@ -1065,9 +1064,10 @@ TEST_F(ChromeScene, ThePaletteMarksTheCommandThatTheTextMeans)
     EXPECT_EQ(marked(), QStringLiteral("New Tab"));
 }
 
-// Typing in the palette underlines the matched characters of each query word,
-// keeps plain text when empty or when case folding changes the title length,
-// and escapes markup in titles.
+// Typing in the palette underlines the matched characters of each query word
+// through Palette's default-on highlightQuery, preserves alignment across
+// length-changing case folds, keeps plain text when empty, and escapes markup
+// in titles.
 TEST_F(ChromeScene, ThePaletteHighlightsMatchedCharacters)
 {
     QVariantList actions;
@@ -1087,6 +1087,7 @@ TEST_F(ChromeScene, ThePaletteHighlightsMatchedCharacters)
 
     const QQuickItem* const palette = shown(QStringLiteral("Palette"));
     ASSERT_NE(palette, nullptr);
+    EXPECT_TRUE(palette->property("highlightQuery").toBool());
 
     const auto type = [&](const QString& text) {
         controller.setPaletteOpen(false);
@@ -1110,17 +1111,9 @@ TEST_F(ChromeScene, ThePaletteHighlightsMatchedCharacters)
         });
         return items;
     };
-    const auto marksOf = [&](const QString& title) -> std::optional<QList<int>> {
-        for (const QVariant& entry : palette->property("model").toList()) {
-            const QVariantMap map = entry.toMap();
-            if (map.value(QStringLiteral("title")).toString() == title) {
-                QList<int> out;
-                for (const QVariant& index : map.value(QStringLiteral("marks")).toList())
-                    out.append(index.toInt());
-                return out;
-            }
-        }
-        return std::nullopt;
+    const auto expectNoExplicitMarks = [&] {
+        for (const QVariant& entry : palette->property("model").toList())
+            EXPECT_FALSE(entry.toMap().contains(QStringLiteral("marks")));
     };
 
     // Empty and whitespace-only queries produce no marks and stay PlainText.
@@ -1134,12 +1127,13 @@ TEST_F(ChromeScene, ThePaletteHighlightsMatchedCharacters)
             EXPECT_EQ(label->property("textFormat").toInt(), int(Qt::PlainText));
             EXPECT_FALSE(label->property("text").toString().contains(QLatin1String("<u>")));
         }
-        EXPECT_EQ(marksOf(QStringLiteral("New Tab")), QList<int>{});
+        expectNoExplicitMarks();
     }
 
-    // Single-word case-insensitive query marks the matched characters.
+    // Single-word case-insensitive query highlights matched characters, including
+    // titles whose case fold changes UTF-16 length (U+0130 "İnspect Tab").
     type(QStringLiteral("TAB"));
-    EXPECT_EQ(marksOf(QStringLiteral("New Tab")), (QList<int>{4, 5, 6}));
+    expectNoExplicitMarks();
     {
         const QList<const QQuickItem*> labels = itemTexts();
         ASSERT_EQ(labels.size(), 3);
@@ -1148,16 +1142,22 @@ TEST_F(ChromeScene, ThePaletteHighlightsMatchedCharacters)
         EXPECT_TRUE(marked.startsWith(QLatin1String("New&nbsp;<u><font color=\""))) << marked.toStdString();
         EXPECT_TRUE(marked.endsWith(QLatin1String(">Tab</font></u>"))) << marked.toStdString();
 
-        // U+0130 ("İnspect Tab") still matches "tab", but case folding changes UTF-16 length so marks stay empty.
-        EXPECT_EQ(marksOf(QString::fromUtf8("\xC4\xB0nspect Tab")), QList<int>{});
-        EXPECT_EQ(labels[2]->property("textFormat").toInt(), int(Qt::PlainText));
-        EXPECT_EQ(labels[2]->property("text").toString(), QString::fromUtf8("\xC4\xB0nspect Tab"));
+        EXPECT_NE(labels[1]->property("textFormat").toInt(), int(Qt::PlainText));
+        const QString detach = labels[1]->property("text").toString();
+        EXPECT_TRUE(detach.startsWith(QLatin1String("Detach&nbsp;<u><font color=\""))) << detach.toStdString();
+        EXPECT_TRUE(detach.endsWith(QLatin1String(">Tab</font></u>&nbsp;to&nbsp;New&nbsp;Window")))
+            << detach.toStdString();
+
+        EXPECT_NE(labels[2]->property("textFormat").toInt(), int(Qt::PlainText));
+        const QString dotted = labels[2]->property("text").toString();
+        EXPECT_TRUE(dotted.startsWith(QString::fromUtf8("\xC4\xB0nspect&nbsp;<u><font color=\"")))
+            << dotted.toStdString();
+        EXPECT_TRUE(dotted.endsWith(QLatin1String(">Tab</font></u>"))) << dotted.toStdString();
     }
 
-    // Multi-word out-of-order query marks every word and deduplicates overlaps.
+    // Multi-word out-of-order query highlights every word and deduplicates overlaps.
     type(QStringLiteral("tab new ew"));
-    EXPECT_EQ(marksOf(QStringLiteral("New Tab")), (QList<int>{0, 1, 2, 4, 5, 6}));
-    EXPECT_EQ(marksOf(QStringLiteral("Detach Tab to New Window")), (QList<int>{7, 8, 9, 14, 15, 16}));
+    expectNoExplicitMarks();
     {
         const QList<const QQuickItem*> labels = itemTexts();
         ASSERT_EQ(labels.size(), 2);
@@ -1166,11 +1166,18 @@ TEST_F(ChromeScene, ThePaletteHighlightsMatchedCharacters)
         EXPECT_TRUE(marked.startsWith(QLatin1String("<u><font color=\""))) << marked.toStdString();
         EXPECT_TRUE(marked.contains(QLatin1String(">New</font></u>&nbsp;<u><font color=\""))) << marked.toStdString();
         EXPECT_TRUE(marked.endsWith(QLatin1String(">Tab</font></u>"))) << marked.toStdString();
+
+        const QString detach = labels[1]->property("text").toString();
+        EXPECT_NE(labels[1]->property("textFormat").toInt(), int(Qt::PlainText));
+        EXPECT_TRUE(detach.startsWith(QLatin1String("Detach&nbsp;<u><font color=\""))) << detach.toStdString();
+        EXPECT_TRUE(detach.contains(QLatin1String(">Tab</font></u>&nbsp;to&nbsp;<u><font color=\"")))
+            << detach.toStdString();
+        EXPECT_TRUE(detach.endsWith(QLatin1String(">New</font></u>&nbsp;Window"))) << detach.toStdString();
     }
 
     // Markup in a matched title is escaped around the underlined match.
     type(QStringLiteral("keep"));
-    EXPECT_EQ(marksOf(QStringLiteral("Copy & <b>keep</b>")), (QList<int>{10, 11, 12, 13}));
+    expectNoExplicitMarks();
     {
         const QList<const QQuickItem*> labels = itemTexts();
         ASSERT_EQ(labels.size(), 1);
@@ -1181,7 +1188,7 @@ TEST_F(ChromeScene, ThePaletteHighlightsMatchedCharacters)
         EXPECT_TRUE(marked.endsWith(QLatin1String(">keep</font></u>&lt;/b&gt;"))) << marked.toStdString();
     }
 
-    // Clearing the query in place drops marks without mutating controller.actions.
+    // Clearing the query in place drops highlights without mutating controller.actions.
     for (int i = 0; i < 4; ++i) {
         QKeyEvent backspace(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
         QCoreApplication::sendEvent(&window, &backspace);
@@ -1195,7 +1202,7 @@ TEST_F(ChromeScene, ThePaletteHighlightsMatchedCharacters)
             EXPECT_EQ(label->property("textFormat").toInt(), int(Qt::PlainText));
             EXPECT_FALSE(label->property("text").toString().contains(QLatin1String("<u>")));
         }
-        EXPECT_EQ(marksOf(QStringLiteral("Copy & <b>keep</b>")), QList<int>{});
+        expectNoExplicitMarks();
         for (const QVariant& entry : controller.actions()) {
             EXPECT_FALSE(entry.toMap().contains(QStringLiteral("marks")));
         }

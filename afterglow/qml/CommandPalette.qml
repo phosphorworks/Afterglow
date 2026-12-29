@@ -16,23 +16,6 @@ Item {
         return controller.actions.filter(a => {
             const t = (a.title || a.text || "").toLowerCase();
             return words.every(w => t.includes(w));
-        }).map(a => {
-            // The characters of each word where it first shows in the title.
-            const title = a.title || a.text || "";
-            const t = title.toLowerCase();
-            const seen = new Set();
-            if (t.length === title.length) {
-                for (const w of words) {
-                    const at = t.indexOf(w);
-                    if (at >= 0) {
-                        for (let i = 0; i < w.length; ++i)
-                            seen.add(at + i);
-                    }
-                }
-            }
-            return Object.assign({}, a, {
-                marks: Array.from(seen).sort((x, y) => x - y)
-            });
         });
     }
 
