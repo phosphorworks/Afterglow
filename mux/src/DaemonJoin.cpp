@@ -91,7 +91,7 @@ std::string Daemon::joinRefusal(const IpcRequest& request, const Session& from, 
         // A new window makes a new session (Fn::BreakOut), and names no target.
         if (placement == "new-window")
             return failed(request, "new-window takes no target pane");
-        return failed(request, "placement must be left, right, up, down, new-tab or new-window");
+        return failed(request, "placement must be left, right, up, down, swap, new-tab or new-window");
     }
     *side = *place;
     // An agent reads the text of each pane of its session: a pane whose

@@ -8498,7 +8498,7 @@ TEST(MuxControl, MovesWithoutAWindowPlaceThePaneOrRefuseAsAWindowDoes)
         {{id(right), 0}, IpcErrorCode::InvalidArg, "movePane takes (pane, target, placement)"},
         {{id(right), id(first), "sideways"},
          IpcErrorCode::CallFailed,
-         "placement must be left, right, up, down, new-tab or new-window"},
+         "placement must be left, right, up, down, swap, new-tab or new-window"},
         {{id(right), 0, "down"}, IpcErrorCode::CallFailed, "a target pane is required"},
         {{id(right), id(first), "new-window"}, IpcErrorCode::CallFailed, "new-window takes no target pane"},
         {{id(right), id(right), "left"}, IpcErrorCode::CallFailed, "cannot move a pane beside itself"},
@@ -9981,4 +9981,196 @@ TEST(MuxAttach, TheSessionKeepsItsProfileForTheNextWindow)
     EXPECT_EQ((*now)["name"].toString(), "q");
     EXPECT_EQ((*now)["profile"].toString(), "");
     EXPECT_FALSE(ctl.call("selectedSession", Json::Array{1}, "control"));
+}
+
+// Headless zoom, swap, and paneHeaders (NotAttached when headless; forwarded when attached).
+TEST(MuxControl, PaneZoomSwapAndHeadersHeadlessAndAttached)
+{
+    TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+    ASSERT_TRUE(readableShell(daemon, "z")) << daemon.lastError();
+    ControlClient ctl(daemon);
+    ASSERT_EQ(ctl.select("z"), "");
+    const auto initialList = ctl.call("listPanes", {});
+    ASSERT_TRUE(initialList) << ctl.error.message;
+    ASSERT_EQ(initialList->toArray().size(), 1u);
+    const std::int64_t first = initialList->toArray()[0]["id"].toInteger().value_or(0);
+    ASSERT_GT(first, 0);
+    EXPECT_FALSE(initialList->toArray()[0]["zoomed"].toBool());
+
+    // paneHeaders and setPaneHeaders validate arity and state before checking attachment.
+    EXPECT_FALSE(ctl.call("paneHeaders", Json::Array{first, "extra"}));
+    EXPECT_EQ(ctl.error.code, IpcErrorCode::InvalidArg);
+    EXPECT_FALSE(ctl.call("setPaneHeaders", Json::Array{first}));
+    EXPECT_EQ(ctl.error.code, IpcErrorCode::InvalidArg);
+    EXPECT_FALSE(ctl.call("setPaneHeaders", Json::Array{first, 123}));
+    EXPECT_EQ(ctl.error.code, IpcErrorCode::InvalidArg);
+    EXPECT_FALSE(ctl.call("setPaneHeaders", Json::Array{first, "bogus"}));
+    EXPECT_EQ(ctl.error.code, IpcErrorCode::InvalidArg);
+
+    // paneHeaders and setPaneHeaders need an attached window.
+    for (const auto& [fn, args] :
+         std::vector<std::pair<std::string, Json::Array>>{{"paneHeaders", Json::Array{first}},
+                                                          {"setPaneHeaders", Json::Array{first, "on"}}}) {
+        EXPECT_FALSE(ctl.call(fn, args)) << fn;
+        EXPECT_EQ(ctl.error.code, Error::NotAttached) << fn;
+    }
+
+    // Invalid zoom state returns INVALID_ARG before pane/tab checks.
+    EXPECT_FALSE(ctl.call("setPaneZoom", Json::Array{first, "bogus"}));
+    EXPECT_EQ(ctl.error.code, IpcErrorCode::InvalidArg);
+
+    // Single-pane tab cannot be zoomed on, while status and off succeed.
+    const auto singleStatus = ctl.call("paneZoom", Json::Array{first});
+    ASSERT_TRUE(singleStatus) << ctl.error.message;
+    EXPECT_FALSE((*singleStatus)["zoomed"].toBool());
+    EXPECT_EQ((*singleStatus)["zoomed_pane"].toInteger(), 0);
+    EXPECT_EQ((*singleStatus)["pane_count"].toInteger(), 1);
+    EXPECT_FALSE(ctl.call("setPaneZoom", Json::Array{first, "on"}));
+    EXPECT_TRUE(ctl.call("setPaneZoom", Json::Array{first, "off"})) << ctl.error.message;
+
+    // Split to get a second pane in the same tab, then zoom, toggle, and swap.
+    const auto secondVal = ctl.call("split", Json::Array{first, "right", Json::Array{}});
+    ASSERT_TRUE(secondVal) << ctl.error.message;
+    const std::int64_t second = secondVal->toInteger().value_or(0);
+    ASSERT_GT(second, 0);
+
+    const auto zoomedOn = ctl.call("setPaneZoom", Json::Array{first, "on"});
+    ASSERT_TRUE(zoomedOn) << ctl.error.message;
+    EXPECT_TRUE((*zoomedOn)["zoomed"].toBool());
+    EXPECT_EQ((*zoomedOn)["zoomed_pane"].toInteger(), first);
+    EXPECT_EQ((*zoomedOn)["pane_count"].toInteger(), 2);
+
+    const auto afterZoomList = ctl.call("listPanes", {});
+    ASSERT_TRUE(afterZoomList) << ctl.error.message;
+    bool sawFirstZoomed = false, sawSecondNotZoomed = false;
+    for (const Json::Value& item : afterZoomList->toArray()) {
+        if (item["id"].toInteger() == first)
+            sawFirstZoomed = item["zoomed"].toBool();
+        if (item["id"].toInteger() == second)
+            sawSecondNotZoomed = !item["zoomed"].toBool();
+    }
+    EXPECT_TRUE(sawFirstZoomed);
+    EXPECT_TRUE(sawSecondNotZoomed);
+
+    // Swapping two panes in the same tab exchanges their positions and clears zoom.
+    const auto swapped = ctl.call("movePane", Json::Array{first, second, "swap"});
+    ASSERT_TRUE(swapped) << ctl.error.message;
+    EXPECT_EQ((*swapped)["id"].toInteger(), first);
+    EXPECT_FALSE((*swapped)["zoomed"].toBool());
+    const auto afterSwapZoom = ctl.call("paneZoom", Json::Array{first});
+    ASSERT_TRUE(afterSwapZoom) << ctl.error.message;
+    EXPECT_FALSE((*afterSwapZoom)["zoomed"].toBool());
+    EXPECT_EQ((*afterSwapZoom)["zoomed_pane"].toInteger(), 0);
+
+    // Swap refuses self, target 0, and a pane in another tab.
+    EXPECT_FALSE(ctl.call("movePane", Json::Array{first, first, "swap"}));
+    EXPECT_FALSE(ctl.call("movePane", Json::Array{first, 0, "swap"}));
+    const auto tabVal = ctl.call("newTab", Json::Array{first, "", Json::Array{}});
+    ASSERT_TRUE(tabVal) << ctl.error.message;
+    const std::int64_t third = tabVal->toInteger().value_or(0);
+    EXPECT_FALSE(ctl.call("movePane", Json::Array{first, third, "swap"}));
+
+    // Toggle zoom on a background tab (tab 0 while tab 1 is current) works headless.
+    const auto bgToggle = ctl.call("setPaneZoom", Json::Array{second, "toggle"});
+    ASSERT_TRUE(bgToggle) << ctl.error.message;
+    EXPECT_TRUE((*bgToggle)["zoomed"].toBool());
+    EXPECT_EQ((*bgToggle)["zoomed_pane"].toInteger(), second);
+    const auto bgUnzoom = ctl.call("setPaneZoom", Json::Array{first, "toggle"});
+    ASSERT_TRUE(bgUnzoom) << ctl.error.message;
+    EXPECT_FALSE((*bgUnzoom)["zoomed"].toBool());
+
+    // Headless detachTab with new-window reports the new session name and session_pane.
+    const auto detached = ctl.call("detachTab", Json::Array{third, "new-window"});
+    ASSERT_TRUE(detached) << ctl.error.message;
+    EXPECT_EQ((*detached)["id"].toInteger(), third);
+    EXPECT_FALSE((*detached)["session"].toString().empty());
+    EXPECT_NE((*detached)["session"].toString(), "z");
+    EXPECT_EQ((*detached)["session_pane"].toInteger(), third);
+    ASSERT_TRUE(daemon.call(Fn::KillSession, Json::Array{(*detached)["session"].toString()})) << daemon.lastError();
+
+    // When a window is attached, paneZoom, setPaneZoom, paneHeaders and setPaneHeaders forward to it.
+    Window w;
+    ASSERT_EQ(w.attach(daemon, "z"), "");
+    ASSERT_TRUE(w.until([&] {
+        return w.pane != 0;
+    }));
+    std::size_t seenControls = w.controls().size();
+    const auto forwardCheck = [&](const std::string& fn, const Json::Array& args, const Json::Value& replyResult) {
+        std::optional<Json::Value> answered;
+        std::thread caller([&] {
+            ControlClient c(daemon);
+            if (c.select("z").empty())
+                answered = c.call(fn, args);
+        });
+        ASSERT_TRUE(w.until([&] {
+            return w.controls().size() > seenControls;
+        })) << fn;
+        const Json::Value forwarded = w.controls().at(seenControls);
+        seenControls = w.controls().size();
+        EXPECT_EQ(forwarded["fn"].toString(), fn);
+        Attach::Input reply;
+        reply.type = Attach::InputType::ControlReply;
+        reply.bytes = Json::write(Json::Object{{"id", forwarded["id"]}, {"result", replyResult}});
+        ASSERT_TRUE(w.send(reply));
+        caller.join();
+        ASSERT_TRUE(answered) << fn;
+        EXPECT_EQ(Json::write(*answered), Json::write(replyResult)) << fn;
+    };
+    forwardCheck("paneZoom", Json::Array{first},
+                 Json::Object{{"zoomed", true}, {"zoomed_pane", first}, {"pane_count", 2}});
+    forwardCheck("setPaneZoom", Json::Array{first, "off"},
+                 Json::Object{{"zoomed", false}, {"zoomed_pane", 0}, {"pane_count", 2}});
+    forwardCheck("paneHeaders", Json::Array{first},
+                 Json::Object{{"visible", false}, {"configured", "never"}, {"override", ""}, {"height", 30}});
+    forwardCheck("setPaneHeaders", Json::Array{first, "on"},
+                 Json::Object{{"visible", true}, {"configured", "never"}, {"override", "on"}, {"height", 30}});
+}
+
+// An agent session cannot move a pane into another session or probe whether a pane ID belongs to another session.
+TEST(MuxControl, AnAgentSessionCannotMoveIntoOrProbeAnotherSession)
+{
+    TestDaemon daemon;
+    ASSERT_TRUE(daemon.start()) << daemon.errors();
+    ASSERT_TRUE(daemon.newSession(agentShell(daemon, "agent"))) << daemon.lastError();
+    ASSERT_TRUE(readableShell(daemon, "user-open", true)) << daemon.lastError();
+    SessionOptions closed = shellOptions(daemon, "user-closed");
+    closed.control.enabled = false;
+    ASSERT_TRUE(daemon.newSession(closed)) << daemon.lastError();
+
+    const std::uint32_t openPane = firstPaneOf(daemon, "user-open");
+    const std::uint32_t closedPane = firstPaneOf(daemon, "user-closed");
+    ASSERT_NE(openPane, 0u);
+    ASSERT_NE(closedPane, 0u);
+
+    ControlClient ctl(daemon);
+    ASSERT_EQ(ctl.select("agent"), "");
+    const std::int64_t agentPane = firstPane(ctl);
+    ASSERT_GT(agentPane, 0);
+
+    // Every cross-session placement returns the exact same error as a nonexistent pane without leaking session names.
+    for (const std::uint32_t target : {openPane, closedPane, std::uint32_t(999999)}) {
+        const std::string expected = "no pane " + std::to_string(target) + " in session 'agent'";
+        for (const char* placement : {"right", "new-tab", "swap"}) {
+            EXPECT_FALSE(ctl.call("movePane", Json::Array{agentPane, std::int64_t(target), std::string(placement)}))
+                << target << " " << placement;
+            EXPECT_EQ(ctl.error.code, IpcErrorCode::CallFailed);
+            EXPECT_EQ(ctl.error.message, expected);
+            EXPECT_EQ(ctl.error.message.find("user-"), std::string::npos);
+        }
+    }
+    EXPECT_EQ(sessionNamed(daemon, "user-open").value_or(SessionInfo{}).panes, 1);
+    EXPECT_EQ(sessionNamed(daemon, "user-closed").value_or(SessionInfo{}).panes, 1);
+    EXPECT_EQ(sessionNamed(daemon, "agent").value_or(SessionInfo{}).panes, 1);
+
+    // Even when a window shows the agent session, cross-session movePane still refuses with the same error.
+    Window w;
+    ASSERT_EQ(w.attach(daemon, "agent"), "");
+    ASSERT_TRUE(w.until([&] {
+        return w.pane != 0;
+    }));
+    EXPECT_FALSE(ctl.call("movePane", Json::Array{agentPane, std::int64_t(openPane), "right"}));
+    EXPECT_EQ(ctl.error.code, IpcErrorCode::CallFailed);
+    EXPECT_EQ(ctl.error.message, "no pane " + std::to_string(openPane) + " in session 'agent'");
+    EXPECT_EQ(sessionNamed(daemon, "user-open").value_or(SessionInfo{}).panes, 1);
 }

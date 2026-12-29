@@ -142,6 +142,60 @@ QString Control::setRedaction(quint32 id, const QString& state, QVariantMap& out
     return {};
 }
 
+QString Control::paneZoom(quint32 id, QVariantMap& out) const
+{
+    TerminalWindow* w = nullptr;
+    Pane* p = find(id, &w);
+    if (!p)
+        return noPane(id);
+    out = w->paneZoomState(p);
+    return {};
+}
+
+QString Control::setPaneZoom(quint32 id, const QString& state, QVariantMap& out)
+{
+    if (state != QLatin1String("on") && state != QLatin1String("off") && state != QLatin1String("toggle"))
+        return QStringLiteral("zoom state is on, off or toggle");
+    TerminalWindow* w = nullptr;
+    Pane* p = find(id, &w);
+    if (!p)
+        return noPane(id);
+    if (const QString error = w->setPaneZoomState(p, state); !error.isEmpty())
+        return error;
+    out = w->paneZoomState(p);
+    return {};
+}
+
+QString Control::paneHeaders(quint32 id, QVariantMap& out) const
+{
+    TerminalWindow* w = nullptr;
+    if (!find(id, &w))
+        return noPane(id);
+    out = w->paneHeadersState();
+    return {};
+}
+
+QString Control::setPaneHeaders(quint32 id, const QString& state, QVariantMap& out)
+{
+    if (state != QLatin1String("on") && state != QLatin1String("off") && state != QLatin1String("toggle")
+        && state != QLatin1String("reset")) {
+        return QStringLiteral("pane header state is on, off, toggle or reset");
+    }
+    TerminalWindow* w = nullptr;
+    if (!find(id, &w))
+        return noPane(id);
+    if (state == QLatin1String("on"))
+        w->setPaneHeadersOverride(true);
+    else if (state == QLatin1String("off"))
+        w->setPaneHeadersOverride(false);
+    else if (state == QLatin1String("toggle"))
+        w->togglePaneHeaders();
+    else
+        w->resetPaneHeadersOverride();
+    out = w->paneHeadersState();
+    return {};
+}
+
 QString Control::setProfile(quint32 id, const QString& profile)
 {
     // The name first, as a launch checks it.

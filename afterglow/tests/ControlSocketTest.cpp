@@ -1142,8 +1142,9 @@ TEST_F(ControlSocketTest, DescribesEachCallAndEvent)
     ASSERT_TRUE(router.listTargets().contains(QLatin1String(ControlSocket::Target)));
     SocketTableChecks::expectDescribed(router);
     // These answer later, so their declarations give no result.
-    const QStringList later{QStringLiteral("getText"),  QStringLiteral("screenshot"), QStringLiteral("overlay"),
-                            QStringLiteral("movePane"), QStringLiteral("detachTab"),  QStringLiteral("openProject")};
+    const QStringList later{QStringLiteral("getText"),    QStringLiteral("screenshot"), QStringLiteral("overlay"),
+                            QStringLiteral("movePane"),   QStringLiteral("detachTab"),  QStringLiteral("attachTab"),
+                            QStringLiteral("openProject")};
     QStringList described;
     for (const auto& call : router.functionInfo(QLatin1String(ControlSocket::Target)))
         if (later.contains(call.name) && !call.result.description.isEmpty() && !call.result.fields.isEmpty())
@@ -1338,6 +1339,164 @@ TEST(LaunchApiSchema, MatchesSocketTables)
         EXPECT_TRUE(methods.contains(fn.name)) << fn.name.toStdString();
     }
     EXPECT_EQ(methods, documented);
+}
+
+TEST_F(ControlSocketTest, PaneZoomHeadersSwapAndAttachTabValidationAndCtl)
+{
+    ASSERT_TRUE(start());
+    // Schema documents zoom, paneHeaders, swap placement on movePane, attachTab, and zoomed in listPanes.
+    const auto functions = SocketTables::controlFunctions();
+    const auto findFn = [&functions](QLatin1StringView name) -> const PhosphorIpc::IpcFunctionInfo* {
+        for (const auto& fn : functions) {
+            if (fn.name == name)
+                return &fn;
+        }
+        return nullptr;
+    };
+    const auto* listPanesFn = findFn(QLatin1StringView("listPanes"));
+    ASSERT_NE(listPanesFn, nullptr);
+    EXPECT_TRUE(std::any_of(listPanesFn->result.fields.cbegin(), listPanesFn->result.fields.cend(), [](const auto& f) {
+        return f.name == QLatin1String("zoomed");
+    }));
+    const auto* movePaneFn = findFn(QLatin1StringView("movePane"));
+    ASSERT_NE(movePaneFn, nullptr);
+    bool hasSwap = false;
+    for (const auto& arg : movePaneFn->arguments) {
+        if (arg.name == QLatin1String("placement"))
+            hasSwap = arg.allowedValues.contains(QStringLiteral("swap"));
+    }
+    EXPECT_TRUE(hasSwap);
+    ASSERT_NE(findFn(QLatin1StringView("paneZoom")), nullptr);
+    ASSERT_NE(findFn(QLatin1StringView("setPaneZoom")), nullptr);
+    ASSERT_NE(findFn(QLatin1StringView("paneHeaders")), nullptr);
+    ASSERT_NE(findFn(QLatin1StringView("setPaneHeaders")), nullptr);
+    ASSERT_NE(findFn(QLatin1StringView("attachTab")), nullptr);
+
+    QLocalSocket client;
+    ASSERT_TRUE(connect(client));
+
+    // setPaneZoom rejects invalid state with INVALID_ARG; valid states reach pane lookup.
+    {
+        const QJsonObject bad = call(client, QStringLiteral("setPaneZoom"), {7, QStringLiteral("bogus")});
+        EXPECT_EQ(bad.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+        EXPECT_EQ(bad.value(QStringLiteral("code")).toString(), QStringLiteral("INVALID_ARG"));
+        const QJsonObject ok = call(client, QStringLiteral("setPaneZoom"), {7, QStringLiteral("toggle")});
+        EXPECT_EQ(ok.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+        EXPECT_EQ(ok.value(QStringLiteral("message")).toString(), QStringLiteral("no pane 7"));
+        const QJsonObject status = call(client, QStringLiteral("paneZoom"), {7});
+        EXPECT_EQ(status.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+        EXPECT_EQ(status.value(QStringLiteral("message")).toString(), QStringLiteral("no pane 7"));
+    }
+    // setPaneHeaders rejects invalid state with INVALID_ARG; valid states reach pane lookup.
+    {
+        const QJsonObject bad = call(client, QStringLiteral("setPaneHeaders"), {7, QStringLiteral("bogus")});
+        EXPECT_EQ(bad.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+        EXPECT_EQ(bad.value(QStringLiteral("code")).toString(), QStringLiteral("INVALID_ARG"));
+        const QJsonObject ok = call(client, QStringLiteral("setPaneHeaders"), {7, QStringLiteral("reset")});
+        EXPECT_EQ(ok.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+        EXPECT_EQ(ok.value(QStringLiteral("message")).toString(), QStringLiteral("no pane 7"));
+        const QJsonObject status = call(client, QStringLiteral("paneHeaders"), {7});
+        EXPECT_EQ(status.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+        EXPECT_EQ(status.value(QStringLiteral("message")).toString(), QStringLiteral("no pane 7"));
+    }
+    // attachTab validates index (-1 or >= 0) with INVALID_ARG, and reaches pane lookup for valid args.
+    {
+        const QJsonObject badIdx = call(client, QStringLiteral("attachTab"), {7, 8, -2});
+        EXPECT_EQ(badIdx.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+        EXPECT_EQ(badIdx.value(QStringLiteral("code")).toString(), QStringLiteral("INVALID_ARG"));
+        const QJsonObject fracIdx = call(client, QStringLiteral("attachTab"), {7, 8, 1.5});
+        EXPECT_EQ(fracIdx.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+        EXPECT_EQ(fracIdx.value(QStringLiteral("code")).toString(), QStringLiteral("INVALID_ARG"));
+        const QJsonObject ok = call(client, QStringLiteral("attachTab"), {7, 8, -1});
+        EXPECT_EQ(ok.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+        EXPECT_EQ(ok.value(QStringLiteral("message")).toString(), QStringLiteral("no pane 7"));
+        const QJsonObject twoArg = call(client, QStringLiteral("attachTab"), {7, 8});
+        EXPECT_EQ(twoArg.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+        EXPECT_EQ(twoArg.value(QStringLiteral("message")).toString(), QStringLiteral("no pane 7"));
+    }
+    // movePane with "swap" reaches pane lookup.
+    {
+        const QJsonObject swap = call(client, QStringLiteral("movePane"), {7, 8, QStringLiteral("swap")});
+        EXPECT_EQ(swap.value(QStringLiteral("type")).toString(), QStringLiteral("error"));
+        EXPECT_EQ(swap.value(QStringLiteral("message")).toString(), QStringLiteral("no pane 7"));
+    }
+
+    // CLI forwarding and usage validation for ctl zoom, pane-headers, move-pane --swap, attach-tab.
+    const auto runCtl = [this](const QStringList& args) {
+        QProcess proc;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+        env.insert(QStringLiteral("QT_QPA_PLATFORMTHEME"), QStringLiteral("generic"));
+        env.insert(QStringLiteral("XDG_RUNTIME_DIR"), m_runtime);
+        env.remove(QStringLiteral("AFTERGLOW_SOCKET"));
+        env.remove(QStringLiteral("AFTERGLOW_SESSION"));
+        env.remove(QStringLiteral("AFTERGLOW_PANE_ID"));
+        proc.setProcessEnvironment(env);
+        proc.start(QStringLiteral(AFTERGLOW_BINARY), args);
+        EXPECT_TRUE(waitFor(
+            [&proc] {
+                return proc.state() == QProcess::NotRunning;
+            },
+            15000));
+        return std::make_pair(proc.exitCode(), QString::fromUtf8(proc.readAllStandardError()));
+    };
+    {
+        const auto [code, err] =
+            runCtl({QStringLiteral("ctl"), QStringLiteral("--socket"), socketPath(), QStringLiteral("zoom"),
+                    QStringLiteral("--pane"), QStringLiteral("7"), QStringLiteral("toggle"), QStringLiteral("--json")});
+        EXPECT_EQ(code, 1);
+        EXPECT_TRUE(err.contains(QStringLiteral("no pane 7"))) << err.toStdString();
+    }
+    {
+        const auto [code, err] =
+            runCtl({QStringLiteral("ctl"), QStringLiteral("--socket"), socketPath(), QStringLiteral("zoom"),
+                    QStringLiteral("--pane"), QStringLiteral("7"), QStringLiteral("bogus")});
+        EXPECT_EQ(code, 2);
+        EXPECT_TRUE(err.contains(QStringLiteral("zoom takes on, off, toggle or status"))) << err.toStdString();
+    }
+    {
+        const auto [code, err] =
+            runCtl({QStringLiteral("ctl"), QStringLiteral("--socket"), socketPath(), QStringLiteral("pane-headers"),
+                    QStringLiteral("--pane"), QStringLiteral("7"), QStringLiteral("on"), QStringLiteral("--json")});
+        EXPECT_EQ(code, 1);
+        EXPECT_TRUE(err.contains(QStringLiteral("no pane 7"))) << err.toStdString();
+    }
+    {
+        const auto [code, err] =
+            runCtl({QStringLiteral("ctl"), QStringLiteral("--socket"), socketPath(), QStringLiteral("pane-headers"),
+                    QStringLiteral("--pane"), QStringLiteral("7"), QStringLiteral("bogus")});
+        EXPECT_EQ(code, 2);
+        EXPECT_TRUE(err.contains(QStringLiteral("pane-headers takes on, off, toggle, reset or status")))
+            << err.toStdString();
+    }
+    {
+        const auto [code, err] =
+            runCtl({QStringLiteral("ctl"), QStringLiteral("--socket"), socketPath(), QStringLiteral("move-pane"),
+                    QStringLiteral("--pane"), QStringLiteral("7"), QStringLiteral("--swap"), QStringLiteral("8")});
+        EXPECT_EQ(code, 1);
+        EXPECT_TRUE(err.contains(QStringLiteral("no pane 7"))) << err.toStdString();
+    }
+    {
+        const auto [code, err] =
+            runCtl({QStringLiteral("ctl"), QStringLiteral("--socket"), socketPath(), QStringLiteral("move-pane"),
+                    QStringLiteral("--pane"), QStringLiteral("7"), QStringLiteral("--swap"), QStringLiteral("0")});
+        EXPECT_EQ(code, 2);
+        EXPECT_TRUE(err.contains(QStringLiteral("--swap takes a pane ID from 1"))) << err.toStdString();
+    }
+    {
+        const auto [code, err] =
+            runCtl({QStringLiteral("ctl"), QStringLiteral("--socket"), socketPath(), QStringLiteral("attach-tab"),
+                    QStringLiteral("--pane"), QStringLiteral("7"), QStringLiteral("--to"), QStringLiteral("8"),
+                    QStringLiteral("--index"), QStringLiteral("1")});
+        EXPECT_EQ(code, 1);
+        EXPECT_TRUE(err.contains(QStringLiteral("no pane 7"))) << err.toStdString();
+    }
+    {
+        const auto [code, err] = runCtl({QStringLiteral("ctl"), QStringLiteral("--socket"), socketPath(),
+                                         QStringLiteral("attach-tab"), QStringLiteral("--pane"), QStringLiteral("7")});
+        EXPECT_EQ(code, 2);
+        EXPECT_TRUE(err.contains(QStringLiteral("attach-tab needs --to TARGET"))) << err.toStdString();
+    }
 }
 
 } // namespace

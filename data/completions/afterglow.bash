@@ -11,9 +11,9 @@
 # loads the completion of aglow when it is first needed. Without
 # bash-completion, source aglow.bash as well.
 
-_afterglow_ctl_commands="ls run wait send-text paste get-text split move-pane detach-tab move-tab new-tab new-window focus close set-title
+_afterglow_ctl_commands="ls run wait send-text paste get-text split move-pane detach-tab attach-tab move-tab zoom new-tab new-window focus close set-title
 set-tab-title set-window-title resize send-key scroll signal notify scripts open-directory projects profiles save-project open-project action
-watch overlay screenshot colors set-colors set-font-size set-opacity redaction set-profile set-user-var signal-program rename-session window"
+watch overlay screenshot colors set-colors set-font-size set-opacity redaction pane-headers set-profile set-user-var signal-program rename-session window"
 # The generic commands of the suite's clients (PhosphorIpcCli). They take no
 # --session.
 _afterglow_ctl_generic="call list schema subscribe batch help"
@@ -210,7 +210,7 @@ _afterglow_ctl()
             return
             ;;
         --pane | --cwd | --layout | --direction | --cells | --pages | --prompt | --env | --var | --stdin-text | --size | \
-            --timeout | --tail | --until | --pattern | --quiet-ms | --wait-text | --profile)
+            --timeout | --tail | --until | --pattern | --quiet-ms | --wait-text | --profile | --swap | --to | --index)
             ((i++))
             ;;
         --capture | --title | --footer | -w | --width | -h | --height | --max-width | --max-height | --position)
@@ -241,7 +241,7 @@ _afterglow_ctl()
     done
     case $prev in
     --pane | --layout | --cells | --pages | --prompt | --env | --var | --size | --timeout | --tail | --pattern | \
-        --quiet-ms | --wait-text) return ;;
+        --quiet-ms | --wait-text | --swap | --to | --index) return ;;
     --profile)
         _afterglow_profiles
         return
@@ -290,12 +290,16 @@ _afterglow_ctl()
             _afterglow_files
             return
             ;;
-        redaction:0)
+        redaction:0 | pane-headers:0)
             _afterglow_matching on off toggle reset status
             return
             ;;
+        zoom:0)
+            _afterglow_matching on off toggle status
+            return
+            ;;
         move-pane:1)
-            _afterglow_matching left right up down new-tab new-window
+            _afterglow_given --swap || _afterglow_matching left right up down swap new-tab new-window
             return
             ;;
         detach-tab:0)
@@ -382,7 +386,10 @@ _afterglow_ctl()
     set-font-size) _afterglow_unused $pane --all ;;
     # --reset takes no opacity.
     set-opacity) if ((positional)); then _afterglow_unused $pane; else _afterglow_unused $pane --reset; fi ;;
-    redaction) _afterglow_unused $pane --json ;;
+    move-pane) if ((positional)); then _afterglow_unused $pane; else _afterglow_unused $pane --swap; fi ;;
+    attach-tab) _afterglow_unused $pane --to --index ;;
+    zoom) _afterglow_unused $pane --json ;;
+    redaction | pane-headers) _afterglow_unused $pane --json ;;
     # --none takes no profile name.
     set-profile) if ((positional)); then _afterglow_unused $pane; else _afterglow_unused $pane --none; fi ;;
     window) _afterglow_unused $pane "--fullscreen|--maximized|--normal" --size ;;

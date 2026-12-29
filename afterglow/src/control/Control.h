@@ -69,6 +69,7 @@ struct PaneInfo
     int cols = 0;
     int rows = 0;
     bool focused = false; ///< the focused pane of the active window
+    bool zoomed = false; ///< the zoomed pane of its tab
     /// Where the shell runs when not here as you ("root", "deploy@prod-1").
     QString context;
     /// The state of the newest program status record (OSC 7501), as
@@ -331,6 +332,8 @@ public:
     static QVariantMap backgroundResult(const QString& session, const QString& host, quint32 sessionPane);
     /// Moves @p pane's tab into @p destination at @p insertIndex (-1 appends).
     void attachTab(quint32 pane, TerminalWindow* destination, int insertIndex = -1);
+    /// Moves @p pane's tab into the window of @p target at @p index (-1 appends).
+    void attachTab(quint32 pane, quint32 target, int index, PaneMoved done);
     /// Drops @p pane into @p destination: either as a new tab at @p insertIndex
     /// when @p placement is "new-tab", or split beside @p targetPane.
     void dropPaneInto(quint32 pane, TerminalWindow* destination, quint32 targetPane, const QString& placement,
@@ -482,6 +485,14 @@ public:
     QString redaction(quint32 pane, QVariantMap& out) const;
     /// Sets redaction on the window of @p pane: "on", "off", "toggle" or "reset".
     QString setRedaction(quint32 pane, const QString& state, QVariantMap& out);
+    /// Current zoom state of the tab of @p pane: {zoomed, zoomed_pane, pane_count}.
+    QString paneZoom(quint32 pane, QVariantMap& out) const;
+    /// Sets zoom on the tab of @p pane: "on", "off" or "toggle".
+    QString setPaneZoom(quint32 pane, const QString& state, QVariantMap& out);
+    /// Current compact pane header bar state of the window of @p pane.
+    QString paneHeaders(quint32 pane, QVariantMap& out) const;
+    /// Sets compact pane header bars on the window of @p pane: "on", "off", "toggle" or "reset".
+    QString setPaneHeaders(quint32 pane, const QString& state, QVariantMap& out);
     /// Gives the window of @p pane profile @p profile at once, empty for
     /// the base config (TerminalWindow::setProfile). A profile must have a
     /// file. The window of a mux session gives the session the profile.

@@ -420,12 +420,15 @@ def discover_and_tools(home):
     tools = s.reply(s.request('tools/list'))['result']['tools']
     names = [t['name'] for t in tools]
     check(names == ['list_panes', 'open_pane', 'run', 'wait', 'send', 'read', 'screenshot', 'close_pane',
+                    'zoom_pane', 'move_pane', 'detach_tab', 'pane_headers',
                     'open_project', 'save_project', 'list_script_commands', 'run_script_command'], names)
     expected = {'list_panes': (True, False), 'open_pane': (False, False), 'run': (False, True),
                 'wait': (True, False), 'send': (False, True), 'read': (True, False),
-                'screenshot': (True, False), 'close_pane': (False, True), 'open_project': (False, False),
-                'save_project': (False, True), 'list_script_commands': (True, False),
-                'run_script_command': (False, True)}
+                'screenshot': (True, False), 'close_pane': (False, True),
+                'zoom_pane': (False, False), 'move_pane': (False, False),
+                'detach_tab': (False, False), 'pane_headers': (False, False),
+                'open_project': (False, False), 'save_project': (False, True),
+                'list_script_commands': (True, False), 'run_script_command': (False, True)}
     for tool in tools:
         hints = tool['annotations']
         check(set(hints) >= {'readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'}, tool)
@@ -912,6 +915,69 @@ def screenshot_without_a_window(home):
 
 
 @case
+def pane_management_tools(home):
+    """open_pane direction=auto, list_panes zoomed, zoom_pane, move_pane, detach_tab and pane_headers."""
+    s = home.server()
+    first = s.first_pane()
+    # Auto-split opens a second pane in the same tab.
+    second = s.tool('open_pane', where='split', pane=first, direction='auto')['pane']
+    panes = {p['id']: p for p in s.tool('list_panes')['panes']}
+    check(first in panes and second in panes and panes[first]['tab'] == panes[second]['tab'], panes)
+    check(panes[first]['zoomed'] is False and panes[second]['zoomed'] is False, panes)
+
+    # zoom_pane: status, on, list_panes zoomed, toggle off, then on before swap.
+    z = s.tool('zoom_pane', pane=first)
+    check(z == {'zoomed': False, 'zoomed_pane': 0, 'pane_count': 2}, z)
+    z = s.tool('zoom_pane', pane=first, state='on')
+    check(z == {'zoomed': True, 'zoomed_pane': first, 'pane_count': 2}, z)
+    panes = {p['id']: p for p in s.tool('list_panes')['panes']}
+    check(panes[first]['zoomed'] is True and panes[second]['zoomed'] is False, panes)
+    z = s.tool('zoom_pane', pane=first, state='toggle')
+    check(z == {'zoomed': False, 'zoomed_pane': 0, 'pane_count': 2}, z)
+    z = s.tool('zoom_pane', pane=first, state='on')
+    check(z == {'zoomed': True, 'zoomed_pane': first, 'pane_count': 2}, z)
+
+    # move_pane swap exchanges panes in the same tab and clears zoom.
+    swapped = s.tool('move_pane', pane=first, placement='swap', target=second)
+    check(swapped['id'] == first and swapped['zoomed'] is False, swapped)
+    z = s.tool('zoom_pane', pane=first)
+    check(z == {'zoomed': False, 'zoomed_pane': 0, 'pane_count': 2}, z)
+
+    # move_pane new-tab promotes second to its own tab, then move_pane right puts it back, then promote again.
+    promoted = s.tool('move_pane', pane=second, placement='new-tab')
+    check(promoted['id'] == second and promoted['tab'] != panes[first]['tab'], promoted)
+    docked = s.tool('move_pane', pane=second, placement='right', target=first)
+    check(docked['id'] == second and docked['tab'] == panes[first]['tab'], docked)
+    promoted = s.tool('move_pane', pane=second, placement='new-tab')
+    check(promoted['id'] == second, promoted)
+
+    # detach_tab background moves the promoted tab to a headless session of its own.
+    detached = s.tool('detach_tab', pane=second, placement='background')
+    check(detached['placement'] == 'background' and detached['session'] and detached['session_pane'] == second,
+          detached)
+    check(detached['session'] in home.sessions(), (detached, home.sessions()))
+    home.daemon('killSession', [detached['session']])
+
+    # detach_tab new-window headless also returns the new session name and session_pane.
+    third = s.tool('open_pane', where='tab')['pane']
+    detached_win_raw = s.call('detach_tab', pane=third, placement='new-window')
+    check(not detached_win_raw.get('isError'), detached_win_raw)
+    detached_win = detached_win_raw['structuredContent']
+    check(detached_win['placement'] == 'new-window' and detached_win['pane'] == third
+          and detached_win['session'] and detached_win['session_pane'] == third,
+          detached_win)
+    check(detached_win_raw['content'][0]['text']
+          == f"Detached tab of pane {third} to new session {detached_win['session']}.",
+          detached_win_raw)
+    check(detached_win['session'] in home.sessions(), (detached_win, home.sessions()))
+    home.daemon('killSession', [detached_win['session']])
+
+    # pane_headers needs an attached window.
+    text = s.error('pane_headers', pane=first)
+    check(f'afterglow mux attach {s.session}' in text, text)
+
+
+@case
 def zsh_paste(home):
     zsh = shutil.which('zsh')
     if not zsh:
@@ -1142,6 +1208,19 @@ def script_command_through_a_window(home):
         other = home.server()
         text = s.error('run_script_command', pane=other.first_pane(), script='mcptest', command='plain')
         check('shows in its window' in text, text)
+
+        # pane_headers and zoom_pane work through the attached window.
+        headers = s.tool('pane_headers', pane=pane)
+        check(headers['visible'] is False and headers['configured'] == 'never' and headers['override'] == '', headers)
+        headers = s.tool('pane_headers', pane=pane, state='on')
+        check(headers['visible'] is True and headers['override'] == 'on', headers)
+        headers = s.tool('pane_headers', pane=pane, state='reset')
+        check(headers['visible'] is False and headers['override'] == '', headers)
+        second = s.tool('open_pane', where='split', pane=pane, direction='auto')['pane']
+        z = s.tool('zoom_pane', pane=pane, state='on')
+        check(z == {'zoomed': True, 'zoomed_pane': pane, 'pane_count': 2}, z)
+        z = s.tool('zoom_pane', pane=second, state='off')
+        check(z == {'zoomed': False, 'zoomed_pane': 0, 'pane_count': 2}, z)
     finally:
         for process in (window, kwin):
             if process:

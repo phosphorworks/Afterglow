@@ -334,6 +334,7 @@ PaneInfo Control::describe(TerminalWindow* w, Pane* p, bool facts, bool cmdline)
     info.cols = p->cols();
     info.rows = p->rows();
     info.focused = w->isActive() && w->focusedPane() == p;
+    info.zoomed = w->isPaneZoomed(p);
     info.context = p->contextLabel();
     info.tabId = w->tabIdOf(p);
     info.profile = w->profile();
@@ -531,6 +532,7 @@ QVariantMap Control::paneMap(const PaneInfo& p)
                     {QStringLiteral("cols"), p.cols},
                     {QStringLiteral("rows"), p.rows},
                     {QStringLiteral("focused"), p.focused},
+                    {QStringLiteral("zoomed"), p.zoomed},
                     {QStringLiteral("context"), p.context},
                     {QStringLiteral("status"), p.status},
                     {QStringLiteral("status_text"), p.statusText},
@@ -1108,16 +1110,29 @@ void Control::movePane(quint32 id, quint32 target, const QString& placement, Pan
         return done(noPane(target), {});
     const bool newTab = placement == QLatin1String("new-tab");
     const bool newWindow = placement == QLatin1String("new-window");
+    const bool swap = placement == QLatin1String("swap");
     const auto side = splitDirection(placement);
-    if (!side && !newTab && !newWindow)
-        return done(QStringLiteral("placement must be left, right, up, down, new-tab or new-window"), {});
+    if (!side && !newTab && !newWindow && !swap)
+        return done(QStringLiteral("placement must be left, right, up, down, swap, new-tab or new-window"), {});
     const SplitTree::Direction direction = side.value_or(SplitTree::Direction::Right);
     if (newWindow && target)
         return done(QStringLiteral("new-window takes no target pane"), {});
     if (!newTab && !newWindow && !beside)
         return done(QStringLiteral("a target pane is required"), {});
     if (!newTab && pane == beside)
-        return done(QStringLiteral("cannot move a pane beside itself"), {});
+        return done(swap ? QStringLiteral("cannot swap a pane with itself")
+                         : QStringLiteral("cannot move a pane beside itself"),
+                    {});
+    if (swap) {
+        if (destination != source || source->tabIndexOf(pane) != source->tabIndexOf(beside))
+            return done(QStringLiteral("can only swap two panes in the same tab"), {});
+        if (!source->swapPanes(pane, beside))
+            return done(QStringLiteral("cannot swap those panes"), {});
+        QVariantMap result;
+        if (const auto info = paneInfo(id))
+            result = paneMap(*info);
+        return done({}, result);
+    }
     // A new tab goes to the window of its target, else to the pane's own.
     if (newTab && !beside)
         destination = source;
@@ -1192,6 +1207,30 @@ void Control::attachTab(quint32 id, TerminalWindow* destination, int insertIndex
         if (Pane* kept = find(id))
             NotificationCenter::instance().showNotice(kept, tr("Could not attach the tab"), textPrefix(error, 2048));
     }
+}
+
+void Control::attachTab(quint32 id, quint32 target, int index, PaneMoved done)
+{
+    if (index < -1)
+        return done(QStringLiteral("a tab index is -1 to append, or a whole number of 0 or more"), {});
+    TerminalWindow *source = nullptr, *destination = nullptr;
+    Pane* pane = find(id, &source);
+    if (!pane)
+        return done(noPane(id), {});
+    if (!target)
+        return done(QStringLiteral("a target pane is required"), {});
+    Pane* targetPane = find(target, &destination);
+    if (!targetPane || !destination)
+        return done(noPane(target), {});
+    if (source == destination)
+        return done(QStringLiteral("the tab is already in that window"), {});
+    const QString error = source->detachTabTo(pane, destination, index);
+    QVariantMap result;
+    if (error.isEmpty()) {
+        if (const auto info = paneInfo(id))
+            result = paneMap(*info);
+    }
+    done(error, result);
 }
 
 void Control::dropPaneInto(quint32 id, TerminalWindow* destination, quint32 targetPane, const QString& placement,

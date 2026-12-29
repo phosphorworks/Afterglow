@@ -123,6 +123,17 @@ public:
     /// Sets redaction on the pane's window ("on", "off", "toggle" or "reset")
     /// and returns the resulting state.
     Q_INVOKABLE QVariantMap setRedaction(double pane, const QString& state);
+    /// Current zoom state of the pane's tab: {zoomed, zoomed_pane, pane_count}.
+    Q_INVOKABLE QVariantMap paneZoom(double pane);
+    /// Sets zoom on the pane's tab ("on", "off" or "toggle") and returns the
+    /// resulting state.
+    Q_INVOKABLE QVariantMap setPaneZoom(double pane, const QString& state);
+    /// Current compact pane header bar state of the pane's window:
+    /// {visible, configured, override, height}.
+    Q_INVOKABLE QVariantMap paneHeaders(double pane);
+    /// Sets compact pane header bars on the pane's window ("on", "off",
+    /// "toggle" or "reset") and returns the resulting state.
+    Q_INVOKABLE QVariantMap setPaneHeaders(double pane, const QString& state);
     /// Gives the window of the pane a profile, "" for the base config.
     Q_INVOKABLE void setProfile(double pane, const QString& profile);
     Q_INVOKABLE void setUserVar(double pane, const QString& name, const QString& value);
@@ -141,6 +152,10 @@ public:
     Q_INVOKABLE void movePane(double pane, double target, const QString& placement);
     /// @p placement is new-window or background (Control::detachTab).
     Q_INVOKABLE void detachTab(double pane, const QString& placement);
+    /// Moves the tab of @p pane into the window of @p target, appending (-1) or
+    /// inserting at @p index.
+    Q_INVOKABLE void attachTab(double pane, double target);
+    Q_INVOKABLE void attachTab(double pane, double target, double index);
     Q_INVOKABLE QVariantMap openDirectory(const QString& directory, const QString& layout);
     Q_INVOKABLE QStringList projects();
     /// The names of the profiles: profiles/NAME.json beside the config file.

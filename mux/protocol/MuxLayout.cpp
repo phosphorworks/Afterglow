@@ -492,6 +492,30 @@ bool Layout::focus(std::uint32_t pane)
     return true;
 }
 
+bool Layout::swap(std::uint32_t first, std::uint32_t second)
+{
+    if (first == 0 || second == 0 || first == second)
+        return false;
+    const auto t1 = tabOf(first);
+    const auto t2 = tabOf(second);
+    if (!t1 || !t2 || *t1 != *t2)
+        return false;
+    LayoutTab& tab = tabs[*t1];
+    LayoutNode* a = nullptr;
+    LayoutNode* b = nullptr;
+    for (LayoutNode& node : tab.tree) {
+        if (node.pane == first)
+            a = &node;
+        else if (node.pane == second)
+            b = &node;
+    }
+    if (!a || !b)
+        return false;
+    std::swap(a->pane, b->pane);
+    tab.zoomed = 0;
+    return true;
+}
+
 Json::Value toJson(const Layout& layout)
 {
     Json::Array tabs;

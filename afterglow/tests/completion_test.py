@@ -969,6 +969,12 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow ctl redaction ', {'on', 'off', 'toggle', 'reset', 'status'}
     yield 'afterglow ctl redaction -', ctl('redaction')
     yield 'afterglow ctl redaction --json -', {'--pane'}
+    yield 'afterglow ctl pane-headers ', {'on', 'off', 'toggle', 'reset', 'status'}
+    yield 'afterglow ctl pane-headers -', ctl('pane-headers')
+    yield 'afterglow ctl pane-headers --json -', {'--pane'}
+    yield 'afterglow ctl zoom ', {'on', 'off', 'toggle', 'status'}
+    yield 'afterglow ctl zoom -', ctl('zoom')
+    yield 'afterglow ctl zoom --json -', {'--pane'}
     # FILE: a path, after the scope or before it. After FILE (also -, for
     # standard output), only the options.
     yield 'afterglow ctl screenshot ', files
@@ -994,7 +1000,15 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow ctl wait --until ', {'finished', 'text', 'quiet', 'closed'}
     yield 'afterglow ctl run --timeout ', set()
     yield 'afterglow ctl send-text -- -', set()
-    yield 'afterglow ctl move-pane 2 ', {'left', 'right', 'up', 'down', 'new-tab', 'new-window'}
+    yield 'afterglow ctl move-pane -', ctl('move-pane') | {'--pane'}
+    yield 'afterglow ctl move-pane --swap ', set()
+    yield 'afterglow ctl move-pane --swap 2 -', {'--pane'}
+    yield 'afterglow ctl move-pane 2 ', {'left', 'right', 'up', 'down', 'swap', 'new-tab', 'new-window'}
+    yield 'afterglow ctl move-pane 2 -', {'--pane'}
+    yield 'afterglow ctl attach-tab -', ctl('attach-tab') | {'--pane'}
+    yield 'afterglow ctl attach-tab --to ', set()
+    yield 'afterglow ctl attach-tab --to 2 -', {'--pane', '--index'}
+    yield 'afterglow ctl attach-tab --index ', set()
     yield 'afterglow ctl detach-tab ', {'new-window', 'background'}
     yield 'afterglow ctl new-window --cwd ', {'adir'}
     yield 'afterglow ctl new-tab --cwd adir ', ctl('new-tab') - {'--cwd'}

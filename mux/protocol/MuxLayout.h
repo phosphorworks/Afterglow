@@ -197,6 +197,10 @@ struct Layout
     /// The tab of @p pane shows, with @p pane focused. False when no tab
     /// holds it.
     bool focus(std::uint32_t pane);
+    /// Swaps the places of @p first and @p second when both are in the same
+    /// tab. Ends any zoom in that tab. False when either is 0, they are equal,
+    /// or they are not in the same tab.
+    bool swap(std::uint32_t first, std::uint32_t second);
     /// The pane beside @p pane on @p side in its tab, as a window finds it
     /// (SplitTree::neighbor) with the ratios of the splits: of the panes
     /// on that side, the one with the lowest sum of four times its distance
