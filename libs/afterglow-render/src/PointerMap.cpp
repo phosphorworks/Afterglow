@@ -68,7 +68,7 @@ PointerMaps::~PointerMaps()
         return !r->done;
     });
     QRhi* rhi = m_device.rhi();
-    if (waiting && rhi && !rhi->isRecordingFrame())
+    if (waiting && rhi && !rhi->isRecordingFrame() && !rhi->isDeviceLost())
         rhi->finish();
     for (auto& readback : m_readbacks) {
         if (!readback->done)

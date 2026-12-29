@@ -320,8 +320,8 @@ struct PostChain::Pick
     bool broken = false; ///< no target could be made
     std::optional<OverviewCardPick> ready;
     std::unique_ptr<QRhiTexture> texture;
-    std::unique_ptr<QRhiTextureRenderTarget> target;
     std::unique_ptr<QRhiRenderPassDescriptor> pass; ///< before the targets that use it
+    std::unique_ptr<QRhiTextureRenderTarget> target;
 };
 
 PostChain::PostChain(GpuDevice& device)
@@ -351,16 +351,7 @@ PostChain::PostChain(GpuDevice& device)
 
 PostChain::~PostChain()
 {
-    // A readback still in flight finishes here, or is left to Qt when that
-    // fails (a lost device): its result and done flag outlive this object then.
-    if (m_pick && m_pick->reading && m_pick->readback) {
-        QRhi* rhi = m_device.rhi();
-        if (rhi && !rhi->isRecordingFrame())
-            rhi->finish();
-        if (!m_pick->readback->done)
-            (void)m_pick->readback.release();
-    }
-    release();
+    release(true);
 }
 
 bool PostChain::animated() const noexcept
@@ -750,8 +741,20 @@ void PostChain::forgetPass(const QRhiRenderPassDescriptor* pass)
     m_resolvePipelines.erase(pass);
 }
 
-void PostChain::release()
+void PostChain::release(bool deviceReset)
 {
+    // A readback still in flight finishes here, or is left to Qt when that
+    // fails (a lost device): its result and done flag outlive this object then.
+    if (deviceReset && m_pick && m_pick->reading && m_pick->readback) {
+        QRhi* rhi = m_device.rhi();
+        if (rhi && !rhi->isRecordingFrame() && !rhi->isDeviceLost())
+            rhi->finish();
+        if (!m_pick->readback->done)
+            (void)m_pick->readback.release();
+        else
+            m_pick->readback.reset();
+        m_pick->reading = false;
+    }
     releaseTextures();
     m_pipelines.clear();
     m_computePipelines.clear();
@@ -760,14 +763,18 @@ void PostChain::release()
     m_resolvePipelines.clear();
     m_resolveLayout.reset();
     m_pickPipelines.clear();
+    if (deviceReset)
+        m_failedPickPrograms.clear();
     if (m_pick) {
-        // A readback in flight keeps its texture: the pick target is one pixel,
-        // and Qt finishes the readback at a later frame's begin.
+        // A readback in flight keeps its texture during a swapchain release:
+        // the pick target is one pixel, and Qt finishes the readback at a later
+        // frame's begin. On a device reset, the QRhi itself is about to go, so
+        // every pick GPU resource must be released now.
         ++m_pick->generation;
         m_pick->broken = false;
         m_pick->wanted.reset();
         m_pick->ready.reset();
-        if (!m_pick->reading) {
+        if (deviceReset || !m_pick->reading) {
             m_pick->target.reset();
             m_pick->pass.reset();
             m_pick->texture.reset();
@@ -779,6 +786,10 @@ void PostChain::release()
     // targets and buffers: it starts again from zeros, and its owner hears
     // of it. Readbacks in flight finish into their own objects.
     for (auto& [key, state] : m_graphs) {
+        if (deviceReset) {
+            state->refused = false;
+            state->computeRefused = false;
+        }
         if (state->targets.empty() && state->buffers.empty() && state->meshes.empty())
             continue;
         state->renderTargets.clear();

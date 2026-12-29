@@ -50,4 +50,10 @@ set_tests_properties(afterglow_render_vulkan_validation PROPERTIES
     RESOURCE_LOCK gpu
     LABELS gpu
     TIMEOUT 60)
+# Deterministic CPU/Null-RHI tests for GPU device-loss recovery (no Vulkan/GPU).
+add_executable(afterglow_device_lost_tests DeviceLostTest.cpp)
+target_link_libraries(afterglow_device_lost_tests PRIVATE Afterglow::Render Qt6::Gui GTest::gtest)
+set_target_properties(afterglow_device_lost_tests PROPERTIES AUTOMOC OFF)
+phosphor_gtest_discover_tests(afterglow_device_lost_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
 phosphor_apply_test_isolation(afterglow_render_tests afterglow_render_vulkan_validation)

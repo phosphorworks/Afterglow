@@ -558,7 +558,9 @@ public:
     /// Allocated and copied only when a shader reads that sampler.
     void finishFrame(QRhiCommandBuffer* cb);
 
-    void release();
+    /// Releases GPU resources. With @p deviceReset, also abandons any in-flight
+    /// overview card pick readback so no QRhi resource outlives the old device.
+    void release(bool deviceReset = false);
 
 private:
     /// The event chain that runs this frame, if any: the overview, else a tab

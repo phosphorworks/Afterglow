@@ -13,14 +13,19 @@
 #include <AfterglowVt/Graphics.h>
 
 #include <QObject>
+#include <QPointer>
 #include <QTimer>
 #include <QVulkanInstance>
 
 #include <array>
 #include <chrono>
-#include <span>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <span>
 #include <unordered_map>
+#include <vector>
 
 class QRhi;
 class QRhiResourceUpdateBatch;
@@ -60,8 +65,33 @@ class AFTERGLOWRENDER_EXPORT GpuDevice : public QObject
     Q_OBJECT
 
 public:
+    enum class Backend {
+        Vulkan,
+        Null,
+    };
+    enum class RecoveryState {
+        Ready,
+        Recovering,
+        Failed,
+    };
+
     explicit GpuDevice(const FontSpec& fontSpec, QObject* parent = nullptr);
+    GpuDevice(const FontSpec& fontSpec, Backend backend, QObject* parent = nullptr);
     ~GpuDevice() override;
+
+    Backend backend() const noexcept
+    {
+        return m_backend;
+    }
+    RecoveryState recoveryState() const noexcept
+    {
+        return m_recoveryState;
+    }
+    /// Bumped each time a QRhi device is created (initial creation and each recovery).
+    std::uint64_t deviceGeneration() const noexcept
+    {
+        return m_deviceGeneration;
+    }
 
     /// Whether the machine has Vulkan: an instance of the API version this
     /// device asks for can be made, and it lists a physical device. The
@@ -73,14 +103,39 @@ public:
 
     QVulkanInstance* vulkanInstance() noexcept
     {
-        return &m_vulkan;
+        return m_backend == Backend::Vulkan ? &m_vulkan : nullptr;
     }
     /// The shared device, created on first use. @p window picks a queue that
-    /// can present to it.
+    /// can present to it. Returns null while recovering from or after a fatal
+    /// device loss.
     QRhi* rhi(QWindow* window);
     QRhi* rhi() const noexcept
     {
         return m_rhi.get();
+    }
+    /// Reports that the active QRhi device is lost (QRhi::FrameOpDeviceLost).
+    /// Tears down attached renderers, chrome layers, and device GPU resources
+    /// in strict dependency order. Recreates QRhi immediately, or uses a
+    /// bounded backoff timer while the GPU resets.
+    void notifyDeviceLost(QWindow* window = nullptr);
+    /// Tears down and recreates QRhi immediately. Returns true on success.
+    [[nodiscard]] bool recreate(QWindow* window = nullptr);
+    /// Tracks live windows so recovery can pick a surviving window if the
+    /// triggering window closed while waiting for the GPU reset.
+    void registerWindow(QWindow* window);
+    void unregisterWindow(QWindow* window);
+
+    /// Default retry delays in milliseconds after the immediate recreate()
+    /// attempt fails during GPU reset: 100 ms, 250 ms, 500 ms, 1 s, 1 s, 2 s.
+    static constexpr std::array<int, 6> DefaultRecoveryBackoffMs{100, 250, 500, 1000, 1000, 2000};
+    /// For the tests: overrides the retry delays (empty = no retries after the immediate attempt).
+    void setRecoveryBackoffForTest(std::vector<int> delaysMs);
+    using RhiFactory = std::move_only_function<std::unique_ptr<QRhi>(QWindow*)>;
+    /// For the tests: overrides QRhi creation (return null to simulate a failed creation).
+    void setRhiFactoryForTest(RhiFactory factory);
+    bool recoveryTimerActive() const noexcept
+    {
+        return m_recoveryTimer.isActive();
     }
     QRhiSampler* atlasSampler() const noexcept
     {
@@ -235,11 +290,36 @@ public:
 Q_SIGNALS:
     void audioChanged();
     void fontsChanged();
+    /// Emitted synchronously before GpuDevice releases its own GPU resources
+    /// and destroys the current QRhi. Attached renderers and chrome layers
+    /// must release every QRhi resource in their slots.
+    void deviceAboutToReset();
+    /// Emitted after GpuDevice creates a new QRhi and shared GPU resources.
+    /// Open windows schedule a new frame to rebuild their swapchains.
+    void deviceRecreated();
+    /// Emitted when all bounded device-loss recovery retries are exhausted.
+    void deviceRecoveryFailed();
 
 private:
     void createWakeMemory();
     void readGraphLimits();
     void releaseWakeMemory();
+    void releaseGpuResources();
+    bool createRhiAndResources(QWindow* window);
+    void scheduleRecoveryRetryOrFail();
+    void attemptRecovery();
+    QWindow* pickRecoveryWindow(QWindow* preferred);
+
+    Backend m_backend = Backend::Vulkan;
+    RecoveryState m_recoveryState = RecoveryState::Ready;
+    bool m_inReset = false;
+    std::uint64_t m_deviceGeneration = 0;
+    std::size_t m_recoveryAttempt = 0;
+    std::vector<int> m_recoveryBackoff{DefaultRecoveryBackoffMs.begin(), DefaultRecoveryBackoffMs.end()};
+    QTimer m_recoveryTimer;
+    RhiFactory m_rhiFactory;
+    QPointer<QWindow> m_lastWindow;
+    std::vector<QPointer<QWindow>> m_windows;
 
     GraphMemory m_graphMemory;
     /// The limits of the device: none until it exists.
@@ -253,10 +333,10 @@ private:
     std::array<float, 4> m_audioLevels{};
     int m_audioSize = 0;
     bool m_audioDirty = true;
-    std::unique_ptr<QRhiTexture> m_audioTexture;
     FontSpec m_fontSpec;
     QVulkanInstance m_vulkan;
     std::unique_ptr<QRhi> m_rhi;
+    std::unique_ptr<QRhiTexture> m_audioTexture;
     std::unique_ptr<QRhiSampler> m_sampler;
     std::unique_ptr<QRhiSampler> m_imageSampler;
 

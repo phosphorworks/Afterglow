@@ -110,6 +110,9 @@ ChromeLayer::ChromeLayer(AfterglowRender::GpuDevice& device, QWindow* host, std:
     , m_engine(*m_component.engine())
     , m_controller(controller)
 {
+    // Tear down QQuickRenderControl and offscreen GPU resources before GpuDevice
+    // destroys QRhi during device-loss recovery.
+    connect(&m_device, &AfterglowRender::GpuDevice::deviceAboutToReset, this, &ChromeLayer::releaseDeviceResources);
     // The engine started loading the type; it may be ready already.
     connect(&m_component, &QQmlComponent::statusChanged, this, &ChromeLayer::componentStatusChanged);
     componentStatusChanged();
@@ -133,9 +136,11 @@ ChromeLayer::~ChromeLayer()
 {
     // The scene graph and render control still refer to our render target.
     // Invalidate them before releasing it, while the shared QRhi is alive.
-    if (m_control)
+    if (m_control && m_initialized)
         m_control->invalidate();
     releaseResources();
+    if (m_window)
+        m_window->setGraphicsDevice(QQuickGraphicsDevice());
     // A scene still incubating is abandoned with its objects; a made one is ours.
     if (m_incubator)
         m_incubator->abandon();
@@ -311,9 +316,23 @@ bool ChromeLayer::initialize()
         return m_initialized;
     }
     QRhi* rhi = m_device.rhi(m_host);
-    m_window->setVulkanInstance(m_device.vulkanInstance());
+    if (!rhi) {
+        return false;
+    }
+    if (rhi->isDeviceLost()) {
+        m_device.notifyDeviceLost(m_host);
+        return false;
+    }
+    if (QVulkanInstance* vk = m_device.vulkanInstance()) {
+        m_window->setVulkanInstance(vk);
+    }
     m_window->setGraphicsDevice(QQuickGraphicsDevice::fromRhi(rhi));
     if (!m_control->initialize()) {
+        m_window->setGraphicsDevice(QQuickGraphicsDevice());
+        if (rhi->isDeviceLost()) {
+            m_device.notifyDeviceLost(m_host);
+            return false;
+        }
         qCWarning(lcChrome) << "Qt Quick could not initialize on the shared device; running without chrome";
         // Nothing will draw the scene: drop it, so that the pointer and clicks
         // over where the chrome would be go to the panes.
@@ -331,15 +350,27 @@ void ChromeLayer::renderIfNeeded(const QSize& pixelSize)
     if (pixelSize.isEmpty() || pixelSize == m_failedSize || !initialize()) {
         return;
     }
+    QRhi* rhi = m_device.rhi();
+    const std::uint64_t deviceGen = m_device.deviceGeneration();
+    if (!rhi) {
+        return;
+    }
+    if (rhi->isDeviceLost()) {
+        m_device.notifyDeviceLost(m_host);
+        return;
+    }
     if (pixelSize != m_size || !m_texture) {
-        QRhi* rhi = m_device.rhi();
         m_window->setRenderTarget(QQuickRenderTarget());
         m_target.reset();
         m_renderPass.reset();
         m_texture.reset(rhi->newTexture(QRhiTexture::RGBA8, pixelSize, 1, QRhiTexture::RenderTarget));
         if (!m_texture->create()) {
-            qCWarning(lcChrome) << "could not create the chrome texture at" << pixelSize << "; drawing no chrome";
             releaseResources();
+            if (rhi->isDeviceLost()) {
+                m_device.notifyDeviceLost(m_host);
+                return;
+            }
+            qCWarning(lcChrome) << "could not create the chrome texture at" << pixelSize << "; drawing no chrome";
             m_failedSize = pixelSize;
             return;
         }
@@ -347,8 +378,12 @@ void ChromeLayer::renderIfNeeded(const QSize& pixelSize)
         m_renderPass.reset(m_target->newCompatibleRenderPassDescriptor());
         m_target->setRenderPassDescriptor(m_renderPass.get());
         if (!m_target->create()) {
-            qCWarning(lcChrome) << "could not create the chrome render target at" << pixelSize << "; drawing no chrome";
             releaseResources();
+            if (rhi->isDeviceLost()) {
+                m_device.notifyDeviceLost(m_host);
+                return;
+            }
+            qCWarning(lcChrome) << "could not create the chrome render target at" << pixelSize << "; drawing no chrome";
             m_failedSize = pixelSize;
             return;
         }
@@ -377,6 +412,10 @@ void ChromeLayer::renderIfNeeded(const QSize& pixelSize)
     m_control->sync();
     m_control->render();
     m_control->endFrame();
+    if (m_device.deviceGeneration() == deviceGen && m_device.rhi() == rhi && rhi->isDeviceLost()) {
+        m_device.notifyDeviceLost(m_host);
+        return;
+    }
     qCDebug(lcChrome) << "rendered chrome at" << pixelSize << "in" << timer.nsecsElapsed() / 1000 << "us";
 }
 
@@ -525,6 +564,21 @@ void ChromeLayer::releaseResources()
     m_renderPass.reset();
     m_texture.reset();
     m_size = QSize();
+}
+
+void ChromeLayer::releaseDeviceResources()
+{
+    if (m_control && m_initialized) {
+        m_control->invalidate();
+    }
+    releaseResources();
+    if (m_window) {
+        m_window->setGraphicsDevice(QQuickGraphicsDevice());
+    }
+    m_initialized = false;
+    m_failedSize = QSize();
+    m_dirty = true;
+    ++m_serial;
 }
 
 } // namespace Afterglow
