@@ -91,6 +91,8 @@ Q_LOGGING_CATEGORY(lcWindow, "afterglow.window", QtInfoMsg)
 namespace {
 /// A tab dragged between windows: the source window and one of its panes.
 const QString TabDragMime = QStringLiteral("application/x-afterglow-tab");
+/// A pane dragged from its compact header bar: the source window and pane id.
+const QString PaneDragMime = QStringLiteral("application/x-afterglow-pane");
 /// Milliseconds on the steady clock, with their fraction, for the times of
 /// finger scrolls and of the frames that move their coast.
 double steadyMs()
@@ -394,6 +396,29 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         detachTab(index);
     });
     connect(m_controller, &ChromeController::tabDragRequested, this, &TerminalWindow::startTabDrag);
+    connect(m_controller, &ChromeController::localTabDragUpdated, this, &TerminalWindow::updateLocalTabDrag);
+    connect(m_controller, &ChromeController::localTabDragCleared, this, &TerminalWindow::clearLocalTabDrag);
+    connect(m_controller, &ChromeController::localTabDragFinished, this, &TerminalWindow::finishLocalTabDrag);
+    connect(m_controller, &ChromeController::focusPaneRequested, this, [this](quint32 paneId) {
+        if (Pane* p = currentTabPaneById(paneId))
+            setFocusedPane(p);
+    });
+    connect(m_controller, &ChromeController::renamePaneRequested, this, [this](quint32 paneId) {
+        if (Pane* p = currentTabPaneById(paneId)) {
+            setFocusedPane(p);
+            performAction(Action::RenamePane);
+        }
+    });
+    connect(m_controller, &ChromeController::paneActionRequested, this, [this](quint32 paneId, const QString& action) {
+        const Action a = Keybinds::fromToken(action);
+        if (Pane* p = currentTabPaneById(paneId); p && a != Action::None)
+            actOnPane(p, a);
+    });
+    connect(m_controller, &ChromeController::paneDragRequested, this, &TerminalWindow::startPaneDrag);
+    connect(m_controller, &ChromeController::paneDropPreviewChanged, this, &TerminalWindow::scheduleRender);
+    connect(m_controller, &ChromeController::paneDragSourceChanged, this, &TerminalWindow::scheduleRender);
+    connect(m_controller, &ChromeController::tabDropIndexChanged, this, &TerminalWindow::scheduleRender);
+    connect(m_controller, &ChromeController::tabDropActiveChanged, this, &TerminalWindow::scheduleRender);
     connect(m_controller, &ChromeController::moveTabRequested, this, &TerminalWindow::moveTab);
     connect(m_controller, &ChromeController::renameTabRequested, this, &TerminalWindow::renameTab);
     connect(m_controller, &ChromeController::tabMenuRequested, this, &TerminalWindow::openTabMenu);
@@ -1607,7 +1632,8 @@ Pane* TerminalWindow::placeSessionPane(std::uint32_t id, Pane* beside, std::opti
     // before, in its last layout.
     const bool room = side && tab >= 0
         && (tab == m_currentTab
-            || m_tabs[std::size_t(tab)]->splits->canSplit(beside, *side, dividerPixels(), minimumPaneSize()));
+            || m_tabs[std::size_t(tab)]->splits->canSplit(
+                beside, *side, dividerPixels(), minimumPaneSizeForSplit(m_tabs[std::size_t(tab)]->splits.get())));
     PaneLaunchOptions split;
     split.fraction = fraction;
     Pane* placed = room ? splitPane(beside, *side, split, nullptr) : nullptr;
@@ -1644,7 +1670,7 @@ QString TerminalWindow::startSessionPane(Pane* from, std::optional<SplitTree::Di
             return QStringLiteral("cannot split pane");
         const SplitTree& splits = *m_tabs[std::size_t(tab)]->splits;
         // As splitFocused refuses it, before the daemon starts a program.
-        if (!splits.canSplit(from, *side, dividerPixels(), minimumPaneSize()))
+        if (!splits.canSplit(from, *side, dividerPixels(), minimumPaneSizeForSplit(&splits)))
             return noRoomForPane();
         area = splits.rectOf(from);
         const bool sideways = *side == SplitTree::Direction::Right || *side == SplitTree::Direction::Left;
@@ -1669,6 +1695,7 @@ QString TerminalWindow::startSessionPane(Pane* from, std::optional<SplitTree::Di
     }
     const QStringList command = options.command;
     const double fraction = options.fraction;
+    area = expectedPaneBodyRect(area, side.has_value());
     return m_session->newPaneLater(
         sessionLaunch(directory, command, options.environment), paneSize(area),
         [window = QPointer<TerminalWindow>(this), session = std::weak_ptr<MuxClient>(m_session),
@@ -2038,8 +2065,9 @@ Pane* TerminalWindow::splitFocused(SplitTree::Direction direction, const QString
     QRect area = m_splits->rectOf(m_focused);
     const bool sideways = direction == SplitTree::Direction::Right || direction == SplitTree::Direction::Left;
     // Both panes keep the size that resizes and divider drags keep.
+    const QSize minSplit = minimumPaneSizeForSplit(m_splits);
     const int available = (sideways ? area.width() : area.height()) - divider;
-    const int smallest = sideways ? minimumPaneSize().width() : minimumPaneSize().height();
+    const int smallest = sideways ? minSplit.width() : minSplit.height();
     if (zoomed) {
         m_splits->setZoomedPane(zoomed);
         m_splits->layout(paneArea(), divider);
@@ -2057,8 +2085,8 @@ Pane* TerminalWindow::splitFocused(SplitTree::Direction direction, const QString
         area.setHeight(int(available * fraction));
     }
     setNextPaneLaunch(options.hold, options.input);
-    Pane* added = createPane(options.cwd.isEmpty() ? newPaneDirectory(m_focused) : options.cwd, area, command, error,
-                             options.environment);
+    Pane* added = createPane(options.cwd.isEmpty() ? newPaneDirectory(m_focused) : options.cwd,
+                             expectedPaneBodyRect(area, true), command, error, options.environment);
     setNextPaneLaunch(false, std::nullopt);
     // A shell that did not start leaves the zoom too.
     if (!added)
@@ -2067,8 +2095,13 @@ Pane* TerminalWindow::splitFocused(SplitTree::Direction direction, const QString
         setPaneZoom(nullptr);
         relayout();
     }
-    // The new pane grows out of the edge being split.
-    const QRect old = m_splits->rectOf(m_focused);
+    const QRect oldSplitRect = m_splits->rectOf(m_focused);
+    m_splits->split(m_focused, added, direction, fraction, divider, minSplit);
+    // The new pane grows out of the edge being split, accounting for the
+    // post-split header height so Up/Down animations never draw a header over
+    // the tab bar or sibling pane.
+    const QRect old = paneBodyRect(oldSplitRect, m_splits);
+    const int headerPx = paneHeaderPixels(m_splits);
     switch (direction) {
     case SplitTree::Direction::Right:
         m_growFrom[added] = QRectF(old.right() + 1, old.top(), 0, old.height());
@@ -2077,13 +2110,12 @@ Pane* TerminalWindow::splitFocused(SplitTree::Direction direction, const QString
         m_growFrom[added] = QRectF(old.left(), old.top(), 0, old.height());
         break;
     case SplitTree::Direction::Down:
-        m_growFrom[added] = QRectF(old.left(), old.bottom() + 1, old.width(), 0);
+        m_growFrom[added] = QRectF(old.left(), oldSplitRect.bottom() + 1 + headerPx, old.width(), 0);
         break;
     case SplitTree::Direction::Up:
         m_growFrom[added] = QRectF(old.left(), old.top(), old.width(), 0);
         break;
     }
-    m_splits->split(m_focused, added, direction, fraction, divider, minimumPaneSize());
     // It opens from the edge it shares with the pane it split from.
     const int edge = direction == SplitTree::Direction::Right ? 1
         : direction == SplitTree::Direction::Down             ? 2
@@ -2341,11 +2373,99 @@ QRect TerminalWindow::paneArea(int tabCount) const
     return layoutDocks(windowArea(tabCount), nullptr);
 }
 
-QSize TerminalWindow::minimumPaneSize() const
+bool TerminalWindow::paneHeadersVisible(const SplitTree* splits) const
+{
+    if (m_paneHeadersOverride.has_value())
+        return *m_paneHeadersOverride;
+    const SplitTree* tree = splits ? splits : m_splits;
+    switch (settings().window.paneHeaders) {
+    case WindowSettings::PaneHeaders::Always:
+        return true;
+    case WindowSettings::PaneHeaders::Never:
+        return false;
+    case WindowSettings::PaneHeaders::Auto:
+        return tree && tree->paneCount() > 1;
+    }
+    return false;
+}
+
+int TerminalWindow::paneHeaderPixels(const SplitTree* splits) const
+{
+    if (!paneHeadersVisible(splits))
+        return 0;
+    return int(std::lround(settings().window.paneHeaderHeight * devicePixelRatio()));
+}
+
+QRect TerminalWindow::paneBodyRect(const QRect& splitRect, const SplitTree* splits) const
+{
+    if (splitRect.isEmpty())
+        return splitRect;
+    const int header = paneHeaderPixels(splits);
+    if (header <= 0 || splitRect.height() <= header)
+        return splitRect;
+    return splitRect.adjusted(0, header, 0, 0);
+}
+
+QRect TerminalWindow::expectedPaneBodyRect(const QRect& splitRect, bool multiPane) const
+{
+    if (splitRect.isEmpty())
+        return splitRect;
+    const bool visible = m_paneHeadersOverride.has_value()
+        ? *m_paneHeadersOverride
+        : (settings().window.paneHeaders == WindowSettings::PaneHeaders::Always
+           || (multiPane && settings().window.paneHeaders == WindowSettings::PaneHeaders::Auto));
+    if (!visible)
+        return splitRect;
+    const int header = int(std::lround(settings().window.paneHeaderHeight * devicePixelRatio()));
+    if (header <= 0 || splitRect.height() <= header)
+        return splitRect;
+    return splitRect.adjusted(0, header, 0, 0);
+}
+
+void TerminalWindow::togglePaneHeaders()
+{
+    m_paneHeadersOverride = !paneHeadersVisible();
+    m_layoutSize = QSize();
+    updateChrome();
+    scheduleRender();
+}
+
+int TerminalWindow::tabPaneCount(int tabIndex) const
+{
+    if (tabIndex < 0 || tabIndex >= int(m_tabs.size()) || !m_tabs[std::size_t(tabIndex)]->splits)
+        return 0;
+    return m_tabs[std::size_t(tabIndex)]->splits->paneCount();
+}
+
+Pane* TerminalWindow::currentTabPaneById(quint32 paneId) const
+{
+    if (!m_splits || !paneId)
+        return nullptr;
+    Pane* found = nullptr;
+    m_splits->forEachPane([&](Pane* p, const QRect&) {
+        if (!found && p->id() == paneId)
+            found = p;
+    });
+    return found;
+}
+
+QSize TerminalWindow::minimumPaneSize(const SplitTree* splits) const
 {
     const auto& m = m_renderer->fonts().fonts->metrics();
     const int pad = int(std::lround(settings().window.padding * devicePixelRatio()));
-    return QSize(4 * m.cellWidth + 2 * pad, 2 * m.cellHeight + 2 * pad);
+    return QSize(4 * m.cellWidth + 2 * pad, 2 * m.cellHeight + 2 * pad + paneHeaderPixels(splits));
+}
+
+QSize TerminalWindow::minimumPaneSizeForSplit(const SplitTree* splits) const
+{
+    const auto& m = m_renderer->fonts().fonts->metrics();
+    const int pad = int(std::lround(settings().window.padding * devicePixelRatio()));
+    const bool willHaveHeaders = m_paneHeadersOverride.has_value()
+        ? *m_paneHeadersOverride
+        : settings().window.paneHeaders != WindowSettings::PaneHeaders::Never;
+    const int header = willHaveHeaders ? int(std::lround(settings().window.paneHeaderHeight * devicePixelRatio()))
+                                       : paneHeaderPixels(splits);
+    return QSize(4 * m.cellWidth + 2 * pad, 2 * m.cellHeight + 2 * pad + header);
 }
 
 int TerminalWindow::dividerPixels() const
@@ -2414,7 +2534,8 @@ Pane* TerminalWindow::newTab(const QString& workingDirectory, const QStringList&
     // shows. addTab() puts it beside the current tab unless @p at says
     // otherwise. The pane exists before its tab, so no tab is ever without a
     // tree.
-    Pane* first = createPane(workingDirectory, paneArea(int(m_tabs.size()) + 1), command, error, environment);
+    const QRect area = expectedPaneBodyRect(paneArea(int(m_tabs.size()) + 1), false);
+    Pane* first = createPane(workingDirectory, area, command, error, environment);
     if (!first) {
         return nullptr;
     }
@@ -3078,7 +3199,7 @@ void TerminalWindow::renameTab(int index)
 
 void TerminalWindow::startTabDrag(int index, const QPointF& grab, const QVariantMap& look)
 {
-    if (index < 0 || index >= int(m_tabs.size()))
+    if (m_closing || m_draggingTab || index < 0 || index >= int(m_tabs.size()))
         return;
     Tab& tab = *m_tabs[std::size_t(index)];
     QPointer<Pane> pane = tab.focused;
@@ -3101,6 +3222,10 @@ void TerminalWindow::startTabDrag(int index, const QPointF& grab, const QVariant
     drag->setPixmap(pixmap);
     drag->setHotSpot(
         QPoint(std::clamp(int(grab.x()), 0, size.width() - 1), std::clamp(int(grab.y()), 0, size.height() - 1)));
+    m_draggingTab = true;
+    m_chromeGrab = false;
+    if (m_chrome)
+        m_chrome->cancelPointerGrab();
     const QPointer<TerminalWindow> self(this);
     const NestedLoop loop(this);
     const Qt::DropAction action = drag->exec(Qt::MoveAction, Qt::MoveAction);
@@ -3108,45 +3233,484 @@ void TerminalWindow::startTabDrag(int index, const QPointF& grab, const QVariant
         drag->deleteLater();
     if (!self)
         return;
+    m_draggingTab = false;
+    m_chromeGrab = false;
+    if (m_chrome)
+        m_chrome->cancelPointerGrab();
+    if (m_closing)
+        return;
+    applyPointerShape();
     // A target window attached the tab, or this one took the drop back: the
     // pane still here means no window wanted it, so it opens one of its own.
     if (pane && tabOf(pane) >= 0 && action == Qt::IgnoreAction)
         detachTab(tabOf(pane));
 }
 
+void TerminalWindow::clearDragPreviews()
+{
+    m_controller->setTabDropActive(false);
+    m_controller->setTabDropIndex(-1);
+    m_controller->setPaneDropPreview({});
+    m_controller->setPaneDragSource({});
+}
+
+QVariantMap TerminalWindow::paneDropPreviewMap(const QRect& bodyRect, PaneDropZone zone, bool dockingTab) const
+{
+    if (bodyRect.isEmpty() || zone == PaneDropZone::None)
+        return {};
+    const qreal dpr = devicePixelRatio();
+    const QRectF logicalBody(bodyRect.x() / dpr, bodyRect.y() / dpr, bodyRect.width() / dpr, bodyRect.height() / dpr);
+    const QRectF preview = paneDropPreviewRect(logicalBody, zone);
+    if (preview.isEmpty())
+        return {};
+    return {{QStringLiteral("visible"), true},
+            {QStringLiteral("x"), preview.x()},
+            {QStringLiteral("y"), preview.y()},
+            {QStringLiteral("width"), preview.width()},
+            {QStringLiteral("height"), preview.height()},
+            {QStringLiteral("zone"), paneDropZoneName(zone)},
+            {QStringLiteral("icon"), paneDropIconName(zone)},
+            {QStringLiteral("label"), paneDropLabel(zone, dockingTab)}};
+}
+
+QVariantMap TerminalWindow::paneDragSourceMap(const Pane* pane, bool showDetachHint) const
+{
+    if (!pane || !m_splits || !m_splits->contains(pane))
+        return {};
+    const QRect body = paneBodyRect(m_splits->rectOf(pane), m_splits);
+    if (body.isEmpty())
+        return {};
+    const qreal dpr = devicePixelRatio();
+    return {{QStringLiteral("visible"), true},
+            {QStringLiteral("x"), body.x() / dpr},
+            {QStringLiteral("y"), body.y() / dpr},
+            {QStringLiteral("width"), body.width() / dpr},
+            {QStringLiteral("height"), body.height() / dpr},
+            {QStringLiteral("showDetachHint"), showDetachHint}};
+}
+
+void TerminalWindow::startPaneDrag(quint32 paneId, const QPointF& grab, const QVariantMap& look)
+{
+    if (m_closing || m_draggingPane)
+        return;
+    Pane* pane = currentTabPaneById(paneId);
+    if (!pane)
+        return;
+    const QPointer<Pane> guard(pane);
+    QJsonObject payload;
+    payload.insert(QStringLiteral("window"), qint64(id()));
+    payload.insert(QStringLiteral("pane"), qint64(pane->id()));
+    auto* mime = new QMimeData;
+    mime->setData(PaneDragMime, QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    const QPixmap pixmap = tabDragImage(look, devicePixelRatio());
+    const QSize size = pixmap.deviceIndependentSize().toSize();
+    const QPointer<QDrag> drag = new QDrag(this);
+    drag->setMimeData(mime);
+    drag->setPixmap(pixmap);
+    drag->setHotSpot(QPoint(std::clamp(int(grab.x()), 0, std::max(0, size.width() - 1)),
+                            std::clamp(int(grab.y()), 0, std::max(0, size.height() - 1))));
+    m_draggingPane = pane;
+    m_paneDragInside = false;
+    m_paneDragOver = nullptr;
+    m_chromeGrab = false;
+    if (m_chrome)
+        m_chrome->cancelPointerGrab();
+    m_controller->setPaneDragSource(paneDragSourceMap(pane, true));
+    const QPointer<TerminalWindow> self(this);
+    const NestedLoop loop(this);
+    const Qt::DropAction action = drag->exec(Qt::MoveAction, Qt::MoveAction);
+    if (drag)
+        drag->deleteLater();
+    if (!self)
+        return;
+    m_draggingPane = nullptr;
+    const bool insideAfterglow = std::exchange(m_paneDragInside, false);
+    m_paneDragOver = nullptr;
+    m_chromeGrab = false;
+    if (m_chrome)
+        m_chrome->cancelPointerGrab();
+    clearDragPreviews();
+    if (m_closing)
+        return;
+    applyPointerShape();
+    // Dropped outside every Afterglow window: detach this pane into a new window.
+    if (!insideAfterglow && guard && tabOf(guard) >= 0 && action == Qt::IgnoreAction) {
+        if (const QString refused = breakOutError(guard, false); !refused.isEmpty()) {
+            NotificationCenter::instance().showNotice(guard, tr("Could not move the pane"), refused);
+            return;
+        }
+        QTimer::singleShot(0, this, [this, guard] {
+            if (guard && tabOf(guard) >= 0)
+                Q_EMIT transferRequested(guard, false, false);
+        });
+    }
+}
+
+bool TerminalWindow::paneDrop(QDropEvent* drop, QEvent::Type type)
+{
+    auto* from = qobject_cast<TerminalWindow*>(drop->source());
+    if (!from) {
+        clearDragPreviews();
+        drop->ignore();
+        return true;
+    }
+    // Track that the pointer is over an Afterglow window so releasing on a
+    // declined in-window target never detaches into a new window.
+    from->m_paneDragInside = true;
+    from->m_paneDragOver = this;
+    if (m_closing || from->m_closing || overviewShowing() || m_controller->wantsKeyboard()
+        || !(drop->possibleActions() & Qt::MoveAction)) {
+        clearDragPreviews();
+        drop->ignore();
+        return true;
+    }
+    QJsonParseError error;
+    const QJsonDocument document = QJsonDocument::fromJson(drop->mimeData()->data(PaneDragMime), &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) {
+        clearDragPreviews();
+        drop->ignore();
+        return true;
+    }
+    const QJsonObject payload = document.object();
+    const quint32 window = quint32(payload.value(QStringLiteral("window")).toInteger());
+    const quint32 paneId = quint32(payload.value(QStringLiteral("pane")).toInteger());
+    if (window != from->id() || !paneId || !from->sessionMoveError(this).isEmpty()) {
+        clearDragPreviews();
+        drop->ignore();
+        return true;
+    }
+    Pane* dragged = nullptr;
+    for (Pane* candidate : from->panes()) {
+        if (candidate->id() == paneId) {
+            dragged = candidate;
+            break;
+        }
+    }
+    if (!dragged) {
+        clearDragPreviews();
+        drop->ignore();
+        return true;
+    }
+    const int sourceTabIndex = from->tabOf(dragged);
+    const QPointF pos = drop->position();
+    const int barH = m_controller->tabBarHeight();
+    const bool overTabBar = barH > 0 && pos.y() < barH;
+    const bool dropping = type == QEvent::Drop;
+
+    if (overTabBar) {
+        // Promoting in the same window requires a multi-pane tab; moving across
+        // windows always accepts dropping on the tab bar.
+        const bool canPromoteHere = from != this || from->tabPaneCount(sourceTabIndex) > 1;
+        if (!canPromoteHere) {
+            m_controller->setTabDropIndex(-1);
+            m_controller->setPaneDropPreview({});
+            m_controller->setTabDropActive(false);
+            if (from == this)
+                m_controller->setPaneDragSource(paneDragSourceMap(dragged, true));
+            drop->ignore();
+            return true;
+        }
+        const int slot = m_chrome ? m_chrome->tabDropSlot(pos.x()) : int(m_tabs.size());
+        const int clampedSlot = slot >= 0 ? std::clamp(slot, 0, int(m_tabs.size())) : int(m_tabs.size());
+        if (!dropping) {
+            m_controller->setTabDropActive(from != this);
+            m_controller->setTabDropIndex(clampedSlot);
+            m_controller->setPaneDropPreview({});
+            if (from == this)
+                m_controller->setPaneDragSource(paneDragSourceMap(dragged, true));
+            drop->setDropAction(Qt::MoveAction);
+            drop->accept();
+            return true;
+        }
+        clearDragPreviews();
+        drop->setDropAction(Qt::MoveAction);
+        drop->accept();
+        if (from == this) {
+            const QPointer<Pane> guard(dragged);
+            QTimer::singleShot(0, this, [this, guard, clampedSlot] {
+                if (!guard || tabOf(guard) < 0)
+                    return;
+                const QString err = movePaneTo(guard, this, nullptr, SplitTree::Direction::Right, nullptr, clampedSlot);
+                if (!err.isEmpty())
+                    NotificationCenter::instance().showNotice(guard, tr("Could not move the pane"), err);
+            });
+        } else {
+            Q_EMIT paneDropRequested(paneId, 0, QStringLiteral("new-tab"), clampedSlot);
+        }
+        return true;
+    }
+
+    Pane* target = paneShownAt(pos);
+    if (target == dragged) {
+        // Hovering back over the source pane itself cancels without detaching.
+        if (!dropping) {
+            m_controller->setTabDropIndex(-1);
+            m_controller->setTabDropActive(false);
+            m_controller->setPaneDropPreview({});
+            m_controller->setPaneDragSource(paneDragSourceMap(dragged, true));
+            drop->setDropAction(Qt::MoveAction);
+            drop->accept();
+            return true;
+        }
+        clearDragPreviews();
+        drop->setDropAction(Qt::MoveAction);
+        drop->accept();
+        return true;
+    }
+    if (target && m_splits) {
+        const qreal dpr = devicePixelRatio();
+        const QRect splitRect = m_splits->rectOf(target);
+        const QRect bodyRect = paneBodyRect(splitRect, m_splits);
+        const QRectF logicalSplit(splitRect.x() / dpr, splitRect.y() / dpr, splitRect.width() / dpr,
+                                  splitRect.height() / dpr);
+        const bool allowSwap = from == this && m_splits->contains(dragged);
+        const PaneDropZone zone = classifyPaneDrop(logicalSplit, pos, allowSwap);
+        const auto dir = paneDropDirection(zone);
+        const bool fits = zone == PaneDropZone::Swap
+            || (dir
+                && m_splits->canSplit(target, *dir, dividerPixels(), minimumPaneSizeForSplit(m_splits),
+                                      from == this ? dragged : nullptr));
+        if (zone != PaneDropZone::None && fits) {
+            if (!dropping) {
+                m_controller->setTabDropIndex(-1);
+                m_controller->setTabDropActive(from != this);
+                m_controller->setPaneDropPreview(paneDropPreviewMap(bodyRect, zone, false));
+                if (from == this)
+                    m_controller->setPaneDragSource(paneDragSourceMap(dragged, false));
+                drop->setDropAction(Qt::MoveAction);
+                drop->accept();
+                return true;
+            }
+            clearDragPreviews();
+            drop->setDropAction(Qt::MoveAction);
+            drop->accept();
+            if (zone == PaneDropZone::Swap && from == this) {
+                const QPointer<Pane> sourceGuard(dragged);
+                const QPointer<Pane> targetGuard(target);
+                QTimer::singleShot(0, this, [this, sourceGuard, targetGuard] {
+                    if (sourceGuard && targetGuard)
+                        swapPanes(sourceGuard, targetGuard);
+                });
+            } else if (dir) {
+                if (from == this) {
+                    const QPointer<Pane> sourceGuard(dragged);
+                    const QPointer<Pane> targetGuard(target);
+                    QTimer::singleShot(0, this, [this, sourceGuard, targetGuard, d = *dir] {
+                        if (!sourceGuard || !targetGuard)
+                            return;
+                        const QString err = movePaneTo(sourceGuard, this, targetGuard, d);
+                        if (!err.isEmpty())
+                            NotificationCenter::instance().showNotice(sourceGuard, tr("Could not move the pane"), err);
+                    });
+                } else {
+                    Q_EMIT paneDropRequested(paneId, target->id(), paneDropZoneName(zone), -1);
+                }
+            }
+            return true;
+        }
+    }
+    m_controller->setTabDropIndex(-1);
+    m_controller->setTabDropActive(false);
+    m_controller->setPaneDropPreview({});
+    if (from == this)
+        m_controller->setPaneDragSource(paneDragSourceMap(dragged, true));
+    drop->ignore();
+    return true;
+}
+
+void TerminalWindow::updateLocalTabDrag(int index, const QPointF& pos)
+{
+    if (!m_splits || overviewShowing() || m_controller->wantsKeyboard() || index < 0 || index >= int(m_tabs.size())
+        || index == m_currentTab || tabPaneCount(index) != 1) {
+        m_controller->setPaneDropPreview({});
+        return;
+    }
+    Pane* target = paneShownAt(pos);
+    if (!target) {
+        m_controller->setPaneDropPreview({});
+        return;
+    }
+    const qreal dpr = devicePixelRatio();
+    const QRect splitRect = m_splits->rectOf(target);
+    const QRect bodyRect = paneBodyRect(splitRect, m_splits);
+    const QRectF logicalSplit(splitRect.x() / dpr, splitRect.y() / dpr, splitRect.width() / dpr,
+                              splitRect.height() / dpr);
+    const PaneDropZone zone = classifyPaneDrop(logicalSplit, pos, false);
+    const auto dir = paneDropDirection(zone);
+    if (!dir || !m_splits->canSplit(target, *dir, dividerPixels(), minimumPaneSizeForSplit(m_splits))) {
+        m_controller->setPaneDropPreview({});
+        return;
+    }
+    m_controller->setPaneDropPreview(paneDropPreviewMap(bodyRect, zone, true));
+}
+
+void TerminalWindow::clearLocalTabDrag()
+{
+    m_controller->setPaneDropPreview({});
+}
+
+void TerminalWindow::finishLocalTabDrag(int index, const QPointF& pos)
+{
+    m_controller->setPaneDropPreview({});
+    if (index < 0 || index >= int(m_tabs.size()))
+        return;
+    // A non-current single-pane tab released over this window's pane area docks
+    // into the current tab's split tree beside the hovered pane.
+    if (m_splits && !overviewShowing() && !m_controller->wantsKeyboard() && index != m_currentTab
+        && tabPaneCount(index) == 1 && pos.y() >= m_controller->tabBarHeight()) {
+        if (Pane* target = paneShownAt(pos)) {
+            const qreal dpr = devicePixelRatio();
+            const QRect splitRect = m_splits->rectOf(target);
+            const QRectF logicalSplit(splitRect.x() / dpr, splitRect.y() / dpr, splitRect.width() / dpr,
+                                      splitRect.height() / dpr);
+            const PaneDropZone zone = classifyPaneDrop(logicalSplit, pos, false);
+            if (const auto dir = paneDropDirection(zone);
+                dir && m_splits->canSplit(target, *dir, dividerPixels(), minimumPaneSizeForSplit(m_splits))) {
+                Pane* dragged = nullptr;
+                m_tabs[std::size_t(index)]->splits->forEachPane([&](Pane* candidate, const QRect&) {
+                    if (!dragged)
+                        dragged = candidate;
+                });
+                if (dragged && dragged != target) {
+                    const QPointer<Pane> sourceGuard(dragged);
+                    const QPointer<Pane> targetGuard(target);
+                    QTimer::singleShot(0, this, [this, sourceGuard, targetGuard, d = *dir] {
+                        if (!sourceGuard || !targetGuard)
+                            return;
+                        const QString err = movePaneTo(sourceGuard, this, targetGuard, d);
+                        if (!err.isEmpty())
+                            NotificationCenter::instance().showNotice(sourceGuard, tr("Could not move the pane"), err);
+                    });
+                    return;
+                }
+            }
+        }
+    }
+    detachTab(index);
+}
+
 bool TerminalWindow::tabDrop(QDropEvent* drop, QEvent::Type type)
 {
     auto* from = qobject_cast<TerminalWindow*>(drop->source());
-    if (!from || overviewShowing() || m_controller->wantsKeyboard() || !(drop->possibleActions() & Qt::MoveAction)) {
+    if (!from || m_closing || from->m_closing || overviewShowing() || m_controller->wantsKeyboard()
+        || !(drop->possibleActions() & Qt::MoveAction)) {
+        clearDragPreviews();
         drop->ignore();
         return true;
     }
     QJsonParseError error;
     const QJsonDocument document = QJsonDocument::fromJson(drop->mimeData()->data(TabDragMime), &error);
     if (error.error != QJsonParseError::NoError || !document.isObject()) {
+        clearDragPreviews();
         drop->ignore();
         return true;
     }
     const QJsonObject payload = document.object();
     const quint32 window = quint32(payload.value(QStringLiteral("window")).toInteger());
     const quint32 pane = quint32(payload.value(QStringLiteral("pane")).toInteger());
-    if (window != from->id() || !pane) {
+    if (window != from->id() || !pane || !from->sessionMoveError(this).isEmpty()) {
+        clearDragPreviews();
         drop->ignore();
         return true;
     }
-    if (type == QEvent::DragEnter || type == QEvent::DragMove) {
+    Pane* dragged = nullptr;
+    for (Pane* candidate : from->panes()) {
+        if (candidate->id() == pane) {
+            dragged = candidate;
+            break;
+        }
+    }
+    if (!dragged) {
+        clearDragPreviews();
+        drop->ignore();
+        return true;
+    }
+    const int sourceTabIndex = from->tabOf(dragged);
+    const bool singlePaneTab = sourceTabIndex >= 0 && from->tabPaneCount(sourceTabIndex) == 1;
+    // detachTabTo rejects multi-pane session tabs; only single-pane session tabs can join another window.
+    if (from != this && from->showsSession() && !singlePaneTab) {
+        clearDragPreviews();
+        drop->ignore();
+        return true;
+    }
+    const QPointF pos = drop->position();
+    const int barH = m_controller->tabBarHeight();
+    const bool overTabBar = barH > 0 && pos.y() < barH;
+    const bool dropping = type == QEvent::Drop;
+
+    // Determine whether this tab can dock beside a hovered pane in this window:
+    // any single-pane tab from another window, or a non-current single-pane tab
+    // from this window dragged over the pane area.
+    const bool canDockToPane = singlePaneTab && !overTabBar && m_splits
+        && (from != this || (sourceTabIndex >= 0 && sourceTabIndex != m_currentTab));
+    Pane* dockTarget = nullptr;
+    PaneDropZone dockZone = PaneDropZone::None;
+    QRect dockBodyRect;
+    if (canDockToPane) {
+        if (Pane* hovered = paneShownAt(pos); hovered && hovered != dragged) {
+            const qreal dpr = devicePixelRatio();
+            const QRect splitRect = m_splits->rectOf(hovered);
+            const QRectF logicalSplit(splitRect.x() / dpr, splitRect.y() / dpr, splitRect.width() / dpr,
+                                      splitRect.height() / dpr);
+            const PaneDropZone zone = classifyPaneDrop(logicalSplit, pos, false);
+            if (const auto dir = paneDropDirection(zone);
+                dir && m_splits->canSplit(hovered, *dir, dividerPixels(), minimumPaneSizeForSplit(m_splits))) {
+                dockTarget = hovered;
+                dockZone = zone;
+                dockBodyRect = paneBodyRect(splitRect, m_splits);
+            }
+        }
+    }
+
+    if (!dropping) {
         m_controller->setTabDropActive(from != this);
+        if (dockTarget) {
+            m_controller->setTabDropIndex(-1);
+            m_controller->setPaneDropPreview(paneDropPreviewMap(dockBodyRect, dockZone, true));
+        } else if (from != this && overTabBar) {
+            const int slot = m_chrome ? m_chrome->tabDropSlot(pos.x()) : int(m_tabs.size());
+            m_controller->setTabDropIndex(slot >= 0 ? std::clamp(slot, 0, int(m_tabs.size())) : int(m_tabs.size()));
+            m_controller->setPaneDropPreview({});
+        } else {
+            m_controller->setTabDropIndex(-1);
+            m_controller->setPaneDropPreview({});
+        }
         drop->setDropAction(Qt::MoveAction);
         drop->accept();
         return true;
     }
-    m_controller->setTabDropActive(false);
+
+    int insertSlot = -1;
+    if (from != this && overTabBar && m_chrome) {
+        const int slot = m_chrome->tabDropSlot(pos.x());
+        insertSlot = slot >= 0 ? std::clamp(slot, 0, int(m_tabs.size())) : -1;
+    }
+    clearDragPreviews();
     drop->setDropAction(Qt::MoveAction);
     drop->accept();
+
+    if (dockTarget) {
+        if (from == this) {
+            const QPointer<Pane> sourceGuard(dragged);
+            const QPointer<Pane> targetGuard(dockTarget);
+            const auto dir = *paneDropDirection(dockZone);
+            QTimer::singleShot(0, this, [this, sourceGuard, targetGuard, dir] {
+                if (!sourceGuard || !targetGuard)
+                    return;
+                const QString err = movePaneTo(sourceGuard, this, targetGuard, dir);
+                if (!err.isEmpty())
+                    NotificationCenter::instance().showNotice(sourceGuard, tr("Could not move the pane"), err);
+            });
+        } else {
+            Q_EMIT paneDropRequested(pane, dockTarget->id(), paneDropZoneName(dockZone), -1);
+        }
+        return true;
+    }
+
     if (from == this) {
         // Back on its own window: over the tab bar it stays; over the pane
         // area it opens a new window, as a drop outside the bar does.
-        if (drop->position().y() >= m_controller->tabBarHeight()) {
+        if (pos.y() >= barH) {
             QTimer::singleShot(0, this, [this, pane] {
                 for (Pane* p : panes())
                     if (p->id() == pane && tabOf(p) >= 0) {
@@ -3155,8 +3719,10 @@ bool TerminalWindow::tabDrop(QDropEvent* drop, QEvent::Type type)
                     }
             });
         }
+    } else if (from->showsSession()) {
+        Q_EMIT paneDropRequested(pane, 0, QStringLiteral("new-tab"), insertSlot);
     } else {
-        Q_EMIT tabDropRequested(pane);
+        Q_EMIT tabDropRequested(pane, insertSlot);
     }
     return true;
 }
@@ -3629,11 +4195,13 @@ void TerminalWindow::renderNow()
     // Before the panes: this frame shows the coast where it is now.
     advanceMomentum(animating);
     advanceOverview(animating);
+    const int headerPx = paneHeaderPixels(m_splits);
     m_splits->forEachPane([&](Pane* p, const QRect& r) {
         if (r.isEmpty())
             return;
+        const QRect body = paneBodyRect(r, m_splits);
         AfterglowRender::WindowRenderer::Pane wp;
-        preparePane(p, r, wp.params, holding, animating);
+        preparePane(p, body, wp.params, holding, animating);
         wp.snapshot = &p->snapshot();
         addPaneDocks(p, wp.params.rect, wp.docks);
         wp.params.focused = p == m_focused && m_windowFocused;
@@ -3656,7 +4224,7 @@ void TerminalWindow::renderNow()
             wp.params.hoverColEnd = m_hover.colEnd;
         }
         // An overlay refreshes its snapshot here, before what reads it below.
-        prepareOverlay(p, r, wp, holding, animating);
+        prepareOverlay(p, body, wp, holding, animating);
         // A settled overlay hides the pane's grid: only its blink counts then.
         // A popup shows the pane around it.
         const bool gridShows = !wp.overlay || wp.overlay->popup || wp.overlay->progress < 1.0f;
@@ -3673,7 +4241,7 @@ void TerminalWindow::renderNow()
         }
         panes.push_back(wp);
         const QRect shown = wp.params.rect;
-        addPaneShading(shading, several, p, m_focused, wp, overrides);
+        addPaneShading(shading, several, p, m_focused, wp, overrides, headerPx);
         if (PaneMotion& pm = motion(p); pm.bell.isAnimating()) {
             pm.bell.advance();
             // A color the program set (OSC 21) wins over the theme's: the
@@ -3726,9 +4294,11 @@ void TerminalWindow::renderNow()
         else
             fade = m_overlayFades.erase(fade);
     }
-    // Split labels, in logical pixels for the chrome.
+    // Split labels and compact pane headers, in logical pixels for the chrome.
     const QVariantList titles = buildPaneTitles(panes, multiple);
+    const QVariantList headers = buildPaneHeaders(panes);
     m_controller->setPaneTitles(titles);
+    m_controller->setPaneHeaders(headers);
     QVariantMap history;
     const WindowSettings& windowSettings = settings().window;
     const auto focusedEntry = std::find_if(panes.begin(), panes.end(), [this](const auto& wp) {
@@ -3826,7 +4396,7 @@ void TerminalWindow::renderNow()
                 captureDrawn(capture, {});
         }
     } else if (frame != FrameResult::Failed && !tempRedacted.empty())
-        runRedactedCaptures(tempRedacted, panes, shading, clear, backgroundAlpha, titles);
+        runRedactedCaptures(tempRedacted, panes, shading, clear, backgroundAlpha, titles, headers);
     // A lost device: the scripts whose graphs ran in the frames in flight
     // possibly hung the GPU, and get a strike that outlasts this run.
     if (frame == FrameResult::Failed) {
@@ -3992,7 +4562,8 @@ QVariantList TerminalWindow::buildPaneTitles(const std::vector<AfterglowRender::
                                              bool multiple) const
 {
     QVariantList titles;
-    if (multiple && settings().window.paneTitles && !m_renderer->overviewShowing()) {
+    // Floating pane title pills hide when compact pane headers are shown.
+    if (multiple && settings().window.paneTitles && !paneHeadersVisible(m_splits) && !m_renderer->overviewShowing()) {
         const qreal dpr = devicePixelRatio();
         std::size_t index = 0;
         m_splits->forEachPane([&](Pane* p, const QRect& area) {
@@ -4015,6 +4586,62 @@ QVariantList TerminalWindow::buildPaneTitles(const std::vector<AfterglowRender::
         });
     }
     return titles;
+}
+
+QVariantList TerminalWindow::buildPaneHeaders(const std::vector<AfterglowRender::WindowRenderer::Pane>& panes) const
+{
+    QVariantList headers;
+    const int headerPx = paneHeaderPixels(m_splits);
+    if (headerPx <= 0 || !m_splits || m_renderer->overviewShowing())
+        return headers;
+    const qreal dpr = devicePixelRatio();
+    const int minTop = paneArea().top();
+    const int splitTotal = m_splits->paneCount();
+    const Pane* zoomed = m_splits->zoomedPane();
+    const QString home = QDir::homePath();
+    const auto headerText = [this](const QString& raw, qsizetype limit) {
+        return textPrefix(displayTitle(sanitizedLine(raw, std::numeric_limits<qsizetype>::max())), limit);
+    };
+    std::size_t index = 0;
+    m_splits->forEachPane([&](Pane* p, const QRect& area) {
+        if (area.isEmpty() || index >= panes.size())
+            return;
+        const QRect shown = panes[index++].params.rect;
+        if (area.height() <= headerPx)
+            return;
+        // Follow the animated body rect so the header glides with split motion.
+        const int headerTop = std::max(minTop, shown.top() - headerPx);
+        const bool popup = p->overlay() && p->overlay()->popup();
+        // Sanitize and redact before truncating so full patterns match and partial matches cannot leak.
+        const QString title = headerText(popup ? p->title() : shownTitle(p), 120);
+        QString dir = displayTitle(sanitizedLine(p->knownDirectory(), std::numeric_limits<qsizetype>::max()));
+        if (!home.isEmpty()) {
+            if (dir == home)
+                dir = QStringLiteral("~");
+            else if (dir.startsWith(home + QLatin1Char('/')))
+                dir = QStringLiteral("~") + dir.mid(home.size());
+        }
+        QString detail = textPrefix(dir, 120);
+        if (detail == title)
+            detail.clear();
+        const QString context = headerText(p->contextLabel(), 64);
+        headers.append(QVariantMap{{QStringLiteral("id"), p->id()},
+                                   {QStringLiteral("x"), shown.x() / dpr},
+                                   {QStringLiteral("y"), headerTop / dpr},
+                                   {QStringLiteral("width"), shown.width() / dpr},
+                                   {QStringLiteral("height"), headerPx / dpr},
+                                   {QStringLiteral("title"), title},
+                                   {QStringLiteral("detail"), detail},
+                                   {QStringLiteral("status"), displayStatus(statusSummary(p))},
+                                   {QStringLiteral("context"), context},
+                                   {QStringLiteral("contextKind"), p->contextKind()},
+                                   {QStringLiteral("focused"), p == m_focused},
+                                   {QStringLiteral("zoomed"), zoomed == p},
+                                   {QStringLiteral("splitTotal"), splitTotal},
+                                   {QStringLiteral("canPromote"), splitTotal > 1},
+                                   {QStringLiteral("canDetach"), breakOutError(p, false).isEmpty()}});
+    });
+    return headers;
 }
 
 void TerminalWindow::followViewport(Pane* pane, PaneMotion& m)
@@ -4258,7 +4885,10 @@ bool TerminalWindow::event(QEvent* e)
     case QEvent::DragMove:
     case QEvent::Drop: {
         auto* drop = static_cast<QDropEvent*>(e);
-        // A tab dragged out of another window: this one takes it as a tab.
+        // A pane dragged from its compact header bar.
+        if (drop->mimeData()->hasFormat(PaneDragMime))
+            return paneDrop(drop, e->type());
+        // A tab dragged out of a window: dock into a pane or attach as a tab.
         if (drop->mimeData()->hasFormat(TabDragMime))
             return tabDrop(drop, e->type());
         if (overviewShowing()) {
@@ -4358,7 +4988,19 @@ bool TerminalWindow::event(QEvent* e)
         return true;
     }
     case QEvent::DragLeave:
-        m_controller->setTabDropActive(false);
+        clearDragPreviews();
+        for (TerminalWindow* w : TerminalWindow::windows()) {
+            if (w->m_draggingPane && w->m_paneDragOver == this) {
+                QTimer::singleShot(0, w, [w, left = QPointer<TerminalWindow>(this)] {
+                    if (!w->m_paneDragOver || w->m_paneDragOver == left) {
+                        w->m_paneDragOver = nullptr;
+                        w->m_paneDragInside = false;
+                    }
+                });
+            }
+        }
+        if (m_draggingPane && !overviewShowing())
+            m_controller->setPaneDragSource(paneDragSourceMap(m_draggingPane, true));
         for (auto* pane : terminalPanes())
             if (pane->hasDragDrop())
                 pane->dragDrop()->leave();
@@ -4439,9 +5081,10 @@ bool TerminalWindow::event(QEvent* e)
         setClosingRelease(all);
         // A drag of this window (a selection, or a program's offer) ends first.
         const auto terminals = terminalPanes();
-        if (m_textDragging || std::any_of(terminals.cbegin(), terminals.cend(), [](Pane* p) {
-                return p->hasDragDrop() && p->dragDrop()->dragging();
-            })) {
+        if (m_textDragging || m_draggingPane || m_draggingTab
+            || std::any_of(terminals.cbegin(), terminals.cend(), [](Pane* p) {
+                   return p->hasDragDrop() && p->dragDrop()->dragging();
+               })) {
             QDrag::cancel();
         }
         const bool handled = QWindow::event(e);
@@ -4693,6 +5336,7 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
                                               Action::ToggleFullscreen,
                                               Action::ToggleRedaction,
                                               Action::TogglePaneZoom,
+                                              Action::TogglePaneHeaders,
                                               Action::ToggleReadOnly,
                                               Action::ToggleSyncInput,
                                               Action::MonitorActivity,
@@ -4888,6 +5532,9 @@ bool TerminalWindow::performAction(Action action)
         if (!m_focused || m_splits->paneCount() < 2 || m_overview.open)
             return false;
         setPaneZoom(m_splits->zoomedPane() ? nullptr : m_focused.data());
+        return true;
+    case Action::TogglePaneHeaders:
+        togglePaneHeaders();
         return true;
     case Action::ResizeLeft:
         return resizePane(m_focused, SplitTree::Neighbor::Left, settings().window.resizeStepCells);
@@ -5359,9 +6006,12 @@ bool TerminalWindow::chromeVisible() const
         || m_controller->contextMenuOpen() || m_controller->titlePromptOpen() || m_controller->confirmPromptOpen()
         || m_controller->pasteConfirmOpen() || m_controller->clipboardPromptOpen() || m_controller->transferPromptOpen()
         || m_controller->whatsNewOpen() || m_controller->updateToastVisible() || m_controller->transferCardVisible()
-        || !m_controller->paneTitles().isEmpty() || m_urlMode.active || m_unicodeInput.has_value()
-        || m_scriptDialog.has_value() || !m_controller->scriptStatus().isEmpty() || !m_controller->keyMode().isEmpty()
-        || m_controller->syncInput() || m_controller->history().value(QStringLiteral("size"), 1.0).toDouble() < 1.0;
+        || !m_controller->paneTitles().isEmpty() || !m_controller->paneHeaders().isEmpty()
+        || !m_controller->paneDropPreview().isEmpty() || !m_controller->paneDragSource().isEmpty()
+        || m_controller->tabDropActive() || m_controller->tabDropIndex() >= 0 || m_urlMode.active
+        || m_unicodeInput.has_value() || m_scriptDialog.has_value() || !m_controller->scriptStatus().isEmpty()
+        || !m_controller->keyMode().isEmpty() || m_controller->syncInput()
+        || m_controller->history().value(QStringLiteral("size"), 1.0).toDouble() < 1.0;
 }
 
 void TerminalWindow::updateChrome()
@@ -5608,7 +6258,7 @@ QRectF TerminalWindow::cursorCellRect(Pane* pane) const
     }
     const auto& m = const_cast<TerminalWindow*>(this)->m_renderer->fonts().fonts->metrics();
     const auto& snap = pane->snapshot();
-    const QRect content = contentRect(pane, m_splits->rectOf(hostOf(pane)));
+    const QRect content = contentRect(pane, paneBodyRect(m_splits->rectOf(hostOf(pane))));
     const qreal dpr = devicePixelRatio();
     // Scrolled back, the cursor's row is not on screen: its row number
     // would name a history line.
@@ -6272,6 +6922,8 @@ std::optional<bool> TerminalWindow::actionChecked(Action action, const Pane* pan
         const int tab = pane ? tabOf(pane) : -1;
         return tab >= 0 && m_tabs[std::size_t(tab)]->splits->zoomedPane() != nullptr;
     }
+    case Action::TogglePaneHeaders:
+        return paneHeadersVisible();
     default:
         return std::nullopt;
     }
@@ -6621,7 +7273,7 @@ void TerminalWindow::showUrlHints()
         return;
     }
     const auto& m = m_renderer->fonts().fonts->metrics();
-    const QPoint origin = contentRect(m_urlMode.pane, m_splits->rectOf(hostOf(m_urlMode.pane))).topLeft();
+    const QPoint origin = contentRect(m_urlMode.pane, paneBodyRect(m_splits->rectOf(hostOf(m_urlMode.pane)))).topLeft();
     const qreal dpr = devicePixelRatio();
     const auto& snap = m_urlMode.pane->snapshot();
     QVariantList list;
@@ -7040,7 +7692,9 @@ void TerminalWindow::applySettings(const Settings& previous)
             || now.quickTerminal.screen != previous.quickTerminal.screen)) {
         setUpQuickTerminal();
     }
-    m_layoutSize = QSize(); // padding may have changed
+    if (now.window.paneHeaders != previous.window.paneHeaders)
+        m_paneHeadersOverride.reset();
+    m_layoutSize = QSize(); // padding or pane headers may have changed
     updateChrome();
     updatePaletteActions(); // the bindings shown beside the actions
     scheduleRender();
@@ -7956,7 +8610,7 @@ Pane* TerminalWindow::paneShownAt(const QPointF& logical) const
 
 QPointF TerminalWindow::gridPixelAt(Pane* pane, const QPointF& pixel) const
 {
-    const QPoint origin = contentRect(pane, m_splits->rectOf(hostOf(pane))).topLeft();
+    const QPoint origin = contentRect(pane, paneBodyRect(m_splits->rectOf(hostOf(pane)))).topLeft();
     // The rows were drawn higher by the scroll shift.
     return pixel - QPointF(origin) + QPointF(0, drawnScrollShift(pane));
 }
@@ -8626,6 +9280,8 @@ void TerminalWindow::mouseMoveEvent(QMouseEvent* e)
         applyPointerShape();
         return;
     }
+    if (e->buttons() == Qt::NoButton)
+        m_chromeGrab = false;
     m_dockButtons &= e->buttons(); // a release that went elsewhere
     m_reportedButtons &= e->buttons();
     if (m_reportedButtons == Qt::NoButton)
@@ -9148,7 +9804,7 @@ QRect TerminalWindow::accessiblePaneRect(Pane* pane) const
 {
     if (!paneLaidOut(pane))
         return {};
-    return globalRect(contentRect(pane, m_splits->rectOf(hostOf(pane))));
+    return globalRect(contentRect(pane, paneBodyRect(m_splits->rectOf(hostOf(pane)))));
 }
 std::optional<AfterglowVt::SelectionPoint> TerminalWindow::accessibleCellAt(Pane* pane, const QPoint& global) const
 {

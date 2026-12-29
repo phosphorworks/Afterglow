@@ -485,6 +485,27 @@ A value from 0 to 1 in `Colors.unfocusedDim` applies exactly, with no limit.
 A pane effects shader draws its line for a remote host, another user or a container over the frame.
 If a pane shader marks the active pane, set `Window.focusFrameWidth` to 0. Then only the mark of the shader shows.
 
+## Pane headers and drag transitions
+
+`Window.paneHeaders` shows a compact header bar above each visible pane.
+
+| Setting | Default | Function |
+| --- | --- | --- |
+| `Window.paneHeaders` | `never` | When compact pane header bars show: `auto` for tabs with two or more panes, `always` for every tab, or `never` to hide them. |
+| `Window.paneHeaderHeight` | 30 | Height of compact pane header bars in logical pixels, from 24 to 48. |
+
+When a pane shows a header bar, its floating `Window.paneTitles` title stays hidden.
+Pane Headers (`toggle_pane_headers`) shows or hides header bars for the current window.
+
+Each header shows the active marker, status or terminal icon, title, working directory, context chip, and maximized chip.
+Header buttons run `split_auto`, `toggle_pane_zoom`, `move_pane_to_tab`, `move_pane_to_window`, and `close_pane`.
+Click a header to focus its pane. Double-click a header to rename its pane.
+Drag a header over another pane to split beside it or swap panes in the same tab.
+Drag a header to a tab bar to make it a tab, or outside the window to detach it.
+Drag a non-current single-pane tab over the pane area to dock it beside a pane in the current tab.
+Drag a single-pane tab onto another window's pane area to dock it as a split.
+Drag a tab onto another window's tab bar to insert it at that slot.
+
 ## Popup overlays
 
 A [popup overlay](SCRIPTING.md#popups) takes a part of the pane, and the pane stays visible around it.

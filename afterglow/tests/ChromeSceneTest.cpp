@@ -260,6 +260,25 @@ const std::vector<SceneCase>& sceneCases()
              c.setTabPanes({QVariantMap{{QStringLiteral("count"), 3}, {QStringLiteral("zoomed"), true}},
                             QVariantMap{{QStringLiteral("count"), 1}, {QStringLiteral("zoomed"), false}}});
          }},
+        {"PaneHeaders", "PaneHeaderBar",
+         [](ChromeController& c) {
+             c.setPaneHeaders({QVariantMap{
+                 {QStringLiteral("id"), 1},
+                 {QStringLiteral("x"), 0.0},
+                 {QStringLiteral("y"), 36.0},
+                 {QStringLiteral("width"), 390.0},
+                 {QStringLiteral("height"), 30.0},
+                 {QStringLiteral("title"), QStringLiteral("build")},
+                 {QStringLiteral("detail"), QStringLiteral("~/code/afterglow")},
+                 {QStringLiteral("status"), QVariantMap{{QStringLiteral("state"), QStringLiteral("working")}}},
+                 {QStringLiteral("context"), QStringLiteral("deploy@prod")},
+                 {QStringLiteral("contextKind"), QStringLiteral("remote")},
+                 {QStringLiteral("focused"), true},
+                 {QStringLiteral("zoomed"), false},
+                 {QStringLiteral("splitTotal"), 2},
+                 {QStringLiteral("canPromote"), true},
+                 {QStringLiteral("canDetach"), true}}});
+         }},
         {"PasteConfirm", "PasteConfirm",
          [](ChromeController& c) {
              c.askPaste(QStringLiteral("one\ntwo"), 2, 10);
@@ -1205,6 +1224,308 @@ TEST_F(ChromeScene, ConfirmPromptShowsStructuredProcessesList)
 }
 
 // A new QML file of the chrome needs a case above that shows it.
+TEST_F(ChromeScene, PaneHeaderBarDisplaysMetadataChipsActionsAndWantsPointer)
+{
+    controller.setPaneHeaders(
+        {QVariantMap{{QStringLiteral("id"), 11},
+                     {QStringLiteral("x"), 0.0},
+                     {QStringLiteral("y"), 0.0},
+                     {QStringLiteral("width"), 440.0},
+                     {QStringLiteral("height"), 30.0},
+                     {QStringLiteral("title"), QStringLiteral("cmake build")},
+                     {QStringLiteral("detail"), QStringLiteral("~/Projects/phosphor-works/Afterglow")},
+                     {QStringLiteral("context"), QStringLiteral("prod")},
+                     {QStringLiteral("contextKind"), QStringLiteral("remote")},
+                     {QStringLiteral("focused"), true},
+                     {QStringLiteral("zoomed"), true},
+                     {QStringLiteral("splitTotal"), 3},
+                     {QStringLiteral("canPromote"), true},
+                     {QStringLiteral("canDetach"), true}},
+         QVariantMap{{QStringLiteral("id"), 12},
+                     {QStringLiteral("x"), 440.0},
+                     {QStringLiteral("y"), 0.0},
+                     {QStringLiteral("width"), 360.0},
+                     {QStringLiteral("height"), 30.0},
+                     {QStringLiteral("title"), QStringLiteral("single")},
+                     {QStringLiteral("detail"), QStringLiteral("~/tmp")},
+                     {QStringLiteral("focused"), false},
+                     {QStringLiteral("zoomed"), false},
+                     {QStringLiteral("splitTotal"), 1},
+                     {QStringLiteral("canPromote"), false},
+                     {QStringLiteral("canDetach"), false}}});
+    settle();
+
+    QList<QQuickItem*> headers;
+    visitVisible(chrome, [&](QQuickItem* item) {
+        if (typeName(item) == QLatin1String("PaneHeaderBar"))
+            headers.append(item);
+    });
+    ASSERT_EQ(headers.size(), 2);
+
+    // Active header shows active accent marker, context chip, maximized chip, and all 5 actions.
+    auto* activeMarker = headers[0]->findChild<QQuickItem*>(QStringLiteral("paneHeaderActiveMarker"));
+    auto* contextChip = headers[0]->findChild<QQuickItem*>(QStringLiteral("paneHeaderContextChip"));
+    auto* maxChip = headers[0]->findChild<QQuickItem*>(QStringLiteral("paneHeaderMaxChip"));
+    auto* zoomBtn0 = headers[0]->findChild<QQuickItem*>(QStringLiteral("paneToggleZoom"));
+    auto* promoteBtn0 = headers[0]->findChild<QQuickItem*>(QStringLiteral("panePromoteTab"));
+    ASSERT_NE(activeMarker, nullptr);
+    ASSERT_NE(contextChip, nullptr);
+    ASSERT_NE(maxChip, nullptr);
+    ASSERT_NE(zoomBtn0, nullptr);
+    ASSERT_NE(promoteBtn0, nullptr);
+    EXPECT_TRUE(activeMarker->isVisible());
+    EXPECT_TRUE(contextChip->isVisible());
+    EXPECT_TRUE(maxChip->isVisible());
+    EXPECT_TRUE(zoomBtn0->isVisible());
+    EXPECT_TRUE(promoteBtn0->isVisible());
+
+    // Inactive single-pane header hides active marker, zoom, promote, and disables detach.
+    auto* inactiveMarker = headers[1]->findChild<QQuickItem*>(QStringLiteral("paneHeaderActiveMarker"));
+    auto* zoomBtn1 = headers[1]->findChild<QQuickItem*>(QStringLiteral("paneToggleZoom"));
+    auto* promoteBtn1 = headers[1]->findChild<QQuickItem*>(QStringLiteral("panePromoteTab"));
+    auto* detachBtn1 = headers[1]->findChild<QQuickItem*>(QStringLiteral("paneDetachWindow"));
+    ASSERT_NE(inactiveMarker, nullptr);
+    ASSERT_NE(zoomBtn1, nullptr);
+    ASSERT_NE(promoteBtn1, nullptr);
+    ASSERT_NE(detachBtn1, nullptr);
+    EXPECT_FALSE(inactiveMarker->isVisible());
+    EXPECT_FALSE(zoomBtn1->isVisible());
+    EXPECT_FALSE(promoteBtn1->isVisible());
+    EXPECT_FALSE(detachBtn1->isEnabled());
+
+    // Chrome.wantsPointer returns true over any header bar and false below it.
+    const auto wants = [&](double x, double y, bool wheel = false) {
+        bool result = false;
+        QMetaObject::invokeMethod(chrome, "wantsPointer", Q_RETURN_ARG(bool, result), Q_ARG(double, x),
+                                  Q_ARG(double, y), Q_ARG(bool, wheel));
+        return result;
+    };
+    EXPECT_TRUE(wants(50.0, 15.0));
+    EXPECT_TRUE(wants(500.0, 15.0, true));
+    EXPECT_FALSE(wants(50.0, 45.0));
+
+    // Clicking the header focuses; double-clicking renames; clicking action buttons fires paneAction.
+    quint32 focusedId = 0;
+    quint32 renamedId = 0;
+    QPair<quint32, QString> ranAction;
+    QObject::connect(&controller, &ChromeController::focusPaneRequested, &controller, [&](quint32 id) {
+        focusedId = id;
+    });
+    QObject::connect(&controller, &ChromeController::renamePaneRequested, &controller, [&](quint32 id) {
+        renamedId = id;
+    });
+    QObject::connect(&controller, &ChromeController::paneActionRequested, &controller,
+                     [&](quint32 id, const QString& action) {
+                         ranAction = {id, action};
+                     });
+
+    click({60, 15}, {60, 15}, Qt::LeftButton);
+    EXPECT_EQ(focusedId, 11u);
+    click({60, 15}, {60, 15}, Qt::LeftButton);
+    EXPECT_EQ(renamedId, 11u);
+
+    auto* splitBtn = headers[0]->findChild<QQuickItem*>(QStringLiteral("paneSplitAuto"));
+    ASSERT_NE(splitBtn, nullptr);
+    const QPointF splitCenter = splitBtn->mapToScene(QPointF(splitBtn->width() / 2.0, splitBtn->height() / 2.0));
+    click(splitCenter, splitCenter, Qt::LeftButton);
+    EXPECT_EQ(ranAction.first, 11u);
+    EXPECT_EQ(ranAction.second, QStringLiteral("split_auto"));
+
+    // Dragging a header past startDragDistance emits paneDragRequested.
+    quint32 draggedId = 0;
+    QObject::connect(&controller, &ChromeController::paneDragRequested, &controller,
+                     [&](quint32 id, const QPointF&, const QVariantMap&) {
+                         draggedId = id;
+                     });
+    mouse(QEvent::MouseButtonPress, {480, 15}, Qt::LeftButton);
+    QMouseEvent move(QEvent::MouseMove, QPointF(540, 40), window.mapToGlobal(QPointF(540, 40)), Qt::NoButton,
+                     Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &move);
+    mouse(QEvent::MouseButtonRelease, {540, 40}, Qt::LeftButton);
+    EXPECT_EQ(draggedId, 12u);
+
+    // Narrow-width layout (240 px and 140 px) with title, detail, long context, and zoomed chip
+    // never yields negative metadata width, never starves the title, and keeps actions from overlapping
+    // the active marker.
+    for (const double narrowWidth : {240.0, 140.0}) {
+        controller.setPaneHeaders(
+            {QVariantMap{{QStringLiteral("id"), 21},
+                         {QStringLiteral("x"), 0.0},
+                         {QStringLiteral("y"), 0.0},
+                         {QStringLiteral("width"), narrowWidth},
+                         {QStringLiteral("height"), 30.0},
+                         {QStringLiteral("title"), QStringLiteral("long-running-build-task")},
+                         {QStringLiteral("detail"), QStringLiteral("~/Projects/phosphor-works/Afterglow")},
+                         {QStringLiteral("context"), QStringLiteral("deploy@production-cluster-eu-west-1")},
+                         {QStringLiteral("contextKind"), QStringLiteral("remote")},
+                         {QStringLiteral("focused"), true},
+                         {QStringLiteral("zoomed"), true},
+                         {QStringLiteral("splitTotal"), 3},
+                         {QStringLiteral("canPromote"), true},
+                         {QStringLiteral("canDetach"), true}}});
+        settle();
+
+        QList<QQuickItem*> narrowHeaders;
+        visitVisible(chrome, [&](QQuickItem* item) {
+            if (typeName(item) == QLatin1String("PaneHeaderBar"))
+                narrowHeaders.append(item);
+        });
+        ASSERT_EQ(narrowHeaders.size(), 1) << narrowWidth;
+        auto* h = narrowHeaders[0];
+        auto* marker = h->findChild<QQuickItem*>(QStringLiteral("paneHeaderActiveMarker"));
+        auto* metaRow = h->findChild<QQuickItem*>(QStringLiteral("paneHeaderMetaRow"));
+        auto* actionsHost = h->findChild<QQuickItem*>(QStringLiteral("paneHeaderActionsHost"));
+        auto* titleItem = h->findChild<QQuickItem*>(QStringLiteral("paneHeaderTitle"));
+        auto* detailItem = h->findChild<QQuickItem*>(QStringLiteral("paneHeaderDetail"));
+        auto* ctxChip = h->findChild<QQuickItem*>(QStringLiteral("paneHeaderContextChip"));
+        auto* maxChipItem = h->findChild<QQuickItem*>(QStringLiteral("paneHeaderMaxChip"));
+        ASSERT_NE(marker, nullptr);
+        ASSERT_NE(metaRow, nullptr);
+        ASSERT_NE(actionsHost, nullptr);
+        ASSERT_NE(titleItem, nullptr);
+        ASSERT_NE(detailItem, nullptr);
+        ASSERT_NE(ctxChip, nullptr);
+        ASSERT_NE(maxChipItem, nullptr);
+
+        EXPECT_GE(metaRow->width(), 0.0) << narrowWidth;
+        EXPECT_EQ(metaRow->isVisible(), metaRow->width() > 0.0) << narrowWidth;
+        if (metaRow->width() > 0.0) {
+            EXPECT_LE(metaRow->x() + metaRow->width(), actionsHost->x() + 0.5) << narrowWidth;
+        }
+        EXPECT_GE(actionsHost->x(), marker->x() + marker->width()) << narrowWidth;
+        EXPECT_LE(actionsHost->x() + actionsHost->width(), h->width() + 0.5) << narrowWidth;
+        if (narrowWidth >= 240.0) {
+            EXPECT_GT(titleItem->width(), 0.0);
+            if (ctxChip->isVisible() || maxChipItem->isVisible()) {
+                EXPECT_GE(titleItem->width(), 48.0);
+            }
+        } else {
+            EXPECT_FALSE(ctxChip->isVisible());
+            EXPECT_FALSE(maxChipItem->isVisible());
+            EXPECT_FALSE(detailItem->isVisible());
+        }
+    }
+}
+
+TEST_F(ChromeScene, PaneDropPreviewAndDragSourceOverlaysRenderCleanly)
+{
+    controller.setPaneDropPreview({{QStringLiteral("visible"), true},
+                                   {QStringLiteral("x"), 200.0},
+                                   {QStringLiteral("y"), 36.0},
+                                   {QStringLiteral("width"), 300.0},
+                                   {QStringLiteral("height"), 240.0},
+                                   {QStringLiteral("zone"), QStringLiteral("right")},
+                                   {QStringLiteral("icon"), QStringLiteral("paneRight")},
+                                   {QStringLiteral("label"), QStringLiteral("Dock right")}});
+    controller.setPaneDragSource({{QStringLiteral("visible"), true},
+                                  {QStringLiteral("x"), 0.0},
+                                  {QStringLiteral("y"), 36.0},
+                                  {QStringLiteral("width"), 320.0},
+                                  {QStringLiteral("height"), 240.0},
+                                  {QStringLiteral("showDetachHint"), true}});
+    settle();
+
+    auto* preview = chrome->findChild<QQuickItem*>(QStringLiteral("paneDropPreview"));
+    auto* previewLabel = chrome->findChild<QQuickItem*>(QStringLiteral("paneDropPreviewLabel"));
+    auto* dragSource = chrome->findChild<QQuickItem*>(QStringLiteral("paneDragSource"));
+    auto* detachCard = chrome->findChild<QQuickItem*>(QStringLiteral("paneDetachHintCard"));
+    ASSERT_NE(preview, nullptr);
+    ASSERT_NE(previewLabel, nullptr);
+    ASSERT_NE(dragSource, nullptr);
+    ASSERT_NE(detachCard, nullptr);
+    EXPECT_TRUE(preview->isVisible());
+    EXPECT_EQ(previewLabel->property("text").toString(), QStringLiteral("Dock right"));
+    EXPECT_TRUE(dragSource->isVisible());
+    EXPECT_TRUE(detachCard->isVisible());
+
+    controller.setPaneDropPreview({});
+    controller.setPaneDragSource({});
+    settle();
+    EXPECT_FALSE(preview->isVisible());
+    EXPECT_FALSE(dragSource->isVisible());
+}
+
+TEST_F(ChromeScene, TabBarDropIndicatorAndLocalNonCurrentTabDrag)
+{
+    controller.setTabs({QStringLiteral("first"), QStringLiteral("second"), QStringLiteral("third")}, 0, 36);
+    controller.setTabPanes({QVariantMap{{QStringLiteral("count"), 1}, {QStringLiteral("zoomed"), false}},
+                            QVariantMap{{QStringLiteral("count"), 1}, {QStringLiteral("zoomed"), false}},
+                            QVariantMap{{QStringLiteral("count"), 2}, {QStringLiteral("zoomed"), false}}});
+    settle();
+
+    auto* indicator = chrome->findChild<QQuickItem*>(QStringLiteral("tabDropIndicator"));
+    ASSERT_NE(indicator, nullptr);
+    EXPECT_FALSE(indicator->isVisible());
+
+    // Setting tabDropIndex shows the indicator and advances its x across slots 0..3.
+    qreal prevX = -1.0;
+    for (int slot = 0; slot <= 3; ++slot) {
+        controller.setTabDropIndex(slot);
+        settle();
+        EXPECT_TRUE(indicator->isVisible());
+        EXPECT_GT(indicator->x(), prevX) << slot;
+        prevX = indicator->x();
+    }
+    controller.setTabDropIndex(-1);
+    settle();
+    EXPECT_FALSE(indicator->isVisible());
+
+    // tabDropSlot maps left and right edges to 0 and count.
+    int leftSlot = -1;
+    int rightSlot = -1;
+    QMetaObject::invokeMethod(chrome, "tabDropSlot", Q_RETURN_ARG(int, leftSlot), Q_ARG(double, 0.0));
+    QMetaObject::invokeMethod(chrome, "tabDropSlot", Q_RETURN_ARG(int, rightSlot), Q_ARG(double, 700.0));
+    EXPECT_EQ(leftSlot, 0);
+    EXPECT_EQ(rightSlot, 3);
+
+    // Dragging non-current single-pane tab 1 downward over the pane area emits
+    // localTabDragUpdated and localTabDragFinished without switching tabs first.
+    QList<QQuickItem*> tabs;
+    visitVisible(chrome, [&](QQuickItem* item) {
+        if (item->property("shownTitle").isValid())
+            tabs.append(item);
+    });
+    ASSERT_EQ(tabs.size(), 3);
+    int activated = -1;
+    int updatedIndex = -1;
+    int finishedIndex = -1;
+    QObject::connect(&controller, &ChromeController::activateTabRequested, &controller, [&](int idx) {
+        activated = idx;
+    });
+    QObject::connect(&controller, &ChromeController::localTabDragUpdated, &controller, [&](int idx, const QPointF&) {
+        updatedIndex = idx;
+    });
+    QObject::connect(&controller, &ChromeController::localTabDragFinished, &controller, [&](int idx, const QPointF&) {
+        finishedIndex = idx;
+    });
+
+    const QPointF tab1 = tabs[1]->mapToScene(QPointF(tabs[1]->width() / 2.0, tabs[1]->height() / 2.0));
+    const QPointF panePoint(tab1.x(), 140.0);
+    mouse(QEvent::MouseButtonPress, tab1, Qt::LeftButton);
+    EXPECT_EQ(activated, -1); // single-pane non-current tab waits for release
+    QMouseEvent drag(QEvent::MouseMove, panePoint, window.mapToGlobal(panePoint), Qt::NoButton, Qt::LeftButton,
+                     Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &drag);
+    EXPECT_EQ(updatedIndex, 1);
+    mouse(QEvent::MouseButtonRelease, panePoint, Qt::LeftButton);
+    EXPECT_EQ(finishedIndex, 1);
+    EXPECT_EQ(activated, -1);
+
+    // Changing tab count mid-local-drag clears the local drag preview before ending the drag.
+    int clearedCount = 0;
+    QObject::connect(&controller, &ChromeController::localTabDragCleared, &controller, [&]() {
+        ++clearedCount;
+    });
+    mouse(QEvent::MouseButtonPress, tab1, Qt::LeftButton);
+    QMouseEvent drag2(QEvent::MouseMove, panePoint, window.mapToGlobal(panePoint), Qt::NoButton, Qt::LeftButton,
+                      Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &drag2);
+    const int clearedBefore = clearedCount;
+    controller.setTabs({QStringLiteral("first"), QStringLiteral("second")}, 0, 36);
+    settle();
+    EXPECT_GT(clearedCount, clearedBefore);
+}
+
 TEST_F(ChromeScene, TheCasesShowEachTypeOfTheChrome)
 {
     QSet<QString> seen{QStringLiteral("Chrome")};

@@ -104,6 +104,15 @@ struct WindowSettings
     double backgroundOpacity = 1.0; ///< of the default background
     bool blur = false; ///< blur what shows through a translucent background (ext-background-effect-v1)
     bool paneTitles = false; ///< label each split with its title
+    /// Compact pane header bar at the top of each visible pane: shown on
+    /// multi-pane tabs ("auto"), always ("always"), or hidden ("never").
+    enum class PaneHeaders {
+        Auto,
+        Always,
+        Never
+    };
+    PaneHeaders paneHeaders = PaneHeaders::Never;
+    int paneHeaderHeight = 30; ///< height of compact pane header bars, in logical pixels
     int resizeStepCells = 2; ///< cells that the resize actions move a split edge by
     /// The largest Window.resizeStepCells: as many cells as afterglow ctl
     /// resize takes (Control::MaxResizeCells).

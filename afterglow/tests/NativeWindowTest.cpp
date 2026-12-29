@@ -30005,6 +30005,92 @@ TEST_F(NativeWindow, TheDefaultColorsOnPlasmaAreThoseOfTheColorScheme)
     EXPECT_EQ(chrome->chromeScheme(), QStringLiteral("system"));
 }
 
+TEST_F(NativeWindow, PaneHeadersReserveHeightHidePaneTitlesAndToggle)
+{
+    auto* first = window->focusedPane();
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    const int baseRows = first->rows();
+    const QRect baseRect = window->accessiblePaneRect(first);
+
+    // Default Window.paneHeaders is "never": no header bar even after splitting.
+    EXPECT_FALSE(window->paneHeadersVisible());
+    PaneLaunchOptions launch;
+    launch.command = {QStringLiteral("cat")};
+    auto* second = window->splitPane(first, SplitTree::Direction::Right, launch, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_TRUE(waitFor([&] {
+        return chrome->paneTitles().size() == 2;
+    }));
+    EXPECT_TRUE(chrome->paneHeaders().isEmpty());
+
+    // Toggling pane headers on reserves header height above each pane and hides floating paneTitles.
+    ASSERT_TRUE(window->runAction(first, Action::TogglePaneHeaders));
+    EXPECT_TRUE(window->paneHeadersVisible());
+    ASSERT_TRUE(waitFor([&] {
+        return chrome->paneHeaders().size() == 2 && chrome->paneTitles().isEmpty();
+    }));
+    EXPECT_GT(window->accessiblePaneRect(first).top(), baseRect.top());
+    EXPECT_LT(first->rows(), baseRows);
+
+    // Toggling off restores floating paneTitles and grid rows.
+    ASSERT_TRUE(window->runAction(first, Action::TogglePaneHeaders));
+    EXPECT_FALSE(window->paneHeadersVisible());
+    ASSERT_TRUE(waitFor([&] {
+        return chrome->paneHeaders().isEmpty() && chrome->paneTitles().size() == 2;
+    }));
+    EXPECT_EQ(first->rows(), baseRows);
+}
+
+TEST_F(NativeWindow, PanePromotionAtSlotSwapAndNonCurrentTabDocking)
+{
+    auto* first = window->focusedPane();
+    PaneLaunchOptions launch;
+    launch.command = {QStringLiteral("cat")};
+    auto* second = window->splitPane(first, SplitTree::Direction::Right, launch, nullptr);
+    ASSERT_NE(second, nullptr);
+    auto* tabTwoPane = window->openTab(launch, nullptr);
+    ASSERT_NE(tabTwoPane, nullptr);
+    ASSERT_EQ(window->tabs().size(), 2);
+
+    // Return to tab 0 (2 panes) and swap panes directly.
+    window->revealPane(first);
+    ASSERT_TRUE(waitFor([&] {
+        return window->focusedPane() == first && !window->accessiblePaneRect(second).isEmpty();
+    }));
+    const QRect firstBefore = window->accessiblePaneRect(first);
+    const QRect secondBefore = window->accessiblePaneRect(second);
+    ASSERT_TRUE(window->swapPanes(first, second));
+    ASSERT_TRUE(waitFor([&] {
+        return window->accessiblePaneRect(first) == secondBefore && window->accessiblePaneRect(second) == firstBefore;
+    }));
+
+    // Promote `second` into tab slot 0 (before existing tab 0 and tab 1).
+    ASSERT_TRUE(window->movePaneTo(second, window, nullptr, SplitTree::Direction::Right, nullptr, 0).isEmpty());
+    ASSERT_EQ(window->tabs().size(), 3);
+    EXPECT_EQ(window->tabIndexOf(second), 0);
+    EXPECT_EQ(window->tabIndexOf(first), 1);
+    EXPECT_EQ(window->tabIndexOf(tabTwoPane), 2);
+
+    // Dock single-pane tab `tabTwoPane` beside `first` in tab 1.
+    ASSERT_TRUE(window->movePaneTo(tabTwoPane, window, first, SplitTree::Direction::Down).isEmpty());
+    ASSERT_EQ(window->tabs().size(), 2);
+    EXPECT_EQ(window->tabIndexOf(tabTwoPane), window->tabIndexOf(first));
+    EXPECT_EQ(window->tabPaneCount(window->tabIndexOf(first)), 2);
+
+    // Detach tab into a second window at slot 0.
+    WindowOptions empty;
+    empty.empty = true;
+    auto* destination = application->newWindow(empty);
+    ASSERT_NE(destination, nullptr);
+    auto* destInitial = destination->openTab(launch, nullptr);
+    ASSERT_NE(destInitial, nullptr);
+    ASSERT_TRUE(window->detachTabTo(second, destination, 0).isEmpty());
+    ASSERT_EQ(destination->tabs().size(), 2);
+    EXPECT_EQ(destination->tabIndexOf(second), 0);
+    EXPECT_EQ(destination->tabIndexOf(destInitial), 1);
+}
+
 int main(int argc, char** argv)
 {
     // These tests open windows and send desktop-wide D-Bus signals (the

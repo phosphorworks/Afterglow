@@ -114,6 +114,14 @@ Item {
         detaching = false;
     }
 
+    // Tab insertion slot index (0..count) for a horizontal drop position @p x in bar coordinates.
+    function dropSlotAt(x: real): int {
+        if (bar.count <= 0 || bar.tabStep <= 0)
+            return 0;
+        const localX = x - stripArea.x - bar.stripX + strip.contentX;
+        return Math.max(0, Math.min(bar.count, Math.round(localX / bar.tabStep)));
+    }
+
     function revealCurrent() {
         const left = controller.currentTab * tabStep;
         if (left < strip.contentX)
@@ -148,12 +156,15 @@ Item {
         // place, so the drag stops until the next press.
         function onTabsMoved() {
             bar.endDrag();
+            bar.controller.clearLocalTabDrag();
             bar.dragCut = true;
         }
     }
     // The delegates are made again when the count changes, and a drag under
     // way gets neither its release nor a cancel.
     onCountChanged: {
+        if (dragFrom >= 0)
+            controller.clearLocalTabDrag();
         endDrag();
         settling = false;
     }
@@ -410,6 +421,8 @@ Item {
                             property point pressPosition: Qt.point(0, 0)
                             property real grabOffset: 0
                             property real grabOffsetY: 0
+                            property bool pendingActivate: false
+                            readonly property int tabPaneCount: (bar.controller.tabPanes[tab.index] || ({})).count || 1
 
                             onPressed: mouse => {
                                 // The menu opens on the press, as the menu of a pane
@@ -420,13 +433,21 @@ Item {
                                 }
                                 if (mouse.button === Qt.LeftButton) {
                                     bar.dragCut = false;
+                                    pendingActivate = false;
                                     pressPosition = mapToItem(bar, mouse.x, mouse.y);
                                     grabOffset = mouse.x;
                                     grabOffsetY = mouse.y;
                                     if (bar.secondClick(tab.index))
                                         bar.controller.renameTab(tab.index);
-                                    else if (!tab.current)
-                                        bar.controller.activateTab(tab.index);
+                                    else if (!tab.current) {
+                                        // Defer activation of a non-current single-pane tab
+                                        // until release so dragging it down over the current
+                                        // tab's panes can preview and dock it there.
+                                        if (tabPaneCount === 1)
+                                            pendingActivate = true;
+                                        else
+                                            bar.controller.activateTab(tab.index);
+                                    }
                                 }
                             }
                             onPositionChanged: mouse => {
@@ -436,6 +457,7 @@ Item {
                                 const position = mapToItem(bar, mouse.x, mouse.y);
                                 if (bar.dragFrom < 0 && Math.hypot(position.x - pressPosition.x, position.y - pressPosition.y) < Qt.styleHints.startDragDistance)
                                     return;
+                                pendingActivate = false;
                                 const max = Math.max(0, (bar.count - 1) * bar.tabStep);
                                 bar.dragX = Math.max(0, Math.min(max, at - grabOffset));
                                 bar.dragTo = Math.max(0, Math.min(bar.count - 1, Math.round(bar.dragX / bar.tabStep)));
@@ -461,13 +483,20 @@ Item {
                                     const from = tab.index;
                                     const look = bar.ghostLook();
                                     bar.systemDragging = true;
+                                    bar.controller.clearLocalTabDrag();
                                     bar.endDrag();
                                     bar.controller.startTabDrag(from, grabOffset, grabOffsetY, look);
                                     bar.systemDragging = false;
                                     return;
                                 }
+                                if (belowBar && bar.detaching)
+                                    bar.controller.updateLocalTabDrag(tab.index, position.x, position.y);
+                                else
+                                    bar.controller.clearLocalTabDrag();
                             }
                             onReleased: mouse => {
+                                const shouldActivate = pendingActivate;
+                                pendingActivate = false;
                                 if (mouse.button === Qt.LeftButton && bar.dragFrom >= 0) {
                                     const from = bar.dragFrom;
                                     const to = bar.dragTo;
@@ -477,15 +506,20 @@ Item {
                                     bar.endDrag();
                                     if (detach) {
                                         bar.settling = false;
-                                        bar.controller.detachTab(from);
+                                        bar.controller.finishLocalTabDrag(from, position.x, position.y);
                                     } else {
+                                        bar.controller.clearLocalTabDrag();
                                         if (to !== from)
                                             bar.controller.moveTab(from, to);
                                         Qt.callLater(() => bar.settling = false);
                                     }
+                                } else if (mouse.button === Qt.LeftButton && shouldActivate && !bar.dragCut) {
+                                    bar.controller.activateTab(tab.index);
                                 }
                             }
                             onCanceled: {
+                                pendingActivate = false;
+                                bar.controller.clearLocalTabDrag();
                                 bar.endDrag();
                             }
                             onClicked: mouse => {
@@ -517,6 +551,24 @@ Item {
                         }
                     }
                 }
+            }
+
+            // Vertical drop insertion indicator while dragging a pane or another window's tab over the tab bar.
+            Rectangle {
+                id: dropIndicator
+                objectName: "tabDropIndicator"
+                readonly property int dropSlot: bar.controller.tabDropIndex
+                readonly property int clampedSlot: Math.max(0, Math.min(bar.count, dropSlot))
+                readonly property real rawX: clampedSlot === 0 ? bar.stripX : clampedSlot >= bar.count ? bar.stripX + strip.contentWidth - strip.contentX - width : bar.stripX + clampedSlot * bar.tabStep - bar.tabGap * 0.5 - strip.contentX - width * 0.5
+                visible: dropSlot >= 0
+                z: 50
+                x: Math.max(bar.stripX, Math.min(Math.max(bar.stripX, stripArea.width - width), rawX))
+                anchors.verticalCenter: parent.verticalCenter
+                width: Metrics.focusWidth
+                height: Math.max(0, bar.tabHeight - (bar.flush ? 0 : 2 * Metrics.space4))
+                radius: width / 2
+                color: Theme.target
+                enabled: false
             }
         }
 

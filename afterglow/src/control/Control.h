@@ -329,8 +329,12 @@ public:
     /// empty for this computer) and the pane's ID in the daemon
     /// ("session_pane"), which stays. No pane of a window shows it.
     static QVariantMap backgroundResult(const QString& session, const QString& host, quint32 sessionPane);
-    /// Moves @p pane's tab into @p destination, as a tab of its own.
-    void attachTab(quint32 pane, TerminalWindow* destination);
+    /// Moves @p pane's tab into @p destination at @p insertIndex (-1 appends).
+    void attachTab(quint32 pane, TerminalWindow* destination, int insertIndex = -1);
+    /// Drops @p pane into @p destination: either as a new tab at @p insertIndex
+    /// when @p placement is "new-tab", or split beside @p targetPane.
+    void dropPaneInto(quint32 pane, TerminalWindow* destination, quint32 targetPane, const QString& placement,
+                      int insertIndex = -1);
     QString sendText(quint32 pane, const QString& text);
     /// The control call paste: @p text as a paste of the pane's program,
     /// encoded for its modes. Nothing goes for an empty text. @p code, with
@@ -908,7 +912,7 @@ private:
     /// kept for the pane. @p done gets the pane in @p destination, which has
     /// another ID, once: a refusal at once, else later.
     void joinSession(TerminalWindow* source, Pane* pane, TerminalWindow* destination, Pane* beside,
-                     const QString& placement, PaneMoved done);
+                     const QString& placement, PaneMoved done, int insertIndex = -1);
 
     SettingsStore& m_settings;
     WindowFactory m_newWindow;

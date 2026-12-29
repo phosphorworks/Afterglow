@@ -105,6 +105,33 @@ void ChromeController::setPaneTitles(const QVariantList& titles)
     Q_EMIT paneTitlesChanged();
 }
 
+void ChromeController::setPaneHeaders(const QVariantList& headers)
+{
+    if (headers == m_paneHeaders) {
+        return;
+    }
+    m_paneHeaders = headers;
+    Q_EMIT paneHeadersChanged();
+}
+
+void ChromeController::setPaneDropPreview(const QVariantMap& preview)
+{
+    if (preview == m_paneDropPreview) {
+        return;
+    }
+    m_paneDropPreview = preview;
+    Q_EMIT paneDropPreviewChanged();
+}
+
+void ChromeController::setPaneDragSource(const QVariantMap& source)
+{
+    if (source == m_paneDragSource) {
+        return;
+    }
+    m_paneDragSource = source;
+    Q_EMIT paneDragSourceChanged();
+}
+
 void ChromeController::askPaste(const QString& preview, int lines, int hiddenBytes)
 {
     m_pasteConfirmOpen = true;

@@ -417,6 +417,14 @@ bool ChromeLayer::menuReleaseAt(const QPointF& pos)
     return result;
 }
 
+int ChromeLayer::tabDropSlot(qreal x) const
+{
+    int result = -1;
+    if (m_root)
+        QMetaObject::invokeMethod(m_root.get(), "tabDropSlot", Q_RETURN_ARG(int, result), Q_ARG(double, x));
+    return result;
+}
+
 namespace {
 // The deliver() calls for a key or a button that run now, in all layers. Not
 // a member: a handler of the scene can close the window, and its layer.
@@ -454,6 +462,16 @@ void ChromeLayer::deliver(QEvent* event)
         QCoreApplication::sendEvent(m_window.get(), event);
     }
     s_userPresses -= press;
+}
+
+void ChromeLayer::cancelPointerGrab()
+{
+    if (!m_window)
+        return;
+    if (QQuickItem* grabber = m_window->mouseGrabberItem())
+        grabber->ungrabMouse();
+    QEvent ungrab(QEvent::UngrabMouse);
+    QCoreApplication::sendEvent(m_window.get(), &ungrab);
 }
 
 namespace {

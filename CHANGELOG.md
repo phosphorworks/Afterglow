@@ -113,6 +113,7 @@ Native desktop tests use KDE Plasma and KWin. Other compositors and screen reade
 ### Windows, tabs and panes
 
 - Tabs and split panes, with pane zoom, resize, swap, rotation and directional focus.
+- Compact pane header bars (`Window.paneHeaders`, `Window.paneHeaderHeight`, and `toggle_pane_headers`) show the title, working directory, context, status, and quick actions above each pane. Drag a header to split, swap, promote to a tab slot, or detach to a new window. Drag a single-pane tab onto a pane area to dock it as a split. Drag a tab onto another window's tab bar to insert it at that slot.
 - `Window.resizeStepCells` sets the cells that the resize actions move a split edge by.
 - Ctrl+Shift+Alt+= equalizes the splits of a tab. Ctrl++ and Ctrl+= make the font larger.
 - Animated splits whose motion takes any Phosphor curve, such as a spring or a cubic Bézier.

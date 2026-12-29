@@ -113,6 +113,11 @@ Item {
         return contextMenu.visible && contextMenu.releaseAt(x, y);
     }
 
+    // Tab insertion slot index (0..tabCount) at logical x in the tab bar.
+    function tabDropSlot(x: real): int {
+        return tabBar.visible ? tabBar.dropSlotAt(x) : -1;
+    }
+
     function wantsPointer(x: real, y: real, wheel: bool): bool {
         // A popup of Qt Quick Controls is open, such as the edit menu of the
         // search field, which reaches beyond the field: its items take the
@@ -136,6 +141,14 @@ Item {
             const p = transferCard.mapFromItem(root, x, y);
             if (transferCard.contains(p))
                 return true;
+        }
+        for (let i = 0; i < paneHeaderRepeater.count; ++i) {
+            const header = paneHeaderRepeater.itemAt(i);
+            if (header && header.visible) {
+                const p = header.mapFromItem(root, x, y);
+                if (header.contains(p))
+                    return true;
+            }
         }
         if (historyScroll.visible && !wheel) {
             const p = historyScroll.mapFromItem(root, x, y);
@@ -254,6 +267,149 @@ Item {
                 font.family: Metrics.fontUi
                 font.pixelSize: Metrics.textLabel
                 font.weight: Metrics.weightStrong
+            }
+        }
+    }
+
+    // Optional compact pane header bars above visible panes. Keyed by count so
+    // animations keep delegates alive without recreating hover/press state.
+    Repeater {
+        id: paneHeaderRepeater
+        model: root.controller.paneHeaders.length
+        delegate: PaneHeaderBar {
+            required property int index
+            controller: root.controller
+            modelData: root.controller.paneHeaders[index] || ({})
+        }
+    }
+
+    // Source pane outline and detach affordance while dragging a pane.
+    Rectangle {
+        id: paneDragSourceOverlay
+        objectName: "paneDragSource"
+        readonly property var spec: root.controller.paneDragSource || ({})
+        visible: spec.visible === true && (spec.width || 0) > 0 && (spec.height || 0) > 0
+        x: (spec.x || 0) + Metrics.space8
+        y: (spec.y || 0) + Metrics.space8
+        width: Math.max(0, (spec.width || 0) - 2 * Metrics.space8)
+        height: Math.max(0, (spec.height || 0) - 2 * Metrics.space8)
+        radius: Metrics.radiusControl
+        color: Theme.tint(Theme.target, 0.08)
+        border.width: Metrics.focusWidth
+        border.color: Theme.target
+        enabled: false
+        clip: true
+
+        Surface {
+            id: detachCard
+            objectName: "paneDetachHintCard"
+            readonly property real _margin: Metrics.space16
+            readonly property real _innerMax: Math.max(0, parent.width - 2 * _margin - 2 * padding)
+            readonly property real _textRoom: Math.max(0, _innerMax - detachIcon.width - Metrics.space8)
+            readonly property bool _showText: _textRoom > 0
+            readonly property real _textWidth: _showText ? Math.min(detachText.implicitWidth, _textRoom) : 0
+            readonly property real _contentWidth: detachIcon.width + (_showText ? Metrics.space8 + _textWidth : 0)
+            readonly property real _cardHeight: Math.max(detachIcon.height, _showText ? detachText.implicitHeight : 0) + 2 * padding
+            visible: paneDragSourceOverlay.spec.showDetachHint === true && parent.width >= detachIcon.width + 2 * padding + 2 * _margin && parent.height >= _cardHeight + 2 * _margin
+            anchors.centerIn: parent
+            color: Theme.surface
+            radius: Metrics.radiusCard
+            padding: Metrics.space10
+            width: Math.min(_contentWidth, _innerMax) + 2 * padding
+            height: _cardHeight
+            clip: true
+
+            Row {
+                anchors.centerIn: parent
+                spacing: Metrics.space8
+
+                Icon {
+                    id: detachIcon
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "detach"
+                    size: Metrics.iconSmall
+                    color: Theme.target
+                }
+
+                Text {
+                    id: detachText
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: detachCard._showText
+                    width: detachCard._textWidth
+                    elide: Text.ElideRight
+                    text: qsTr("Drop on tabs to promote, or outside to detach")
+                    textFormat: Text.PlainText
+                    color: Theme.text
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textLabel
+                    font.weight: Metrics.weightStrong
+                }
+            }
+        }
+    }
+
+    // Directional split/swap/dock drop target preview in Theme.target.
+    Rectangle {
+        id: paneDropPreviewOverlay
+        objectName: "paneDropPreview"
+        readonly property var spec: root.controller.paneDropPreview || ({})
+        visible: spec.visible === true && (spec.width || 0) > 0 && (spec.height || 0) > 0
+        x: (spec.x || 0) + Metrics.space8
+        y: (spec.y || 0) + Metrics.space8
+        width: Math.max(0, (spec.width || 0) - 2 * Metrics.space8)
+        height: Math.max(0, (spec.height || 0) - 2 * Metrics.space8)
+        radius: Metrics.radiusControl
+        color: Theme.tint(Theme.target, 0.16)
+        border.width: Metrics.focusWidth
+        border.color: Theme.target
+        enabled: false
+        clip: true
+
+        Surface {
+            id: dropPill
+            objectName: "paneDropPreviewPill"
+            readonly property real _margin: Metrics.space8
+            readonly property real _innerMax: Math.max(0, parent.width - 2 * _margin - 2 * padding)
+            readonly property real _textRoom: Math.max(0, _innerMax - dropPillIcon.width - Metrics.space6)
+            readonly property bool _showText: dropPillText.text.length > 0 && _textRoom > 0
+            readonly property real _textWidth: _showText ? Math.min(dropPillText.implicitWidth, _textRoom) : 0
+            readonly property real _contentWidth: dropPillIcon.width + (_showText ? Metrics.space6 + _textWidth : 0)
+            readonly property real _pillHeight: Math.max(dropPillIcon.height, _showText ? dropPillText.implicitHeight : 0) + 2 * padding
+            visible: parent.width >= dropPillIcon.width + 2 * padding + 2 * _margin && parent.height >= _pillHeight + 2 * _margin
+            anchors.centerIn: parent
+            color: Theme.surface
+            radius: height / 2
+            padding: Metrics.space8
+            width: Math.min(_contentWidth, _innerMax) + 2 * padding
+            height: _pillHeight
+            clip: true
+
+            Row {
+                anchors.centerIn: parent
+                spacing: Metrics.space6
+
+                Icon {
+                    id: dropPillIcon
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: paneDropPreviewOverlay.spec.icon || "paneRight"
+                    size: Metrics.space12
+                    color: Theme.target
+                }
+
+                Text {
+                    id: dropPillText
+                    objectName: "paneDropPreviewLabel"
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: dropPill._showText
+                    width: dropPill._textWidth
+                    elide: Text.ElideRight
+                    text: paneDropPreviewOverlay.spec.label || ""
+                    textFormat: Text.PlainText
+                    color: Theme.text
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textCaption
+                    font.weight: Metrics.weightStrong
+                }
             }
         }
     }

@@ -82,8 +82,12 @@ public:
     /// Runs the menu item under @p pos, for the release that ends a drag
     /// from the press that opened the menu. True when an item ran.
     bool menuReleaseAt(const QPointF& pos);
+    /// Tab insertion slot index (0..tabCount) at horizontal coordinate @p x in logical pixels.
+    int tabDropSlot(qreal x) const;
     /// Sends an input event to the QML scene.
     void deliver(QEvent* event);
+    /// Releases any stale Qt Quick mouse grab after a native QDrag finishes.
+    void cancelPointerGrab();
     /// Whether a scene handles a key or a button of the user now: true
     /// only inside deliver() for a key, a mouse button or a touch. What a
     /// scene starts outside it is no choice of the user at the keyboard or

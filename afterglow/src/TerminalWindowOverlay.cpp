@@ -28,7 +28,7 @@ Pane* TerminalWindow::pointerTarget(Pane* pane, const QPointF& pos) const
     // The program's own cells: a popup's grid, which its border is not. By
     // the layout, where the pane's maps send the point, as paneUnder and
     // cellAt find a pane and a cell, also while a split eases towards it.
-    const QRect grid = contentRect(target, m_splits->rectOf(pane));
+    const QRect grid = contentRect(target, paneBodyRect(m_splits->rectOf(pane)));
     const QPointF content = paneContentPixel(pane, pos);
     return grid.contains(QPoint(int(std::floor(content.x())), int(std::floor(content.y())))) ? target : nullptr;
 }
@@ -64,7 +64,8 @@ QString TerminalWindow::openOverlay(const QString& owner, const QString& request
     // laid it out (layoutPane): a session pane's replica takes a new size
     // only with the daemon's next frame. A pane that a zoom hides, or whose
     // tab never showed, has no layout: it keeps its own grid.
-    const QRect drawn = m_tabs[std::size_t(tabOf(pane))]->splits->rectOf(pane);
+    const SplitTree* splits = m_tabs[std::size_t(tabOf(pane))]->splits.get();
+    const QRect drawn = paneBodyRect(splits->rectOf(pane), splits);
     const QRect content = drawn.isEmpty() ? QRect() : contentRect(pane, drawn);
     launch.cols = content.isEmpty() ? pane->cols() : std::max(2, content.width() / metrics.cellWidth);
     launch.rows = content.isEmpty() ? pane->rows() : std::max(1, content.height() / metrics.cellHeight);
