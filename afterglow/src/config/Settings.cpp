@@ -378,6 +378,74 @@ bool isCurveKey(const QString& group, const QString& key)
         || (group == Quick && key == QLatin1String("curve"));
 }
 
+/// What a string setting holds, for a program that shows a control for it. ConfigTest finds a string key that has no
+/// kind yet.
+QString textKind(const QString& group, const KeyDef& def)
+{
+    if (!def.choices.isEmpty())
+        return QStringLiteral("choice");
+    if (isColorKey(group, def))
+        return QStringLiteral("color");
+    if (isCurveKey(group, def.key))
+        return QStringLiteral("curve");
+    static const QHash<QString, QString> Kinds{
+        {QStringLiteral("Audio.inputSource"), QStringLiteral("text")},
+        {QStringLiteral("Colors.theme"), QStringLiteral("theme")},
+        {QStringLiteral("Font.family"), QStringLiteral("font")},
+        {QStringLiteral("Font.boldFamily"), QStringLiteral("font")},
+        {QStringLiteral("Font.italicFamily"), QStringLiteral("font")},
+        {QStringLiteral("Font.boldItalicFamily"), QStringLiteral("font")},
+        {QStringLiteral("Hints.alphabet"), QStringLiteral("text")},
+        {QStringLiteral("Keybinds.leader"), QStringLiteral("shortcut")},
+        {QStringLiteral("Keybinds.remapModifiers"), QStringLiteral("text")},
+        {QStringLiteral("Links.openWith"), QStringLiteral("command")},
+        {QStringLiteral("Links.searchUrl"), QStringLiteral("url")},
+        {QStringLiteral("Mouse.commandOutputModifier"), QStringLiteral("modifiers")},
+        {QStringLiteral("Mux.agentLabel"), QStringLiteral("text")},
+        {QStringLiteral("Mux.remoteCommand"), QStringLiteral("command")},
+        {QStringLiteral("Privacy.maskChar"), QStringLiteral("text")},
+        {QStringLiteral("QuickTerminal.profile"), QStringLiteral("profile")},
+        {QStringLiteral("QuickTerminal.screen"), QStringLiteral("text")},
+        {QStringLiteral("QuickTerminal.shortcut"), QStringLiteral("shortcut")},
+        {QStringLiteral("Shaders.overlayTransition"), QStringLiteral("shader")},
+        {QStringLiteral("Shaders.overview"), QStringLiteral("shader")},
+        {QStringLiteral("Shaders.paneEffects"), QStringLiteral("shader")},
+        {QStringLiteral("Shaders.tabTransition"), QStringLiteral("shader")},
+        {QStringLiteral("Terminal.bellSound"), QStringLiteral("file")},
+        {QStringLiteral("Terminal.downloadDirectory"), QStringLiteral("directory")},
+        {QStringLiteral("Terminal.fileTransferPassword"), QStringLiteral("secret")},
+        {QStringLiteral("Terminal.pager"), QStringLiteral("command")},
+        {QStringLiteral("Terminal.shell"), QStringLiteral("program")},
+        {QStringLiteral("Terminal.shellIntegration"), QStringLiteral("text")},
+        {QStringLiteral("Terminal.term"), QStringLiteral("text")},
+        {QStringLiteral("Terminal.wordSeparators"), QStringLiteral("text")},
+        {QStringLiteral("Window.profile"), QStringLiteral("profile")},
+        {QStringLiteral("Window.workingDirectory"), QStringLiteral("directory")},
+    };
+    return Kinds.value(group + QLatin1Char('.') + def.key);
+}
+
+/// The JSON type of a setting, with the names of JSON Schema.
+QString jsonType(QMetaType::Type type)
+{
+    switch (type) {
+    case QMetaType::Bool:
+        return QStringLiteral("boolean");
+    case QMetaType::Int:
+        return QStringLiteral("integer");
+    case QMetaType::Double:
+        return QStringLiteral("number");
+    case QMetaType::QString:
+        return QStringLiteral("string");
+    case QMetaType::QVariantList:
+        return QStringLiteral("array");
+    case QMetaType::QVariantMap:
+        return QStringLiteral("object");
+    default:
+        return {};
+    }
+}
+
 /// Hint labels without spaces, in lower case: two or more letters, each one
 /// time. Empty when @p value is not such a set.
 QString hintLetters(const QString& value)
@@ -3788,7 +3856,10 @@ QJsonObject SettingsStore::reference()
         QJsonObject keys;
         for (const auto& key : group.value()) {
             QJsonObject entry{{QStringLiteral("default"), QJsonValue::fromVariant(key.defaultValue)},
-                              {QStringLiteral("description"), key.description}};
+                              {QStringLiteral("description"), key.description},
+                              {QStringLiteral("type"), jsonType(key.expectedType)}};
+            if (key.expectedType == QMetaType::QString)
+                entry.insert(QStringLiteral("kind"), textKind(group.key(), key));
             QJsonArray choices;
             for (const auto& choice : key.choices)
                 choices.append(QJsonValue::fromVariant(choice.value));
@@ -3798,6 +3869,8 @@ QJsonObject SettingsStore::reference()
                 const NumberRange range = rangeOf(key);
                 entry.insert(QStringLiteral("minimum"), QJsonValue::fromVariant(range.minimum));
                 entry.insert(QStringLiteral("maximum"), QJsonValue::fromVariant(range.maximum));
+                if (range.special)
+                    entry.insert(QStringLiteral("special"), *range.special);
             }
             entry.insert(QStringLiteral("scope"),
                          scopeOf(group.key(), key.key) == Scope::Window ? QStringLiteral("window")

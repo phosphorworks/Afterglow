@@ -2845,6 +2845,66 @@ TEST(Config, ReferenceUsesRuntimeDefaultsAndChoices)
                     .isObject());
 }
 
+// A settings program makes its controls from these two fields.
+TEST(Config, EachKeyOfTheReferenceHasATypeAndEachStringAKind)
+{
+    const QJsonObject groups = SettingsStore::reference().value(QStringLiteral("groups")).toObject();
+    const QStringList kinds = QStringLiteral(
+                                  "choice color command curve directory file font modifiers profile program secret "
+                                  "shader shortcut text theme url")
+                                  .split(QLatin1Char(' '));
+    const auto typeFits = [](const QString& type, const QJsonValue& value) {
+        if (type == QLatin1String("boolean"))
+            return value.isBool();
+        if (type == QLatin1String("integer"))
+            return value.isDouble() && value.toDouble() == std::floor(value.toDouble());
+        if (type == QLatin1String("number"))
+            return value.isDouble();
+        if (type == QLatin1String("string"))
+            return value.isString();
+        if (type == QLatin1String("array"))
+            return value.isArray();
+        return type == QLatin1String("object") && value.isObject();
+    };
+    int checked = 0;
+    for (auto group = groups.begin(); group != groups.end(); ++group) {
+        const QJsonObject keys = group.value().toObject();
+        for (auto key = keys.begin(); key != keys.end(); ++key) {
+            const std::string name = (group.key() + QLatin1Char('.') + key.key()).toStdString();
+            const QJsonObject entry = key.value().toObject();
+            const QString type = entry.value(QStringLiteral("type")).toString();
+            const QString kind = entry.value(QStringLiteral("kind")).toString();
+            EXPECT_TRUE(typeFits(type, entry.value(QStringLiteral("default")))) << name << ": " << type.toStdString();
+            if (type == QLatin1String("string")) {
+                EXPECT_TRUE(kinds.contains(kind)) << name << " needs a kind in textKind(): " << kind.toStdString();
+            } else {
+                EXPECT_FALSE(entry.contains(QStringLiteral("kind"))) << name;
+            }
+            EXPECT_EQ(kind == QLatin1String("choice"), entry.contains(QStringLiteral("choices"))) << name;
+            ++checked;
+        }
+    }
+    EXPECT_GT(checked, 200);
+
+    const auto kindOf = [&groups](QLatin1String group, QLatin1String key) {
+        const QJsonObject entry = groups.value(group).toObject().value(key).toObject();
+        return entry.value(QStringLiteral("kind")).toString();
+    };
+    EXPECT_EQ(kindOf(QLatin1String("Colors"), QLatin1String("background")), QStringLiteral("color"));
+    EXPECT_EQ(kindOf(QLatin1String("Mux"), QLatin1String("agentColor")), QStringLiteral("color"));
+    EXPECT_EQ(kindOf(QLatin1String("Animation"), QLatin1String("splitCurve")), QStringLiteral("curve"));
+    EXPECT_EQ(kindOf(QLatin1String("QuickTerminal"), QLatin1String("curve")), QStringLiteral("curve"));
+    EXPECT_EQ(kindOf(QLatin1String("QuickTerminal"), QLatin1String("shortcut")), QStringLiteral("shortcut"));
+    EXPECT_EQ(kindOf(QLatin1String("Terminal"), QLatin1String("downloadDirectory")), QStringLiteral("directory"));
+}
+
+TEST(Config, TheBuildWritesTheReference)
+{
+    QFile file(QStringLiteral(AFTERGLOW_CONFIG_SCHEMA));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << file.errorString().toStdString();
+    EXPECT_EQ(QJsonDocument::fromJson(file.readAll()).object(), SettingsStore::reference());
+}
+
 // As in the other programs of the suite: a fraction, as a number or as text,
 // is no whole number.
 TEST_F(ConfigTest, AnIntegerKeyRefusesAFraction)
@@ -2897,6 +2957,12 @@ TEST_F(ConfigTest, EachNumberKeyRefusesANumberOutsideItsRange)
             EXPECT_TRUE(isTold(maximum + 1)) << name.toStdString();
             // The numbers below the range that have a meaning of their own.
             const bool hasSpecial = name == QLatin1String("Font.size") || name == QLatin1String("Colors.unfocusedDim");
+            EXPECT_EQ(entry.contains(QStringLiteral("special")), hasSpecial) << name.toStdString();
+            // The default is in the range, or it is the special value.
+            const double fallback = entry.value(QStringLiteral("default")).toDouble();
+            EXPECT_TRUE((fallback >= minimum && fallback <= maximum)
+                        || (hasSpecial && fallback == entry.value(QStringLiteral("special")).toDouble()))
+                << name.toStdString();
             EXPECT_EQ(isTold(minimum - 100), !hasSpecial) << name.toStdString();
         }
     }

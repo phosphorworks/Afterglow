@@ -167,8 +167,11 @@ int main(int argc, char** argv)
     if (argc == 2 && std::strcmp(argv[1], "--config-reference") == 0) {
         QCoreApplication app(argc, argv);
         const QByteArray json = QJsonDocument(Afterglow::SettingsStore::reference()).toJson();
-        std::fwrite(json.constData(), 1, std::size_t(json.size()), stdout);
-        return 0;
+        // The build installs this output, so a part of it is an error.
+        const bool isWritten =
+            std::fwrite(json.constData(), 1, std::size_t(json.size()), stdout) == std::size_t(json.size())
+            && std::fflush(stdout) == 0;
+        return isWritten ? 0 : 1;
     }
     // afterglow ctl ...: a control socket client for a running afterglow, no GUI.
     if (argc >= 2 && std::strcmp(argv[1], "ctl") == 0) {

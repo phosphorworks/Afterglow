@@ -418,6 +418,27 @@ afterglow_install_bundled_notices(${AFTERGLOW_LICENSEDIR})
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/data/shaders/ DESTINATION ${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_SHADER_SUBDIR})
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/data/themes/ DESTINATION ${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_DATA_SUBDIR}/themes)
 install(FILES ${PROJECT_SOURCE_DIR}/data/whatsnew.json DESTINATION ${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_DATA_SUBDIR})
+# The schema of config.json, for a settings program that must not link
+# Afterglow. It is in the data directory of Afterglow, because it belongs to
+# the installed version of afterglow.
+set(AFTERGLOW_CONFIG_SCHEMA "${CMAKE_CURRENT_BINARY_DIR}/config-schema.json")
+add_custom_command(
+    OUTPUT "${AFTERGLOW_CONFIG_SCHEMA}"
+    # Two steps: a command that fails leaves no schema.
+    # A leak is a matter of the tests, so it does not stop a sanitizer build.
+    COMMAND ${CMAKE_COMMAND} -E env ASAN_OPTIONS=detect_leaks=0
+            $<TARGET_FILE:afterglow> --config-reference > "${AFTERGLOW_CONFIG_SCHEMA}.new"
+    COMMAND ${CMAKE_COMMAND} -E rename "${AFTERGLOW_CONFIG_SCHEMA}.new" "${AFTERGLOW_CONFIG_SCHEMA}"
+    DEPENDS afterglow
+    COMMENT "Writing the schema of the Afterglow configuration"
+    VERBATIM)
+if(CMAKE_CROSSCOMPILING)
+    add_custom_target(afterglow_config_schema DEPENDS "${AFTERGLOW_CONFIG_SCHEMA}")
+    message(STATUS "Afterglow: a cross build cannot run afterglow, so it installs no config-schema.json")
+else()
+    add_custom_target(afterglow_config_schema ALL DEPENDS "${AFTERGLOW_CONFIG_SCHEMA}")
+    install(FILES "${AFTERGLOW_CONFIG_SCHEMA}" DESTINATION ${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_DATA_SUBDIR})
+endif()
 # tldr pages for the three installed programs and their subcommands. tldr
 # clients read a per-user pages directory, so the README tells users to point
 # that directory here, or to link these files into it.
