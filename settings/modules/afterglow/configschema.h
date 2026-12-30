@@ -20,6 +20,9 @@ namespace Afterglow::ControlModule {
 /// The same for the file at @p path.
 [[nodiscard]] std::expected<PhosphorConfig::Schema, QString> readConfigSchema(const QString& path);
 
+/// The schema of the Afterglow that this module was built with.
+[[nodiscard]] QString builtInConfigSchemaPath();
+
 /// @p value in the type of @p def, as the config file gives it back. Invalid when @p def cannot hold it. A number
 /// outside the range becomes the nearest one in it.
 [[nodiscard]] QVariant valueFor(const QString& group, const PhosphorConfig::KeyDef& def, const QVariant& value);

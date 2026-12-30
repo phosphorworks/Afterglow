@@ -3,82 +3,108 @@
 
 #include "privacypagecontroller.h"
 
-#include "afterglowconfigstore.h"
-#include "afterglowmodulelogging.h"
+#include "afterglowsettings.h"
 
 #include <AfterglowRender/RedactionRules.h>
+#include <PhosphorConfig/Schema.h>
 
 #include <QCoreApplication>
-#include <QJsonArray>
-#include <QJsonObject>
+
+#include <algorithm>
 
 namespace Afterglow::ControlModule {
 
 namespace {
 
-const QString kPrivacySection = QStringLiteral("Privacy");
+const QString kPrivacy = QStringLiteral("Privacy");
 const QString kDefaultMaskChar = QStringLiteral("\u2022");
+
+/// The settings of the page, and their anchors in afterglow-module.json
+[[nodiscard]] QList<PhosphorControl::ConfigEntry> entries()
+{
+    QList<PhosphorControl::ConfigEntry> entries;
+    for (const char* const name :
+         {"enabled", "mode", "maskChar", "presets", "redactTitles", "redactChrome", "patterns"}) {
+        const QString key = QString::fromLatin1(name);
+        entries.append({key, kPrivacy, key});
+    }
+    return entries;
+}
+
+/// The name that Afterglow reads from an entry of Privacy.presets
+[[nodiscard]] QString presetName(const QVariant& entry)
+{
+    return entry.toString().trimmed().toLower();
+}
 
 } // namespace
 
-PrivacyPageController::PrivacyConfigState::PrivacyConfigState()
-    : presets(AfterglowRender::knownRedactionPresetNames())
+PrivacyPageController::PrivacyPageController(const QString& id, AfterglowSettings& settings, QObject* parent)
+    : ConfigPageController(id, settings, entries(), parent)
+    , m_settings(settings)
+    , m_shownPatterns(setting("patterns").toList())
 {
+    connect(this, &ConfigPageController::changed, this, &PrivacyPageController::takeChange);
 }
 
-PrivacyPageController::PrivacyPageController(const QString& id, AfterglowConfigStore* store, QObject* parent)
-    : PageController(id, parent)
-    , m_store(store)
+QVariant PrivacyPageController::setting(const char* key) const
 {
-    QString err;
-    PrivacyConfigState initial;
-    if (loadFromStore(initial, err)) {
-        m_saved = initial;
-    } else {
-        qCWarning(lcAfterglowControlModule).noquote() << "Failed to load initial privacy settings:" << err;
+    return m_settings.value(kPrivacy, QString::fromLatin1(key));
+}
+
+bool PrivacyPageController::isDefault(const char* key) const
+{
+    return setting(key) == m_settings.keyDef(kPrivacy, QString::fromLatin1(key))->defaultValue;
+}
+
+void PrivacyPageController::takeChange()
+{
+    const QVariantList patterns = setting("patterns").toList();
+    if (patterns != m_shownPatterns) {
+        m_shownPatterns = patterns;
+        // An error belongs to the position of its row.
+        clearRowEditErrors();
+        revalidateDraft();
     }
-    m_staged = m_saved;
+    Q_EMIT valuesChanged();
 }
 
-bool PrivacyPageController::enabled() const noexcept
+bool PrivacyPageController::enabled() const
 {
-    return m_staged.enabled;
+    return setting("enabled").toBool();
 }
 
 void PrivacyPageController::setEnabled(bool enabled)
 {
-    PrivacyConfigState next = m_staged;
-    next.enabled = enabled;
-    setStaged(next);
+    m_settings.setValue(kPrivacy, QStringLiteral("enabled"), enabled);
 }
 
 QString PrivacyPageController::mode() const
 {
-    return m_staged.mode;
+    return setting("mode").toString();
 }
 
 void PrivacyPageController::setMode(const QString& mode)
 {
-    PrivacyConfigState next = m_staged;
-    next.mode = normalizeMode(mode);
-    setStaged(next);
+    m_settings.setValue(kPrivacy, QStringLiteral("mode"), mode);
 }
 
 QString PrivacyPageController::maskChar() const
 {
-    return m_staged.maskChar;
+    // Afterglow uses the bullet for an empty text.
+    const QString text = setting("maskChar").toString();
+    return text.isEmpty() ? kDefaultMaskChar : text;
 }
 
 void PrivacyPageController::setMaskChar(const QString& maskChar)
 {
-    PrivacyConfigState next = m_staged;
-    next.maskChar = AfterglowRender::isValidRedactionMaskScalar(maskChar) ? maskChar : kDefaultMaskChar;
-    setStaged(next);
+    m_settings.setValue(kPrivacy, QStringLiteral("maskChar"),
+                        AfterglowRender::isValidRedactionMaskScalar(maskChar) ? maskChar : kDefaultMaskChar);
 }
 
-bool PrivacyPageController::presetUsername() const noexcept
+bool PrivacyPageController::presetUsername() const
 {
-    return m_staged.presets.contains(QStringLiteral("username"));
+    return hasPreset(QStringLiteral("username"));
 }
 
 void PrivacyPageController::setPresetUsername(bool enabled)
@@ -86,9 +112,9 @@ void PrivacyPageController::setPresetUsername(bool enabled)
     setPreset(QStringLiteral("username"), enabled);
 }
 
-bool PrivacyPageController::presetHome() const noexcept
+bool PrivacyPageController::presetHome() const
 {
-    return m_staged.presets.contains(QStringLiteral("home"));
+    return hasPreset(QStringLiteral("home"));
 }
 
 void PrivacyPageController::setPresetHome(bool enabled)
@@ -96,9 +122,9 @@ void PrivacyPageController::setPresetHome(bool enabled)
     setPreset(QStringLiteral("home"), enabled);
 }
 
-bool PrivacyPageController::presetEmail() const noexcept
+bool PrivacyPageController::presetEmail() const
 {
-    return m_staged.presets.contains(QStringLiteral("email"));
+    return hasPreset(QStringLiteral("email"));
 }
 
 void PrivacyPageController::setPresetEmail(bool enabled)
@@ -106,9 +132,9 @@ void PrivacyPageController::setPresetEmail(bool enabled)
     setPreset(QStringLiteral("email"), enabled);
 }
 
-bool PrivacyPageController::presetIp() const noexcept
+bool PrivacyPageController::presetIp() const
 {
-    return m_staged.presets.contains(QStringLiteral("ip"));
+    return hasPreset(QStringLiteral("ip"));
 }
 
 void PrivacyPageController::setPresetIp(bool enabled)
@@ -116,9 +142,9 @@ void PrivacyPageController::setPresetIp(bool enabled)
     setPreset(QStringLiteral("ip"), enabled);
 }
 
-bool PrivacyPageController::presetTokens() const noexcept
+bool PrivacyPageController::presetTokens() const
 {
-    return m_staged.presets.contains(QStringLiteral("tokens"));
+    return hasPreset(QStringLiteral("tokens"));
 }
 
 void PrivacyPageController::setPresetTokens(bool enabled)
@@ -126,38 +152,38 @@ void PrivacyPageController::setPresetTokens(bool enabled)
     setPreset(QStringLiteral("tokens"), enabled);
 }
 
-bool PrivacyPageController::redactTitles() const noexcept
+bool PrivacyPageController::redactTitles() const
 {
-    return m_staged.redactTitles;
+    return setting("redactTitles").toBool();
 }
 
 void PrivacyPageController::setRedactTitles(bool enabled)
 {
-    PrivacyConfigState next = m_staged;
-    next.redactTitles = enabled;
-    setStaged(next);
+    m_settings.setValue(kPrivacy, QStringLiteral("redactTitles"), enabled);
 }
 
-bool PrivacyPageController::redactChrome() const noexcept
+bool PrivacyPageController::redactChrome() const
 {
-    return m_staged.redactChrome;
+    return setting("redactChrome").toBool();
 }
 
 void PrivacyPageController::setRedactChrome(bool enabled)
 {
-    PrivacyConfigState next = m_staged;
-    next.redactChrome = enabled;
-    setStaged(next);
+    m_settings.setValue(kPrivacy, QStringLiteral("redactChrome"), enabled);
 }
 
 QStringList PrivacyPageController::patterns() const
 {
-    return m_staged.patterns;
+    QStringList patterns;
+    for (const QVariant& entry : m_shownPatterns) {
+        patterns.append(entry.toString());
+    }
+    return patterns;
 }
 
-int PrivacyPageController::patternCount() const noexcept
+int PrivacyPageController::patternCount() const
 {
-    return int(m_staged.patterns.size());
+    return int(m_shownPatterns.size());
 }
 
 int PrivacyPageController::maxPatterns() const noexcept
@@ -165,59 +191,59 @@ int PrivacyPageController::maxPatterns() const noexcept
     return int(AfterglowRender::MaxRedactionPatterns);
 }
 
-bool PrivacyPageController::canAddPattern() const noexcept
+bool PrivacyPageController::canAddPattern() const
 {
-    return m_staged.patterns.size() < AfterglowRender::MaxRedactionPatterns;
+    return m_shownPatterns.size() < AfterglowRender::MaxRedactionPatterns;
 }
 
-bool PrivacyPageController::enabledModified() const noexcept
+bool PrivacyPageController::enabledModified() const
 {
-    return m_staged.enabled != false;
+    return !isDefault("enabled");
 }
 
-bool PrivacyPageController::modeModified() const noexcept
+bool PrivacyPageController::modeModified() const
 {
-    return m_staged.mode != QLatin1String("block");
+    return !isDefault("mode");
 }
 
-bool PrivacyPageController::maskCharModified() const noexcept
+bool PrivacyPageController::maskCharModified() const
 {
-    return m_staged.maskChar != kDefaultMaskChar;
+    return maskChar() != kDefaultMaskChar;
 }
 
-bool PrivacyPageController::presetUsernameModified() const noexcept
+bool PrivacyPageController::presetUsernameModified() const
 {
     return !presetUsername();
 }
 
-bool PrivacyPageController::presetHomeModified() const noexcept
+bool PrivacyPageController::presetHomeModified() const
 {
     return !presetHome();
 }
 
-bool PrivacyPageController::presetEmailModified() const noexcept
+bool PrivacyPageController::presetEmailModified() const
 {
     return !presetEmail();
 }
 
-bool PrivacyPageController::presetIpModified() const noexcept
+bool PrivacyPageController::presetIpModified() const
 {
     return !presetIp();
 }
 
-bool PrivacyPageController::presetTokensModified() const noexcept
+bool PrivacyPageController::presetTokensModified() const
 {
     return !presetTokens();
 }
 
-bool PrivacyPageController::redactTitlesModified() const noexcept
+bool PrivacyPageController::redactTitlesModified() const
 {
-    return !m_staged.redactTitles;
+    return !isDefault("redactTitles");
 }
 
-bool PrivacyPageController::redactChromeModified() const noexcept
+bool PrivacyPageController::redactChromeModified() const
 {
-    return !m_staged.redactChrome;
+    return !isDefault("redactChrome");
 }
 
 QString PrivacyPageController::draftPattern() const
@@ -265,7 +291,7 @@ QString PrivacyPageController::validatePattern(const QString& pattern) const
 
 bool PrivacyPageController::addPattern(const QString& pattern)
 {
-    if (m_staged.patterns.size() >= AfterglowRender::MaxRedactionPatterns) {
+    if (!canAddPattern()) {
         const QString msg = QCoreApplication::translate("afterglow",
                                                         "Pattern limit reached (%1 of %1). Remove a pattern to add "
                                                         "another.")
@@ -294,19 +320,16 @@ bool PrivacyPageController::addPattern(const QString& pattern)
         }
         return false;
     }
-    PrivacyConfigState next = m_staged;
-    next.patterns.append(pattern);
-    setStaged(next);
+    m_settings.setValue(kPrivacy, QStringLiteral("patterns"), m_shownPatterns + QVariantList{pattern});
     const bool hadDraft = !m_draftPattern.isEmpty();
     m_draftPattern.clear();
-    clearRowEditErrors();
     revalidateDraft(hadDraft);
     return true;
 }
 
 bool PrivacyPageController::updatePattern(int index, const QString& pattern)
 {
-    if (index < 0 || index >= m_staged.patterns.size()) {
+    if (index < 0 || index >= m_shownPatterns.size()) {
         return false;
     }
     const AfterglowRender::RedactionPatternValidation check = AfterglowRender::validateRedactionPattern(pattern);
@@ -315,26 +338,24 @@ bool PrivacyPageController::updatePattern(int index, const QString& pattern)
         return false;
     }
     setRowEditError(index, {});
-    if (m_staged.patterns.at(index) == pattern) {
+    // The same text is no edit: an entry that is no text stays as it is in the file.
+    if (m_shownPatterns.at(index).toString() == pattern) {
         return true;
     }
-    PrivacyConfigState next = m_staged;
-    next.patterns[index] = pattern;
-    clearRowEditErrors();
-    setStaged(next);
+    QVariantList next = m_shownPatterns;
+    next[index] = pattern;
+    m_settings.setValue(kPrivacy, QStringLiteral("patterns"), next);
     return true;
 }
 
 void PrivacyPageController::removePattern(int index)
 {
-    if (index < 0 || index >= m_staged.patterns.size()) {
+    if (index < 0 || index >= m_shownPatterns.size()) {
         return;
     }
-    PrivacyConfigState next = m_staged;
-    next.patterns.removeAt(index);
-    clearRowEditErrors();
-    setStaged(next);
-    revalidateDraft(false);
+    QVariantList next = m_shownPatterns;
+    next.removeAt(index);
+    m_settings.setValue(kPrivacy, QStringLiteral("patterns"), next);
 }
 
 void PrivacyPageController::setRowEditError(int index, const QString& error)
@@ -370,13 +391,7 @@ void PrivacyPageController::clearRowEditErrors()
 
 void PrivacyPageController::resetField(const QString& field)
 {
-    if (field == QLatin1String("enabled")) {
-        setEnabled(false);
-    } else if (field == QLatin1String("mode")) {
-        setMode(QStringLiteral("block"));
-    } else if (field == QLatin1String("maskChar")) {
-        setMaskChar(kDefaultMaskChar);
-    } else if (field == QLatin1String("presetUsername")) {
+    if (field == QLatin1String("presetUsername")) {
         setPresetUsername(true);
     } else if (field == QLatin1String("presetHome")) {
         setPresetHome(true);
@@ -386,218 +401,66 @@ void PrivacyPageController::resetField(const QString& field)
         setPresetIp(true);
     } else if (field == QLatin1String("presetTokens")) {
         setPresetTokens(true);
-    } else if (field == QLatin1String("redactTitles")) {
-        setRedactTitles(true);
-    } else if (field == QLatin1String("redactChrome")) {
-        setRedactChrome(true);
+    } else {
+        resetAnchors({field});
     }
 }
 
-bool PrivacyPageController::isDirty() const
+void PrivacyPageController::endInlineEdits()
 {
-    return m_dirty;
-}
-
-bool PrivacyPageController::supportsReset() const
-{
-    return true;
+    clearRowEditErrors();
+    Q_EMIT inlineEditsReset();
 }
 
 void PrivacyPageController::apply()
 {
-    if (!m_dirty) {
-        clearRowEditErrors();
-        Q_EMIT inlineEditsReset();
-        Q_EMIT applyResult(true, QString());
-        return;
+    const auto saved = m_settings.save();
+    if (saved) {
+        endInlineEdits();
     }
-    if (!m_store) {
-        Q_EMIT applyResult(false, QCoreApplication::translate("afterglow", "Configuration store is unavailable."));
-        return;
-    }
-
-    QString err;
-    if (!m_store->saveSectionDiff(kPrivacySection, toJson(m_saved), toJson(m_staged), err)) {
-        Q_EMIT applyResult(false, err);
-        return;
-    }
-
-    m_saved = m_staged;
-    clearRowEditErrors();
-    updateDirty();
-    Q_EMIT inlineEditsReset();
-    Q_EMIT applyResult(true, QString());
+    Q_EMIT applyResult(saved.has_value(), saved ? QString() : saved.error());
 }
 
 void PrivacyPageController::discard()
 {
-    PrivacyConfigState reloaded;
-    QString err;
-    if (!loadFromStore(reloaded, err)) {
-        Q_EMIT discardResult(false, err);
-        return;
-    }
-    m_saved = reloaded;
-    const bool hadDraft = !m_draftPattern.isEmpty();
-    m_draftPattern.clear();
-    clearRowEditErrors();
-    setStaged(m_saved);
-    revalidateDraft(hadDraft);
-    Q_EMIT inlineEditsReset();
+    setDraftPattern(QString());
+    m_settings.discard(keys());
+    endInlineEdits();
     Q_EMIT discardResult(true, QString());
 }
 
 void PrivacyPageController::resetToDefaults()
 {
-    const bool hadDraft = !m_draftPattern.isEmpty();
-    m_draftPattern.clear();
-    clearRowEditErrors();
-    setStaged(PrivacyConfigState{});
-    revalidateDraft(hadDraft);
-    Q_EMIT inlineEditsReset();
+    setDraftPattern(QString());
+    ConfigPageController::resetToDefaults();
+    endInlineEdits();
 }
 
-bool PrivacyPageController::loadFromStore(PrivacyConfigState& outState, QString& errorOut) const
+bool PrivacyPageController::hasPreset(const QString& name) const
 {
-    outState = PrivacyConfigState{};
-    if (!m_store) {
-        errorOut = QCoreApplication::translate("afterglow", "Configuration store is unavailable.");
-        return false;
-    }
-    QJsonObject obj;
-    if (!m_store->readSectionObject(kPrivacySection, obj, errorOut)) {
-        return false;
-    }
-    if (obj.contains(QLatin1String("enabled"))) {
-        outState.enabled = obj.value(QLatin1String("enabled")).toBool(false);
-    }
-    if (obj.contains(QLatin1String("mode"))) {
-        outState.mode = normalizeMode(obj.value(QLatin1String("mode")).toString());
-    }
-    if (obj.contains(QLatin1String("maskChar"))) {
-        const QString ch = obj.value(QLatin1String("maskChar")).toString();
-        outState.maskChar = AfterglowRender::isValidRedactionMaskScalar(ch) ? ch : kDefaultMaskChar;
-    }
-    if (obj.contains(QLatin1String("presets")) && obj.value(QLatin1String("presets")).isArray()) {
-        QStringList rawPresets;
-        for (const QJsonValue& item : obj.value(QLatin1String("presets")).toArray()) {
-            if (item.isString()) {
-                rawPresets.append(item.toString());
-            }
-        }
-        outState.presets = normalizePresets(rawPresets);
-    }
-    if (obj.contains(QLatin1String("patterns")) && obj.value(QLatin1String("patterns")).isArray()) {
-        outState.patterns.clear();
-        for (const QJsonValue& item : obj.value(QLatin1String("patterns")).toArray()) {
-            if (!item.isString()) {
-                continue;
-            }
-            const QString pattern = item.toString();
-            if (pattern.isEmpty() || !AfterglowRender::validateRedactionPattern(pattern).valid) {
-                continue;
-            }
-            if (outState.patterns.size() >= AfterglowRender::MaxRedactionPatterns) {
-                break;
-            }
-            outState.patterns.append(pattern);
-        }
-    }
-    if (obj.contains(QLatin1String("redactTitles"))) {
-        outState.redactTitles = obj.value(QLatin1String("redactTitles")).toBool(true);
-    }
-    if (obj.contains(QLatin1String("redactChrome"))) {
-        outState.redactChrome = obj.value(QLatin1String("redactChrome")).toBool(true);
-    }
-    return true;
-}
-
-QJsonObject PrivacyPageController::toJson(const PrivacyConfigState& state)
-{
-    const PrivacyConfigState defaults;
-    QJsonObject obj;
-    if (state.enabled != defaults.enabled) {
-        obj.insert(QLatin1String("enabled"), state.enabled);
-    }
-    if (state.mode != defaults.mode) {
-        obj.insert(QLatin1String("mode"), state.mode);
-    }
-    if (state.maskChar != defaults.maskChar) {
-        obj.insert(QLatin1String("maskChar"), state.maskChar);
-    }
-    if (state.presets != defaults.presets) {
-        obj.insert(QLatin1String("presets"), QJsonArray::fromStringList(state.presets));
-    }
-    if (!state.patterns.isEmpty()) {
-        obj.insert(QLatin1String("patterns"), QJsonArray::fromStringList(state.patterns));
-    }
-    if (state.redactTitles != defaults.redactTitles) {
-        obj.insert(QLatin1String("redactTitles"), state.redactTitles);
-    }
-    if (state.redactChrome != defaults.redactChrome) {
-        obj.insert(QLatin1String("redactChrome"), state.redactChrome);
-    }
-    return obj;
-}
-
-QString PrivacyPageController::normalizeMode(const QString& mode)
-{
-    const QString lower = mode.trimmed().toLower();
-    if (lower == QLatin1String("blur") || lower == QLatin1String("mask") || lower == QLatin1String("block")) {
-        return lower;
-    }
-    return QStringLiteral("block");
-}
-
-QStringList PrivacyPageController::normalizePresets(const QStringList& presets)
-{
-    QStringList seen;
-    for (const QString& raw : presets) {
-        const QString lower = raw.trimmed().toLower();
-        if (AfterglowRender::isKnownRedactionPresetName(lower) && !seen.contains(lower)) {
-            seen.append(lower);
-        }
-    }
-    QStringList canonical;
-    for (const QString& name : AfterglowRender::knownRedactionPresetNames()) {
-        if (seen.contains(name)) {
-            canonical.append(name);
-        }
-    }
-    return canonical;
+    return std::ranges::contains(setting("presets").toList(), name, presetName);
 }
 
 void PrivacyPageController::setPreset(const QString& name, bool enabled)
 {
-    PrivacyConfigState next = m_staged;
-    if (enabled && !next.presets.contains(name)) {
-        next.presets.append(name);
-        next.presets = normalizePresets(next.presets);
-    } else if (!enabled) {
-        next.presets.removeAll(name);
-    }
-    setStaged(next);
-}
-
-void PrivacyPageController::setStaged(const PrivacyConfigState& next)
-{
-    if (m_staged == next) {
-        updateDirty();
+    if (hasPreset(name) == enabled) {
         return;
     }
-    m_staged = next;
-    updateDirty();
-    Q_EMIT valuesChanged();
-}
-
-void PrivacyPageController::updateDirty()
-{
-    const bool nextDirty = !(m_staged == m_saved);
-    if (m_dirty == nextDirty) {
-        return;
+    // Only this name changes, so a switch back gives the list of the file again.
+    QVariantList next = setting("presets").toList();
+    if (enabled) {
+        // Before the names that follow it by default, so that the full list is the default again.
+        const QStringList known = AfterglowRender::knownRedactionPresetNames();
+        const auto place = std::ranges::find_if(next, [&](const QVariant& entry) {
+            return known.indexOf(presetName(entry)) > known.indexOf(name);
+        });
+        next.insert(place, name);
+    } else {
+        next.removeIf([&name](const QVariant& entry) {
+            return presetName(entry) == name;
+        });
     }
-    m_dirty = nextDirty;
-    Q_EMIT dirtyChanged();
+    m_settings.setValue(kPrivacy, QStringLiteral("presets"), next);
 }
 
 void PrivacyPageController::revalidateDraft(bool draftTextChanged)
@@ -605,7 +468,7 @@ void PrivacyPageController::revalidateDraft(bool draftTextChanged)
     const QString prevError = patternError();
     QString nextError;
     bool nextValid = false;
-    if (m_staged.patterns.size() >= AfterglowRender::MaxRedactionPatterns) {
+    if (!canAddPattern()) {
         if (!m_draftPattern.isEmpty()) {
             nextError = QCoreApplication::translate("afterglow",
                                                     "Pattern limit reached (%1 of %1). Remove a pattern to add "

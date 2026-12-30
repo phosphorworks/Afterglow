@@ -31,7 +31,7 @@ class AfterglowSettings final : public PhosphorControl::ConfigValueSource
     Q_OBJECT
 
 public:
-    /// @p file is the document of config.json. The other pages of the module can share it. It must outlive this object.
+    /// @p file is the document of config.json. It must outlive this object.
     AfterglowSettings(PhosphorConfig::JsonBackend& file, PhosphorConfig::Schema schema, QObject* parent = nullptr);
     ~AfterglowSettings() override;
 

@@ -3,18 +3,22 @@
 
 #include "afterglowcomposition.h"
 
-#include "afterglowconfigstore.h"
 #include "afterglowmodulelogging.h"
+#include "afterglowsettings.h"
+#include "configschema.h"
 #include "privacypagecontroller.h"
 
 #include <PhosphorConfig/JsonBackend.h>
 #include <PhosphorControl/ApplicationController.h>
 #include <PhosphorControl/ModuleContext.h>
 #include <PhosphorControl/PageRegistry.h>
+#include <PhosphorPaths/SuiteDirectories.h>
 
+#include <QDir>
 #include <QUrl>
 
 #include <memory>
+#include <utility>
 
 namespace Afterglow::ControlModule {
 
@@ -25,6 +29,12 @@ namespace {
 QUrl qmlSource(const char* file)
 {
     return QUrl(QStringLiteral("qrc:/qt/qml/org/phosphor/afterglow/controlmodule/qml/") + QLatin1String(file));
+}
+
+QString configPath()
+{
+    return QDir(PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME)))
+        .filePath(QStringLiteral("config.json"));
 }
 
 } // namespace
@@ -39,10 +49,9 @@ AfterglowComposition::AfterglowComposition(PhosphorControl::ModuleContext& conte
     , m_app(context.application())
     , m_privacyScopedId(context.pageId(privacyPageId()))
 {
-    PhosphorConfig::IBackend* backend =
-        context.configBackend(AfterglowConfigStore::defaultConfigPath(), [](const QString& path) {
-            return std::make_unique<PhosphorConfig::JsonBackend>(path);
-        });
+    PhosphorConfig::IBackend* backend = context.configBackend(configPath(), [](const QString& path) {
+        return std::make_unique<PhosphorConfig::JsonBackend>(path);
+    });
     auto* json = dynamic_cast<PhosphorConfig::JsonBackend*>(backend);
     if (json == nullptr) {
         qCWarning(lcAfterglowControlModule)
@@ -50,9 +59,16 @@ AfterglowComposition::AfterglowComposition(PhosphorControl::ModuleContext& conte
         return;
     }
 
-    m_store = new AfterglowConfigStore(json, this);
-    m_privacy = new PrivacyPageController(m_privacyScopedId, m_store, this);
+    auto schema = readConfigSchema(builtInConfigSchemaPath());
+    if (!schema) {
+        qCWarning(lcAfterglowControlModule).noquote()
+            << "No schema of the Afterglow settings, skipping module registration:" << schema.error();
+        return;
+    }
+    auto* settings = new AfterglowSettings(*json, *std::move(schema), this);
+    m_privacy = new PrivacyPageController(m_privacyScopedId, *settings, this);
 
+    context.registerNotice(settings->notice());
     context.registerPage(privacyPageId(), m_privacy, qmlSource("PrivacyPage.qml"));
 }
 

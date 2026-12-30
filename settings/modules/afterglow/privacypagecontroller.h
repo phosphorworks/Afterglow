@@ -3,26 +3,24 @@
 
 #pragma once
 
-#include <PhosphorControl/PageController.h>
+#include <PhosphorControl/ConfigPageController.h>
 
-#include <QJsonObject>
 #include <QMap>
-#include <QPointer>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
+#include <QVariantList>
 
 namespace Afterglow::ControlModule {
 
-class AfterglowConfigStore;
+class AfterglowSettings;
 
 /// Controller for the Afterglow Privacy page (`afterglow:privacy`).
 ///
-/// Stages all persistent `Privacy.*` settings from Afterglow's `config.json`:
-/// `enabled`, `mode` (`block`, `blur`, `mask`), `maskChar`, `presets`
-/// (`username`, `home`, `email`, `ip`, `tokens`), `patterns` (up to 256 PCRE2
-/// regular expressions with live syntax validation), `redactTitles`, and
-/// `redactChrome`.
-class PrivacyPageController final : public PhosphorControl::PageController
+/// The page shows the settings of the group Privacy with properties of its own: a switch for each preset, and a list
+/// of PCRE2 patterns with a check of each one. An entry of a list that Afterglow does not know stays in the file until
+/// the user changes that entry.
+class PrivacyPageController final : public PhosphorControl::ConfigPageController
 {
     Q_OBJECT
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY valuesChanged)
@@ -57,9 +55,9 @@ class PrivacyPageController final : public PhosphorControl::PageController
     Q_PROPERTY(QString patternError READ patternError NOTIFY patternErrorChanged)
 
 public:
-    explicit PrivacyPageController(const QString& id, AfterglowConfigStore* store, QObject* parent = nullptr);
+    explicit PrivacyPageController(const QString& id, AfterglowSettings& settings, QObject* parent = nullptr);
 
-    [[nodiscard]] bool enabled() const noexcept;
+    [[nodiscard]] bool enabled() const;
     void setEnabled(bool enabled);
 
     [[nodiscard]] QString mode() const;
@@ -68,42 +66,42 @@ public:
     [[nodiscard]] QString maskChar() const;
     void setMaskChar(const QString& maskChar);
 
-    [[nodiscard]] bool presetUsername() const noexcept;
+    [[nodiscard]] bool presetUsername() const;
     void setPresetUsername(bool enabled);
 
-    [[nodiscard]] bool presetHome() const noexcept;
+    [[nodiscard]] bool presetHome() const;
     void setPresetHome(bool enabled);
 
-    [[nodiscard]] bool presetEmail() const noexcept;
+    [[nodiscard]] bool presetEmail() const;
     void setPresetEmail(bool enabled);
 
-    [[nodiscard]] bool presetIp() const noexcept;
+    [[nodiscard]] bool presetIp() const;
     void setPresetIp(bool enabled);
 
-    [[nodiscard]] bool presetTokens() const noexcept;
+    [[nodiscard]] bool presetTokens() const;
     void setPresetTokens(bool enabled);
 
-    [[nodiscard]] bool redactTitles() const noexcept;
+    [[nodiscard]] bool redactTitles() const;
     void setRedactTitles(bool enabled);
 
-    [[nodiscard]] bool redactChrome() const noexcept;
+    [[nodiscard]] bool redactChrome() const;
     void setRedactChrome(bool enabled);
 
     [[nodiscard]] QStringList patterns() const;
-    [[nodiscard]] int patternCount() const noexcept;
+    [[nodiscard]] int patternCount() const;
     [[nodiscard]] int maxPatterns() const noexcept;
-    [[nodiscard]] bool canAddPattern() const noexcept;
+    [[nodiscard]] bool canAddPattern() const;
 
-    [[nodiscard]] bool enabledModified() const noexcept;
-    [[nodiscard]] bool modeModified() const noexcept;
-    [[nodiscard]] bool maskCharModified() const noexcept;
-    [[nodiscard]] bool presetUsernameModified() const noexcept;
-    [[nodiscard]] bool presetHomeModified() const noexcept;
-    [[nodiscard]] bool presetEmailModified() const noexcept;
-    [[nodiscard]] bool presetIpModified() const noexcept;
-    [[nodiscard]] bool presetTokensModified() const noexcept;
-    [[nodiscard]] bool redactTitlesModified() const noexcept;
-    [[nodiscard]] bool redactChromeModified() const noexcept;
+    [[nodiscard]] bool enabledModified() const;
+    [[nodiscard]] bool modeModified() const;
+    [[nodiscard]] bool maskCharModified() const;
+    [[nodiscard]] bool presetUsernameModified() const;
+    [[nodiscard]] bool presetHomeModified() const;
+    [[nodiscard]] bool presetEmailModified() const;
+    [[nodiscard]] bool presetIpModified() const;
+    [[nodiscard]] bool presetTokensModified() const;
+    [[nodiscard]] bool redactTitlesModified() const;
+    [[nodiscard]] bool redactChromeModified() const;
 
     [[nodiscard]] QString draftPattern() const;
     void setDraftPattern(const QString& pattern);
@@ -126,10 +124,6 @@ public:
     /// Resets one setting field to its built-in default.
     Q_INVOKABLE void resetField(const QString& field);
 
-    [[nodiscard]] bool isDirty() const override;
-    [[nodiscard]] bool supportsReset() const override;
-
-public Q_SLOTS:
     void apply() override;
     void discard() override;
     void resetToDefaults() override;
@@ -141,38 +135,21 @@ Q_SIGNALS:
     void inlineEditsReset();
 
 private:
-    struct PrivacyConfigState
-    {
-        bool enabled = false;
-        QString mode = QStringLiteral("block");
-        QString maskChar = QStringLiteral("\u2022");
-        QStringList presets;
-        QStringList patterns;
-        bool redactTitles = true;
-        bool redactChrome = true;
-
-        PrivacyConfigState();
-        bool operator==(const PrivacyConfigState& other) const = default;
-    };
-
-    [[nodiscard]] bool loadFromStore(PrivacyConfigState& outState, QString& errorOut) const;
-    [[nodiscard]] static QJsonObject toJson(const PrivacyConfigState& state);
-    [[nodiscard]] static QString normalizeMode(const QString& mode);
-    [[nodiscard]] static QStringList normalizePresets(const QStringList& presets);
+    [[nodiscard]] QVariant setting(const char* key) const;
+    [[nodiscard]] bool isDefault(const char* key) const;
+    [[nodiscard]] bool hasPreset(const QString& name) const;
     void setPreset(const QString& name, bool enabled);
-    void setStaged(const PrivacyConfigState& next);
-    void updateDirty();
+    void takeChange();
+    void endInlineEdits();
     void clearRowEditErrors();
     void revalidateDraft(bool draftTextChanged = false);
 
-    QPointer<AfterglowConfigStore> m_store;
-    PrivacyConfigState m_saved;
-    PrivacyConfigState m_staged;
+    AfterglowSettings& m_settings;
+    QVariantList m_shownPatterns;
     QString m_draftPattern;
     QString m_draftError;
     QMap<int, QString> m_rowEditErrors;
     bool m_draftValid = false;
-    bool m_dirty = false;
 };
 
 } // namespace Afterglow::ControlModule
