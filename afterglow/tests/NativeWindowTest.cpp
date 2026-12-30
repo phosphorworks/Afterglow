@@ -3413,7 +3413,7 @@ TEST_F(NativeWindow, AccessiblePaneRunsThePaneActionsOfThePalette)
         if (paneActions.contains(action))
             expected.append(Keybinds::title(action));
     expected.append(QAccessibleActionInterface::setFocusAction());
-    EXPECT_EQ(expected.size(), 55);
+    EXPECT_EQ(expected.size(), 56);
     EXPECT_EQ(actions->actionNames(), expected);
     EXPECT_EQ(actions->keyBindingsForAction(QStringLiteral("Copy")), QStringList{QStringLiteral("Ctrl+Shift+C")});
     // Titles only: the token of a pane action, and the title of an action
@@ -27988,10 +27988,11 @@ TEST_F(NativeWindow, ThePaneMenuGroupsItsItemsIntoSubmenus)
         EXPECT_FALSE(item.toMap().contains(QStringLiteral("items")));
         top << titleOf(item);
     }
-    EXPECT_EQ(top,
-              (QStringList{QStringLiteral("Copy"), QStringLiteral("Paste"), QStringLiteral("Find…"),
-                           QStringLiteral("-"), QStringLiteral("Split Right"), QStringLiteral("Split Down"),
-                           QStringLiteral("Close Pane"), QStringLiteral("-"), QStringLiteral("Command Palette…")}));
+    EXPECT_EQ(
+        top,
+        (QStringList{QStringLiteral("Copy"), QStringLiteral("Paste"), QStringLiteral("Find…"), QStringLiteral("-"),
+                     QStringLiteral("Split Right"), QStringLiteral("Split Down"), QStringLiteral("Split Automatically"),
+                     QStringLiteral("Close Pane"), QStringLiteral("-"), QStringLiteral("Command Palette…")}));
     chrome->closeContextMenu();
     ASSERT_TRUE(waitFor([&] {
         return !chrome->contextMenuOpen();
