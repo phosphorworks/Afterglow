@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "afterglowconfigstore.h"
+#include "afterglowmodulelogging.h"
+
+#include "config/SettingsFile.h"
 
 #include <PhosphorConfig/JsonBackend.h>
 #include <PhosphorPaths/SuiteDirectories.h>
@@ -75,6 +78,12 @@ bool AfterglowConfigStore::readSectionObject(const QString& section, QJsonObject
 bool AfterglowConfigStore::saveSectionDiff(const QString& section, const QJsonObject& shown, const QJsonObject& edited,
                                            QString& errorOut)
 {
+    // A save keeps the permissions of the file, and the file can come to hold a password. So it starts private.
+    if (m_backend) {
+        if (const auto made = ensureSettingsFile(m_backend->filePath()); !made) {
+            qCWarning(lcAfterglowControlModule).noquote() << made.error();
+        }
+    }
     QJsonObject diskRoot;
     if (!readRoot(diskRoot, errorOut)) {
         return false;

@@ -184,6 +184,20 @@ TEST(PrivacyPageControllerTest, DefaultsAndRoundTripPersistencePreserveOtherSect
     EXPECT_FALSE(afterReset.contains(QLatin1String("Privacy")));
 }
 
+// The file can come to hold a password, and each save keeps its permissions.
+TEST(PrivacyPageControllerTest, ANewConfigFileIsPrivate)
+{
+    const QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("afterglow/config.json"));
+    AfterglowConfigStore store(path);
+    PrivacyPageController page(QStringLiteral("privacy"), &store);
+    page.setEnabled(true);
+    page.apply();
+    EXPECT_TRUE(readJsonFile(path).value(QLatin1String("Privacy")).toObject().value(QLatin1String("enabled")).toBool());
+    EXPECT_FALSE(QFile::permissions(path) & (QFileDevice::ReadGroup | QFileDevice::ReadOther));
+}
+
 TEST(PrivacyPageControllerTest, ValidatesPcre2PatternsAndEnforces256PatternCap)
 {
     QTemporaryDir dir;

@@ -58,6 +58,31 @@ target_link_libraries(afterglow_control_module_core
         PhosphorControl::PhosphorControl
         PhosphorPaths::PhosphorPaths
         Qt6::Core
+    PRIVATE
+        afterglow_settings_file
+)
+
+# The other settings: config.json for each key of the schema, the pages as data
+# and the message about a mistake in the file. These pages have no QML yet, so
+# the plugin does not link this library, and only the tests build it. When the
+# pages are here, link it into afterglow_control_module_core. In
+# AfterglowComposition, give AfterglowSettings the shared JsonBackend and the
+# installed config-schema.json, and register its pages and its notice.
+add_library(afterglow_control_module_settings STATIC EXCLUDE_FROM_ALL
+    afterglowpages.cpp
+    afterglowpages.h
+    afterglowsettings.cpp
+    afterglowsettings.h
+    configschema.cpp
+    configschema.h
+)
+target_link_libraries(afterglow_control_module_settings
+    PUBLIC
+        afterglow_control_module_core
+        PhosphorFsLoader::PhosphorFsLoader
+    PRIVATE
+        afterglow_setting_rules
+        afterglow_settings_file
 )
 
 add_library(afterglow_control_module MODULE
@@ -87,6 +112,7 @@ phosphor_install_seam_plugin(afterglow_control_module SEAM control)
 if(COMMAND phosphor_link_firewall)
     phosphor_link_firewall(afterglow_control_module_app
         TARGETS afterglow_control_module afterglow_control_module_core afterglow_control_module_qml
+                afterglow_control_module_settings
         FORBID "^(afterglow_app|afterglow_config|afterglow_scripting|afterglow_shaders|afterglow_shell|afterglow_audio|afterglow_overlayspec|afterglow_paths|afterglow_mux_.*|AfterglowRender|AfterglowVt|AfterglowPty|AfterglowProto|AfterglowImage)$"
         REASON "the afterglow Facet module must not link the terminal application, renderer, vt, mux or scripting libraries"
     )

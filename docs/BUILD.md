@@ -17,7 +17,7 @@ To build `aglow` and `aglow-mux` alone, without Qt, see [build aglow and aglow-m
 - xkbcommon, wayland-client, `wayland-scanner` and the 32-bit PCRE2 library.
 - libarchive 3.6 or later. `afterglow pkg add` unpacks the archives of packages with it.
 - PipeWire (`libpipewire-0.3` 1.0 or later). PhosphorAudio captures system playback with it.
-- GTest, unless you configure with `-DBUILD_TESTING=OFF`.
+- GTest and Qt Test, unless you configure with `-DBUILD_TESTING=OFF`.
 - The static C and C++ runtime libraries (`libc.a` and `libstdc++.a`), for `aglow`.
   Fedora puts them in the packages `glibc-static` and `libstdc++-static`.
   When the compiler does not search their directories, give them in `-DAFTERGLOW_STATIC_RUNTIME_DIRS`, separated by `;`.
