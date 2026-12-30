@@ -12,6 +12,7 @@
 namespace Afterglow::ControlModule {
 
 using PhosphorControl::ConfigEntry;
+using PhosphorControl::ConfigKey;
 
 namespace {
 
@@ -48,7 +49,8 @@ struct Section
     return {
         page("font",
              {{"text", {{"Font", {"family", "size", "weight", "boldWeight", "features"}}}},
-              {"otherStyles", {{"Font", {"boldFamily", "italicFamily", "boldItalicFamily", "fallbackFamilies"}}}},
+              {"otherStyles",
+               {{"Font", {"boldFamily", "italicFamily", "boldItalicFamily", "symbolMap", "fallbackFamilies"}}}},
               {"shape", {{"Font", {"cellHeight", "cellWidth", "width", "italicSlant"}}}},
               {"drawing", {{"Font", {"antialiasing", "hinting", "gamma", "sizeStep"}}}}}),
         page("colors",
@@ -62,7 +64,7 @@ struct Section
              {{"window", {{"Window", {"backgroundOpacity", "blur", "decorations", "padding", "balancePadding"}}}},
               {"tabs", {{"Window", {"tabBar", "tabBarHeight", "scrollbar", "scrollbarWidth", "scrollbarHideDelay"}}}},
               {"panes",
-               {{"Window", {"paneHeaders", "paneHeaderHeight", "paneTitles", "focusFrameWidth"}},
+               {{"Window", {"paneTitles", "focusFrameWidth"}},
                 {"Colors", {"focusFrame", "divider", "unfocusedDim"}},
                 {"Window", {"popupCorners"}},
                 {"Colors", {"popupBorder", "popupDim"}}}},
@@ -78,7 +80,7 @@ struct Section
               {"bell",
                {{"Terminal", {"bell", "bellSound"}},
                 {"Colors", {"visualBell", "visualBellIntensity"}},
-                {"Terminal", {"silenceSeconds"}}}},
+                {"Terminal", {"bellSoundInterval", "silenceSeconds"}}}},
               {"languages", {{"Terminal", {"bidi", "ambiguousWide"}}}}}),
         page("mouse",
              {{"mouse",
@@ -89,18 +91,20 @@ struct Section
                   "commandOutputModifier"}},
                 {"Terminal", {"wordSeparators"}}}},
               {"links",
-               {{"Links", {"detectUrls", "detectPaths", "modifier", "openWith", "searchUrl", "schemes"}},
-                {"Hints", {"alphabet"}}}}}),
+               {{"Links",
+                 {"detectUrls", "detectPaths", "modifier", "openWith", "openFilesWith", "searchUrl", "schemes"}},
+                {"Hints", {"alphabet", "patterns"}}}}}),
         page("permissions",
              {{"programs",
                {{"Terminal",
                  {"clipboardRead", "clipboardWrite", "downloads", "downloadDirectory", "uploads",
                   "graphicsFileTransfer"}},
                 {"Media", {"enabled", "sshForward"}},
-                {"Notifications", {"enabled"}},
+                {"Notifications", {"enabled", "filters"}},
                 {"Terminal", {"allowScreenReadback", "sshRemoteCommands"}}}},
               {"control", {{"Control", {"enabled", "allowReadText", "allowRemoteReadText", "allowAdopt"}}}},
-              {"scripts", {{"Scripts", {"enabled", "allowReadText", "allowAgentSessions"}}}}}),
+              {"scripts", {{"Scripts", {"enabled", "allowReadText", "allowAgentSessions"}}}},
+              {"packages", {{"Scripts", {"packages", "config", "packageIndexes"}}}}}),
         page("effects",
              {{"shaders",
                {{"Shaders", {"background", "text", "cursor", "pane", "window", "params"}}, {"Audio", {"enabled"}}}},
@@ -110,10 +114,7 @@ struct Section
                {{"Animation",
                  {"cursorCurve", "scrollCurve", "splitCurve", "tabCurve", "overviewCurve", "overlayCurve",
                   "bellCurve"}}}},
-              {"durations",
-               {{"Animation",
-                 {"cursorDuration", "scrollDuration", "splitDuration", "tabDuration", "overviewDuration",
-                  "overlayDuration", "bellDuration", "paneEffectDuration", "contextDuration"}}}}}),
+              {"durations", {{"Animation", {"overlayDuration", "paneEffectDuration", "contextDuration"}}}}}),
         page("sessions", {{"sessions", {{"Mux", {"onClose", "sessionInTitle", "agentLabel", "agentColor"}}}}}),
         page("quick-terminal",
              {{"quickTerminal",
@@ -124,6 +125,13 @@ struct Section
 }
 
 } // namespace
+
+bool isKeptOnReset(const ConfigKey& setting)
+{
+    static const QStringList Kept{QStringLiteral("packages"), QStringLiteral("config"),
+                                  QStringLiteral("packageIndexes")};
+    return setting.first == QLatin1String("Scripts") && Kept.contains(setting.second);
+}
 
 QString anchorOf(const QString& group, const QString& key)
 {
@@ -158,6 +166,13 @@ QStringList AfterglowPageController::customized() const
         }
     }
     return customized;
+}
+
+void AfterglowPageController::resetToDefaults()
+{
+    PhosphorControl::ConfigKeyList settings = keys();
+    settings.removeIf(isKeptOnReset);
+    m_settings.reset(settings);
 }
 
 void AfterglowPageController::apply()
