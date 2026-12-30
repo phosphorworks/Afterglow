@@ -58,6 +58,7 @@ path = [
     "data/themes/phosphor-dark.json",
     "data/themes/phosphor-light.json",
     "data/whatsnew.json",
+    "settings/modules/afterglow/afterglow-module.json",
 ]
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "GPL-3.0-or-later"

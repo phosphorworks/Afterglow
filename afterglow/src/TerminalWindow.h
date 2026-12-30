@@ -233,6 +233,25 @@ public:
     void resetRedactionOverride();
     /// Flips render-pass text redaction on this window.
     void toggleRedaction();
+    /// Whether the slim in-window redaction bar is open.
+    bool redactionBarOpen() const;
+    /// Shows or hides the slim in-window redaction bar.
+    void setRedactionBarOpen(bool open);
+    /// Flips the slim in-window redaction bar open or closed.
+    void toggleRedactionBar();
+    /// Adds one window-local temporary PCRE2 regex pattern (not written to config.json).
+    /// Returns an error message on failure, or an empty string on success.
+    QString addTemporaryRedactionPattern(const QString& pattern);
+    /// Removes the temporary redaction pattern at @p index.
+    bool removeTemporaryRedactionPattern(int index);
+    /// Removes the first temporary redaction pattern matching @p pattern.
+    bool removeTemporaryRedactionPattern(const QString& pattern);
+    /// Removes all window-local temporary redaction patterns.
+    void clearTemporaryRedactionPatterns();
+    /// Active window-local temporary redaction patterns.
+    const QStringList& temporaryRedactionPatterns() const;
+    /// Opens Afterglow Privacy settings in Facet (or falls back to config.json).
+    void openPrivacySettings();
     /// Current redaction state of this window for control clients.
     QVariantMap redactionState() const;
     /// Whether compact pane header bars show for @p splits (the current tab when null).
@@ -1090,6 +1109,8 @@ private:
     /// count when negative); 0 when hidden by its configured policy or
     /// replaced by a script's tab_bar dock.
     int tabBarHeight(int tabCount = -1) const;
+    /// Reserved height of the slim redaction bar in device pixels (0 when closed).
+    int redactionBarPixels() const;
     /// The same, whether or not a tab_bar dock replaces the bar.
     int policyTabBarHeight(int tabCount) const;
     /// The window in pixels, before the renderer has a size too.
@@ -2415,6 +2436,7 @@ private:
 
     std::optional<double> m_opacityOverride;
     std::optional<bool> m_redactionOverride;
+    QStringList m_temporaryRedactionPatterns;
     std::optional<bool> m_paneHeadersOverride;
     QPointer<Pane> m_draggingPane;
     bool m_draggingTab = false;

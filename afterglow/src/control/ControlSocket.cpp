@@ -462,6 +462,38 @@ QVariantMap ControlApi::setRedaction(double pane, const QString& state)
     return out;
 }
 
+QVariantMap ControlApi::setRedactionBar(double pane, const QString& state)
+{
+    QVariantMap out;
+    if (const auto id = paneId(pane))
+        failed(m_control.setRedactionBar(*id, state, out));
+    return out;
+}
+
+QVariantMap ControlApi::addRedactionPattern(double pane, const QString& pattern)
+{
+    QVariantMap out;
+    if (const auto id = paneId(pane))
+        failed(m_control.addRedactionPattern(*id, pattern, out));
+    return out;
+}
+
+QVariantMap ControlApi::removeRedactionPattern(double pane, const QString& pattern)
+{
+    QVariantMap out;
+    if (const auto id = paneId(pane))
+        failed(m_control.removeRedactionPattern(*id, pattern, out));
+    return out;
+}
+
+QVariantMap ControlApi::clearRedactionPatterns(double pane)
+{
+    QVariantMap out;
+    if (const auto id = paneId(pane))
+        failed(m_control.clearRedactionPatterns(*id, out));
+    return out;
+}
+
 QVariantMap ControlApi::paneZoom(double pane)
 {
     QVariantMap out;

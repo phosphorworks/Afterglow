@@ -177,9 +177,10 @@ as items.0.name.
   set-opacity N | --reset               set the window's background opacity (0 to 1). A
                                         reload of the config or the profile keeps it.
                                         --reset gives back the configured opacity
-  redaction [on|off|toggle|reset|status] [--json]
+  redaction [on|off|toggle|reset|status|bar [on|off|toggle]|add PATTERN|remove PATTERN|clear] [--json]
                                         query or change render-pass text redaction on the
-                                        pane's window without modifying terminal buffers
+                                        pane's window (toggle redaction, open the bar or manage
+                                        window-local temporary patterns) without modifying terminal buffers
   pane-headers [on|off|toggle|reset|status] [--json]
                                         query or change compact pane header bar visibility
                                         on the pane's window
@@ -1064,11 +1065,18 @@ int runCtl(int argc, char** argv)
         args = args.mid(0, dash);
     }
     // Only these read words after "--": elsewhere they would be dropped unseen.
-    static const QStringList TakesTrailing = {
-        QStringLiteral("new-window"), QStringLiteral("split"),           QStringLiteral("new-tab"),
-        QStringLiteral("send-text"),  QStringLiteral("paste"),           QStringLiteral("set-title"),
-        QStringLiteral("notify"),     QStringLiteral("overlay"),         QStringLiteral("set-tab-title"),
-        QStringLiteral("run"),        QStringLiteral("set-window-title")};
+    static const QStringList TakesTrailing = {QStringLiteral("new-window"),
+                                              QStringLiteral("split"),
+                                              QStringLiteral("new-tab"),
+                                              QStringLiteral("send-text"),
+                                              QStringLiteral("paste"),
+                                              QStringLiteral("set-title"),
+                                              QStringLiteral("notify"),
+                                              QStringLiteral("overlay"),
+                                              QStringLiteral("set-tab-title"),
+                                              QStringLiteral("run"),
+                                              QStringLiteral("set-window-title"),
+                                              QStringLiteral("redaction")};
     if (!trailing.isEmpty() && !TakesTrailing.contains(command)) {
         return usage(QStringLiteral("unexpected argument %1").arg(trailing.first()));
     }
@@ -2135,27 +2143,102 @@ int runCtl(int argc, char** argv)
         }
     } else if (command == QLatin1String("redaction")) {
         const bool json = takeFlag(QStringLiteral("--json"));
-        if (const auto error = extra(1))
-            return usage(*error);
-        const QString state = args.isEmpty() ? QStringLiteral("status") : args.first();
-        if (state != QLatin1String("status") && state != QLatin1String("on") && state != QLatin1String("off")
-            && state != QLatin1String("toggle") && state != QLatin1String("reset")) {
-            return usage(QStringLiteral("redaction takes on, off, toggle, reset or status"));
-        }
-        act = [&client, state, json](qint64 pane) {
-            const auto result = state == QLatin1String("status")
-                ? client.call(QStringLiteral("redaction"), {pane})
-                : client.call(QStringLiteral("setRedaction"), {pane, state});
-            if (!result)
-                return 1;
-            const QJsonObject obj = result->toObject();
-            if (json) {
-                printJson(QJsonDocument(obj), QJsonDocument::Indented);
-            } else {
-                std::printf("%s\n", obj.value(QLatin1String("enabled")).toBool() ? "on" : "off");
+        const QString sub = args.isEmpty() ? QStringLiteral("status") : args.first();
+        if (sub == QLatin1String("status") || sub == QLatin1String("on") || sub == QLatin1String("off")
+            || sub == QLatin1String("toggle") || sub == QLatin1String("reset")) {
+            if (!trailing.isEmpty())
+                return usage(QStringLiteral("unexpected argument %1").arg(trailing.first()));
+            if (const auto error = extra(1))
+                return usage(*error);
+            act = [&client, sub, json](qint64 pane) {
+                const auto result = sub == QLatin1String("status")
+                    ? client.call(QStringLiteral("redaction"), {pane})
+                    : client.call(QStringLiteral("setRedaction"), {pane, sub});
+                if (!result)
+                    return 1;
+                const QJsonObject obj = result->toObject();
+                if (json) {
+                    printJson(QJsonDocument(obj), QJsonDocument::Indented);
+                } else {
+                    std::printf("%s\n", obj.value(QLatin1String("enabled")).toBool() ? "on" : "off");
+                }
+                return 0;
+            };
+        } else if (sub == QLatin1String("bar")) {
+            if (!trailing.isEmpty())
+                return usage(QStringLiteral("unexpected argument %1").arg(trailing.first()));
+            if (const auto error = extra(2))
+                return usage(*error);
+            const QString barState = args.size() >= 2 ? args.at(1) : QStringLiteral("toggle");
+            if (barState != QLatin1String("on") && barState != QLatin1String("off")
+                && barState != QLatin1String("toggle")) {
+                return usage(QStringLiteral("redaction bar takes on, off or toggle"));
             }
-            return 0;
-        };
+            act = [&client, barState, json](qint64 pane) {
+                const auto result = client.call(QStringLiteral("setRedactionBar"), {pane, barState});
+                if (!result)
+                    return 1;
+                const QJsonObject obj = result->toObject();
+                if (json) {
+                    printJson(QJsonDocument(obj), QJsonDocument::Indented);
+                } else {
+                    std::printf("%s\n", obj.value(QLatin1String("bar_open")).toBool() ? "on" : "off");
+                }
+                return 0;
+            };
+        } else if (sub == QLatin1String("add") || sub == QLatin1String("remove")) {
+            QString pattern;
+            if (args.size() == 1 && !trailing.isEmpty()) {
+                if (const auto error = extra(1))
+                    return usage(*error);
+                if (trailing.size() > 1)
+                    return usage(QStringLiteral("unexpected argument %1").arg(trailing.at(1)));
+                pattern = trailing.first();
+            } else {
+                if (!trailing.isEmpty())
+                    return usage(QStringLiteral("unexpected argument %1").arg(trailing.first()));
+                if (args.size() < 2)
+                    return usage(QStringLiteral("redaction %1 needs a regular expression").arg(sub));
+                if (const auto error = extra(2))
+                    return usage(*error);
+                pattern = args.at(1);
+            }
+            const QString fn = sub == QLatin1String("add") ? QStringLiteral("addRedactionPattern")
+                                                           : QStringLiteral("removeRedactionPattern");
+            act = [&client, fn, pattern, json](qint64 pane) {
+                const auto result = client.call(fn, {pane, pattern});
+                if (!result)
+                    return 1;
+                const QJsonObject obj = result->toObject();
+                if (json) {
+                    printJson(QJsonDocument(obj), QJsonDocument::Indented);
+                } else {
+                    std::printf("%s\n", obj.value(QLatin1String("enabled")).toBool() ? "on" : "off");
+                }
+                return 0;
+            };
+        } else if (sub == QLatin1String("clear")) {
+            if (!trailing.isEmpty())
+                return usage(QStringLiteral("unexpected argument %1").arg(trailing.first()));
+            if (const auto error = extra(1))
+                return usage(*error);
+            act = [&client, json](qint64 pane) {
+                const auto result = client.call(QStringLiteral("clearRedactionPatterns"), {pane});
+                if (!result)
+                    return 1;
+                const QJsonObject obj = result->toObject();
+                if (json) {
+                    printJson(QJsonDocument(obj), QJsonDocument::Indented);
+                } else {
+                    std::printf("%s\n", obj.value(QLatin1String("enabled")).toBool() ? "on" : "off");
+                }
+                return 0;
+            };
+        } else {
+            if (const auto error = extra(-1))
+                return usage(*error);
+            return usage(QStringLiteral("redaction takes on, off, toggle, reset, status, bar, add, remove or clear"));
+        }
     } else if (command == QLatin1String("pane-headers")) {
         const bool json = takeFlag(QStringLiteral("--json"));
         if (const auto error = extra(1))

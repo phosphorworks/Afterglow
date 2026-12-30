@@ -142,6 +142,56 @@ QString Control::setRedaction(quint32 id, const QString& state, QVariantMap& out
     return {};
 }
 
+QString Control::setRedactionBar(quint32 id, const QString& state, QVariantMap& out)
+{
+    TerminalWindow* w = nullptr;
+    if (!find(id, &w))
+        return noPane(id);
+    if (state == QLatin1String("on")) {
+        w->setRedactionBarOpen(true);
+    } else if (state == QLatin1String("off")) {
+        w->setRedactionBarOpen(false);
+    } else if (state == QLatin1String("toggle")) {
+        w->toggleRedactionBar();
+    } else {
+        return QStringLiteral("redaction bar state is on, off or toggle");
+    }
+    out = w->redactionState();
+    return {};
+}
+
+QString Control::addRedactionPattern(quint32 id, const QString& pattern, QVariantMap& out)
+{
+    TerminalWindow* w = nullptr;
+    if (!find(id, &w))
+        return noPane(id);
+    if (const QString error = w->addTemporaryRedactionPattern(pattern); !error.isEmpty())
+        return error;
+    out = w->redactionState();
+    return {};
+}
+
+QString Control::removeRedactionPattern(quint32 id, const QString& pattern, QVariantMap& out)
+{
+    TerminalWindow* w = nullptr;
+    if (!find(id, &w))
+        return noPane(id);
+    if (!w->removeTemporaryRedactionPattern(pattern))
+        return QStringLiteral("no temporary redaction pattern '%1'").arg(pattern);
+    out = w->redactionState();
+    return {};
+}
+
+QString Control::clearRedactionPatterns(quint32 id, QVariantMap& out)
+{
+    TerminalWindow* w = nullptr;
+    if (!find(id, &w))
+        return noPane(id);
+    w->clearTemporaryRedactionPatterns();
+    out = w->redactionState();
+    return {};
+}
+
 QString Control::paneZoom(quint32 id, QVariantMap& out) const
 {
     TerminalWindow* w = nullptr;

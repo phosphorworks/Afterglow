@@ -470,6 +470,25 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         scheduleRender();
     });
     connect(m_controller, &ChromeController::paletteOpenChanged, this, &TerminalWindow::scheduleRender);
+    connect(m_controller, &ChromeController::redactionBarOpenChanged, this, [this] {
+        m_layoutSize = QSize();
+        updatePaletteActions();
+        scheduleRender();
+    });
+    connect(m_controller, &ChromeController::redactionBarHeightChanged, this, [this] {
+        m_layoutSize = QSize();
+        scheduleRender();
+    });
+    connect(m_controller, &ChromeController::redactionToggleRequested, this, &TerminalWindow::setRedactionOverride);
+    connect(m_controller, &ChromeController::temporaryRedactionPatternAdded, this, [this](const QString& pattern) {
+        (void)addTemporaryRedactionPattern(pattern);
+    });
+    connect(m_controller, &ChromeController::temporaryRedactionPatternRemoved, this, [this](int index) {
+        (void)removeTemporaryRedactionPattern(index);
+    });
+    connect(m_controller, &ChromeController::temporaryRedactionPatternsCleared, this,
+            &TerminalWindow::clearTemporaryRedactionPatterns);
+    connect(m_controller, &ChromeController::privacySettingsRequested, this, &TerminalWindow::openPrivacySettings);
     // The overview lays its cards out above the badges.
     connect(m_controller, &ChromeController::badgeStripChanged, this, &TerminalWindow::scheduleRender);
     connect(m_controller, &ChromeController::chromeTokensChanged, this, &TerminalWindow::scheduleRender);
@@ -549,10 +568,10 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     // The window stays the focus object while the chrome takes the keyboard,
     // so the input method hears of the switch only when asked to query again.
     for (auto changed : {&ChromeController::paletteOpenChanged, &ChromeController::searchOpenChanged,
-                         &ChromeController::contextMenuChanged, &ChromeController::titlePromptChanged,
-                         &ChromeController::confirmPromptChanged, &ChromeController::pasteConfirmChanged,
-                         &ChromeController::clipboardPromptChanged, &ChromeController::transferPromptChanged,
-                         &ChromeController::scriptDialogChanged}) {
+                         &ChromeController::redactionBarOpenChanged, &ChromeController::contextMenuChanged,
+                         &ChromeController::titlePromptChanged, &ChromeController::confirmPromptChanged,
+                         &ChromeController::pasteConfirmChanged, &ChromeController::clipboardPromptChanged,
+                         &ChromeController::transferPromptChanged, &ChromeController::scriptDialogChanged}) {
         connect(m_controller, changed, this, [this] {
             refreshInputMethod();
             const bool held = m_controller->wantsKeyboard();
@@ -2366,6 +2385,13 @@ int TerminalWindow::tabBarHeight(int tabCount) const
 {
     // A script's dock draws the tabs instead (afterglow.dock tab_bar).
     return tabBarReplaced() ? 0 : policyTabBarHeight(tabCount);
+}
+
+int TerminalWindow::redactionBarPixels() const
+{
+    if (!m_controller || !m_controller->redactionBarOpen())
+        return 0;
+    return int(std::lround(m_controller->redactionBarHeight() * devicePixelRatio()));
 }
 
 int TerminalWindow::policyTabBarHeight(int tabCount) const
@@ -5417,6 +5443,7 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
                                               Action::ReloadConfig,
                                               Action::ToggleFullscreen,
                                               Action::ToggleRedaction,
+                                              Action::ToggleRedactionBar,
                                               Action::TogglePaneZoom,
                                               Action::TogglePaneHeaders,
                                               Action::ToggleReadOnly,
@@ -5747,6 +5774,9 @@ bool TerminalWindow::performAction(Action action)
         return true;
     case Action::ToggleRedaction:
         toggleRedaction();
+        return true;
+    case Action::ToggleRedactionBar:
+        toggleRedactionBar();
         return true;
     case Action::ClosePane:
         if (m_focused) {
@@ -6085,15 +6115,15 @@ bool TerminalWindow::openWhatsNew()
 bool TerminalWindow::chromeVisible() const
 {
     return tabBarHeight() > 0 || m_controller->paletteOpen() || m_controller->searchOpen()
-        || m_controller->contextMenuOpen() || m_controller->titlePromptOpen() || m_controller->confirmPromptOpen()
-        || m_controller->pasteConfirmOpen() || m_controller->clipboardPromptOpen() || m_controller->transferPromptOpen()
-        || m_controller->whatsNewOpen() || m_controller->updateToastVisible() || m_controller->transferCardVisible()
-        || !m_controller->paneTitles().isEmpty() || !m_controller->paneHeaders().isEmpty()
-        || !m_controller->paneDropPreview().isEmpty() || !m_controller->paneDragSource().isEmpty()
-        || m_controller->tabDropActive() || m_controller->tabDropIndex() >= 0 || m_urlMode.active
-        || m_unicodeInput.has_value() || m_scriptDialog.has_value() || !m_controller->scriptStatus().isEmpty()
-        || !m_controller->keyMode().isEmpty() || m_controller->syncInput()
-        || m_controller->history().value(QStringLiteral("size"), 1.0).toDouble() < 1.0;
+        || m_controller->redactionBarOpen() || m_controller->contextMenuOpen() || m_controller->titlePromptOpen()
+        || m_controller->confirmPromptOpen() || m_controller->pasteConfirmOpen() || m_controller->clipboardPromptOpen()
+        || m_controller->transferPromptOpen() || m_controller->whatsNewOpen() || m_controller->updateToastVisible()
+        || m_controller->transferCardVisible() || !m_controller->paneTitles().isEmpty()
+        || !m_controller->paneHeaders().isEmpty() || !m_controller->paneDropPreview().isEmpty()
+        || !m_controller->paneDragSource().isEmpty() || m_controller->tabDropActive()
+        || m_controller->tabDropIndex() >= 0 || m_urlMode.active || m_unicodeInput.has_value()
+        || m_scriptDialog.has_value() || !m_controller->scriptStatus().isEmpty() || !m_controller->keyMode().isEmpty()
+        || m_controller->syncInput() || m_controller->history().value(QStringLiteral("size"), 1.0).toDouble() < 1.0;
 }
 
 void TerminalWindow::updateChrome()
@@ -6140,6 +6170,8 @@ void TerminalWindow::updateChrome()
     m_controller->setTabContexts(tabContexts);
     m_controller->setTabPanes(tabPanes);
     m_controller->setTabColors(tabColors);
+    m_controller->setRedactionState(redactionActive(), int(settings().privacy.presets.size()),
+                                    int(settings().privacy.patterns.size()), m_temporaryRedactionPatterns);
     syncTransferPrompts();
 }
 
@@ -6996,6 +7028,8 @@ std::optional<bool> TerminalWindow::actionChecked(Action action, const Pane* pan
         return pane && pane->readOnly();
     case Action::ToggleRedaction:
         return redactionActive();
+    case Action::ToggleRedactionBar:
+        return redactionBarOpen();
     case Action::ToggleSyncInput:
         return syncsInput(pane);
     case Action::ToggleFullscreen:
@@ -8121,12 +8155,16 @@ void TerminalWindow::keyPressEvent(QKeyEvent* e)
     if (chrome) {
         m_consumedKeys.insert(physicalKey, false);
         cancelKeyMode();
-        // The palette keybind still closes the palette, and the search
-        // keybind still moves to search, while only they have the keyboard.
-        // Over a prompt or a menu they would open on top of it, and an
-        // action run from the palette would answer for it.
+        // The palette, search and redaction keybinds still toggle or switch
+        // while only they have the keyboard. Over a prompt or a menu they
+        // would open on top of it, and an action run from the palette would
+        // answer for it.
         const Action a = settings().keybinds.match(e, bindingBaseKey(e));
-        if (!chromePromptOpen() && (a == Action::CommandPalette || a == Action::Search)) {
+        if (!chromePromptOpen()
+            && (a == Action::CommandPalette || a == Action::Search || a == Action::ToggleRedactionBar
+                || a == Action::ToggleRedaction)) {
+            if (e->isAutoRepeat())
+                return;
             performAction(a);
             return;
         }

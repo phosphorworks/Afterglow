@@ -241,8 +241,9 @@ option(PHOSPHOR_LIBS_INSTALLED
 # The CMake packages of the installed phosphor-libs that Afterglow links. Each
 # finds the packages that it needs itself.
 set(AFTERGLOW_PHOSPHOR_PACKAGES
-    PhosphorAnimation PhosphorAudio PhosphorChannel PhosphorConfig PhosphorDBus PhosphorFsLoader PhosphorIpc
-    PhosphorMcp PhosphorPackages PhosphorPaths PhosphorScripting PhosphorShaders PhosphorShortcuts PhosphorWayland)
+    PhosphorAnimation PhosphorAudio PhosphorChannel PhosphorConfig PhosphorControl PhosphorDBus PhosphorFsLoader
+    PhosphorIpc PhosphorMcp PhosphorPackages PhosphorPaths PhosphorScripting PhosphorShaders PhosphorShortcuts
+    PhosphorWayland)
 
 # CPM keeps part of its state in ordinary variables of the scope that includes
 # it, so it is loaded here, at the including scope, and not in a function. The

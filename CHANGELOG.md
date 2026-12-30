@@ -26,7 +26,7 @@ Native desktop tests use KDE Plasma and KWin. Other compositors and screen reade
 - Color-scheme change reports (mode 2031) and visibility reports (mode 2033).
 - Screen checksums (DECRQCRA) when `Terminal.allowScreenReadback` is on. They are off by default, because they let any program read the screen.
 - Blinking text (SGR 5) at an interval that `Terminal.textBlinkInterval` sets.
-- Render-pass privacy redaction (`Privacy.*`) hides sensitive text with solid block, frosted blur or mask modes while keeping terminal buffers and clipboard text unchanged. Built-in presets (`username`, `home`, `email`, `ip`, `tokens`) and custom PCRE2 regexes cover panes, titles and script docks. Toggle it with `toggle_redaction` or `afterglow ctl redaction`, or pass `--redact` to `afterglow ctl screenshot` for one capture.
+- Render-pass privacy redaction (`Privacy.*`) hides sensitive text with solid block, frosted blur or mask modes while keeping terminal buffers and clipboard text unchanged. Built-in presets (`username`, `home`, `email`, `ip`, `tokens`) and up to 256 persistent PCRE2 regexes cover panes, titles and script docks. Configure persistent `Privacy.*` settings on the Afterglow Privacy page in Facet. Open the redaction bar (`toggle_redaction_bar` or `afterglow ctl redaction bar`) to add temporary patterns for a window. Toggle redaction with `toggle_redaction` or `afterglow ctl redaction`, or pass `--redact` to `afterglow ctl screenshot` for one capture.
 
 ### Keyboard and mouse
 

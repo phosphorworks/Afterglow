@@ -10008,10 +10008,16 @@ TEST(MuxControl, PaneZoomSwapAndHeadersHeadlessAndAttached)
     EXPECT_FALSE(ctl.call("setPaneHeaders", Json::Array{first, "bogus"}));
     EXPECT_EQ(ctl.error.code, IpcErrorCode::InvalidArg);
 
-    // paneHeaders and setPaneHeaders need an attached window.
+    // paneHeaders, setPaneHeaders and redaction calls need an attached window.
     for (const auto& [fn, args] :
          std::vector<std::pair<std::string, Json::Array>>{{"paneHeaders", Json::Array{first}},
-                                                          {"setPaneHeaders", Json::Array{first, "on"}}}) {
+                                                          {"setPaneHeaders", Json::Array{first, "on"}},
+                                                          {"redaction", Json::Array{first}},
+                                                          {"setRedaction", Json::Array{first, "on"}},
+                                                          {"setRedactionBar", Json::Array{first, "on"}},
+                                                          {"addRedactionPattern", Json::Array{first, "SECRET"}},
+                                                          {"removeRedactionPattern", Json::Array{first, "SECRET"}},
+                                                          {"clearRedactionPatterns", Json::Array{first}}}) {
         EXPECT_FALSE(ctl.call(fn, args)) << fn;
         EXPECT_EQ(ctl.error.code, Error::NotAttached) << fn;
     }
@@ -10125,6 +10131,13 @@ TEST(MuxControl, PaneZoomSwapAndHeadersHeadlessAndAttached)
                  Json::Object{{"visible", false}, {"configured", "never"}, {"override", ""}, {"height", 30}});
     forwardCheck("setPaneHeaders", Json::Array{first, "on"},
                  Json::Object{{"visible", true}, {"configured", "never"}, {"override", "on"}, {"height", 30}});
+    forwardCheck("setRedactionBar", Json::Array{first, "on"}, Json::Object{{"enabled", true}, {"bar_open", true}});
+    forwardCheck("addRedactionPattern", Json::Array{first, "SECRET"},
+                 Json::Object{{"enabled", true}, {"temporary_patterns", Json::Array{"SECRET"}}});
+    forwardCheck("removeRedactionPattern", Json::Array{first, "SECRET"},
+                 Json::Object{{"enabled", true}, {"temporary_patterns", Json::Array{}}});
+    forwardCheck("clearRedactionPatterns", Json::Array{first},
+                 Json::Object{{"enabled", true}, {"temporary_patterns", Json::Array{}}});
 }
 
 // An agent session cannot move a pane into another session or probe whether a pane ID belongs to another session.

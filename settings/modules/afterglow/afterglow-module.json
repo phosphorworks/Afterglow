@@ -1,0 +1,27 @@
+{
+    "Id": "afterglow",
+    "ApiVersion": 1,
+    "Name": "Afterglow",
+    "Icon": "org.phosphor_works.Afterglow",
+    "AppDirectory": "afterglow",
+    "ReleaseNotes": "phosphor-works/afterglow/whatsnew.json",
+    "IssuesUrl": "https://github.com/phosphorworks/Afterglow/issues",
+    "Pages": [
+        {
+            "Id": "privacy",
+            "Name": "Privacy",
+            "Icon": "view-private",
+            "Keywords": ["privacy", "redaction", "redact", "screen share", "mask", "blur", "block", "secret", "token", "pattern", "regex", "pcre2", "preset"],
+            "Anchors": ["enabled", "mode", "maskChar", "presets", "redactTitles", "redactChrome", "patterns"]
+        }
+    ],
+    "Search": [
+        {"Page": "privacy", "Anchor": "enabled", "Title": "Start windows with redaction", "Keywords": ["privacy", "redaction", "startup", "screen share"]},
+        {"Page": "privacy", "Anchor": "mode", "Title": "Redaction style", "Keywords": ["block", "blur", "mask", "redaction", "style"]},
+        {"Page": "privacy", "Anchor": "maskChar", "Title": "Mask character", "Keywords": ["mask", "character", "bullet", "redaction"]},
+        {"Page": "privacy", "Anchor": "presets", "Title": "Built-in redaction rules", "Keywords": ["preset", "username", "home", "email", "ip", "tokens", "keys"]},
+        {"Page": "privacy", "Anchor": "redactTitles", "Title": "Window titles and tabs", "Keywords": ["title", "tab", "split", "popup", "redaction"]},
+        {"Page": "privacy", "Anchor": "redactChrome", "Title": "Script docks", "Keywords": ["script", "dock", "chrome", "redaction"]},
+        {"Page": "privacy", "Anchor": "patterns", "Title": "Custom patterns", "Keywords": ["pattern", "regex", "pcre2", "custom", "redaction"]}
+    ]
+}

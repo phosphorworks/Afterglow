@@ -485,6 +485,14 @@ public:
     QString redaction(quint32 pane, QVariantMap& out) const;
     /// Sets redaction on the window of @p pane: "on", "off", "toggle" or "reset".
     QString setRedaction(quint32 pane, const QString& state, QVariantMap& out);
+    /// Shows, hides or toggles the slim in-window redaction bar: "on", "off" or "toggle".
+    QString setRedactionBar(quint32 pane, const QString& state, QVariantMap& out);
+    /// Adds a window-local temporary PCRE2 redaction pattern to the window of @p pane.
+    QString addRedactionPattern(quint32 pane, const QString& pattern, QVariantMap& out);
+    /// Removes a window-local temporary redaction pattern from the window of @p pane.
+    QString removeRedactionPattern(quint32 pane, const QString& pattern, QVariantMap& out);
+    /// Clears all window-local temporary redaction patterns on the window of @p pane.
+    QString clearRedactionPatterns(quint32 pane, QVariantMap& out);
     /// Current zoom state of the tab of @p pane: {zoomed, zoomed_pane, pane_count}.
     QString paneZoom(quint32 pane, QVariantMap& out) const;
     /// Sets zoom on the tab of @p pane: "on", "off" or "toggle".

@@ -26,8 +26,6 @@ namespace {
 constexpr char32_t DefaultMaskCodepoint = U'\u2022';
 /// Bounds against oversized wrapped lines stalling the GUI thread.
 constexpr qsizetype MaxScannedLineLength = 65536;
-/// PCRE2 inline backtracking limits (prepended after validating the raw pattern).
-const QString PcreLimitsPrefix = QStringLiteral("(*LIMIT_MATCH=10000)(*LIMIT_DEPTH=256)");
 
 std::uint64_t nextRevision() noexcept
 {
@@ -120,27 +118,21 @@ void addRule(std::vector<QRegularExpression>& rules, const QString& pattern, con
 {
     if (pattern.isEmpty())
         return;
-    // Validate the raw pattern first so patternErrorOffset() reports exact user offsets.
-    const QRegularExpression raw(pattern, QRegularExpression::UseUnicodePropertiesOption);
-    if (!raw.isValid()) {
-        const QString msg = QStringLiteral("invalid redaction pattern %1: %2 (offset %3)")
-                                .arg(label, raw.errorString())
-                                .arg(raw.patternErrorOffset());
+    auto compiled = compileRedactionPattern(pattern);
+    if (!compiled) {
+        const RedactionPatternValidation& check = compiled.error();
+        const QString msg = check.errorOffset >= 0
+            ? QStringLiteral("invalid redaction pattern %1: %2 (offset %3)")
+                  .arg(label, check.errorString)
+                  .arg(check.errorOffset)
+            : QStringLiteral("invalid redaction pattern %1: %2").arg(label, check.errorString);
         qCWarning(lcRender).noquote() << msg;
         if (warnings)
             warnings->append(msg);
         return;
     }
-    QRegularExpression bounded(PcreLimitsPrefix + pattern, QRegularExpression::UseUnicodePropertiesOption);
-    if (!bounded.isValid()) {
-        const QString msg = QStringLiteral("invalid redaction pattern %1: %2").arg(label, bounded.errorString());
-        qCWarning(lcRender).noquote() << msg;
-        if (warnings)
-            warnings->append(msg);
-        return;
-    }
-    bounded.optimize();
-    rules.push_back(std::move(bounded));
+    compiled->optimize();
+    rules.push_back(std::move(*compiled));
 }
 
 void addPresetRules(const QString& name, const RedactionPresetContext& context, std::vector<QRegularExpression>& rules,
@@ -249,14 +241,12 @@ RedactionPresetContext RedactionPresetContext::fromEnvironment()
 
 const QStringList& knownRedactionPresets()
 {
-    static const QStringList Presets{QStringLiteral("username"), QStringLiteral("home"), QStringLiteral("email"),
-                                     QStringLiteral("ip"), QStringLiteral("tokens")};
-    return Presets;
+    return knownRedactionPresetNames();
 }
 
 bool isKnownRedactionPreset(const QString& name)
 {
-    return knownRedactionPresets().contains(name);
+    return isKnownRedactionPresetName(name);
 }
 
 bool isValidRedactionMaskChar(const QString& text)
@@ -285,7 +275,15 @@ CompiledRedaction::compile(const RedactionConfig& config, const RedactionPresetC
         if (warnings)
             warnings->append(msg);
     }
-    compiled->m_rules.reserve(std::size_t(patternCount) + std::size_t(config.presets.size()) * 2);
+    const qsizetype tempCount = std::min(config.temporaryPatterns.size(), MaxRedactionPatterns);
+    if (config.temporaryPatterns.size() > MaxRedactionPatterns) {
+        const QString msg =
+            QStringLiteral("temporary redaction patterns truncated to %1 entries").arg(MaxRedactionPatterns);
+        qCWarning(lcRender).noquote() << msg;
+        if (warnings)
+            warnings->append(msg);
+    }
+    compiled->m_rules.reserve(std::size_t(patternCount + tempCount) + std::size_t(config.presets.size()) * 2);
     QStringList seenPresets;
     for (const QString& raw : config.presets) {
         const QString preset = raw.trimmed().toLower();
@@ -296,6 +294,9 @@ CompiledRedaction::compile(const RedactionConfig& config, const RedactionPresetC
     }
     for (qsizetype i = 0; i < patternCount; ++i) {
         addRule(compiled->m_rules, config.patterns.at(i), QStringLiteral("#%1").arg(i + 1), warnings);
+    }
+    for (qsizetype i = 0; i < tempCount; ++i) {
+        addRule(compiled->m_rules, config.temporaryPatterns.at(i), QStringLiteral("temp #%1").arg(i + 1), warnings);
     }
     return compiled;
 }

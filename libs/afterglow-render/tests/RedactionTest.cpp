@@ -443,3 +443,49 @@ TEST(Redaction, PathologicalBacktrackingPatternTerminatesQuickly)
     EXPECT_EQ(result, hostile);
     EXPECT_LT(elapsedMs, 500);
 }
+
+TEST(Redaction, ValidatePatternReportsOffsetsAndValidatesPcre2Syntax)
+{
+    const RedactionPatternValidation empty = validateRedactionPattern(QString());
+    EXPECT_FALSE(empty.valid);
+    EXPECT_FALSE(empty.message.isEmpty());
+
+    const RedactionPatternValidation valid = validateRedactionPattern(QStringLiteral(R"(PROJ-\d{4})"));
+    EXPECT_TRUE(valid.valid);
+    EXPECT_TRUE(valid.errorString.isEmpty());
+    EXPECT_TRUE(valid.message.isEmpty());
+
+    const RedactionPatternValidation invalid = validateRedactionPattern(QStringLiteral("(?P<secret>[0-9"));
+    EXPECT_FALSE(invalid.valid);
+    EXPECT_GE(invalid.errorOffset, 0);
+    EXPECT_FALSE(invalid.errorString.isEmpty());
+    EXPECT_TRUE(invalid.message.contains(QStringLiteral("Invalid regular expression at character")));
+
+    EXPECT_TRUE(isValidRedactionMaskScalar(QStringLiteral("*")));
+    EXPECT_TRUE(isValidRedactionMaskScalar(QStringLiteral("\u2022")));
+    EXPECT_FALSE(isValidRedactionMaskScalar(QString()));
+    EXPECT_FALSE(isValidRedactionMaskScalar(QStringLiteral(" ")));
+    EXPECT_FALSE(isValidRedactionMaskScalar(QStringLiteral("**")));
+    EXPECT_FALSE(isValidRedactionMaskScalar(QStringLiteral("\u0301")));
+}
+
+TEST(Redaction, TemporaryPatternsCombineWithPersistentPatternsAndPresets)
+{
+    RedactionConfig cfg;
+    cfg.enabled = true;
+    cfg.mode = RedactionMode::Mask;
+    cfg.maskChar = QStringLiteral("*");
+    cfg.presets = {QStringLiteral("email")};
+    for (int i = 0; i < MaxRedactionPatterns; ++i)
+        cfg.patterns.append(QStringLiteral("SAVED-%1\\b").arg(i));
+    cfg.temporaryPatterns = {QStringLiteral("PROJ-[0-9]{4}"), QStringLiteral("staging\\.internal")};
+
+    QStringList warnings;
+    const auto compiled = CompiledRedaction::compile(cfg, {}, &warnings);
+    ASSERT_NE(compiled, nullptr);
+    EXPECT_TRUE(warnings.isEmpty());
+    EXPECT_EQ(compiled->ruleCount(), std::size_t(1 + MaxRedactionPatterns + 2));
+
+    EXPECT_EQ(compiled->redactText(QStringLiteral("mail a@b.co SAVED-0 PROJ-4821 staging.internal")),
+              QStringLiteral("mail ****** ******* ********* ****************"));
+}

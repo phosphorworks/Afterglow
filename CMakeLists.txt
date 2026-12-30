@@ -192,6 +192,7 @@ if(BUILD_TESTING)
     include(cmake/AfterglowTestIsolation.cmake)
 endif()
 
+option(AFTERGLOW_BUILD_SETTINGS_MODULE "Build the afterglow Facet control module plugin" ON)
 option(AFTERGLOW_BUILD_TOOLS "Build developer tools: benchmarks, afterglow_renderpng and the headless conformance host" OFF)
 option(AFTERGLOW_BUILD_AGLOW "Build aglow, the static client of the Kitty protocols and of script commands (no Qt). Without it, afterglow has no run, transfer, dnd, icat or clipboard command" ON)
 option(AFTERGLOW_BUILD_FUZZERS "Build the libFuzzer targets for the terminal core, the protocol library, the image decoders and the attach stream of aglow-mux (clang for C and C++)" OFF)
@@ -219,6 +220,9 @@ add_subdirectory(libs/afterglow-image)  # image decoders of aglow and aglow-mux,
 add_subdirectory(libs/afterglow-render) # Vulkan (QRhi) grid renderer, font shaping, glyph atlas
 add_subdirectory(mux)                   # aglow-mux, the session daemon, and the protocol that afterglow shares with it (no Qt)
 add_subdirectory(afterglow)             # the application
+if(AFTERGLOW_BUILD_SETTINGS_MODULE)
+    add_subdirectory(settings)          # the Facet control module plugin
+endif()
 if(AFTERGLOW_BUILD_AGLOW)
     add_subdirectory(tools/aglow)       # after the application: it goes next to its executable
 endif()

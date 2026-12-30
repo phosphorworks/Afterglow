@@ -290,6 +290,7 @@ qt_add_qml_module(${target}
         qml/DialogScrim.qml
         qml/PaneHeaderBar.qml
         qml/PasteConfirm.qml
+        qml/RedactionBar.qml
         qml/ScriptDialog.qml
         qml/SearchBar.qml
         qml/StatusIndicator.qml

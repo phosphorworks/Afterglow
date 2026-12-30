@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Controls as QQC
+import QtQuick.Templates as T
 import Phosphor.Design
 
 // The tab bar below the title bar, or flush to the top-left edge when
@@ -578,6 +579,39 @@ Item {
             anchors.rightMargin: Metrics.space8
             anchors.verticalCenter: parent.verticalCenter
             spacing: Metrics.space2
+
+            T.AbstractButton {
+                id: redactionChipHolder
+                objectName: "tabBarRedactionChip"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: bar.controller.redactionActive && !bar.controller.redactionBarOpen
+                implicitWidth: redactionChip.implicitWidth + Metrics.space4
+                implicitHeight: redactionChip.implicitHeight
+                width: visible ? implicitWidth : 0
+                padding: 0
+                focusPolicy: Qt.NoFocus
+                hoverEnabled: true
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Open redaction bar")
+                QQC.ToolTip.visible: hovered
+                QQC.ToolTip.text: qsTr("Redaction is active. Click to open the redaction bar.")
+                onClicked: bar.controller.redactionBarOpen = true
+
+                contentItem: Item {
+                    Chip {
+                        id: redactionChip
+                        anchors.verticalCenter: parent.verticalCenter
+                        iconName: "eyeOff"
+                        text: qsTr("Redaction")
+                        tone: "accent"
+                        hovered: redactionChipHolder.hovered
+                    }
+                }
+
+                HoverHandler {
+                    cursorShape: Qt.PointingHandCursor
+                }
+            }
 
             IconButton {
                 objectName: "add"

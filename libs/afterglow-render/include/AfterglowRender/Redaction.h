@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <AfterglowRender/RedactionRules.h>
 #include <AfterglowRender/afterglowrender_export.h>
 
 #include <QRegularExpression>
@@ -45,13 +46,11 @@ struct AFTERGLOWRENDER_EXPORT RedactionConfig
     RedactionMode mode = RedactionMode::Block;
     QString maskChar = QStringLiteral("\u2022");
     QStringList patterns;
+    QStringList temporaryPatterns;
     QStringList presets;
 
     bool operator==(const RedactionConfig&) const = default;
 };
-
-/// Maximum number of user regular expressions accepted in Privacy.patterns.
-inline constexpr qsizetype MaxRedactionPatterns = 256;
 
 /// Built-in preset names accepted in Privacy.presets.
 AFTERGLOWRENDER_EXPORT const QStringList& knownRedactionPresets();
