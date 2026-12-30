@@ -175,6 +175,23 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
 pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
 
+# The settings file and the rules for its values, which the control module (settings/) shares with the application. So
+# neither links the renderer, the terminal core or the scripts. The module needs the first one for a save. The second one
+# also needs the curves of Phosphor.
+add_library(afterglow_settings_file STATIC src/config/SettingsFile.cpp src/config/SettingsFile.h)
+target_include_directories(afterglow_settings_file PUBLIC src)
+target_link_libraries(afterglow_settings_file PUBLIC Qt6::Core)
+add_library(afterglow_setting_rules STATIC
+    src/config/ModifierRemap.cpp
+    src/config/ModifierRemap.h
+    src/config/SettingRules.cpp
+    src/config/SettingRules.h)
+# RedactionRules.h needs only Qt6::Core.
+target_include_directories(afterglow_setting_rules PUBLIC src PRIVATE "${PROJECT_SOURCE_DIR}/libs/afterglow-render/include")
+target_link_libraries(afterglow_setting_rules PUBLIC PhosphorConfig::PhosphorConfig Qt6::Core
+    PRIVATE afterglow_proto_color PhosphorAnimation::PhosphorAnimation Qt6::Gui)
+set_target_properties(afterglow_settings_file afterglow_setting_rules PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # Settings, keybinds, key modes, the modifier remap, themes, the compositor's
 # xkb keymap and the terminal text capture, shared with their tests.
 qt_add_library(afterglow_config STATIC
@@ -186,8 +203,6 @@ qt_add_library(afterglow_config STATIC
     src/config/Keybinds.h
     src/config/KeyModes.cpp
     src/config/KeyModes.h
-    src/config/ModifierRemap.cpp
-    src/config/ModifierRemap.h
     src/config/NotificationFilter.cpp
     src/config/NotificationFilter.h
     src/config/ProfileFiles.cpp
@@ -215,7 +230,7 @@ target_include_directories(afterglow_config PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/
 target_compile_definitions(afterglow_config PRIVATE AFTERGLOW_BUILD_DIR="${CMAKE_BINARY_DIR}"
     AFTERGLOW_SOURCE_THEME_DIR="${PROJECT_SOURCE_DIR}/data/themes"
     AFTERGLOW_INSTALLED_THEME_DIR="${CMAKE_INSTALL_FULL_DATADIR}/${AFTERGLOW_DATA_SUBDIR}/themes")
-target_link_libraries(afterglow_config PUBLIC afterglow_paths afterglow_shaders Afterglow::Render Afterglow::Vt
+target_link_libraries(afterglow_config PUBLIC afterglow_paths afterglow_setting_rules afterglow_settings_file afterglow_shaders Afterglow::Render Afterglow::Vt
     PhosphorConfig::PhosphorConfig PhosphorFsLoader::PhosphorFsLoader Qt6::Core Qt6::Gui PkgConfig::WAYLAND_CLIENT PkgConfig::XKBCOMMON)
 # The bounds of the Mux settings are the daemon's (MuxProtocol.h). Color
 # names are read as the escape codes read them (AfterglowProto/Color.h).
@@ -449,6 +464,8 @@ else()
     add_custom_target(afterglow_config_schema ALL DEPENDS "${AFTERGLOW_CONFIG_SCHEMA}")
     install(FILES "${AFTERGLOW_CONFIG_SCHEMA}" DESTINATION ${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_DATA_SUBDIR})
 endif()
+# For the tests of the control module (settings/tests)
+set_target_properties(afterglow_config_schema PROPERTIES SCHEMA_FILE "${AFTERGLOW_CONFIG_SCHEMA}")
 # tldr pages for the three installed programs and their subcommands. tldr
 # clients read a per-user pages directory, so the README tells users to point
 # that directory here, or to link these files into it.
