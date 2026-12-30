@@ -2164,6 +2164,78 @@ TEST_F(NativeWindow, MenuKeysChooseTheRowThatHasTheFocus)
     chrome->closeContextMenu();
 }
 
+// The press closes a menu, and the prompt or the bar below it gets the focus while the user still holds the key.
+TEST_F(NativeWindow, AHeldKeyThatClosesAMenuDoesNotActBelowIt)
+{
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    auto* layer = window->findChild<ChromeLayer*>();
+    ASSERT_NE(layer, nullptr);
+    const auto send = [this](QEvent::Type type, int key, const QString& text, bool isRepeat) {
+        QKeyEvent event(type, key, Qt::NoModifier, text, isRepeat);
+        QCoreApplication::sendEvent(window, &event);
+    };
+    // The focused item, once an item that is not @p before has the keys.
+    const auto nextFocus = [layer](const QQuickItem* before) -> QQuickItem* {
+        const bool moved = waitFor([&] {
+            return chromeFocusReady(layer) && layer->focusedItem() != before;
+        });
+        return moved ? layer->focusedItem() : nullptr;
+    };
+    const auto openMenu = [&] {
+        const QQuickItem* const before = layer->focusedItem();
+        chrome->openContextMenu(
+            {200, 50},
+            {QVariantMap{{QStringLiteral("id"), 40000}, {QStringLiteral("title"), QStringLiteral("Rename")}}});
+        return nextFocus(before);
+    };
+    const auto hold = [&](int key, const QString& text) {
+        const QQuickItem* const menu = layer->focusedItem();
+        send(QEvent::KeyPress, key, text, false);
+        QQuickItem* const below = nextFocus(menu);
+        // A modifier key in between does not end the hold.
+        send(QEvent::KeyPress, Qt::Key_Shift, {}, false);
+        send(QEvent::KeyRelease, Qt::Key_Shift, {}, false);
+        for (int i = 0; i < 3; ++i) {
+            send(QEvent::KeyRelease, key, text, true);
+            send(QEvent::KeyPress, key, text, true);
+        }
+        send(QEvent::KeyRelease, key, text, false);
+        return below;
+    };
+
+    chrome->setRedactionBarOpen(true);
+    ASSERT_TRUE(waitFor([&] {
+        return chromeFocusReady(layer);
+    }));
+    ASSERT_NE(openMenu(), nullptr);
+    EXPECT_NE(hold(Qt::Key_Escape, QStringLiteral("\x1b")), nullptr);
+    EXPECT_FALSE(chrome->contextMenuOpen());
+    EXPECT_TRUE(chrome->redactionBarOpen());
+    // The next press closes the bar.
+    sendKey(window, Qt::Key_Escape);
+    EXPECT_FALSE(chrome->redactionBarOpen());
+
+    // An entry that asks for a title: the held Space does not replace the selected text.
+    const auto connection = QObject::connect(chrome, &ChromeController::menuItemActivated, chrome, [chrome] {
+        chrome->askTitle(QStringLiteral("Tab title"), QStringLiteral("current"));
+    });
+    const auto disconnectSpy = qScopeGuard([&] {
+        QObject::disconnect(connection);
+    });
+    ASSERT_NE(openMenu(), nullptr);
+    sendKey(window, Qt::Key_Home);
+    const QQuickItem* const field = hold(Qt::Key_Space, QStringLiteral(" "));
+    ASSERT_NE(field, nullptr);
+    EXPECT_EQ(field->property("text").toString(), QStringLiteral("current"));
+    // A key that the user holds in the field still repeats.
+    send(QEvent::KeyPress, Qt::Key_Space, QStringLiteral(" "), false);
+    send(QEvent::KeyPress, Qt::Key_Space, QStringLiteral(" "), true);
+    send(QEvent::KeyRelease, Qt::Key_Space, QStringLiteral(" "), false);
+    EXPECT_EQ(field->property("text").toString(), QStringLiteral("  "));
+    chrome->cancelTitle();
+}
+
 TEST_F(NativeWindow, LazyChromeInitializesPanelFocusAndTitle)
 {
     // Each panel opens after the scene is made, and while it is still being
@@ -2797,13 +2869,20 @@ TEST_F(NativeWindow, AScriptSelectItemWithActionsAnswersWithTheChosenAction)
     }));
     EXPECT_FALSE(answer->done);
     // The repeats of a held Escape stay in the panel: they neither close it nor cancel the dialog.
-    sendKey(window, Qt::Key_Escape, Qt::NoModifier, {}, true);
-    sendKey(window, Qt::Key_Escape, Qt::NoModifier, {}, true);
+    // Its release goes back to the list, and Enter opens the panel again.
+    const auto escape = [this](QEvent::Type type, bool isRepeat) {
+        QKeyEvent event(type, Qt::Key_Escape, Qt::NoModifier, {}, isRepeat);
+        QCoreApplication::sendEvent(window, &event);
+    };
+    escape(QEvent::KeyPress, false);
+    for (int i = 0; i < 2; ++i) {
+        escape(QEvent::KeyRelease, true);
+        escape(QEvent::KeyPress, true);
+    }
     QCoreApplication::processEvents();
     EXPECT_NE(visibleText(layer->rootItem(), QStringLiteral("Item one · actions")), nullptr);
     EXPECT_FALSE(answer->done);
-    // Escape goes back to the list, and Enter opens the panel again.
-    sendKey(window, Qt::Key_Escape);
+    escape(QEvent::KeyRelease, false);
     ASSERT_TRUE(waitFor([&] {
         return visibleText(layer->rootItem(), QStringLiteral("Item one · actions")) == nullptr;
     }));

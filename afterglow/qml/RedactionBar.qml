@@ -134,6 +134,7 @@ Rectangle {
                     hoverEnabled: true
                     scale: down ? Metrics.pressScale : 1
                     opacity: Theme.disabledOpacity(togglePill)
+                    Keys.forwardTo: HeldKeys
                     onToggled: root.controller.toggleRedactionActive(checked)
 
                     Accessible.role: Accessible.CheckBox
@@ -407,6 +408,7 @@ Rectangle {
                             hoverEnabled: true
                             scale: down ? Metrics.pressScaleSmall : 1
                             opacity: Theme.disabledOpacity(chipRemove)
+                            Keys.forwardTo: HeldKeys
                             onClicked: root._removePattern(chipPill.index)
 
                             Accessible.role: Accessible.Button

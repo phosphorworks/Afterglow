@@ -1368,6 +1368,9 @@ private:
     /// mode or the chrome took the others, and their auto-repeats go
     /// nowhere once the mode has closed.
     QHash<quint32, bool> m_consumedKeys;
+    /// The item of the chrome that had the focus at the last press of an answer key, none outside the chrome. Only
+    /// compared.
+    QPointer<const QObject> m_pressFocus;
     /// A press that reached a pane's program, with what its release needs.
     struct SentKey
     {

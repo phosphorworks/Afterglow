@@ -8104,6 +8104,13 @@ bool TerminalWindow::copyModeKey(QKeyEvent* e)
     return true;
 }
 
+namespace {
+bool isAnswerKey(int key)
+{
+    return key == Qt::Key_Escape || key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space;
+}
+} // namespace
+
 void TerminalWindow::keyPressEvent(QKeyEvent* e)
 {
     if (!m_splits)
@@ -8126,6 +8133,15 @@ void TerminalWindow::keyPressEvent(QKeyEvent* e)
     // its repeats would close the overview, copy mode or the palette again.
     if (repeatOfShortcut && (chrome || keyboardModeActive()))
         return;
+    // One press is one answer: when the press of an answer key moved the focus, as by closing a menu over a prompt,
+    // its repeats do not act on the next item.
+    const QQuickItem* const focus = chrome ? m_chrome->focusedItem() : nullptr;
+    if (isAnswerKey(e->key())) {
+        if (!repeat)
+            m_pressFocus = focus;
+        else if (chrome && focus != m_pressFocus)
+            return;
+    }
     if (copyModeKey(e)) {
         m_consumedKeys.insert(physicalKey, false);
         return;

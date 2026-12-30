@@ -467,6 +467,12 @@ Item {
                 menu.closeFrom(level);
         }
 
+        // One press is one answer: the repeats of a held key do not act on the submenu that the press opened.
+        function choose(event: var) {
+            if (!event.isAutoRepeat)
+                menu.activate(level, menu.currents[level]);
+        }
+
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Home || event.key === Qt.Key_PageUp) {
                 menu.edge(level, 1);
@@ -483,10 +489,12 @@ Item {
         Keys.onDownPressed: menu.step(level, 1)
         Keys.onRightPressed: mirrored ? closeCurrent() : openCurrent()
         Keys.onLeftPressed: mirrored ? openCurrent() : closeCurrent()
-        Keys.onReturnPressed: menu.activate(level, menu.currents[level])
-        Keys.onEnterPressed: menu.activate(level, menu.currents[level])
-        Keys.onSpacePressed: menu.activate(level, menu.currents[level])
-        Keys.onEscapePressed: {
+        Keys.onReturnPressed: event => choose(event)
+        Keys.onEnterPressed: event => choose(event)
+        Keys.onSpacePressed: event => choose(event)
+        Keys.onEscapePressed: event => {
+            if (event.isAutoRepeat)
+                return;
             if (level > 0)
                 menu.closeFrom(level);
             else
