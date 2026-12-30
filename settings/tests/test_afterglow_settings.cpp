@@ -56,12 +56,7 @@ const QMap<QString, QStringList>& settingsWithoutRow()
 {
     static const QMap<QString, QStringList> Keys{
         {QStringLiteral("a limit that protects the program"),
-         {QStringLiteral("Audio.extraSmoothing"),
-          QStringLiteral("Audio.framerate"),
-          QStringLiteral("Audio.higherCutoff"),
-          QStringLiteral("Audio.lowerCutoff"),
-          QStringLiteral("Audio.smoothing"),
-          QStringLiteral("Control.eventInterval"),
+         {QStringLiteral("Control.eventInterval"),
           QStringLiteral("Graphics.quota"),
           QStringLiteral("Mcp.maxWaitTimeout"),
           QStringLiteral("Mcp.outputLimit"),
@@ -88,7 +83,6 @@ const QMap<QString, QStringList>& settingsWithoutRow()
           QStringLiteral("Scripts.graphGpuFrameLimit"),
           QStringLiteral("Scripts.graphLoopLimit"),
           QStringLiteral("Shaders.graphMemory"),
-          QStringLiteral("Terminal.bellSoundInterval"),
           QStringLiteral("Terminal.dragAnswerWait"),
           QStringLiteral("Terminal.dragTreeLifetime"),
           QStringLiteral("Terminal.fileTransferDeltaLimit"),
@@ -98,22 +92,27 @@ const QMap<QString, QStringList>& settingsWithoutRow()
           QStringLiteral("Terminal.pasteReadTimeout"),
           QStringLiteral("Terminal.sshControlPersist"),
           QStringLiteral("Terminal.uploadLimit")}},
-        {QStringLiteral("a time limit of a key or a mouse action"),
+        {QStringLiteral("a time or a step of a key or a mouse action"),
          {QStringLiteral("Keybinds.sequenceTimeout"), QStringLiteral("Keybinds.tableTimeout"),
           QStringLiteral("Mouse.autoScrollInterval"), QStringLiteral("Mouse.touchSelectHold"),
           QStringLiteral("Window.resizeStepCells")}},
-        {QStringLiteral("a value for experts, which needs an editor of its own"),
-         {QStringLiteral("Audio.inputSource"), QStringLiteral("Font.symbolMap"), QStringLiteral("Hints.patterns"),
-          QStringLiteral("Keybinds.remapModifiers"), QStringLiteral("Keybinds.tables"),
-          QStringLiteral("Links.openFilesWith"), QStringLiteral("Links.remoteClients"),
-          QStringLiteral("Mux.remoteCommand"), QStringLiteral("Mux.updateEnvironment"),
-          QStringLiteral("Notifications.filters")}},
+        {QStringLiteral("a value for experts, which stays in the file"),
+         {QStringLiteral("Keybinds.remapModifiers"), QStringLiteral("Keybinds.tables"),
+          QStringLiteral("Links.remoteClients"), QStringLiteral("Mux.remoteCommand"),
+          QStringLiteral("Mux.updateEnvironment")}},
+        {QStringLiteral("a row of the shared page of the shaders, which is not here yet"),
+         {QStringLiteral("Audio.extraSmoothing"), QStringLiteral("Audio.framerate"),
+          QStringLiteral("Audio.higherCutoff"), QStringLiteral("Audio.inputSource"),
+          QStringLiteral("Audio.lowerCutoff"), QStringLiteral("Audio.smoothing")}},
+        {QStringLiteral("the default curve is a spring, which has no duration, and the page has only the curve"),
+         {QStringLiteral("Animation.bellDuration"), QStringLiteral("Animation.cursorDuration"),
+          QStringLiteral("Animation.overviewDuration"), QStringLiteral("Animation.scrollDuration"),
+          QStringLiteral("Animation.splitDuration"), QStringLiteral("Animation.tabDuration")}},
+        {QStringLiteral("the page has a row for the titles of the panes, and not for the headers"),
+         {QStringLiteral("Window.paneHeaderHeight"), QStringLiteral("Window.paneHeaders")}},
         {QStringLiteral("for agents, not for the user"), {QStringLiteral("Mcp.endSessionOnExit")}},
         {QStringLiteral("a switch for a faulty driver"), {QStringLiteral("Shaders.compute")}},
         {QStringLiteral("a secret"), {QStringLiteral("Terminal.fileTransferPassword")}},
-        {QStringLiteral("the packages manage it, with a question for the permissions"),
-         {QStringLiteral("Scripts.config"), QStringLiteral("Scripts.packageIndexes"),
-          QStringLiteral("Scripts.packages")}},
         {QStringLiteral("the input settings of the desktop have it for each program"),
          {QStringLiteral("Terminal.hideMouseWhileTyping")}},
         {QStringLiteral("the page privacy has a controller of its own"),
@@ -333,10 +332,15 @@ TEST_F(AfterglowSettingsTest, AfterglowReadsEachValueThatAPageWrites)
             }
         }
         page.resetToDefaults();
-        EXPECT_TRUE(page.customized().isEmpty());
         page.apply();
-        for (const auto& entry : data.entries)
-            EXPECT_TRUE(inFile(entry.group, entry.key).isUndefined()) << nameOf({entry.group, entry.key}).toStdString();
+        QStringList kept;
+        for (const auto& entry : data.entries) {
+            const ConfigKey key{entry.group, entry.key};
+            if (isKeptOnReset(key))
+                kept.append(entry.anchor);
+            EXPECT_EQ(inFile(entry.group, entry.key).isUndefined(), !isKeptOnReset(key)) << nameOf(key).toStdString();
+        }
+        EXPECT_EQ(page.customized(), kept);
     }
 }
 
@@ -395,6 +399,88 @@ TEST_F(AfterglowSettingsTest, ASaveKeepsTheRestOfTheFile)
     EXPECT_EQ(root.value(kTerminal).toObject(), (QJsonObject{{kScrollback, 10000}}));
     EXPECT_EQ(root.value(QLatin1String("Later")).toObject(), (QJsonObject{{QStringLiteral("a"), QJsonArray{2}}}));
     EXPECT_EQ(settings.value(kFont, QStringLiteral("size")), 14.0);
+}
+
+// A page offers steps and choices, and the file can hold any value that Afterglow takes. Only a change of that row
+// changes it.
+TEST_F(AfterglowSettingsTest, AValueWithoutAStepOrAChoiceOnAPageStays)
+{
+    const QByteArray text = R"({
+        "Animation": {"cursorCurve": "0.11,0.22,0.33,0.44", "overlayDuration": 183, "tabDuration": 333},
+        "Colors": {"minimumContrast": 4.7, "theme": "my-own-theme"},
+        "Font": {"cellHeight": 1.03, "size": 12.3, "symbolMap": {"U+E000-U+F8FF": "Sample Symbols"}},
+        "Hints": {"patterns": [{"action": "open", "pattern": "ab+"}]},
+        "Links": {"openFilesWith": ["sample", "--line", "{line}", "{file}"], "openWith": "sample --flag"},
+        "QuickTerminal": {"screen": "Not-Here-1"},
+        "Scripts": {"config": {"gone": {"a": [1, 2.5]}}, "packages": {"gone": {"enabled": true}}},
+        "Terminal": {"bellSoundInterval": 251, "shell": "/opt/sample/shell"},
+        "Window": {"paneHeaderHeight": 31, "scrollbarHideDelay": 1251}
+    })";
+    write(text);
+    AfterglowSettings& settings = open();
+    EXPECT_TRUE(settings.notice()->text().isEmpty()) << settings.notice()->detail().toStdString();
+    QJsonObject expected = QJsonDocument::fromJson(text).object();
+    for (auto group = expected.constBegin(); group != expected.constEnd(); ++group) {
+        const QJsonObject values = group.value().toObject();
+        for (auto value = values.constBegin(); value != values.constEnd(); ++value) {
+            EXPECT_EQ(QJsonValue::fromVariant(settings.value(group.key(), value.key())), value.value())
+                << nameOf({group.key(), value.key()}).toStdString();
+        }
+    }
+
+    // Another row of each group changes.
+    const struct
+    {
+        const char* group;
+        const char* key;
+    } others[] = {{"Animation", "scroll"},      {"Colors", "boldIsBright"}, {"Font", "weight"},
+                  {"Hints", "alphabet"},        {"Links", "detectUrls"},    {"QuickTerminal", "animate"},
+                  {"Scripts", "allowReadText"}, {"Terminal", "scrollback"}, {"Window", "balancePadding"}};
+    EXPECT_EQ(std::ssize(others), expected.size());
+    for (const auto& other : others) {
+        const QString group = QString::fromLatin1(other.group);
+        const QString key = QString::fromLatin1(other.key);
+        const QVariant value = otherValue(group, *settings.keyDef(group, key));
+        settings.setValue(group, key, value);
+        QJsonObject values = expected.value(group).toObject();
+        values.insert(key, QJsonValue::fromVariant(value));
+        expected.insert(group, values);
+    }
+    ASSERT_TRUE(settings.save());
+    QJsonObject saved = QJsonDocument::fromJson(bytes()).object();
+    for (const QString& name : saved.keys()) {
+        if (!saved.value(name).isObject())
+            saved.remove(name);
+    }
+    EXPECT_EQ(saved, expected);
+}
+
+// An approval that the user gave is no default value.
+TEST_F(AfterglowSettingsTest, AResetOfThePermissionsKeepsThePackages)
+{
+    const QJsonObject packages{{QStringLiteral("sample"),
+                                QJsonObject{{QStringLiteral("enabled"), true},
+                                            {QStringLiteral("permissions"), QJsonArray{QStringLiteral("read_text")}}}}};
+    const QJsonObject config{{QStringLiteral("sample"), QJsonObject{{QStringLiteral("a"), QJsonArray{1, 2.5}}}}};
+    const QJsonArray indexes{QJsonObject{{QStringLiteral("name"), QStringLiteral("own")},
+                                         {QStringLiteral("url"), QStringLiteral("https://example.org/index.json")}}};
+    const QJsonObject kept{{QStringLiteral("config"), config},
+                           {QStringLiteral("packageIndexes"), indexes},
+                           {QStringLiteral("packages"), packages}};
+    QJsonObject scripts = kept;
+    scripts.insert(QStringLiteral("allowReadText"), false);
+    write(QJsonDocument(QJsonObject{{kScripts, scripts}}).toJson());
+    AfterglowSettings& settings = open();
+    EXPECT_TRUE(settings.notice()->text().isEmpty()) << settings.notice()->detail().toStdString();
+    const PageData& data = *std::ranges::find(afterglowPages(), QStringLiteral("permissions"), &PageData::id);
+    AfterglowPageController page(data.id, settings, data.entries);
+    page.resetToDefaults();
+    page.resetSection(QStringLiteral("scripts"));
+    EXPECT_TRUE(page.isDirty());
+    page.apply();
+    EXPECT_FALSE(page.isDirty());
+    const QJsonObject saved = QJsonDocument::fromJson(bytes()).object().value(kScripts).toObject();
+    EXPECT_EQ(QJsonDocument(saved).toJson(), QJsonDocument(kept).toJson());
 }
 
 TEST_F(AfterglowSettingsTest, NoChangeWritesNothing)

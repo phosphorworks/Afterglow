@@ -24,6 +24,12 @@ struct PageData
 /// The pages in the order of the sidebar. The page "privacy" is not one of them: it has a controller of its own.
 [[nodiscard]] const QList<PageData>& afterglowPages();
 
+/// Whether a reset of a page leaves @p setting as it is. The packages, their options and their sources are choices and
+/// approvals of the user, and no default can stand in for them.
+/// They are the section "packages" of their own, so a reset of the section "scripts" leaves them too. resetSection() of
+/// "packages" resets all of them, so no page offers it.
+[[nodiscard]] bool isKeptOnReset(const PhosphorControl::ConfigKey& setting);
+
 /// The anchor of a setting: `fontFamily` for Font.family. So each one is unique in the module.
 [[nodiscard]] QString anchorOf(const QString& group, const QString& key);
 
@@ -41,6 +47,8 @@ public:
     [[nodiscard]] QStringList customized() const;
 
     void apply() override;
+    /// Leaves each setting of isKeptOnReset() as it is.
+    void resetToDefaults() override;
 
 private:
     AfterglowSettings& m_settings;
