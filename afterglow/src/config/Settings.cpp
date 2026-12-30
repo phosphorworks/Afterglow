@@ -4,6 +4,8 @@
 #include "Settings.h"
 #include "desktop/PathLinks.h"
 
+#include "SettingRules.h"
+#include "SettingsFile.h"
 #include "Theme.h"
 #include "ThemeRoles.h"
 #include "animation/MomentumScroll.h"
@@ -17,7 +19,6 @@
 #include <AfterglowRender/Snapshot.h>
 #include <AfterglowVt/TextSearch.h>
 
-#include <PhosphorAnimation/CurveRegistry.h>
 #include <PhosphorAudio/AudioDefaults.h>
 #include <PhosphorConfig/JsonBackend.h>
 #include <PhosphorConfig/Schema.h>
@@ -33,7 +34,6 @@
 #include <QPalette>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QKeySequence>
 #include <QLocale>
 #include <QLoggingCategory>
 #include <QRegularExpression>
@@ -78,6 +78,7 @@ QVariantList packageIndexList(const QList<Settings::PackageIndex>& indexes)
 }
 
 using PhosphorConfig::KeyDef;
+using namespace SettingRules;
 
 const QString Font = QStringLiteral("Font");
 const QString Colors = QStringLiteral("Colors");
@@ -188,41 +189,6 @@ const Choice<Qt::KeyboardModifiers> ModifierChoices[] = {{"ctrl", Qt::ControlMod
                                                          {"alt", Qt::AltModifier},
                                                          {"super", Qt::MetaModifier},
                                                          {"none", Qt::NoModifier}};
-/// The modifiers of a modifier combination ("ctrl+shift"), in the order that
-/// it is written in.
-constexpr std::array<Choice<Qt::KeyboardModifier>, 4> CombinationModifiers{{{"ctrl", Qt::ControlModifier},
-                                                                            {"shift", Qt::ShiftModifier},
-                                                                            {"alt", Qt::AltModifier},
-                                                                            {"super", Qt::MetaModifier}}};
-
-/// @p modifiers as a config writes them: "ctrl+shift".
-QString modifierNames(Qt::KeyboardModifiers modifiers)
-{
-    QStringList names;
-    for (const auto& m : CombinationModifiers) {
-        if (modifiers & m.value)
-            names << QLatin1String(m.name);
-    }
-    return names.join(QLatin1Char('+'));
-}
-
-/// The modifiers of @p text: one or more of ctrl, shift, alt and super,
-/// joined with +, each once, in any case. Nothing for another text.
-std::optional<Qt::KeyboardModifiers> parseModifierNames(const QString& text)
-{
-    Qt::KeyboardModifiers out;
-    for (const QString& part : text.split(QLatin1Char('+'))) {
-        const QString name = part.trimmed().toLower();
-        const auto it = std::find_if(CombinationModifiers.begin(), CombinationModifiers.end(), [&name](const auto& m) {
-            return name == QLatin1String(m.name);
-        });
-        if (it == CombinationModifiers.end() || (out & it->value))
-            return std::nullopt;
-        out |= it->value;
-    }
-    return out;
-}
-
 const Choice<QuickTerminalSettings::Position> QuickPositionChoices[] = {
     {"top", QuickTerminalSettings::Position::Top},
     {"bottom", QuickTerminalSettings::Position::Bottom}};
@@ -343,18 +309,6 @@ KeyDef colorKey(const QString& key, const QString& def, const QString& descripti
             }};
 }
 
-/// The built-in curves, which are the only ones a curve setting can name.
-const PhosphorAnimation::CurveRegistry& curveRegistry()
-{
-    static const PhosphorAnimation::CurveRegistry Curves;
-    return Curves;
-}
-
-bool isCurve(const QString& spec)
-{
-    return curveRegistry().tryCreate(spec.trimmed()) != nullptr;
-}
-
 /// A Phosphor curve spec; one that does not parse becomes @p def.
 KeyDef curveKey(const QString& key, const QString& def, const QString& description)
 {
@@ -362,23 +316,6 @@ KeyDef curveKey(const QString& key, const QString& def, const QString& descripti
                 const QString spec = v.toString().trimmed();
                 return QVariant(isCurve(spec) ? spec : def);
             }};
-}
-
-/// The color settings: the colors of Colors (not its theme or palette) and
-/// Mux.agentColor. Each reads a color name, and an empty value means none.
-bool isColorKey(const QString& group, const KeyDef& def)
-{
-    if (def.expectedType != QMetaType::QString)
-        return false;
-    return (group == Colors && def.key != QLatin1String("theme"))
-        || (group == MuxGroup && def.key == QLatin1String("agentColor"));
-}
-
-/// The curve settings: Animation.*Curve and QuickTerminal.curve.
-bool isCurveKey(const QString& group, const QString& key)
-{
-    return (group == Animation && key.endsWith(QLatin1String("Curve")))
-        || (group == Quick && key == QLatin1String("curve"));
 }
 
 /// What a string setting holds, for a program that shows a control for it. ConfigTest finds a string key that has no
@@ -447,19 +384,6 @@ QString jsonType(QMetaType::Type type)
     default:
         return {};
     }
-}
-
-/// Hint labels without spaces, in lower case: two or more letters, each one
-/// time. Empty when @p value is not such a set.
-QString hintLetters(const QString& value)
-{
-    const QString letters = value.toLower().remove(QLatin1Char(' '));
-    for (qsizetype i = 0; i < letters.size(); ++i) {
-        if (!letters[i].isLetter() || letters[i].isSurrogate() || letters.indexOf(letters[i]) != i) {
-            return {};
-        }
-    }
-    return letters.size() >= 2 ? letters : QString();
 }
 
 /// The variable names that Afterglow does not take from Terminal.env or
@@ -1711,204 +1635,14 @@ AfterglowVt::Rgb toRgb(const QString& name, AfterglowVt::Rgb fallback)
     return Themes::rgbFromName(name).value_or(fallback);
 }
 
-// What PhosphorConfig's JSON backend reads as each type: anything else
-// silently becomes the default.
-bool isBoolValue(const QJsonValue& raw)
+/// As SettingRules::wrongValueReason(). The width of the mask character comes from the terminal core.
+QString reasonAgainst(const QString& group, const KeyDef& def, const QJsonValue& raw)
 {
-    if (raw.isBool())
-        return true;
-    if (raw.isDouble())
-        return raw.toDouble() == 0.0 || raw.toDouble() == 1.0;
-    static const QStringList Words = {QStringLiteral("true"), QStringLiteral("1"),     QStringLiteral("yes"),
-                                      QStringLiteral("on"),   QStringLiteral("false"), QStringLiteral("0"),
-                                      QStringLiteral("no"),   QStringLiteral("off")};
-    return raw.isString() && Words.contains(raw.toString().toLower());
-}
-
-bool isIntValue(const QJsonValue& raw)
-{
-    bool ok = false;
-    if (raw.isDouble()) {
-        const double d = raw.toDouble();
-        return std::trunc(d) == d && d >= double(std::numeric_limits<int>::min())
-            && d <= double(std::numeric_limits<int>::max());
-    }
-    if (raw.isString())
-        raw.toString().toInt(&ok);
-    return ok;
-}
-
-/// The validators turn NaN and the infinities into the default, and so does
-/// the text of one ("nan", "inf"), which QString::toDouble reads.
-bool isNumberValue(const QJsonValue& raw)
-{
-    bool ok = raw.isDouble();
-    double value = raw.toDouble();
-    if (raw.isString())
-        value = raw.toString().toDouble(&ok);
-    return ok && std::isfinite(value);
-}
-
-/// The numbers that a key takes
-struct NumberRange
-{
-    QVariant minimum;
-    QVariant maximum;
-    /// This and less have a meaning of their own below the range: Font.size 0, the desktop's size.
-    std::optional<double> special{};
-};
-
-/// The range of the number key @p def, as its validator keeps to it
-NumberRange rangeOf(const KeyDef& def)
-{
-    const bool isInt = def.expectedType == QMetaType::Int;
-    NumberRange range{def.validator(isInt ? QVariant(std::numeric_limits<int>::min()) : QVariant(-1e100)),
-                      def.validator(isInt ? QVariant(std::numeric_limits<int>::max()) : QVariant(1e100))};
-    if (!isInt) {
-        // The range is then what the values just above the special one clamp to.
-        const double lowest = range.minimum.toDouble();
-        const double above = std::nextafter(lowest, range.maximum.toDouble());
-        if (const QVariant clamped = def.validator(above); clamped.toDouble() != above) {
-            range.minimum = clamped;
-            range.special = lowest;
-        }
-    }
-    return range;
-}
-
-/// Why @p raw is no value of the number key @p def, as wrongValueReason()
-QString wrongNumberReason(const QString& name, const KeyDef& def, const QJsonValue& raw)
-{
-    const bool isInt = def.expectedType == QMetaType::Int;
-    const NumberRange range = rangeOf(def);
-    if (isInt ? isIntValue(raw) : isNumberValue(raw)) {
-        const double value = raw.toVariant().toDouble();
-        if ((range.special && value <= *range.special)
-            || (value >= range.minimum.toDouble() && value <= range.maximum.toDouble()))
-            return {};
-    }
-    return (isInt ? QStringLiteral("%1 must be a whole number from %2 to %3")
-                  : QStringLiteral("%1 must be a number from %2 to %3"))
-        .arg(name, range.minimum.toString(), range.maximum.toString());
-}
-
-/// Scripts and the control socket fail closed: a file that means to turn them off and says it wrongly turns them off.
-bool failsClosed(const QString& group)
-{
-    return group == ScriptsGroup || group == ControlGroup;
-}
-
-/// Why @p raw is no value of the key @p def, as a text without a period. Empty for a value that read() can use.
-///
-/// PhosphorConfig reads any JSON value of a string key as its text ("pager": false would run false), and a list or a
-/// map of another JSON type as empty or as the JSON that its text holds. So the type counts first.
-QString wrongValueReason(const QString& group, const KeyDef& def, const QJsonValue& raw)
-{
-    const QString name = group + QLatin1Char('.') + def.key;
-    switch (def.expectedType) {
-    case QMetaType::Bool:
-        return isBoolValue(raw) ? QString() : QStringLiteral("%1 must be true or false").arg(name);
-    case QMetaType::Int:
-    case QMetaType::Double:
-        return wrongNumberReason(name, def, raw);
-    case QMetaType::QVariantMap:
-        return raw.isObject() ? QString() : QStringLiteral("%1 must be an object").arg(name);
-    case QMetaType::QVariantList:
-        if (!raw.isArray())
-            return QStringLiteral("%1 must be a list").arg(name);
-        if (name == QLatin1String("Links.openFilesWith")) {
-            const QJsonArray arguments = raw.toArray();
-            if (arguments.isEmpty())
-                return {};
-            const bool allStrings = std::ranges::all_of(arguments, [](const QJsonValue& argument) {
-                return argument.isString();
-            });
-            if (!allStrings || arguments.size() > MaxHintCommandArguments)
-                return QStringLiteral("%1 must be a list of 1 to %2 strings").arg(name).arg(MaxHintCommandArguments);
-            if (arguments.first().toString().trimmed().isEmpty())
-                return QStringLiteral("the first argument of %1 must name a program").arg(name);
-        }
-        return {};
-    case QMetaType::QString:
-        if (!raw.isString())
-            return QStringLiteral("%1 must be a string").arg(name);
-        break;
-    default:
-        return {};
-    }
-
     const QString text = raw.toString();
-    const QString trimmed = text.trimmed();
-    if (!def.choices.isEmpty()) {
-        QStringList names;
-        for (const auto& choice : def.choices)
-            names << choice.value.toString();
-        if (!names.contains(trimmed.toLower()))
-            return QStringLiteral("%1 must be one of: %2").arg(name, names.join(QStringLiteral(", ")));
-        return {};
-    }
-    if (isColorKey(group, def)) {
-        return text.isEmpty() || Themes::isColorName(text) ? QString() : QStringLiteral("%1 is not a color").arg(name);
-    }
-    if (isCurveKey(group, def.key))
-        return isCurve(text) ? QString() : QStringLiteral("%1 is not a curve").arg(name);
-    if (name == QLatin1String("Hints.alphabet")) {
-        return hintLetters(text).isEmpty() ? QStringLiteral("%1 needs two or more letters, each one time").arg(name)
-                                           : QString();
-    }
-    if (name == QLatin1String("Privacy.maskChar")) {
-        return text.isEmpty() || AfterglowRender::isValidRedactionMaskChar(text)
-            ? QString()
-            : QStringLiteral("%1 must be one visible character").arg(name);
-    }
-    const bool isDirectory =
-        name == QLatin1String("Terminal.downloadDirectory") || name == QLatin1String("Window.workingDirectory");
-    if (isDirectory && !trimmed.isEmpty()) {
-        const bool isWord =
-            group == Window && (trimmed == QLatin1String("inherit") || trimmed == QLatin1String("home"));
-        // A relative path, or ~user, would resolve against wherever Afterglow was started.
-        if (!isWord && trimmed != QLatin1String("~") && !trimmed.startsWith(QLatin1String("~/"))
-            && QDir::isRelativePath(trimmed))
-            return QStringLiteral("%1 \"%2\" must be an absolute path, ~, or start with ~/").arg(name, trimmed);
-        return {};
-    }
-    // A name that no file can have names no profile. A valid name without a file is the profile store's problem.
-    if (name == QLatin1String("Window.profile") || name == QLatin1String("QuickTerminal.profile")) {
-        if (trimmed.isEmpty() || SettingsStore::validProfileName(trimmed))
-            return {};
-        return QStringLiteral(
-                   "%1 \"%2\" is no profile name: a profile name has 1 to %3 letters, digits, underscores or "
-                   "hyphens")
-            .arg(name, trimmed)
-            .arg(SettingsStore::MaxProfileName);
-    }
-    if (name == QLatin1String("Mouse.commandOutputModifier")) {
-        return parseModifierNames(text)
-            ? QString()
-            : QStringLiteral("%1 \"%2\" must be ctrl, shift, alt or super, or some of them joined with +")
-                  .arg(name, text);
-    }
-    if (name == QLatin1String("Links.searchUrl") && !trimmed.isEmpty()) {
-        // A URL with a scheme once the text is in it, as openLink needs.
-        const QUrl example(QString(trimmed).replace(QLatin1String("%s"), QLatin1String("text")));
-        if (!trimmed.contains(QLatin1String("%s")) || !example.isValid() || example.scheme().isEmpty())
-            return name + QStringLiteral(" \"") + trimmed
-                + QStringLiteral("\" must be a URL with a scheme and %s for the text");
-        return {};
-    }
-    // The shortcut backend gets the sequence that this text parses to: one that does not parse would bind nothing.
-    if (name == QLatin1String("QuickTerminal.shortcut") && !trimmed.isEmpty()) {
-        const QKeySequence sequence = QKeySequence::fromString(trimmed, QKeySequence::PortableText);
-        bool isGood = !sequence.isEmpty();
-        for (uint i = 0; i < uint(sequence.count()); ++i)
-            isGood = isGood && sequence[i].key() != Qt::Key_unknown;
-        return isGood ? QString() : QStringLiteral("%1 \"%2\" is not a key combination").arg(name, trimmed);
-    }
-    if (name == QLatin1String("Keybinds.remapModifiers")) {
-        QString error;
-        return ModifierRemap::parse(text, &error) ? QString() : QStringLiteral("%1: %2").arg(name, error);
-    }
-    return {};
+    if (group == PrivacyGroup && def.key == QLatin1String("maskChar") && !text.isEmpty()
+        && !AfterglowRender::isValidRedactionMaskChar(text))
+        return wrongMaskReason();
+    return wrongValueReason(group, def, raw);
 }
 
 /// The groups and keys of @p sources that the schema does not know. The validators stay silent, since every read and
@@ -2262,7 +1996,7 @@ bool SettingsStore::write(const QString& group, const QString& key, const QVaria
         // The store writes nothing when it reads the same value from the file, and it reads 12.7 as 12.
         QJsonObject keys = saved.value(group).toObject();
         const QJsonValue raw = keys.value(key);
-        if (!raw.isUndefined() && !wrongValueReason(group, *def, raw).isEmpty()) {
+        if (!raw.isUndefined() && !reasonAgainst(group, *def, raw).isEmpty()) {
             QJsonObject root = saved;
             keys.remove(key);
             // The store removes no empty group when it writes nothing.
@@ -2442,39 +2176,10 @@ bool SettingsStore::writeProfile(const QString& group, const QString& key, const
 
 bool SettingsStore::ensureFileAt(const QString& path)
 {
-    if (QFile::exists(path)) {
-        return true;
-    }
-    // A link whose target is gone (a dotfiles checkout not made yet): the
-    // file goes where the link points, as the saves through it do. Opened
-    // through the link, NewOnly would refuse, since the link exists.
-    QString target = path;
-    for (int depth = 0; depth < 16 && QFileInfo(target).isSymLink(); ++depth)
-        target = QFileInfo(target).symLinkTarget();
-    // Here, not only when the store starts: the directory can be gone since.
-    if (const QString directory = QFileInfo(target).absolutePath(); !QDir().mkpath(directory)) {
-        qCWarning(lcConfig).noquote() << "cannot create" << directory;
-        return false;
-    }
-    // The file can come to hold Terminal.fileTransferPassword. Create it
-    // private before the first save, which keeps the mode it finds.
-    QFile file(target);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly, QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
-        // Another process may have made it in the meantime: it is there to open.
-        if (QFile::exists(path)) {
-            return true;
-        }
-        qCWarning(lcConfig).noquote() << "cannot create" << path << "-" << file.errorString();
-        return false;
-    }
-    // A half-written file does not parse, and write() refuses to replace a
-    // file that does not parse: remove a half-made one rather than leave it.
-    if (file.write("{}\n") < 0 || !file.flush()) {
-        qCWarning(lcConfig).noquote() << "cannot write" << path << "-" << file.errorString();
-        file.remove();
-        return false;
-    }
-    return true;
+    const auto made = ensureSettingsFile(path);
+    if (!made)
+        qCWarning(lcConfig).noquote() << made.error();
+    return made.has_value();
 }
 
 QVariant SettingsStore::persisted(const QString& group, const QString& key) const
@@ -2511,7 +2216,7 @@ QVariant SettingsStore::persisted(const QString& group, const QString& key) cons
     // As read() takes it: a wrong value leaves the one in use, and else
     // PhosphorConfig's own reading.
     if ((!groupValue.isUndefined() && !groupValue.isObject())
-        || (!raw.isUndefined() && !wrongValueReason(group, *def, raw).isEmpty())) {
+        || (!raw.isUndefined() && !reasonAgainst(group, *def, raw).isEmpty())) {
         const QJsonValue used = valueIn(m_used, group, key);
         if (used.isUndefined())
             return m_base ? m_base->persisted(group, key) : def->defaultValue;
@@ -2784,9 +2489,9 @@ QJsonObject SettingsStore::layOver(const QJsonObject& overrides, QStringList* pr
         if (isWrongGroup && isSwitchOff) {
             insertValue(overlay, name, enabled, false);
             if (!isProfile())
-                switchMistakes << QStringLiteral("%1 must be an object of settings. It is off now").arg(name);
+                switchMistakes << switchedOff(wrongGroupReason(name));
         } else if (isWrongGroup && !isProfile()) {
-            mistakes << QStringLiteral("%1 must be an object of settings").arg(name);
+            mistakes << wrongGroupReason(name);
         }
         for (const KeyDef& def : group.value()) {
             const bool isSwitch = isSwitchOff && def.key == enabled;
@@ -2795,11 +2500,11 @@ QJsonObject SettingsStore::layOver(const QJsonObject& overrides, QStringList* pr
             const QJsonValue ofProfile = valueIn(m_profileOverlay, name, def.key);
             const bool isOfBase = isProfile() && ofProfile.isUndefined();
             const QJsonValue raw = ofProfile.isUndefined() ? valueIn(file, name, def.key) : ofProfile;
-            const QString reason = raw.isUndefined() ? QString() : wrongValueReason(name, def, raw);
+            const QString reason = raw.isUndefined() ? QString() : reasonAgainst(name, def, raw);
             QJsonValue value = raw;
             bool isFromBase = false;
             if (!reason.isEmpty() || (raw.isUndefined() && isWrongGroup)) {
-                const QString told = isSwitch ? reason + QStringLiteral(". It is off now") : reason;
+                const QString told = isSwitch ? switchedOff(reason) : reason;
                 if (!reason.isEmpty() && !isOfBase)
                     (isSwitch ? switchMistakes : mistakes) << told;
                 if (!reason.isEmpty() && !commandLine.isUndefined())
@@ -2819,10 +2524,9 @@ QJsonObject SettingsStore::layOver(const QJsonObject& overrides, QStringList* pr
             }
             if (!value.isUndefined() && !isFromBase)
                 insertValue(used, name, def.key, value);
-            if (const QString wrong = commandLine.isUndefined() ? QString() : wrongValueReason(name, def, commandLine);
+            if (const QString wrong = commandLine.isUndefined() ? QString() : reasonAgainst(name, def, commandLine);
                 !wrong.isEmpty()) {
-                *problems << wrong
-                        + (isSwitch ? QStringLiteral(". It is off now") : QStringLiteral(". Using the default"));
+                *problems << (isSwitch ? switchedOff(wrong) : wrong + QStringLiteral(". Using the default"));
                 insertValue(overlay, name, def.key,
                             isSwitch ? QJsonValue(false) : QJsonValue::fromVariant(def.defaultValue));
             } else if (name == Colors && def.key == QLatin1String("palette")) {
@@ -4199,7 +3903,7 @@ void SettingsStore::loadProfile()
             continue;
         }
         if (!group.value().isObject()) {
-            m_profileGroupMistakes << QStringLiteral("%1 must be an object of settings").arg(group.key());
+            m_profileGroupMistakes << wrongGroupReason(group.key());
             // The values in use stay, for the keys that the profile had.
             const QJsonObject before = m_profileOverlay.value(group.key()).toObject();
             for (auto key = before.begin(); key != before.end(); ++key) {

@@ -7,6 +7,7 @@
 #include "KeyModes.h"
 #include "ModifierRemap.h"
 #include "NotificationFilter.h"
+#include "SettingRules.h"
 #include "Theme.h"
 #include "../audio/AudioSettings.h"
 #include "../shaders/ShaderRefs.h"
@@ -484,7 +485,7 @@ struct HighlightColors
 QVariantList defaultHintPatterns();
 /// The Hints.patterns entries that Afterglow uses, and the arguments of a command action.
 inline constexpr qsizetype MaxHintPatterns = 16;
-inline constexpr qsizetype MaxHintCommandArguments = 32;
+inline constexpr qsizetype MaxHintCommandArguments = SettingRules::MaxCommandArguments;
 /// The highest Scripts.commandStdinLimit, in KiB. CommandSocket sizes its
 /// cap on waiting stdin from it.
 inline constexpr int MaxScriptCommandStdinLimitKiB = 4096;

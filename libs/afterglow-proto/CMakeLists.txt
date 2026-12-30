@@ -57,13 +57,17 @@ afterglow_third_party_target(zlib-ng afterglow_xxhash)
 set(AFTERGLOW_ZLIB_LICENSE "${AFTERGLOW_ZLIB_NG_SOURCE_DIR}/LICENSE.md" PARENT_SCOPE)
 set(AFTERGLOW_XXHASH_LICENSE "${xxhash_SOURCE_DIR}/LICENSE" PARENT_SCOPE)
 
+# The colors alone, for the settings rules of the application (afterglow/CMakeLists.txt).
+add_library(afterglow_proto_color STATIC src/Color.cpp)
+target_include_directories(afterglow_proto_color PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+set_target_properties(afterglow_proto_color PROPERTIES POSITION_INDEPENDENT_CODE ON AUTOMOC OFF AUTOUIC OFF)
+
 # Static and PIC: it links into the shared afterglow-vt, into
 # afterglow_mux_protocol, and into each executable that uses it directly (the
 # application, aglow-mux, aglow, the tests). Each of them gets its own copy
 # of the code, with hidden symbols.
 add_library(AfterglowProto STATIC
     src/Clipboard.cpp
-    src/Color.cpp
     src/Delta.cpp
     src/DndTree.cpp
     src/DndUri.cpp
@@ -87,7 +91,7 @@ add_library(AfterglowProto STATIC
 )
 add_library(Afterglow::Proto ALIAS AfterglowProto)
 target_include_directories(AfterglowProto PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
-target_link_libraries(AfterglowProto PRIVATE afterglow_zlib afterglow_xxhash)
+target_link_libraries(AfterglowProto PUBLIC afterglow_proto_color PRIVATE afterglow_zlib afterglow_xxhash)
 set_target_properties(AfterglowProto PROPERTIES POSITION_INDEPENDENT_CODE ON AUTOMOC OFF AUTOUIC OFF)
 
 if(BUILD_TESTING)

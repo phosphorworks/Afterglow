@@ -59,8 +59,9 @@ set_property(TARGET afterglow_turbojpeg APPEND PROPERTY INTERFACE_LINK_OPTIONS -
 # The protocol library with xxHash, for the three targets that read protocol
 # data: the terminal core calls it too.
 afterglow_fuzz_sources(AfterglowProto PROTO_SOURCES)
+afterglow_fuzz_sources(afterglow_proto_color COLOR_SOURCES)
 afterglow_fuzz_sources(afterglow_xxhash XXHASH_SOURCES)
-add_library(afterglow_fuzz_proto STATIC ${PROTO_SOURCES} ${XXHASH_SOURCES})
+add_library(afterglow_fuzz_proto STATIC ${PROTO_SOURCES} ${COLOR_SOURCES} ${XXHASH_SOURCES})
 target_include_directories(afterglow_fuzz_proto PUBLIC $<TARGET_PROPERTY:AfterglowProto,INTERFACE_INCLUDE_DIRECTORIES>)
 target_include_directories(afterglow_fuzz_proto SYSTEM PRIVATE
     $<TARGET_PROPERTY:afterglow_xxhash,INTERFACE_INCLUDE_DIRECTORIES>)

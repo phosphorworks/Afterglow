@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <QJsonValue>
+#include <QString>
+#include <QVariant>
+#include <Qt>
+
+#include <optional>
+
+namespace PhosphorConfig {
+struct KeyDef;
+}
+
+/// What a value in the config file must be. SettingsStore and the control module of Afterglow read the file with these
+/// rules. The module must not link the renderer, the terminal core or the scripts, so no rule here needs them.
+namespace Afterglow::SettingRules {
+
+/// The most arguments of a command that a setting holds (Links.openFilesWith, an entry of Hints.patterns).
+inline constexpr qsizetype MaxCommandArguments = 32;
+
+/// The numbers that a key takes
+struct NumberRange
+{
+    QVariant minimum;
+    QVariant maximum;
+    /// This and less have a meaning of their own below the range: Font.size 0, the desktop's size.
+    std::optional<double> special{};
+};
+
+/// The range of the number key @p def, as its validator keeps to it
+[[nodiscard]] NumberRange rangeOf(const PhosphorConfig::KeyDef& def);
+
+/// Whether the settings read @p name as a color.
+[[nodiscard]] bool isColorName(const QString& name);
+/// The color settings: the colors of Colors (not its theme or palette) and
+/// Mux.agentColor. Each reads a color name, and an empty value means none.
+[[nodiscard]] bool isColorKey(const QString& group, const PhosphorConfig::KeyDef& def);
+
+/// Whether @p spec names a curve of Phosphor.
+[[nodiscard]] bool isCurve(const QString& spec);
+/// The curve settings: Animation.*Curve and QuickTerminal.curve.
+[[nodiscard]] bool isCurveKey(const QString& group, const QString& key);
+
+/// @p modifiers as a config writes them: "ctrl+shift".
+[[nodiscard]] QString modifierNames(Qt::KeyboardModifiers modifiers);
+/// The modifiers of @p text: one or more of ctrl, shift, alt and super,
+/// joined with +, each once, in any case. Nothing for another text.
+[[nodiscard]] std::optional<Qt::KeyboardModifiers> parseModifierNames(const QString& text);
+
+/// Hint labels without spaces, in lower case: two or more letters, each one
+/// time. Empty when @p value is not such a set.
+[[nodiscard]] QString hintLetters(const QString& value);
+
+/// Whether PhosphorConfig reads @p raw as true or false. Anything else silently becomes the default.
+[[nodiscard]] bool isBoolValue(const QJsonValue& raw);
+
+/// Scripts and the control socket fail closed: a file that means to turn them off and says it wrongly turns them off.
+[[nodiscard]] bool failsClosed(const QString& group);
+
+/// Why @p raw is no value of the key @p def, as a text without a period. Empty for a value that can be read.
+///
+/// PhosphorConfig reads any JSON value of a string key as its text ("pager": false would run false), and a list or a
+/// map of another JSON type as empty or as the JSON that its text holds. So the type counts first.
+[[nodiscard]] QString wrongValueReason(const QString& group, const PhosphorConfig::KeyDef& def, const QJsonValue& raw);
+/// The reason for a Privacy.maskChar that is no visible character. These rules do not know the width of a
+/// character, so SettingsStore refuses some more.
+[[nodiscard]] QString wrongMaskReason();
+/// The same for @p group, which holds something that is no object.
+[[nodiscard]] QString wrongGroupReason(const QString& group);
+/// @p reason for a switch that fails closed.
+[[nodiscard]] QString switchedOff(const QString& reason);
+
+} // namespace Afterglow::SettingRules
