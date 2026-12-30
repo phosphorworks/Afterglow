@@ -448,6 +448,23 @@ protected:
         settle();
     }
 
+    /// Presses @p key and holds it for some repeats, as the platform plugins send them.
+    void hold(Qt::Key key)
+    {
+        const auto send = [this, key](QEvent::Type type, bool isRepeat) {
+            QKeyEvent event(type, key, Qt::NoModifier, key == Qt::Key_Space ? QStringLiteral(" ") : QString(),
+                            isRepeat);
+            QCoreApplication::sendEvent(&window, &event);
+            settle();
+        };
+        send(QEvent::KeyPress, false);
+        for (int i = 0; i < 3; ++i) {
+            send(QEvent::KeyRelease, true);
+            send(QEvent::KeyPress, true);
+        }
+        send(QEvent::KeyRelease, false);
+    }
+
     void mouse(QEvent::Type type, const QPointF& at, Qt::MouseButton button)
     {
         QMouseEvent event(type, at, at, window.mapToGlobal(at), button,
@@ -850,6 +867,71 @@ TEST_F(ChromeScene, AnOpenMenuFollowsTheTextSize)
     settle();
     open();
     EXPECT_EQ(shown(QStringLiteral("Surface"))->width(), large);
+}
+
+TEST_F(ChromeScene, AHeldKeyIsOneAnswerInAMenu)
+{
+    const QVariantMap inner{{QStringLiteral("id"), 7},
+                            {QStringLiteral("title"), QStringLiteral("Inner")},
+                            {QStringLiteral("enabled"), true}};
+    const QVariantMap more{{QStringLiteral("title"), QStringLiteral("More")},
+                           {QStringLiteral("enabled"), true},
+                           {QStringLiteral("items"), QVariantList{inner}}};
+    QList<int> chosen;
+    QObject::connect(&controller, &ChromeController::menuItemActivated, &controller, [&chosen](int id) {
+        chosen.append(id);
+    });
+    for (const Qt::Key held : {Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
+        controller.openContextMenu({40, 40}, {more});
+        settle();
+        key(Qt::Key_Home);
+        hold(held);
+        EXPECT_EQ(panels(), 2) << held;
+        EXPECT_TRUE(chosen.isEmpty()) << held;
+
+        // A held Escape closes one level.
+        hold(Qt::Key_Escape);
+        EXPECT_EQ(panels(), 1) << held;
+        EXPECT_TRUE(controller.contextMenuOpen()) << held;
+
+        // The next press of the key chooses in the submenu.
+        key(held);
+        key(held);
+        EXPECT_EQ(chosen, QList<int>{7}) << held;
+        EXPECT_FALSE(controller.contextMenuOpen()) << held;
+        chosen.clear();
+        settle();
+    }
+}
+
+TEST_F(ChromeScene, AHeldSpaceIsOneClickInTheRedactionBar)
+{
+    controller.setRedactionState(true, 5, 2, {QStringLiteral("one"), QStringLiteral("two")});
+    controller.setRedactionBarOpen(true);
+    settle();
+    int toggles = 0;
+    int removals = 0;
+    QObject::connect(&controller, &ChromeController::redactionToggleRequested, &controller, [&toggles] {
+        ++toggles;
+    });
+    QObject::connect(&controller, &ChromeController::temporaryRedactionPatternRemoved, &controller, [&removals] {
+        ++removals;
+    });
+    for (const auto& [name, clicks] :
+         {std::pair("redactionTogglePill", &toggles), std::pair("redactionTempChipRemove", &removals)}) {
+        QQuickItem* button = nullptr;
+        visitVisible(chrome, [&button, name](QQuickItem* item) {
+            if (item->objectName() == QLatin1String(name))
+                button = item;
+        });
+        ASSERT_NE(button, nullptr) << name;
+        button->forceActiveFocus(Qt::TabFocusReason);
+        ASSERT_EQ(window.activeFocusItem(), button) << name;
+        hold(Qt::Key_Space);
+        EXPECT_EQ(*clicks, 1) << name;
+        // The field has the focus after a pattern goes. The key types nothing there.
+        EXPECT_TRUE(controller.redactionDraft().isEmpty()) << name;
+    }
 }
 
 TEST_F(ChromeScene, TheClipboardPromptShowsATextThatComesLater)
