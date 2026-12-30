@@ -1,0 +1,169 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "afterglowpages.h"
+
+#include "afterglowsettings.h"
+
+#include <PhosphorConfig/Schema.h>
+
+#include <initializer_list>
+
+namespace Afterglow::ControlModule {
+
+using PhosphorControl::ConfigEntry;
+
+namespace {
+
+/// Settings of one group that are together in a section
+struct Rows
+{
+    const char* group;
+    std::initializer_list<const char*> keys;
+};
+
+struct Section
+{
+    const char* name;
+    std::initializer_list<Rows> rows;
+};
+
+[[nodiscard]] PageData page(const char* id, std::initializer_list<Section> sections)
+{
+    PageData page{QString::fromLatin1(id), {}};
+    for (const Section& section : sections) {
+        for (const Rows& rows : section.rows) {
+            const QString group = QString::fromLatin1(rows.group);
+            for (const char* const name : rows.keys) {
+                const QString key = QString::fromLatin1(name);
+                page.entries.append({anchorOf(group, key), group, key, QString::fromLatin1(section.name)});
+            }
+        }
+    }
+    return page;
+}
+
+[[nodiscard]] QList<PageData> makePages()
+{
+    return {
+        page("font",
+             {{"text", {{"Font", {"family", "size", "weight", "boldWeight", "features"}}}},
+              {"otherStyles", {{"Font", {"boldFamily", "italicFamily", "boldItalicFamily", "fallbackFamilies"}}}},
+              {"shape", {{"Font", {"cellHeight", "cellWidth", "width", "italicSlant"}}}},
+              {"drawing", {{"Font", {"antialiasing", "hinting", "gamma", "sizeStep"}}}}}),
+        page("colors",
+             {{"theme",
+               {{"Colors", {"theme"}}, {"Window", {"colorScheme"}}, {"Colors", {"minimumContrast", "boldIsBright"}}}},
+              {"ownColors",
+               {{"Colors",
+                 {"foreground", "background", "cursor", "cursorText", "selectionForeground", "selectionBackground",
+                  "palette", "searchMatch", "searchCurrentMatch", "searchMatchText"}}}}}),
+        page("window",
+             {{"window", {{"Window", {"backgroundOpacity", "blur", "decorations", "padding", "balancePadding"}}}},
+              {"tabs", {{"Window", {"tabBar", "tabBarHeight", "scrollbar", "scrollbarWidth", "scrollbarHideDelay"}}}},
+              {"panes",
+               {{"Window", {"paneHeaders", "paneHeaderHeight", "paneTitles", "focusFrameWidth"}},
+                {"Colors", {"focusFrame", "divider", "unfocusedDim"}},
+                {"Window", {"popupCorners"}},
+                {"Colors", {"popupBorder", "popupDim"}}}},
+              {"newWindows",
+               {{"Window",
+                 {"startMode", "initialColumns", "initialRows", "workingDirectory", "profile", "restoreAfterLogout",
+                  "restoreScrollback"}}}}}),
+        page("behavior",
+             {{"shell", {{"Terminal", {"shell", "shellIntegration", "sshIntegration", "sshTerminfo", "env", "term"}}}},
+              {"scrolling", {{"Terminal", {"scrollback", "scrollOnInput", "scrollOnOutput", "pager"}}}},
+              {"cursor", {{"Terminal", {"cursorShape", "cursorBlink", "cursorBlinkInterval", "textBlinkInterval"}}}},
+              {"copyAndClose", {{"Terminal", {"copyOnSelect", "confirmUnsafePaste", "confirmClose"}}}},
+              {"bell",
+               {{"Terminal", {"bell", "bellSound"}},
+                {"Colors", {"visualBell", "visualBellIntensity"}},
+                {"Terminal", {"silenceSeconds"}}}},
+              {"languages", {{"Terminal", {"bidi", "ambiguousWide"}}}}}),
+        page("mouse",
+             {{"mouse",
+               {{"Mouse", {"rightClick", "middleClick"}},
+                {"Terminal", {"scrollLines"}},
+                {"Mouse",
+                 {"touchScrollMultiplier", "momentumScroll", "clickMovesCursor", "dragSelection", "commandOutputClick",
+                  "commandOutputModifier"}},
+                {"Terminal", {"wordSeparators"}}}},
+              {"links",
+               {{"Links", {"detectUrls", "detectPaths", "modifier", "openWith", "searchUrl", "schemes"}},
+                {"Hints", {"alphabet"}}}}}),
+        page("permissions",
+             {{"programs",
+               {{"Terminal",
+                 {"clipboardRead", "clipboardWrite", "downloads", "downloadDirectory", "uploads",
+                  "graphicsFileTransfer"}},
+                {"Media", {"enabled", "sshForward"}},
+                {"Notifications", {"enabled"}},
+                {"Terminal", {"allowScreenReadback", "sshRemoteCommands"}}}},
+              {"control", {{"Control", {"enabled", "allowReadText", "allowRemoteReadText", "allowAdopt"}}}},
+              {"scripts", {{"Scripts", {"enabled", "allowReadText", "allowAgentSessions"}}}}}),
+        page("effects",
+             {{"shaders",
+               {{"Shaders", {"background", "text", "cursor", "pane", "window", "params"}}, {"Audio", {"enabled"}}}},
+              {"transitions", {{"Shaders", {"tabTransition", "paneEffects", "overview", "overlayTransition"}}}},
+              {"motion", {{"Animation", {"cursor", "scroll", "splits"}}}},
+              {"curves",
+               {{"Animation",
+                 {"cursorCurve", "scrollCurve", "splitCurve", "tabCurve", "overviewCurve", "overlayCurve",
+                  "bellCurve"}}}},
+              {"durations",
+               {{"Animation",
+                 {"cursorDuration", "scrollDuration", "splitDuration", "tabDuration", "overviewDuration",
+                  "overlayDuration", "bellDuration", "paneEffectDuration", "contextDuration"}}}}}),
+        page("sessions", {{"sessions", {{"Mux", {"onClose", "sessionInTitle", "agentLabel", "agentColor"}}}}}),
+        page("quick-terminal",
+             {{"quickTerminal",
+               {{"QuickTerminal",
+                 {"shortcut", "position", "height", "screen", "profile", "animate", "curve", "duration"}}}}}),
+        page("shortcuts", {{"shortcuts", {{"Keybinds", {"leader", "bindings"}}}}}),
+    };
+}
+
+} // namespace
+
+QString anchorOf(const QString& group, const QString& key)
+{
+    QString anchor = group + key;
+    anchor[0] = anchor.at(0).toLower();
+    anchor[group.size()] = anchor.at(group.size()).toUpper();
+    return anchor;
+}
+
+const QList<PageData>& afterglowPages()
+{
+    static const QList<PageData> Pages = makePages();
+    return Pages;
+}
+
+AfterglowPageController::AfterglowPageController(const QString& id, AfterglowSettings& settings,
+                                                 const QList<ConfigEntry>& entries, QObject* parent)
+    : ConfigPageController(id, settings, entries, parent)
+    , m_settings(settings)
+{
+}
+
+QStringList AfterglowPageController::customized() const
+{
+    QStringList customized;
+    const PhosphorControl::ConfigKeyList pageKeys = keys();
+    const QStringList pageAnchors = anchors();
+    for (qsizetype i = 0; i < pageKeys.size(); ++i) {
+        const auto& [group, key] = pageKeys.at(i);
+        if (m_settings.value(group, key) != m_settings.keyDef(group, key)->defaultValue) {
+            customized.append(pageAnchors.at(i));
+        }
+    }
+    return customized;
+}
+
+void AfterglowPageController::apply()
+{
+    const auto saved = m_settings.save();
+    Q_EMIT applyResult(saved.has_value(), saved ? QString() : saved.error());
+}
+
+} // namespace Afterglow::ControlModule
