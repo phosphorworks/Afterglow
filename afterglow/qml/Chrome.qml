@@ -130,6 +130,11 @@ Item {
             return true;
         if (tabBar.visible && y < tabBar.height)
             return true;
+        if (redactionBar.visible) {
+            const p = redactionBar.mapFromItem(root, x, y);
+            if (redactionBar.contains(p))
+                return true;
+        }
         if (commandPalette.visible || pasteConfirm.visible || root.controller.clipboardPromptOpen || transferPrompt.visible || whatsNewDialog.active)
             return true;
         if (updateToast.visible) {
@@ -167,7 +172,7 @@ Item {
     // prompt is open) waits; one that closes hands the focus down. The list
     // is the paint order below, topmost first.
     function restoreFocus(): void {
-        const overlays = [transferPrompt, clipboardPrompt, pasteConfirm, confirmPrompt, contextMenu, whatsNewDialog.item, scriptDialog.item, titlePrompt, commandPalette, searchBar];
+        const overlays = [transferPrompt, clipboardPrompt, pasteConfirm, confirmPrompt, contextMenu, whatsNewDialog.item, scriptDialog.item, titlePrompt, commandPalette, searchBar, redactionBar];
         for (const overlay of overlays) {
             if (overlay && overlay.visible) {
                 // The keys are in it already (Tab reached Cancel): an overlay
@@ -420,6 +425,22 @@ Item {
         width: root.width
         height: root.controller.tabBarHeight > 0 ? root.controller.tabBarHeight : 0
         visible: root.controller.tabBarHeight > 0
+    }
+
+    RedactionBar {
+        id: redactionBar
+        objectName: "redactionBar"
+        controller: root.controller
+        y: tabBar.visible ? tabBar.height : 0
+        width: root.width
+        visible: root.controller.redactionBarOpen
+        onVisibleChanged: root.overlayChanged()
+    }
+
+    Binding {
+        target: root.controller
+        property: "redactionBarHeight"
+        value: redactionBar.visible ? Math.ceil(redactionBar.height) : 0
     }
 
     QQC.ScrollBar {

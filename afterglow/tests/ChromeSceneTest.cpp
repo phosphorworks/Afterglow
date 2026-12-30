@@ -193,6 +193,12 @@ const std::vector<SceneCase>& sceneCases()
                                {QStringLiteral("stale"), false}});
              c.setSearchOpen(true);
          }},
+        {"RedactionBar", "RedactionBar",
+         [](ChromeController& c) {
+             c.setTabs({QStringLiteral("shell"), QStringLiteral("logs")}, 0, 36);
+             c.setRedactionState(true, 5, 3, {QStringLiteral(R"(PROJ-\d{4})"), QStringLiteral(R"(staging\.internal)")});
+             c.setRedactionBarOpen(true);
+         }},
         // The panel: the menu itself is an item that fills the window.
         {"ContextMenu", "Surface",
          [](ChromeController& c) {
@@ -1670,6 +1676,199 @@ TEST_F(ChromeScene, TabBarDropIndicatorAndLocalNonCurrentTabDrag)
     controller.setTabs({QStringLiteral("first"), QStringLiteral("second")}, 0, 36);
     settle();
     EXPECT_GT(clearedCount, clearedBefore);
+}
+
+TEST_F(ChromeScene, RedactionBarValidatesManagesTemporaryPatternsAndDocksBelowTabBar)
+{
+    controller.setTabs({QStringLiteral("shell"), QStringLiteral("logs")}, 0, 36);
+    controller.setRedactionState(true, 5, 2, {});
+    settle();
+
+    // When active with bar closed, TabBar shows the compact Redaction chip.
+    auto* tabChip = chrome->findChild<QQuickItem*>(QStringLiteral("tabBarRedactionChip"));
+    ASSERT_NE(tabChip, nullptr);
+    EXPECT_TRUE(tabChip->isVisible());
+    EXPECT_EQ(controller.redactionBarHeight(), 0.0);
+
+    // Clicking the compact tab-bar chip opens the docked RedactionBar.
+    const QPointF chipCenter = tabChip->mapToScene(QPointF(tabChip->width() / 2.0, tabChip->height() / 2.0));
+    mouse(QEvent::MouseButtonPress, chipCenter, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, chipCenter, Qt::LeftButton);
+    settle();
+    EXPECT_TRUE(controller.redactionBarOpen());
+    EXPECT_FALSE(tabChip->isVisible());
+
+    auto* bar = chrome->findChild<QQuickItem*>(QStringLiteral("redactionBar"));
+    ASSERT_NE(bar, nullptr);
+    EXPECT_TRUE(bar->isVisible());
+    EXPECT_DOUBLE_EQ(bar->y(), 36.0);
+    EXPECT_GT(controller.redactionBarHeight(), 0.0);
+    EXPECT_TRUE(controller.wantsKeyboard());
+
+    // Compact clickable toggle pill emits redactionToggleRequested.
+    bool toggledValue = true;
+    int toggleCount = 0;
+    QObject::connect(&controller, &ChromeController::redactionToggleRequested, &controller, [&](bool on) {
+        toggledValue = on;
+        ++toggleCount;
+    });
+    auto* togglePill = bar->findChild<QQuickItem*>(QStringLiteral("redactionTogglePill"));
+    ASSERT_NE(togglePill, nullptr);
+    const QPointF pillCenter = togglePill->mapToScene(QPointF(togglePill->width() / 2.0, togglePill->height() / 2.0));
+    mouse(QEvent::MouseButtonPress, pillCenter, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, pillCenter, Qt::LeftButton);
+    settle();
+    EXPECT_EQ(toggleCount, 1);
+    EXPECT_FALSE(toggledValue);
+
+    // Invalid PCRE2 regex shows inline error banner and disables Add.
+    auto* errorBanner = bar->findChild<QQuickItem*>(QStringLiteral("redactionErrorBanner"));
+    auto* addButton = bar->findChild<QQuickItem*>(QStringLiteral("redactionAddButton"));
+    ASSERT_NE(errorBanner, nullptr);
+    ASSERT_NE(addButton, nullptr);
+    EXPECT_FALSE(errorBanner->isVisible());
+    EXPECT_FALSE(addButton->isEnabled());
+
+    controller.setRedactionDraft(QStringLiteral("(?P<secret>[0-9"));
+    settle();
+    EXPECT_TRUE(errorBanner->isVisible());
+    EXPECT_FALSE(addButton->isEnabled());
+    EXPECT_FALSE(controller.addTemporaryRedactionPattern(controller.redactionDraft()));
+
+    // Valid regex clears error, enables Add, and emits temporaryRedactionPatternAdded.
+    QStringList added;
+    QObject::connect(&controller, &ChromeController::temporaryRedactionPatternAdded, &controller,
+                     [&](const QString& pat) {
+                         added.append(pat);
+                     });
+    controller.setRedactionDraft(QStringLiteral(R"(PROJ-\d{4})"));
+    settle();
+    EXPECT_FALSE(errorBanner->isVisible());
+    EXPECT_TRUE(addButton->isEnabled());
+    const QPointF addCenter = addButton->mapToScene(QPointF(addButton->width() / 2.0, addButton->height() / 2.0));
+    mouse(QEvent::MouseButtonPress, addCenter, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, addCenter, Qt::LeftButton);
+    settle();
+    EXPECT_EQ(added, (QStringList{QStringLiteral(R"(PROJ-\d{4})")}));
+    EXPECT_TRUE(controller.redactionDraft().isEmpty());
+
+    // Pressing Escape immediately after Add closes the bar reliably.
+    {
+        QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &esc);
+        settle();
+        EXPECT_FALSE(controller.redactionBarOpen());
+        controller.setRedactionBarOpen(true);
+        settle();
+    }
+
+    // Whitespace-sensitive patterns are preserved verbatim, and setRedactionState avoids spurious draftChanged.
+    int draftSignals = 0;
+    QObject::connect(&controller, &ChromeController::redactionDraftChanged, &controller, [&]() {
+        ++draftSignals;
+    });
+    const QString longPattern = QString(120, QLatin1Char('X'));
+    controller.setRedactionState(true, 5, 2, {QStringLiteral(R"(PROJ-\d{4})"), longPattern});
+    settle();
+    EXPECT_EQ(draftSignals, 0);
+    EXPECT_TRUE(controller.addTemporaryRedactionPattern(QStringLiteral(" secret ")));
+    EXPECT_EQ(added.last(), QStringLiteral(" secret "));
+
+    QList<QQuickItem*> chips;
+    visitVisible(bar, [&](QQuickItem* item) {
+        if (item->objectName() == QLatin1String("redactionTempChip"))
+            chips.append(item);
+    });
+    ASSERT_EQ(chips.size(), 2);
+    EXPECT_LE(chips.first()->height(), 28.0);
+    EXPECT_LE(chips.last()->width(), bar->width());
+
+    int removedIndex = -1;
+    QObject::connect(&controller, &ChromeController::temporaryRedactionPatternRemoved, &controller, [&](int idx) {
+        removedIndex = idx;
+        controller.setRedactionState(true, 5, 2, {longPattern});
+    });
+    QQuickItem* removeBtn = nullptr;
+    visitVisible(chips.first(), [&](QQuickItem* item) {
+        if (item->objectName() == QLatin1String("redactionTempChipRemove"))
+            removeBtn = item;
+    });
+    ASSERT_NE(removeBtn, nullptr);
+    const QPointF rmCenter = removeBtn->mapToScene(QPointF(removeBtn->width() / 2.0, removeBtn->height() / 2.0));
+    mouse(QEvent::MouseButtonPress, rmCenter, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, rmCenter, Qt::LeftButton);
+    settle();
+    EXPECT_EQ(removedIndex, 0);
+
+    // Pressing Escape immediately after Remove closes the bar reliably.
+    {
+        QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &esc);
+        settle();
+        EXPECT_FALSE(controller.redactionBarOpen());
+        controller.setRedactionBarOpen(true);
+        settle();
+    }
+
+    int clearedCount = 0;
+    QObject::connect(&controller, &ChromeController::temporaryRedactionPatternsCleared, &controller, [&]() {
+        ++clearedCount;
+        controller.setRedactionState(true, 5, 2, {});
+    });
+    auto* clearBtn = bar->findChild<QQuickItem*>(QStringLiteral("redactionClearButton"));
+    ASSERT_NE(clearBtn, nullptr);
+    const QPointF clearCenter = clearBtn->mapToScene(QPointF(clearBtn->width() / 2.0, clearBtn->height() / 2.0));
+    mouse(QEvent::MouseButtonPress, clearCenter, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, clearCenter, Qt::LeftButton);
+    settle();
+    EXPECT_EQ(clearedCount, 1);
+
+    // Pressing Escape immediately after Clear all closes the bar reliably.
+    {
+        QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &esc);
+        settle();
+        EXPECT_FALSE(controller.redactionBarOpen());
+        controller.setRedactionBarOpen(true);
+        settle();
+    }
+
+    // Redaction bar is mutually exclusive with search and command palette.
+    controller.setSearchOpen(true);
+    EXPECT_FALSE(controller.redactionBarOpen());
+    EXPECT_TRUE(controller.searchOpen());
+    controller.setRedactionBarOpen(true);
+    EXPECT_TRUE(controller.redactionBarOpen());
+    EXPECT_FALSE(controller.searchOpen());
+    controller.setPaletteOpen(true);
+    EXPECT_FALSE(controller.redactionBarOpen());
+    EXPECT_TRUE(controller.paletteOpen());
+    controller.setRedactionBarOpen(true);
+    EXPECT_TRUE(controller.redactionBarOpen());
+    EXPECT_FALSE(controller.paletteOpen());
+    settle();
+
+    int settingsRequests = 0;
+    QObject::connect(&controller, &ChromeController::privacySettingsRequested, &controller, [&]() {
+        ++settingsRequests;
+    });
+    auto* settingsBtn = bar->findChild<QQuickItem*>(QStringLiteral("redactionSettingsButton"));
+    ASSERT_NE(settingsBtn, nullptr);
+    const QPointF settingsCenter =
+        settingsBtn->mapToScene(QPointF(settingsBtn->width() / 2.0, settingsBtn->height() / 2.0));
+    mouse(QEvent::MouseButtonPress, settingsCenter, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, settingsCenter, Qt::LeftButton);
+    settle();
+    EXPECT_EQ(settingsRequests, 1);
+
+    // Pressing Escape closes the bar, resets reported height, and brings back the tab-bar chip.
+    QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &esc);
+    settle();
+    EXPECT_FALSE(controller.redactionBarOpen());
+    EXPECT_EQ(controller.redactionBarHeight(), 0.0);
+    EXPECT_TRUE(tabChip->isVisible());
+    EXPECT_TRUE(warnings.isEmpty()) << qPrintable(warnings.join(QLatin1Char('\n')));
 }
 
 TEST_F(ChromeScene, TheCasesShowEachTypeOfTheChrome)

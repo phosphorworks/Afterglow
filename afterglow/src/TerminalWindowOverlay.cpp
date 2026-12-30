@@ -48,7 +48,7 @@ QString TerminalWindow::openOverlay(const QString& owner, const QString& request
     if (m_scriptKeyMode && m_scriptKeyMode->owner != owner)
         return QStringLiteral("Another script holds the keyboard");
     // A prompt, a menu or the palette has the keyboard, and the user's
-    // answer to it must not go to the overlay. A search closes below.
+    // answer to it must not go to the overlay. Search and the redaction bar close below.
     if (m_controller->paletteOpen() || m_controller->pasteConfirmOpen() || m_controller->clipboardPromptOpen()
         || m_controller->contextMenuOpen() || m_controller->titlePromptOpen() || m_controller->confirmPromptOpen())
         return QStringLiteral("A prompt or the command palette is open");
@@ -85,7 +85,8 @@ QString TerminalWindow::openOverlay(const QString& owner, const QString& request
     // bindOverlay binds the program as a pane: notifications and drag waits too.
     bindOverlay(pane);
 
-    // The overlay takes the keyboard: no mode of the pane is left behind it.
+    // The overlay takes the keyboard: no mode of the pane or window bar is left behind it.
+    m_controller->setRedactionBarOpen(false);
     const bool focused = pane == m_focused;
     if (focused) {
         stopCopyMode();

@@ -32,6 +32,7 @@ qt_add_library(AfterglowRender SHARED
     src/Sprites.cpp
     src/Sprites.h
     include/AfterglowRender/Redaction.h
+    include/AfterglowRender/RedactionRules.h
     include/AfterglowRender/RenderFrame.h
     include/AfterglowRender/GpuDevice.h
     include/AfterglowRender/GraphCompiler.h

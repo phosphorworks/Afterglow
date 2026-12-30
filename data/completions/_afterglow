@@ -122,6 +122,7 @@ _afterglow_actions() {
         'close_window:close window'
         'toggle_fullscreen:toggle fullscreen'
         'toggle_redaction:toggle render-pass privacy text redaction'
+        'toggle_redaction_bar:toggle the slim in-window temporary redaction bar'
         'next_tab:next tab'
         'previous_tab:previous tab'
         'last_tab:go to the tab shown before this one'
@@ -416,7 +417,15 @@ _afterglow_ctl() {
             '*:theme or NAME=COLOR:' ;;
     set-font-size) _arguments $pane '--all[every window]' '1:points, or +N or -N:' ;;
     set-opacity) _arguments $pane '(1)--reset[the configured opacity]' '(--reset)1:opacity from 0 to 1:' ;;
-    redaction) _arguments $pane '--json[print JSON]' '1:state:(on off toggle reset status)' ;;
+    redaction)
+        _arguments $pane '--json[print JSON]' \
+            '1:action:(on off toggle reset status bar add remove clear)' \
+            '2:argument:->redaction_arg'
+        if [[ $state == redaction_arg && $line[1] == bar ]]; then
+            local -a bar_states=(on off toggle)
+            _describe -t bar-states 'bar state' bar_states
+        fi
+        ;;
     pane-headers) _arguments $pane '--json[print JSON]' '1:state:(on off toggle reset status)' ;;
     set-profile) _arguments $pane '(1)--none[the config file alone]' '(--none)1:profile:{_afterglow_profiles "" positional}' ;;
     set-user-var) _arguments -S $pane '*:NAME=VALUE:' ;;

@@ -3,6 +3,8 @@
 
 #include "ChromeController.h"
 
+#include <AfterglowRender/RedactionRules.h>
+
 namespace Afterglow {
 
 void ChromeController::setTabs(const QStringList& titles, int current, int barHeight)
@@ -58,9 +60,19 @@ void ChromeController::setPaletteOpen(bool open)
         return;
     }
     m_paletteOpen = open;
-    if (open && m_searchOpen) {
-        m_searchOpen = false;
-        Q_EMIT searchOpenChanged();
+    if (open) {
+        if (m_searchOpen) {
+            m_searchOpen = false;
+            Q_EMIT searchOpenChanged();
+        }
+        if (m_redactionBarOpen) {
+            m_redactionBarOpen = false;
+            if (m_redactionBarHeight != 0) {
+                m_redactionBarHeight = 0;
+                Q_EMIT redactionBarHeightChanged();
+            }
+            Q_EMIT redactionBarOpenChanged();
+        }
     }
     Q_EMIT paletteOpenChanged();
 }
@@ -71,9 +83,19 @@ void ChromeController::setSearchOpen(bool open)
         return;
     }
     m_searchOpen = open;
-    if (open && m_paletteOpen) {
-        m_paletteOpen = false;
-        Q_EMIT paletteOpenChanged();
+    if (open) {
+        if (m_paletteOpen) {
+            m_paletteOpen = false;
+            Q_EMIT paletteOpenChanged();
+        }
+        if (m_redactionBarOpen) {
+            m_redactionBarOpen = false;
+            if (m_redactionBarHeight != 0) {
+                m_redactionBarHeight = 0;
+                Q_EMIT redactionBarHeightChanged();
+            }
+            Q_EMIT redactionBarOpenChanged();
+        }
     }
     Q_EMIT searchOpenChanged();
 }
@@ -321,6 +343,128 @@ void ChromeController::dismissUpdateToast()
         return;
     m_updateToast.insert(QStringLiteral("visible"), false);
     Q_EMIT updateToastChanged();
+}
+
+void ChromeController::setRedactionBarOpen(bool open)
+{
+    if (open == m_redactionBarOpen) {
+        return;
+    }
+    m_redactionBarOpen = open;
+    if (open) {
+        if (m_paletteOpen) {
+            m_paletteOpen = false;
+            Q_EMIT paletteOpenChanged();
+        }
+        if (m_searchOpen) {
+            m_searchOpen = false;
+            Q_EMIT searchOpenChanged();
+        }
+    }
+    if (!open && m_redactionBarHeight != 0) {
+        m_redactionBarHeight = 0;
+        Q_EMIT redactionBarHeightChanged();
+    }
+    Q_EMIT redactionBarOpenChanged();
+}
+
+void ChromeController::setRedactionBarHeight(qreal height)
+{
+    const qreal clamped = height > 0 ? height : 0;
+    if (qFuzzyCompare(clamped + 1.0, m_redactionBarHeight + 1.0)) {
+        return;
+    }
+    m_redactionBarHeight = clamped;
+    Q_EMIT redactionBarHeightChanged();
+}
+
+void ChromeController::setRedactionState(bool active, int presetCount, int savedCount,
+                                         const QStringList& temporaryPatterns)
+{
+    if (active == m_redactionActive && presetCount == m_redactionPresetCount && savedCount == m_redactionSavedCount
+        && temporaryPatterns == m_temporaryRedactionPatterns) {
+        return;
+    }
+    m_redactionActive = active;
+    m_redactionPresetCount = presetCount;
+    m_redactionSavedCount = savedCount;
+    m_temporaryRedactionPatterns = temporaryPatterns;
+    Q_EMIT redactionStateChanged();
+    revalidateRedactionDraft(false);
+}
+
+void ChromeController::setRedactionDraft(const QString& draft)
+{
+    if (draft == m_redactionDraft) {
+        return;
+    }
+    m_redactionDraft = draft;
+    revalidateRedactionDraft(true);
+}
+
+int ChromeController::maxTemporaryRedactionPatterns() const
+{
+    return int(AfterglowRender::MaxRedactionPatterns);
+}
+
+bool ChromeController::addTemporaryRedactionPattern(const QString& pattern)
+{
+    if (m_temporaryRedactionPatterns.size() >= AfterglowRender::MaxRedactionPatterns) {
+        const QString msg =
+            QStringLiteral("Temporary pattern limit reached (%1 of %1). Remove or clear patterns to add another.")
+                .arg(AfterglowRender::MaxRedactionPatterns);
+        if (m_redactionDraftError != msg || m_redactionDraftValid) {
+            m_redactionDraftError = msg;
+            m_redactionDraftValid = false;
+            Q_EMIT redactionDraftChanged();
+        }
+        return false;
+    }
+    const AfterglowRender::RedactionPatternValidation check = AfterglowRender::validateRedactionPattern(pattern);
+    if (!check.valid) {
+        if (m_redactionDraftError != check.message || m_redactionDraftValid) {
+            m_redactionDraftError = check.message;
+            m_redactionDraftValid = false;
+            Q_EMIT redactionDraftChanged();
+        }
+        return false;
+    }
+    const bool draftChanged = !m_redactionDraft.isEmpty() || !m_redactionDraftError.isEmpty() || m_redactionDraftValid;
+    m_redactionDraft.clear();
+    m_redactionDraftError.clear();
+    m_redactionDraftValid = false;
+    if (draftChanged) {
+        Q_EMIT redactionDraftChanged();
+    }
+    Q_EMIT temporaryRedactionPatternAdded(pattern);
+    return true;
+}
+
+void ChromeController::revalidateRedactionDraft(bool draftTextChanged)
+{
+    QString nextError;
+    bool nextValid = false;
+    if (m_temporaryRedactionPatterns.size() >= AfterglowRender::MaxRedactionPatterns) {
+        if (!m_redactionDraft.isEmpty()) {
+            nextError =
+                QStringLiteral("Temporary pattern limit reached (%1 of %1). Remove or clear patterns to add another.")
+                    .arg(AfterglowRender::MaxRedactionPatterns);
+        }
+        nextValid = false;
+    } else if (!m_redactionDraft.isEmpty()) {
+        const AfterglowRender::RedactionPatternValidation check =
+            AfterglowRender::validateRedactionPattern(m_redactionDraft);
+        nextValid = check.valid;
+        if (!check.valid) {
+            nextError = check.message;
+        }
+    }
+    const bool errorOrValidChanged = (m_redactionDraftError != nextError || m_redactionDraftValid != nextValid);
+    m_redactionDraftError = nextError;
+    m_redactionDraftValid = nextValid;
+    if (draftTextChanged || errorOrValidChanged) {
+        Q_EMIT redactionDraftChanged();
+    }
 }
 
 } // namespace Afterglow

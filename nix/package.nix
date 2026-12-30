@@ -226,6 +226,7 @@ stdenv.mkDerivation {
     "-DBUILD_TESTING=${if withTests then "ON" else "OFF"}"
     "-DPHOSPHOR_DEPS_ARCHIVES=${depsArchives}"
     "-DPHOSPHOR_LIBS_INSTALLED=ON"
+    "-DKDE_INSTALL_QTPLUGINDIR=${placeholder "out"}/${qt6.qtbase.qtPluginPrefix}"
     # libc.a for the static aglow. Only its link searches here: in
     # buildInputs, every link would find this libc.a first, the shared
     # libraries' too.

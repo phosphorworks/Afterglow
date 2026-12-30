@@ -2844,6 +2844,105 @@ TEST(CtlRedactionTest, QueriesAndSetsRedactionState)
     const QJsonObject parsed = QJsonDocument::fromJson(tog.outcome.out.toUtf8()).object();
     EXPECT_TRUE(parsed.value(QLatin1String("enabled")).toBool());
     EXPECT_EQ(parsed.value(QLatin1String("mode")).toString(), QStringLiteral("blur"));
+
+    const QJsonObject barReply =
+        overlayResult({{QStringLiteral("enabled"), true},
+                       {QStringLiteral("mode"), QStringLiteral("blur")},
+                       {QStringLiteral("redact_titles"), true},
+                       {QStringLiteral("redact_chrome"), true},
+                       {QStringLiteral("rules"), 6},
+                       {QStringLiteral("bar_open"), true},
+                       {QStringLiteral("presets"), 5},
+                       {QStringLiteral("saved_patterns"), 0},
+                       {QStringLiteral("temporary_patterns"), QJsonArray{QStringLiteral(R"(PROJ-\d{4})")}}});
+    const AgainstTarget bar = ctlAgainst(
+        barReply, {QStringLiteral("--pane"), QStringLiteral("3"), QStringLiteral("bar"), QStringLiteral("on")}, {}, -1,
+        {}, QStringLiteral("redaction"));
+    EXPECT_EQ(bar.outcome.status, 0) << qPrintable(bar.outcome.err);
+    EXPECT_EQ(bar.outcome.out, QStringLiteral("on\n"));
+    ASSERT_EQ(bar.calls.size(), 1);
+    EXPECT_EQ(bar.calls.first().value(QStringLiteral("fn")).toString(), QStringLiteral("setRedactionBar"));
+    EXPECT_EQ(bar.calls.first().value(QStringLiteral("args")).toArray(), (QJsonArray{3, QStringLiteral("on")}));
+
+    const AgainstTarget added = ctlAgainst(barReply,
+                                           {QStringLiteral("--pane"), QStringLiteral("3"), QStringLiteral("add"),
+                                            QStringLiteral(R"(PROJ-\d{4})"), QStringLiteral("--json")},
+                                           {}, -1, {}, QStringLiteral("redaction"));
+    EXPECT_EQ(added.outcome.status, 0) << qPrintable(added.outcome.err);
+    ASSERT_EQ(added.calls.size(), 1);
+    EXPECT_EQ(added.calls.first().value(QStringLiteral("fn")).toString(), QStringLiteral("addRedactionPattern"));
+    EXPECT_EQ(added.calls.first().value(QStringLiteral("args")).toArray(),
+              (QJsonArray{3, QStringLiteral(R"(PROJ-\d{4})")}));
+
+    const AgainstTarget removed = ctlAgainst(
+        barReply,
+        {QStringLiteral("--pane"), QStringLiteral("3"), QStringLiteral("remove"), QStringLiteral(R"(PROJ-\d{4})")}, {},
+        -1, {}, QStringLiteral("redaction"));
+    EXPECT_EQ(removed.outcome.status, 0) << qPrintable(removed.outcome.err);
+    ASSERT_EQ(removed.calls.size(), 1);
+    EXPECT_EQ(removed.calls.first().value(QStringLiteral("fn")).toString(), QStringLiteral("removeRedactionPattern"));
+
+    const AgainstTarget cleared =
+        ctlAgainst(barReply, {QStringLiteral("--pane"), QStringLiteral("3"), QStringLiteral("clear")}, {}, -1, {},
+                   QStringLiteral("redaction"));
+    EXPECT_EQ(cleared.outcome.status, 0) << qPrintable(cleared.outcome.err);
+    ASSERT_EQ(cleared.calls.size(), 1);
+    EXPECT_EQ(cleared.calls.first().value(QStringLiteral("fn")).toString(), QStringLiteral("clearRedactionPatterns"));
+    EXPECT_EQ(cleared.calls.first().value(QStringLiteral("args")).toArray(), (QJsonArray{3}));
+
+    // Patterns starting with '-' are accepted after "--" for add and remove.
+    const AgainstTarget dashAdd = ctlAgainst(barReply,
+                                             {QStringLiteral("--pane"), QStringLiteral("3"), QStringLiteral("add"),
+                                              QStringLiteral("--"), QStringLiteral(R"(--token=\S+)")},
+                                             {}, -1, {}, QStringLiteral("redaction"));
+    EXPECT_EQ(dashAdd.outcome.status, 0) << qPrintable(dashAdd.outcome.err);
+    ASSERT_EQ(dashAdd.calls.size(), 1);
+    EXPECT_EQ(dashAdd.calls.first().value(QStringLiteral("fn")).toString(), QStringLiteral("addRedactionPattern"));
+    EXPECT_EQ(dashAdd.calls.first().value(QStringLiteral("args")).toArray(),
+              (QJsonArray{3, QStringLiteral(R"(--token=\S+)")}));
+
+    const AgainstTarget dashRemove =
+        ctlAgainst(barReply,
+                   {QStringLiteral("--pane"), QStringLiteral("3"), QStringLiteral("remove"), QStringLiteral("--"),
+                    QStringLiteral(R"(--token=\S+)")},
+                   {}, -1, {}, QStringLiteral("redaction"));
+    EXPECT_EQ(dashRemove.outcome.status, 0) << qPrintable(dashRemove.outcome.err);
+    ASSERT_EQ(dashRemove.calls.size(), 1);
+    EXPECT_EQ(dashRemove.calls.first().value(QStringLiteral("fn")).toString(),
+              QStringLiteral("removeRedactionPattern"));
+    EXPECT_EQ(dashRemove.calls.first().value(QStringLiteral("args")).toArray(),
+              (QJsonArray{3, QStringLiteral(R"(--token=\S+)")}));
+
+    // Non-add/remove subcommands and extra trailing args after "--" are rejected.
+    const AgainstTarget badStatusTrailing =
+        ctlAgainst(barReply,
+                   {QStringLiteral("--pane"), QStringLiteral("3"), QStringLiteral("status"), QStringLiteral("--"),
+                    QStringLiteral("extra")},
+                   {}, -1, {}, QStringLiteral("redaction"));
+    EXPECT_NE(badStatusTrailing.outcome.status, 0);
+    EXPECT_TRUE(badStatusTrailing.calls.isEmpty());
+
+    const AgainstTarget badAddExtra = ctlAgainst(barReply,
+                                                 {QStringLiteral("--pane"), QStringLiteral("3"), QStringLiteral("add"),
+                                                  QStringLiteral("--"), QStringLiteral("one"), QStringLiteral("two")},
+                                                 {}, -1, {}, QStringLiteral("redaction"));
+    EXPECT_NE(badAddExtra.outcome.status, 0);
+    EXPECT_TRUE(badAddExtra.calls.isEmpty());
+
+    const AgainstTarget dupJson =
+        ctlAgainst(barReply,
+                   {QStringLiteral("--pane"), QStringLiteral("3"), QStringLiteral("--json"), QStringLiteral("--json"),
+                    QStringLiteral("add"), QStringLiteral("--"), QStringLiteral(R"(--token=\S+)")},
+                   {}, -1, {}, QStringLiteral("redaction"));
+    EXPECT_NE(dupJson.outcome.status, 0);
+    EXPECT_TRUE(dupJson.calls.isEmpty());
+
+    const AgainstTarget bogusFlag =
+        ctlAgainst(barReply, {QStringLiteral("--pane"), QStringLiteral("3"), QStringLiteral("--bogus")}, {}, -1, {},
+                   QStringLiteral("redaction"));
+    EXPECT_NE(bogusFlag.outcome.status, 0);
+    EXPECT_NE(bogusFlag.outcome.err.indexOf(QLatin1String("--bogus")), -1);
+    EXPECT_TRUE(bogusFlag.calls.isEmpty());
 }
 
 TEST(CtlOverlayTest, SendsAPopupsOptionsInTheirJsonTypes)

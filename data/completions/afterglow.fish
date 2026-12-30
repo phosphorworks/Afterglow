@@ -14,7 +14,7 @@ set -g __afterglow_actions swap_left swap_right swap_up swap_down rotate_panes_c
     detach_tab detach_tab_background save_project switch_project rename_session detach_session switch_session end_script_key_mode cancel_overlay split_right split_down split_left \
     split_up split_auto rename_pane close_pane close_other_panes new_window new_tab close_tab close_other_tabs close_tabs_left close_tabs_right open_file_manager rename_tab choose_tab_color rename_window move_tab_left move_tab_right \
     goto_tab_1 goto_tab_2 goto_tab_3 goto_tab_4 goto_tab_5 goto_tab_6 goto_tab_7 goto_tab_8 goto_tab_9 \
-    close_window toggle_fullscreen toggle_redaction next_tab previous_tab last_tab show_hints show_last_output show_first_output_on_screen \
+    close_window toggle_fullscreen toggle_redaction toggle_redaction_bar next_tab previous_tab last_tab show_hints show_last_output show_first_output_on_screen \
     show_last_visited_output copy_mode copy copy_html paste \
     select_all clear_screen clear_scrollback save_scrollback reset notify_on_finish monitor_activity monitor_silence toggle_read_only focus_left focus_right focus_up focus_down equalize_splits \
     toggle_pane_zoom toggle_pane_headers toggle_sync_input resize_left resize_right resize_up resize_down font_bigger font_smaller font_reset font_bigger_all font_smaller_all font_reset_all \
@@ -267,6 +267,7 @@ function __afterglow_ctl
     set -e argv[1]
     set -l n (count $argv)
     set -l positional 0
+    set -l first_pos ''
     set -l i 1
     while test $i -le $n
         switch $argv[$i]
@@ -295,17 +296,23 @@ function __afterglow_ctl
                     set i (math $i + 1)
                 else if contains -- $argv[$i] -w -h
                     # Words outside overlay, as -x.png is.
+                    test $positional -eq 0; and set first_pos $argv[$i]
                     set positional (math $positional + 1)
                 end
             case '-'
                 # A lone - is a word for every command: the standard output of
                 # screenshot, text for send-text.
+                test $positional -eq 0; and set first_pos $argv[$i]
                 set positional (math $positional + 1)
             case '--*'
             case '-*'
                 # -x.png is a word too, except where overlay takes -n, -w and -h.
-                test $command != overlay; and set positional (math $positional + 1)
+                if test $command != overlay
+                    test $positional -eq 0; and set first_pos $argv[$i]
+                    set positional (math $positional + 1)
+                end
             case '*'
+                test $positional -eq 0; and set first_pos $argv[$i]
                 set positional (math $positional + 1)
         end
         set i (math $i + 1)
@@ -318,7 +325,13 @@ function __afterglow_ctl
             case screenshot:0
                 __fish_complete_path "$cur"
                 return
-            case redaction:0 pane-headers:0
+            case redaction:0
+                __afterglow_print on off toggle reset status bar add remove clear
+                return
+            case redaction:1
+                test "$first_pos" = bar; and __afterglow_print on off toggle
+                return
+            case pane-headers:0
                 __afterglow_print on off toggle reset status
                 return
             case zoom:0

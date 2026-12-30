@@ -209,7 +209,7 @@ QSize TerminalWindow::windowPixels() const
 QRect TerminalWindow::windowArea(int tabCount) const
 {
     const QSize px = windowPixels();
-    const int bar = tabBarHeight(tabCount);
+    const int bar = tabBarHeight(tabCount) + redactionBarPixels();
     return QRect(0, bar, px.width(), std::max(0, px.height() - bar));
 }
 

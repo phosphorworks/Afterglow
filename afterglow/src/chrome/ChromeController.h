@@ -96,6 +96,17 @@ class ChromeController : public QObject
     Q_PROPERTY(QVariantMap transferCard READ transferCard NOTIFY transferCardChanged)
     Q_PROPERTY(QVariantMap whatsNewDialog READ whatsNewDialog NOTIFY whatsNewDialogChanged)
     Q_PROPERTY(QVariantMap updateToast READ updateToast NOTIFY updateToastChanged)
+    Q_PROPERTY(bool redactionBarOpen READ redactionBarOpen WRITE setRedactionBarOpen NOTIFY redactionBarOpenChanged)
+    Q_PROPERTY(
+        qreal redactionBarHeight READ redactionBarHeight WRITE setRedactionBarHeight NOTIFY redactionBarHeightChanged)
+    Q_PROPERTY(bool redactionActive READ redactionActive NOTIFY redactionStateChanged)
+    Q_PROPERTY(int redactionPresetCount READ redactionPresetCount NOTIFY redactionStateChanged)
+    Q_PROPERTY(int redactionSavedCount READ redactionSavedCount NOTIFY redactionStateChanged)
+    Q_PROPERTY(QStringList temporaryRedactionPatterns READ temporaryRedactionPatterns NOTIFY redactionStateChanged)
+    Q_PROPERTY(QString redactionDraft READ redactionDraft WRITE setRedactionDraft NOTIFY redactionDraftChanged)
+    Q_PROPERTY(QString redactionDraftError READ redactionDraftError NOTIFY redactionDraftChanged)
+    Q_PROPERTY(bool redactionDraftValid READ redactionDraftValid NOTIFY redactionDraftChanged)
+    Q_PROPERTY(int maxTemporaryRedactionPatterns READ maxTemporaryRedactionPatterns CONSTANT)
 
 public:
     using QObject::QObject;
@@ -722,11 +733,70 @@ public:
     Q_INVOKABLE void activateUpdateToast();
     Q_INVOKABLE void dismissUpdateToast();
 
+    bool redactionBarOpen() const
+    {
+        return m_redactionBarOpen;
+    }
+    void setRedactionBarOpen(bool open);
+    qreal redactionBarHeight() const
+    {
+        return m_redactionBarHeight;
+    }
+    void setRedactionBarHeight(qreal height);
+    bool redactionActive() const
+    {
+        return m_redactionActive;
+    }
+    int redactionPresetCount() const
+    {
+        return m_redactionPresetCount;
+    }
+    int redactionSavedCount() const
+    {
+        return m_redactionSavedCount;
+    }
+    QStringList temporaryRedactionPatterns() const
+    {
+        return m_temporaryRedactionPatterns;
+    }
+    void setRedactionState(bool active, int presetCount, int savedCount, const QStringList& temporaryPatterns);
+    QString redactionDraft() const
+    {
+        return m_redactionDraft;
+    }
+    void setRedactionDraft(const QString& draft);
+    QString redactionDraftError() const
+    {
+        return m_redactionDraftError;
+    }
+    bool redactionDraftValid() const
+    {
+        return m_redactionDraftValid;
+    }
+    int maxTemporaryRedactionPatterns() const;
+    Q_INVOKABLE void toggleRedactionActive(bool on)
+    {
+        Q_EMIT redactionToggleRequested(on);
+    }
+    Q_INVOKABLE bool addTemporaryRedactionPattern(const QString& pattern);
+    Q_INVOKABLE void removeTemporaryRedactionPattern(int index)
+    {
+        Q_EMIT temporaryRedactionPatternRemoved(index);
+    }
+    Q_INVOKABLE void clearTemporaryRedactionPatterns()
+    {
+        Q_EMIT temporaryRedactionPatternsCleared();
+    }
+    Q_INVOKABLE void openPrivacySettings()
+    {
+        Q_EMIT privacySettingsRequested();
+    }
+
     /// True while the chrome takes keyboard input instead of the terminal.
     bool wantsKeyboard() const
     {
-        return m_paletteOpen || m_searchOpen || m_pasteConfirmOpen || m_clipboardPromptOpen || contextMenuOpen()
-            || titlePromptOpen() || confirmPromptOpen() || transferPromptOpen() || whatsNewOpen()
+        return m_paletteOpen || m_searchOpen || m_redactionBarOpen || m_pasteConfirmOpen || m_clipboardPromptOpen
+            || contextMenuOpen() || titlePromptOpen() || confirmPromptOpen() || transferPromptOpen() || whatsNewOpen()
             || m_scriptDialog.value(QStringLiteral("open")).toBool();
     }
 
@@ -859,8 +929,18 @@ Q_SIGNALS:
     void tabMenuKeyRequested(int index);
     void actionRequested(int id);
     void searchRequested(const QString& query, int direction);
+    void redactionBarOpenChanged();
+    void redactionBarHeightChanged();
+    void redactionStateChanged();
+    void redactionDraftChanged();
+    void redactionToggleRequested(bool on);
+    void temporaryRedactionPatternAdded(const QString& pattern);
+    void temporaryRedactionPatternRemoved(int index);
+    void temporaryRedactionPatternsCleared();
+    void privacySettingsRequested();
 
 private:
+    void revalidateRedactionDraft(bool draftTextChanged = false);
     /// Closes the menu with no signal of its own. False when none was open.
     bool hideContextMenu();
     QVariantMap m_scriptDialog;
@@ -923,6 +1003,15 @@ private:
     QVariantMap m_transferCard;
     QVariantMap m_whatsNewDialog;
     QVariantMap m_updateToast;
+    bool m_redactionBarOpen = false;
+    qreal m_redactionBarHeight = 0;
+    bool m_redactionActive = false;
+    int m_redactionPresetCount = 0;
+    int m_redactionSavedCount = 0;
+    QStringList m_temporaryRedactionPatterns;
+    QString m_redactionDraft;
+    QString m_redactionDraftError;
+    bool m_redactionDraftValid = false;
 };
 
 } // namespace Afterglow

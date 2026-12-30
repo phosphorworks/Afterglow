@@ -7359,4 +7359,8 @@ TEST_F(ConfigTest, ReadsPrivacySettingsAndReportsInvalidPatternsAndPresets)
     EXPECT_EQ(Keybinds::fromToken(QStringLiteral("toggle_redaction")), Action::ToggleRedaction);
     EXPECT_EQ(Keybinds::title(Action::ToggleRedaction), QStringLiteral("Redaction Mode"));
     EXPECT_TRUE(Keybinds::reachesThisComputer(Action::ToggleRedaction));
+    EXPECT_EQ(Keybinds::token(Action::ToggleRedactionBar), QStringLiteral("toggle_redaction_bar"));
+    EXPECT_EQ(Keybinds::fromToken(QStringLiteral("toggle_redaction_bar")), Action::ToggleRedactionBar);
+    EXPECT_EQ(Keybinds::title(Action::ToggleRedactionBar), QStringLiteral("Redaction Bar"));
+    EXPECT_TRUE(Keybinds::reachesThisComputer(Action::ToggleRedactionBar));
 }

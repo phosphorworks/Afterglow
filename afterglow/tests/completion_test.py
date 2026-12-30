@@ -966,7 +966,11 @@ def cases(ctl_commands, paneless, actions, options, run, overlay, screenshot, mu
     yield 'afterglow ctl screenshot --window -', {'--pane', '--redact'}
     yield 'afterglow ctl screenshot --tab -', {'--pane', '--redact'}
     yield 'afterglow ctl screenshot --redact -', {'--pane', '--tab', '--window'}
-    yield 'afterglow ctl redaction ', {'on', 'off', 'toggle', 'reset', 'status'}
+    yield 'afterglow ctl redaction ', {'on', 'off', 'toggle', 'reset', 'status', 'bar', 'add', 'remove', 'clear'}
+    yield 'afterglow ctl redaction bar ', {'on', 'off', 'toggle'}
+    yield 'afterglow ctl redaction --json bar ', {'on', 'off', 'toggle'}
+    yield 'afterglow ctl redaction bar -', ctl('redaction')
+    yield 'afterglow ctl redaction add ', set()
     yield 'afterglow ctl redaction -', ctl('redaction')
     yield 'afterglow ctl redaction --json -', {'--pane'}
     yield 'afterglow ctl pane-headers ', {'on', 'off', 'toggle', 'reset', 'status'}

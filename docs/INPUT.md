@@ -113,6 +113,7 @@ A held key also runs these actions once:
 - `reload_config`
 - `toggle_fullscreen`
 - `toggle_redaction`
+- `toggle_redaction_bar`
 - `toggle_pane_zoom`
 - `toggle_pane_headers`
 - `toggle_sync_input`

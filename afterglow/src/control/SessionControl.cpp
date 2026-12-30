@@ -81,12 +81,24 @@ MuxClient::ControlAnswer failed(const QString& error, const QString& code = {})
 /// scripts or the screen of this computer.
 bool localOnly(const QString& fn)
 {
-    static const QStringList Names{
-        QStringLiteral("overlay"),           QStringLiteral("overlayInput"),      QStringLiteral("screenshot"),
-        QStringLiteral("newWindow"),         QStringLiteral("openDirectory"),     QStringLiteral("openProject"),
-        QStringLiteral("saveProject"),       QStringLiteral("projects"),          QStringLiteral("profiles"),
-        QStringLiteral("scriptDiagnostics"), QStringLiteral("clearGraphStrikes"), QStringLiteral("setProfile"),
-        QStringLiteral("redaction"),         QStringLiteral("setRedaction")};
+    static const QStringList Names{QStringLiteral("overlay"),
+                                   QStringLiteral("overlayInput"),
+                                   QStringLiteral("screenshot"),
+                                   QStringLiteral("newWindow"),
+                                   QStringLiteral("openDirectory"),
+                                   QStringLiteral("openProject"),
+                                   QStringLiteral("saveProject"),
+                                   QStringLiteral("projects"),
+                                   QStringLiteral("profiles"),
+                                   QStringLiteral("scriptDiagnostics"),
+                                   QStringLiteral("clearGraphStrikes"),
+                                   QStringLiteral("setProfile"),
+                                   QStringLiteral("redaction"),
+                                   QStringLiteral("setRedaction"),
+                                   QStringLiteral("setRedactionBar"),
+                                   QStringLiteral("addRedactionPattern"),
+                                   QStringLiteral("removeRedactionPattern"),
+                                   QStringLiteral("clearRedactionPatterns")};
     return Names.contains(fn);
 }
 
@@ -320,6 +332,30 @@ MuxClient::ControlAnswer answerNow(Control& control, TerminalWindow& window, con
     if (fn == QLatin1String("setRedaction")) {
         QVariantMap out;
         if (const QString error = control.setRedaction(id, args.at(1).toString(), out); !error.isEmpty())
+            return failed(error);
+        return {QJsonObject::fromVariantMap(out), {}};
+    }
+    if (fn == QLatin1String("setRedactionBar")) {
+        QVariantMap out;
+        if (const QString error = control.setRedactionBar(id, args.at(1).toString(), out); !error.isEmpty())
+            return failed(error);
+        return {QJsonObject::fromVariantMap(out), {}};
+    }
+    if (fn == QLatin1String("addRedactionPattern")) {
+        QVariantMap out;
+        if (const QString error = control.addRedactionPattern(id, args.at(1).toString(), out); !error.isEmpty())
+            return failed(error);
+        return {QJsonObject::fromVariantMap(out), {}};
+    }
+    if (fn == QLatin1String("removeRedactionPattern")) {
+        QVariantMap out;
+        if (const QString error = control.removeRedactionPattern(id, args.at(1).toString(), out); !error.isEmpty())
+            return failed(error);
+        return {QJsonObject::fromVariantMap(out), {}};
+    }
+    if (fn == QLatin1String("clearRedactionPatterns")) {
+        QVariantMap out;
+        if (const QString error = control.clearRedactionPatterns(id, out); !error.isEmpty())
             return failed(error);
         return {QJsonObject::fromVariantMap(out), {}};
     }

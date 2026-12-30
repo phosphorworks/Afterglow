@@ -4,6 +4,7 @@
 // of its panes, scrolls, its state and size, the font and the opacity, and
 // the frames that it captures.
 #include "TerminalWindow.h"
+#include "app/NotificationCenter.h"
 #include "chrome/ChromeController.h"
 #include "chrome/ChromeLayer.h"
 #include "DockArea.h"
@@ -11,11 +12,21 @@
 
 #include <AfterglowRender/FontSet.h>
 #include <AfterglowRender/GpuDevice.h>
+#include <AfterglowRender/RedactionRules.h>
 
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QProcess>
 #include <QScopeGuard>
+#include <QStandardPaths>
+#include <QUrl>
 
 #include <algorithm>
 #include <cmath>
+#include <csignal>
+#include <signal.h>
 
 namespace Afterglow {
 
@@ -317,6 +328,113 @@ void TerminalWindow::toggleRedaction()
     setRedactionOverride(!redactionActive());
 }
 
+bool TerminalWindow::redactionBarOpen() const
+{
+    return m_controller && m_controller->redactionBarOpen();
+}
+
+void TerminalWindow::setRedactionBarOpen(bool open)
+{
+    if (!m_controller || m_controller->redactionBarOpen() == open)
+        return;
+    m_controller->setRedactionBarOpen(open);
+    m_layoutSize = QSize();
+    updateChrome();
+    updatePaletteActions();
+    scheduleRender();
+}
+
+void TerminalWindow::toggleRedactionBar()
+{
+    setRedactionBarOpen(!redactionBarOpen());
+}
+
+QString TerminalWindow::addTemporaryRedactionPattern(const QString& pattern)
+{
+    if (m_temporaryRedactionPatterns.size() >= AfterglowRender::MaxRedactionPatterns) {
+        return QStringLiteral("temporary redaction pattern limit reached (%1)")
+            .arg(AfterglowRender::MaxRedactionPatterns);
+    }
+    const AfterglowRender::RedactionPatternValidation check = AfterglowRender::validateRedactionPattern(pattern);
+    if (!check.valid)
+        return check.message;
+    m_temporaryRedactionPatterns.append(pattern);
+    rebuildRedaction();
+    updateTitle();
+    updateChrome();
+    scheduleRender();
+    return {};
+}
+
+bool TerminalWindow::removeTemporaryRedactionPattern(int index)
+{
+    if (index < 0 || index >= m_temporaryRedactionPatterns.size())
+        return false;
+    m_temporaryRedactionPatterns.removeAt(index);
+    rebuildRedaction();
+    updateTitle();
+    updateChrome();
+    scheduleRender();
+    return true;
+}
+
+bool TerminalWindow::removeTemporaryRedactionPattern(const QString& pattern)
+{
+    const qsizetype index = m_temporaryRedactionPatterns.indexOf(pattern);
+    if (index < 0)
+        return false;
+    return removeTemporaryRedactionPattern(int(index));
+}
+
+void TerminalWindow::clearTemporaryRedactionPatterns()
+{
+    if (m_temporaryRedactionPatterns.isEmpty())
+        return;
+    m_temporaryRedactionPatterns.clear();
+    rebuildRedaction();
+    updateTitle();
+    updateChrome();
+    scheduleRender();
+}
+
+const QStringList& TerminalWindow::temporaryRedactionPatterns() const
+{
+    return m_temporaryRedactionPatterns;
+}
+
+void TerminalWindow::openPrivacySettings()
+{
+    QString program = QStandardPaths::findExecutable(QStringLiteral("facet"));
+    if (program.isEmpty()) {
+        const QString dir = QCoreApplication::applicationDirPath();
+        if (!dir.isEmpty()) {
+            const QFileInfo local(QDir(dir).filePath(QStringLiteral("facet")));
+            if (local.isFile() && local.isExecutable())
+                program = local.filePath();
+        }
+    }
+    if (!program.isEmpty()) {
+        QProcess process;
+        process.setProgram(program);
+        process.setArguments({QStringLiteral("--module"), QStringLiteral("afterglow"), QStringLiteral("--page"),
+                              QStringLiteral("privacy")});
+        process.setChildProcessModifier([]() {
+            sigset_t emptyMask;
+            sigemptyset(&emptyMask);
+            (void)::sigprocmask(SIG_SETMASK, &emptyMask, nullptr);
+            std::signal(SIGPIPE, SIG_DFL);
+        });
+        if (process.startDetached())
+            return;
+    }
+    if (!m_baseSettings.ensureFile()) {
+        NotificationCenter::instance().showNotice(m_focused, tr("Could not open privacy settings"),
+                                                  tr("%1 could not be created.").arg(m_baseSettings.path()));
+        return;
+    }
+    QDesktopServices::openUrl(QUrl::fromLocalFile(m_baseSettings.path()));
+}
+
 QVariantMap TerminalWindow::redactionState() const
 {
     const PrivacySettings& p = settings().privacy;
@@ -327,7 +445,11 @@ QVariantMap TerminalWindow::redactionState() const
             {QStringLiteral("mode"), mode},
             {QStringLiteral("redact_titles"), p.redactTitles},
             {QStringLiteral("redact_chrome"), p.redactChrome},
-            {QStringLiteral("rules"), qint64(m_compiledRedaction ? m_compiledRedaction->ruleCount() : 0)}};
+            {QStringLiteral("rules"), qint64(m_compiledRedaction ? m_compiledRedaction->ruleCount() : 0)},
+            {QStringLiteral("bar_open"), redactionBarOpen()},
+            {QStringLiteral("presets"), qint64(p.presets.size())},
+            {QStringLiteral("saved_patterns"), qint64(p.patterns.size())},
+            {QStringLiteral("temporary_patterns"), m_temporaryRedactionPatterns}};
 }
 
 void TerminalWindow::setPaneHeadersOverride(bool visible)
@@ -443,6 +565,7 @@ void TerminalWindow::rebuildRedaction()
     cfg.mode = p.mode;
     cfg.maskChar = p.maskChar;
     cfg.patterns = p.patterns;
+    cfg.temporaryPatterns = m_temporaryRedactionPatterns;
     cfg.presets = p.presets;
     m_compiledRedaction = AfterglowRender::CompiledRedaction::compile(cfg);
 }
@@ -548,7 +671,8 @@ QSize TerminalWindow::windowSizeFor(int cols, int rows, int tabCount, const Pane
     // least the minimum, every window dock fits at this size.
     bool dockBar = false;
     layoutDocks(QRect(QPoint(0, 0), size), nullptr, &dockBar);
-    return dockBar ? size : size + QSize(0, policyTabBarHeight(tabCount));
+    const int barHeight = (dockBar ? 0 : policyTabBarHeight(tabCount)) + redactionBarPixels();
+    return size + QSize(0, barHeight);
 }
 
 void TerminalWindow::resizeToPixels(const QSize& pixels)

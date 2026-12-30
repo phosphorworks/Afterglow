@@ -118,11 +118,20 @@ public:
     /// Ends setOpacity for the window of the pane.
     Q_INVOKABLE void resetOpacity(double pane);
     /// Current render-pass redaction state of the pane's window:
-    /// {enabled, mode, redact_titles, redact_chrome, rules}.
+    /// {enabled, mode, redact_titles, redact_chrome, rules, bar_open, presets,
+    /// saved_patterns, temporary_patterns}.
     Q_INVOKABLE QVariantMap redaction(double pane);
     /// Sets redaction on the pane's window ("on", "off", "toggle" or "reset")
     /// and returns the resulting state.
     Q_INVOKABLE QVariantMap setRedaction(double pane, const QString& state);
+    /// Shows, hides or toggles the slim in-window redaction bar ("on", "off" or "toggle").
+    Q_INVOKABLE QVariantMap setRedactionBar(double pane, const QString& state);
+    /// Adds a temporary PCRE2 redaction pattern to the pane's window.
+    Q_INVOKABLE QVariantMap addRedactionPattern(double pane, const QString& pattern);
+    /// Removes a temporary redaction pattern from the pane's window.
+    Q_INVOKABLE QVariantMap removeRedactionPattern(double pane, const QString& pattern);
+    /// Clears all temporary redaction patterns on the pane's window.
+    Q_INVOKABLE QVariantMap clearRedactionPatterns(double pane);
     /// Current zoom state of the pane's tab: {zoomed, zoomed_pane, pane_count}.
     Q_INVOKABLE QVariantMap paneZoom(double pane);
     /// Sets zoom on the pane's tab ("on", "off" or "toggle") and returns the
