@@ -94,7 +94,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 
 | Key | Default | Range or choices | Scope | Meaning |
 | --- | --- | --- | --- | --- |
-| `antialiasing` | `"grayscale"` | `"grayscale"`, `"none"`, `"rgb"`, `"bgr"` | window | How Afterglow smooths glyph edges. The rgb and bgr values use grayscale while transparency or shaders are active. Pane effects and overlay fades count as shaders. Pane effects also run while a pane shows a shell on another host, as another user or in a container. |
+| `antialiasing` | `"grayscale"` | `"desktop"`, `"grayscale"`, `"none"`, `"rgb"`, `"bgr"` | window | How Afterglow smooths glyph edges. The rgb and bgr values use grayscale while transparency or shaders are active. Pane effects and overlay fades count as shaders. Pane effects also run while a pane shows a shell on another host, as another user or in a container. The desktop value follows fontconfig, and is grayscale when fontconfig sets nothing. |
 | `boldFamily` | `""` |  | window | Font family of bold text. An empty value uses family. |
 | `boldItalicFamily` | `""` |  | window | Font family of bold italic text. An empty value uses the italic family. |
 | `boldWeight` | `700` | 100–900 | window | Weight of bold text. It selects a static font and sets the weight axis of a variable font. |
@@ -104,7 +104,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `family` | `""` |  | window | Font family of regular text. An empty value uses the desktop's fixed-width font. |
 | `features` | `["calt", "liga"]` |  | window | OpenType features in HarfBuzz syntax, such as calt, liga, ss01, cv01=2 or -liga. |
 | `gamma` | `1` | 0.5–3 | window | Glyph coverage gamma. A value of 1 preserves coverage. Higher values increase edge coverage. |
-| `hinting` | `"light"` | `"none"`, `"light"`, `"full"` | window | How glyph outlines align to the pixel grid. The none value keeps the outlines as designed. The light value aligns vertical positions only. The full value aligns both axes. |
+| `hinting` | `"light"` | `"desktop"`, `"none"`, `"light"`, `"full"` | window | How glyph outlines align to the pixel grid. The none value keeps the outlines as designed. The light value aligns vertical positions only. The full value aligns both axes. The desktop value follows fontconfig, and is light when fontconfig sets nothing. |
 | `italicFamily` | `""` |  | window | Font family of italic text. An empty value uses family. |
 | `italicSlant` | `-11` | -90–90 | window | Slant of italic text in degrees, for variable fonts with a slant axis. |
 | `size` | `0` | 4–96 | window | Size in points, from 4 to 96. A value of 0 or less uses the size of the desktop's fixed-width font. |
@@ -279,9 +279,9 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | --- | --- | --- | --- | --- |
 | `allowScreenReadback` | `false` |  | window | Answer DECRQCRA checksum requests. These let any program in the pane read the screen back. |
 | `ambiguousWide` | `false` |  | window | Use two cells for East Asian Ambiguous characters, including Greek, Cyrillic and some symbols. |
-| `bell` | `"attention"` | `"none"`, `"attention"`, `"visual"`, `"both"` | window | Response to the bell. The none value does nothing. The attention value marks the window urgent while it is not active. The visual value flashes the pane. The both value does both. Each value but none also plays Terminal.bellSound. |
-| `bellSound` | `""` |  | window | Bell sound. An empty value turns the bell sound off, and so does Terminal.bell none. The value "default" plays the bell of the desktop sound theme with canberra-gtk-play. Any other value is a sound file that pw-play plays, or paplay when pw-play is missing. Give an absolute path or a path that starts with ~/. |
-| `bellSoundInterval` | `250` | 0–10000 | window | Shortest time in milliseconds between two bell sounds. Bells in between make no sound. A value of 0 plays every bell. |
+| `bell` | `"attention"` | `"desktop"`, `"none"`, `"attention"`, `"visual"`, `"both"` | window | Response to the bell. The none value does nothing. The attention value marks the window urgent while it is not active. The visual value flashes the pane. The both value does both. These three also play Terminal.bellSound. The desktop value rings the bell of the desktop, which decides about sound and flash. It does nothing on a compositor that has no bell (xdg-system-bell). |
+| `bellSound` | `""` |  | window | Bell sound. An empty value turns the bell sound off, and so do the values none and desktop of Terminal.bell. The value "default" plays the bell of the desktop sound theme with canberra-gtk-play. Any other value is a sound file that pw-play plays, or paplay when pw-play is missing. Give an absolute path or a path that starts with ~/. |
+| `bellSoundInterval` | `250` | 0–10000 | window | Shortest time in milliseconds between two bell sounds. Bells in between make no sound. A value of 0 plays every bell. The interval also limits the desktop value of Terminal.bell. |
 | `bidi` | `"off"` | `"off"`, `"auto"`, `"ltr"`, `"rtl"` | window | Bidirectional layout of the main screen. The off value keeps text in logical order. The auto value finds the direction of each paragraph. The ltr and rtl values set it. The alternate screen keeps logical order, and so does a screen while a program reads the mouse. |
 | `clipboardRead` | `"ask"` | `"allow"`, `"ask"`, `"deny"` | window | Programs reading the clipboard (OSC 52, OSC 5522). The ask value shows a prompt for each read. |
 | `clipboardWrite` | `"allow"` | `"allow"`, `"ask"`, `"deny"` | window | Programs writing the clipboard (OSC 52, OSC 5522). The ask value shows a prompt for each write. |

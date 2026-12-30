@@ -2827,6 +2827,93 @@ TEST_F(ConfigTest, FontRenderingDefaultsNormalizationAndReload)
     EXPECT_FLOAT_EQ(overridden.settings().font.gamma, 1.2f);
 }
 
+TEST_F(ConfigTest, FontRenderingFollowsTheDesktop)
+{
+    const auto application = watchApplication();
+    // Only the file of the user, not the configuration of the machine.
+    const QByteArray before = qgetenv("FONTCONFIG_FILE");
+    const auto restore = qScopeGuard([&before] {
+        before.isNull() ? qunsetenv("FONTCONFIG_FILE") : qputenv("FONTCONFIG_FILE", before);
+    });
+    qputenv("FONTCONFIG_FILE",
+            write(QStringLiteral("machine.conf"), R"(<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig><include ignore_missing="yes" prefix="xdg">fontconfig/fonts.conf</include></fontconfig>)")
+                .toUtf8());
+    ASSERT_TRUE(QDir().mkpath(m_home.filePath(QStringLiteral("fontconfig"))));
+    const auto desktop = [&](const char* target, const QByteArray& values) {
+        write(
+            QStringLiteral("fontconfig/fonts.conf"),
+            QByteArray("<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"fonts.dtd\"><fontconfig><match target=\"")
+                + target + "\">" + values + "</match></fontconfig>");
+    };
+    const auto edit = [](const char* name, const char* value) {
+        return QByteArray("<edit name=\"") + name + "\" mode=\"assign\">" + value + "</edit>";
+    };
+    SettingsStore store(
+        write(QStringLiteral("follow.json"),
+              R"({"Font": {"antialiasing": "desktop", "hinting": "desktop"}, "Terminal": {"bell": "desktop"}})"));
+    EXPECT_TRUE(store.problems().isEmpty());
+    EXPECT_EQ(store.settings().bell, Settings::Bell::Desktop);
+    EXPECT_TRUE(store.watchedPaths().contains(m_home.filePath(QStringLiteral("fontconfig/fonts.conf"))));
+    // The desktop sets nothing: the defaults of Afterglow.
+    EXPECT_EQ(store.settings().font.antialiasing, AfterglowRender::Antialiasing::Grayscale);
+    EXPECT_EQ(store.settings().font.hinting, AfterglowRender::Hinting::Light);
+
+    using AfterglowRender::Antialiasing;
+    using AfterglowRender::Hinting;
+    const struct
+    {
+        const char* target;
+        QByteArray values;
+        Antialiasing antialiasing;
+        Hinting hinting;
+    } cases[] = {
+        // As the font settings of KDE Plasma write it.
+        {"font",
+         edit("rgba", "<const>rgb</const>") + edit("hintstyle", "<const>hintfull</const>")
+             + edit("hinting", "<bool>true</bool>") + edit("antialias", "<bool>true</bool>"),
+         Antialiasing::Rgb, Hinting::Full},
+        {"pattern", edit("rgba", "<const>bgr</const>") + edit("hintstyle", "<const>hintslight</const>"),
+         Antialiasing::Bgr, Hinting::Light},
+        {"font", edit("rgba", "<const>vrgb</const>") + edit("hintstyle", "<const>hintmedium</const>"),
+         Antialiasing::Grayscale, Hinting::Full},
+        {"font", edit("rgba", "<const>none</const>") + edit("hintstyle", "<const>hintnone</const>"),
+         Antialiasing::Grayscale, Hinting::None},
+        {"font",
+         edit("rgba", "<const>rgb</const>") + edit("antialias", "<bool>false</bool>")
+             + edit("hinting", "<bool>false</bool>"),
+         Antialiasing::None, Hinting::None},
+        // A rule for one font is not the setting of the desktop.
+        {"font",
+         "<test name=\"family\"><string>monospace</string></test>" + edit("antialias", "<bool>false</bool>")
+             + edit("hinting", "<bool>false</bool>"),
+         Antialiasing::Grayscale, Hinting::Light},
+        // A rule for all fonts but one is.
+        {"font",
+         "<test name=\"family\" compare=\"not_eq\"><string>Fixed</string></test>" + edit("rgba", "<const>rgb</const>")
+             + edit("hinting", "<bool>false</bool>"),
+         Antialiasing::Rgb, Hinting::None},
+        {"font",
+         "<test qual=\"all\" name=\"family\"><string>Fixed</string></test>" + edit("antialias", "<bool>false</bool>")
+             + edit("hinting", "<bool>false</bool>"),
+         Antialiasing::Grayscale, Hinting::Light},
+    };
+    for (const auto& c : cases) {
+        desktop(c.target, c.values);
+        EXPECT_TRUE(waitUntil([&] {
+            return store.settings().font.antialiasing == c.antialiasing && store.settings().font.hinting == c.hinting;
+        })) << c.values.constData();
+    }
+
+    // A value of the user wins, and a file without "desktop" follows nothing.
+    SettingsStore own(write(QStringLiteral("own.json"), R"({"Font": {"antialiasing": "grayscale"}})"));
+    EXPECT_EQ(own.settings().font.antialiasing, Antialiasing::Grayscale);
+    EXPECT_EQ(own.settings().font.hinting, Hinting::Light);
+    EXPECT_EQ(own.settings().bell, Settings::Bell::Attention);
+    EXPECT_FALSE(own.watchedPaths().contains(m_home.filePath(QStringLiteral("fontconfig/fonts.conf"))));
+}
+
 TEST(KeyModes, LeaderSequenceAndMismatchFallback)
 {
     QVariantMap bindings{{QStringLiteral("split_right"), QStringLiteral("Leader, E")},
@@ -2938,8 +3025,8 @@ TEST(Config, ReferenceUsesRuntimeDefaultsAndChoices)
     // with a narrower set than its type (graphicsFileTransfer has no ask)
     // lists only its own.
     EXPECT_EQ(font.value(QStringLiteral("antialiasing")).toObject().value(QStringLiteral("choices")).toArray(),
-              (QJsonArray{QStringLiteral("grayscale"), QStringLiteral("none"), QStringLiteral("rgb"),
-                          QStringLiteral("bgr")}));
+              (QJsonArray{QStringLiteral("desktop"), QStringLiteral("grayscale"), QStringLiteral("none"),
+                          QStringLiteral("rgb"), QStringLiteral("bgr")}));
     const auto transfer =
         groups.value(QStringLiteral("Terminal")).toObject().value(QStringLiteral("graphicsFileTransfer")).toObject();
     EXPECT_EQ(transfer.value(QStringLiteral("choices")).toArray(),

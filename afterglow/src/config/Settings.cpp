@@ -16,6 +16,7 @@
 #include "MuxProtocol.h"
 
 #include <AfterglowPty/Pty.h>
+#include <AfterglowRender/DesktopFontRendering.h>
 #include <AfterglowRender/Snapshot.h>
 #include <AfterglowVt/TextSearch.h>
 
@@ -37,6 +38,7 @@
 #include <QLocale>
 #include <QLoggingCategory>
 #include <QRegularExpression>
+#include <QStandardPaths>
 
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <QStyleHints>
@@ -127,11 +129,16 @@ const Choice<AfterglowRender::RedactionMode> PrivacyModeChoices[] = {{"block", A
                                                                      {"mask", AfterglowRender::RedactionMode::Mask}};
 const Choice<MuxSettings::Close> MuxCloseChoices[] = {{"kill", MuxSettings::Close::Kill},
                                                       {"detach", MuxSettings::Close::Detach}};
-const Choice<Hinting> HintingChoices[] = {{"none", Hinting::None}, {"light", Hinting::Light}, {"full", Hinting::Full}};
-const Choice<Antialiasing> AntialiasingChoices[] = {{"grayscale", Antialiasing::Grayscale},
-                                                    {"none", Antialiasing::None},
-                                                    {"rgb", Antialiasing::Rgb},
-                                                    {"bgr", Antialiasing::Bgr}};
+// No value is the one of the desktop.
+const Choice<std::optional<Hinting>> HintingChoices[] = {{"desktop", std::nullopt},
+                                                         {"none", Hinting::None},
+                                                         {"light", Hinting::Light},
+                                                         {"full", Hinting::Full}};
+const Choice<std::optional<Antialiasing>> AntialiasingChoices[] = {{"desktop", std::nullopt},
+                                                                   {"grayscale", Antialiasing::Grayscale},
+                                                                   {"none", Antialiasing::None},
+                                                                   {"rgb", Antialiasing::Rgb},
+                                                                   {"bgr", Antialiasing::Bgr}};
 const Choice<AfterglowVt::BidiMode> BidiChoices[] = {{"off", AfterglowVt::BidiMode::Off},
                                                      {"auto", AfterglowVt::BidiMode::Auto},
                                                      {"ltr", AfterglowVt::BidiMode::LeftToRight},
@@ -144,7 +151,8 @@ const Choice<AfterglowVt::CursorShape> CursorShapeChoices[] = {{"block", Aftergl
 const Choice<Settings::CopyOnSelect> CopyOnSelectChoices[] = {{"primary", Settings::CopyOnSelect::Primary},
                                                               {"clipboard", Settings::CopyOnSelect::Clipboard},
                                                               {"off", Settings::CopyOnSelect::Off}};
-const Choice<Settings::Bell> BellChoices[] = {{"none", Settings::Bell::None},
+const Choice<Settings::Bell> BellChoices[] = {{"desktop", Settings::Bell::Desktop},
+                                              {"none", Settings::Bell::None},
                                               {"attention", Settings::Bell::Attention},
                                               {"visual", Settings::Bell::Visual},
                                               {"both", Settings::Bell::Both}};
@@ -547,16 +555,18 @@ PhosphorConfig::Schema buildSchema()
              "U+E0B0 to U+E0BF itself. It also draws the block shapes of Symbols for Legacy Computing. This "
              "setting does not change them.")},
         enumKey(
-            QStringLiteral("hinting"), HintingChoices, font.hinting,
+            QStringLiteral("hinting"), HintingChoices, std::optional(font.hinting),
             QStringLiteral(
                 "How glyph outlines align to the pixel grid. The none value keeps the outlines as designed. The light "
-                "value aligns vertical positions only. The full value aligns both axes.")),
+                "value aligns vertical positions only. The full value aligns both axes. The desktop value follows "
+                "fontconfig, and is light when fontconfig sets nothing.")),
         enumKey(
-            QStringLiteral("antialiasing"), AntialiasingChoices, font.antialiasing,
+            QStringLiteral("antialiasing"), AntialiasingChoices, std::optional(font.antialiasing),
             QStringLiteral(
                 "How Afterglow smooths glyph edges. The rgb and bgr values use grayscale while transparency or shaders "
                 "are active. Pane effects and overlay fades count as shaders. Pane effects also run while a pane shows "
-                "a shell on another host, as another user or in a container.")),
+                "a shell on another host, as another user or in a container. The desktop value follows fontconfig, and "
+                "is grayscale when fontconfig sets nothing.")),
         doubleKey(QStringLiteral("gamma"), font.gamma, 0.5, 3.0,
                   QStringLiteral(
                       "Glyph coverage gamma. A value of 1 preserves coverage. Higher values increase edge coverage.")),
@@ -760,8 +770,9 @@ PhosphorConfig::Schema buildSchema()
         enumKey(QStringLiteral("bell"), BellChoices, d.bell,
                 QStringLiteral(
                     "Response to the bell. The none value does nothing. The attention value marks the window urgent "
-                    "while it is not active. The visual value flashes the pane. The both value does both. Each "
-                    "value but none also plays Terminal.bellSound.")),
+                    "while it is not active. The visual value flashes the pane. The both value does both. These three "
+                    "also play Terminal.bellSound. The desktop value rings the bell of the desktop, which decides "
+                    "about sound and flash. It does nothing on a compositor that has no bell (xdg-system-bell).")),
         {QStringLiteral("confirmClose"), d.confirmClose, QMetaType::Bool,
          QStringLiteral(
              "Ask before closing a pane, tab or window where a program is running. The command afterglow mux "
@@ -788,7 +799,8 @@ PhosphorConfig::Schema buildSchema()
              "Use two cells for East Asian Ambiguous characters, including Greek, Cyrillic and some symbols.")},
         stringKey(
             QStringLiteral("bellSound"), {},
-            QStringLiteral("Bell sound. An empty value turns the bell sound off, and so does Terminal.bell none. "
+            QStringLiteral("Bell sound. An empty value turns the bell sound off, and so do the values none and "
+                           "desktop of Terminal.bell. "
                            "The value \"default\" plays the bell of the desktop sound theme with canberra-gtk-play. "
                            "Any other value is a sound file that pw-play plays, or paplay when pw-play is missing. "
                            "Give an absolute path or a path that starts with ~/.")),
@@ -796,7 +808,7 @@ PhosphorConfig::Schema buildSchema()
             QStringLiteral("bellSoundInterval"), d.bellSoundInterval, 0, 10000,
             QStringLiteral(
                 "Shortest time in milliseconds between two bell sounds. Bells in between make no sound. A value of 0 "
-                "plays every bell.")),
+                "plays every bell. The interval also limits the desktop value of Terminal.bell.")),
         stringKey(QStringLiteral("wordSeparators"), wordSeparators,
                   QStringLiteral(
                       "Characters that end a word for double-click selection, besides spaces. With an empty value, "
@@ -2317,6 +2329,11 @@ void SettingsStore::watch()
         // A new desktop color scheme, font or animation speed rewrites kdeglobals.
         paths << Themes::plasmaSources();
     }
+    if (m_desktopFontRendering) {
+        // The file that a desktop writes for the font rendering of the user.
+        paths << QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+                + QStringLiteral("/fontconfig/fonts.conf");
+    }
     // A new palette reaches the application as QEvent::ApplicationPaletteChange
     // (Qt 6 deprecates QGuiApplication::paletteChanged), and a new desktop
     // font as a theme or font change. A plasma theme and a font from the
@@ -2666,8 +2683,14 @@ Settings SettingsStore::read()
             f.symbolMap.push_back({first, last, symbolFamily.toStdString()});
         }
     }
-    f.hinting = readEnum(st, Font, QStringLiteral("hinting"), HintingChoices, f.hinting);
-    f.antialiasing = readEnum(st, Font, QStringLiteral("antialiasing"), AntialiasingChoices, f.antialiasing);
+    const auto hinting = readEnum(st, Font, QStringLiteral("hinting"), HintingChoices, std::optional(f.hinting));
+    const auto antialiasing =
+        readEnum(st, Font, QStringLiteral("antialiasing"), AntialiasingChoices, std::optional(f.antialiasing));
+    m_desktopFontRendering = !hinting || !antialiasing;
+    const auto rendering =
+        m_desktopFontRendering ? AfterglowRender::desktopFontRendering() : AfterglowRender::DesktopFontRendering{};
+    f.hinting = hinting.value_or(rendering.hinting.value_or(f.hinting));
+    f.antialiasing = antialiasing.value_or(rendering.antialiasing.value_or(f.antialiasing));
     f.gamma = float(st.read<double>(Font, QStringLiteral("gamma")));
     f.cellHeightScale = float(st.read<double>(Font, QStringLiteral("cellHeight")));
     f.cellWidthScale = float(st.read<double>(Font, QStringLiteral("cellWidth")));

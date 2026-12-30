@@ -187,10 +187,12 @@ The font draws the other characters of these blocks, such as the pictures and th
 
 | Setting | Values | Default |
 | --- | --- | --- |
-| `Font.antialiasing` | `grayscale`, `none`, `rgb`, `bgr` | `grayscale` |
-| `Font.hinting` | `none`, `light`, `full` | `light` |
+| `Font.antialiasing` | `desktop`, `grayscale`, `none`, `rgb`, `bgr` | `grayscale` |
+| `Font.hinting` | `desktop`, `none`, `light`, `full` | `light` |
 | `Font.gamma` | 0.5–3.0 | 1.0 |
 
+The value `desktop` follows the configuration of fontconfig, which the font settings of KDE Plasma write.
+Without a setting there, Afterglow uses its default. Only a change of `~/.config/fontconfig/fonts.conf` applies at once.
 `Font.antialiasing=none` gives monochrome glyph edges.
 Light hinting aligns glyphs vertically. Full hinting aligns both axes.
 RGB and BGR refer to the horizontal order of display subpixels.
