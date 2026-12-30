@@ -172,7 +172,7 @@ protected:
     void SetUp() override
     {
         ASSERT_TRUE(m_dir.isValid());
-        const auto schema = readConfigSchema(QStringLiteral(AFTERGLOW_CONFIG_SCHEMA));
+        const auto schema = readConfigSchema(builtInConfigSchemaPath());
         ASSERT_TRUE(schema) << schema.error().toStdString();
         m_schema = *schema;
     }

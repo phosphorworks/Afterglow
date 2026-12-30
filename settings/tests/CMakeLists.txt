@@ -59,31 +59,23 @@ phosphor_gtest_discover_tests(afterglow_settings_module_testhost
         TIMEOUT 60
 )
 
-# The settings without a page. afterglow_config is the reader of Afterglow, which the module itself must not link.
-# A cross build cannot run afterglow, which writes the schema.
-if(NOT CMAKE_CROSSCOMPILING)
-    find_package(Qt6 ${AFTERGLOW_QT_MIN} REQUIRED COMPONENTS Test)
-    qt_add_executable(afterglow_settings_values_tests
-        test_afterglow_settings.cpp
-    )
-    target_link_libraries(afterglow_settings_values_tests
-        PRIVATE
-            afterglow_config
-            afterglow_control_module_settings
-            afterglow_setting_rules
-            Qt6::Test
-            GTest::gtest
-    )
-    get_target_property(_afterglow_config_schema afterglow_config_schema SCHEMA_FILE)
-    target_compile_definitions(afterglow_settings_values_tests PRIVATE
-        AFTERGLOW_CONFIG_SCHEMA="${_afterglow_config_schema}"
-    )
-    add_dependencies(afterglow_settings_values_tests afterglow_config_schema)
-    phosphor_gtest_discover_tests(afterglow_settings_values_tests
-        PROPERTIES
-            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-            TIMEOUT 60
-    )
-endif()
+# The settings of all pages. afterglow_config is the reader of Afterglow, which the module itself must not link.
+find_package(Qt6 ${AFTERGLOW_QT_MIN} REQUIRED COMPONENTS Test)
+qt_add_executable(afterglow_settings_values_tests
+    test_afterglow_settings.cpp
+)
+target_link_libraries(afterglow_settings_values_tests
+    PRIVATE
+        afterglow_config
+        afterglow_control_module_core
+        afterglow_setting_rules
+        Qt6::Test
+        GTest::gtest
+)
+phosphor_gtest_discover_tests(afterglow_settings_values_tests
+    PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 60
+)
 
 phosphor_apply_directory_test_isolation()

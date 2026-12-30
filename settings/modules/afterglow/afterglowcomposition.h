@@ -14,10 +14,9 @@ class ModuleContext;
 
 namespace Afterglow::ControlModule {
 
-class AfterglowConfigStore;
 class PrivacyPageController;
 
-/// Owns the config store and page controllers registered by the `afterglow`
+/// Owns the settings and the page controllers registered by the `afterglow`
 /// Facet control module for one host ApplicationController.
 class AfterglowComposition final : public QObject
 {
@@ -34,7 +33,6 @@ public:
 private:
     QPointer<PhosphorControl::ApplicationController> m_app;
     QString m_privacyScopedId;
-    AfterglowConfigStore* m_store = nullptr;
     PrivacyPageController* m_privacy = nullptr;
 };
 

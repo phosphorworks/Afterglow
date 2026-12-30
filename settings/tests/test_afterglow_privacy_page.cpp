@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "afterglowconfigstore.h"
+#include "afterglowsettings.h"
+#include "configschema.h"
 #include "privacypagecontroller.h"
 
+#include <PhosphorConfig/JsonBackend.h>
 #include <PhosphorControl/ApplicationController.h>
 
 #include <QDir>
@@ -47,6 +49,19 @@ bool writeJsonFile(const QString& path, const QJsonObject& obj)
     return file.write(QJsonDocument(obj).toJson(QJsonDocument::Indented)) >= 0;
 }
 
+/// The settings in the file at a path, as the module has them
+struct Config
+{
+    explicit Config(const QString& path)
+        : file(path)
+        , settings(file, readConfigSchema(builtInConfigSchemaPath()).value())
+    {
+    }
+
+    PhosphorConfig::JsonBackend file;
+    AfterglowSettings settings;
+};
+
 QQuickItem* findQuickItem(QQuickItem* root, QLatin1String objectName)
 {
     if (!root)
@@ -85,8 +100,8 @@ TEST(PrivacyPageControllerTest, DefaultsAndRoundTripPersistencePreserveOtherSect
     const QString path = dir.filePath(QStringLiteral("config.json"));
     ASSERT_TRUE(writeJsonFile(path, {{QStringLiteral("Window"), QJsonObject{{QStringLiteral("padding"), 12}}}}));
 
-    AfterglowConfigStore store(path);
-    PrivacyPageController ctrl(QStringLiteral("afterglow:privacy"), &store);
+    Config config(path);
+    PrivacyPageController ctrl(QStringLiteral("afterglow:privacy"), config.settings);
 
     EXPECT_FALSE(ctrl.isDirty());
     EXPECT_TRUE(ctrl.supportsReset());
@@ -103,6 +118,14 @@ TEST(PrivacyPageControllerTest, DefaultsAndRoundTripPersistencePreserveOtherSect
     EXPECT_TRUE(ctrl.patterns().isEmpty());
     EXPECT_EQ(ctrl.maxPatterns(), 256);
     EXPECT_TRUE(ctrl.canAddPattern());
+
+    // The full list of presets is the default again.
+    ctrl.setPresetHome(false);
+    ctrl.setPresetUsername(false);
+    EXPECT_TRUE(ctrl.isDirty());
+    ctrl.setPresetHome(true);
+    ctrl.setPresetUsername(true);
+    EXPECT_FALSE(ctrl.isDirty());
 
     ctrl.setEnabled(true);
     ctrl.setMode(QStringLiteral("mask"));
@@ -140,8 +163,8 @@ TEST(PrivacyPageControllerTest, DefaultsAndRoundTripPersistencePreserveOtherSect
               (QJsonArray{QStringLiteral(R"(ACME-[0-9]{6})"), QStringLiteral(R"(bearer\s+[A-Za-z0-9._-]+)")}));
 
     // Reload into a fresh controller and verify every key matches.
-    AfterglowConfigStore reloadStore(path);
-    PrivacyPageController reloaded(QStringLiteral("afterglow:privacy"), &reloadStore);
+    Config reloadConfig(path);
+    PrivacyPageController reloaded(QStringLiteral("afterglow:privacy"), reloadConfig.settings);
     EXPECT_FALSE(reloaded.isDirty());
     EXPECT_TRUE(reloaded.enabled());
     EXPECT_EQ(reloaded.mode(), QStringLiteral("mask"));
@@ -190,20 +213,116 @@ TEST(PrivacyPageControllerTest, ANewConfigFileIsPrivate)
     const QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
     const QString path = dir.filePath(QStringLiteral("afterglow/config.json"));
-    AfterglowConfigStore store(path);
-    PrivacyPageController page(QStringLiteral("privacy"), &store);
+    Config config(path);
+    PrivacyPageController page(QStringLiteral("privacy"), config.settings);
     page.setEnabled(true);
     page.apply();
     EXPECT_TRUE(readJsonFile(path).value(QLatin1String("Privacy")).toObject().value(QLatin1String("enabled")).toBool());
     EXPECT_FALSE(QFile::permissions(path) & (QFileDevice::ReadGroup | QFileDevice::ReadOther));
 }
 
+// Afterglow ignores an entry that it does not know. The page shows it, and only the user changes it.
+TEST(PrivacyPageControllerTest, AnUnknownEntryOfAListStaysInTheFile)
+{
+    const QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("config.json"));
+    const QJsonArray patterns{QStringLiteral("[broken"), QStringLiteral("GOOD-[0-9]+"), 7};
+    const QJsonArray presets{QStringLiteral("Email"), QStringLiteral("cards")};
+    ASSERT_TRUE(
+        writeJsonFile(path,
+                      {{QStringLiteral("Privacy"),
+                        QJsonObject{{QStringLiteral("patterns"), patterns}, {QStringLiteral("presets"), presets}}}}));
+    const auto inFile = [&path](QLatin1StringView key) {
+        return readJsonFile(path).value(QLatin1String("Privacy")).toObject().value(key).toArray();
+    };
+    Config config(path);
+    PrivacyPageController page(QStringLiteral("privacy"), config.settings);
+    EXPECT_EQ(page.patterns(),
+              (QStringList{QStringLiteral("[broken"), QStringLiteral("GOOD-[0-9]+"), QStringLiteral("7")}));
+    EXPECT_TRUE(page.presetEmail());
+    EXPECT_FALSE(page.presetHome());
+
+    // Return in a row with the same text, and a switch that goes back, are no changes.
+    EXPECT_TRUE(page.updatePattern(2, QStringLiteral("7")));
+    EXPECT_FALSE(page.isDirty());
+    page.setPresetHome(true);
+    EXPECT_TRUE(page.isDirty());
+    page.setPresetHome(false);
+    EXPECT_FALSE(page.isDirty());
+
+    page.setRedactTitles(false);
+    page.apply();
+    EXPECT_EQ(inFile(QLatin1StringView("patterns")), patterns);
+    EXPECT_EQ(inFile(QLatin1StringView("presets")), presets);
+
+    EXPECT_TRUE(page.updatePattern(1, QStringLiteral("BETTER-[0-9]+")));
+    page.setPresetHome(true);
+    page.apply();
+    EXPECT_EQ(inFile(QLatin1StringView("patterns")),
+              (QJsonArray{QStringLiteral("[broken"), QStringLiteral("BETTER-[0-9]+"), 7}));
+    EXPECT_EQ(inFile(QLatin1StringView("presets")),
+              (QJsonArray{QStringLiteral("home"), QStringLiteral("Email"), QStringLiteral("cards")}));
+}
+
+// Each page of the module shows the same settings.
+TEST(PrivacyPageControllerTest, AChangeFromElsewhereShows)
+{
+    const QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    Config config(dir.filePath(QStringLiteral("config.json")));
+    PrivacyPageController page(QStringLiteral("privacy"), config.settings);
+    ASSERT_TRUE(page.addPattern(QStringLiteral("ONE")));
+    page.setRowEditError(0, QStringLiteral("error"));
+    int changes = 0;
+    QObject::connect(&page, &PrivacyPageController::valuesChanged, &page, [&changes] {
+        ++changes;
+    });
+    config.settings.setValue(QStringLiteral("Privacy"), QStringLiteral("patterns"),
+                             QVariantList{QStringLiteral("TWO"), QStringLiteral("ONE")});
+    EXPECT_EQ(changes, 1);
+    EXPECT_EQ(page.patterns(), (QStringList{QStringLiteral("TWO"), QStringLiteral("ONE")}));
+    EXPECT_TRUE(page.patternError().isEmpty());
+    EXPECT_TRUE(page.isDirty());
+    // A save of another page writes the changes of all pages.
+    ASSERT_TRUE(config.settings.save().has_value());
+    EXPECT_FALSE(page.isDirty());
+}
+
+TEST(PrivacyPageControllerTest, AFaultyFileStaysAndApplyGivesTheReason)
+{
+    const QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("config.json"));
+    const QByteArray faulty = "{ \"Privacy\": ";
+    QFile file(path);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    ASSERT_EQ(file.write(faulty), faulty.size());
+    file.close();
+    Config config(path);
+    PrivacyPageController page(QStringLiteral("privacy"), config.settings);
+    page.setEnabled(true);
+    QString reason;
+    bool ok = true;
+    QObject::connect(&page, &PhosphorControl::StagingDomain::applyResult, &page,
+                     [&](bool isApplied, const QString& error) {
+                         ok = isApplied;
+                         reason = error;
+                     });
+    page.apply();
+    EXPECT_FALSE(ok);
+    EXPECT_TRUE(reason.contains(QLatin1String("config.json"))) << qPrintable(reason);
+    EXPECT_TRUE(page.isDirty());
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    EXPECT_EQ(file.readAll(), faulty);
+}
+
 TEST(PrivacyPageControllerTest, ValidatesPcre2PatternsAndEnforces256PatternCap)
 {
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
-    AfterglowConfigStore store(dir.filePath(QStringLiteral("config.json")));
-    PrivacyPageController ctrl(QStringLiteral("afterglow:privacy"), &store);
+    Config config(dir.filePath(QStringLiteral("config.json")));
+    PrivacyPageController ctrl(QStringLiteral("afterglow:privacy"), config.settings);
 
     // Invalid regex sets draftError with character offset and disables Add.
     ctrl.setDraftPattern(QStringLiteral("(?P<token>[a-z"));
@@ -278,8 +397,8 @@ TEST(PrivacyPageQmlTest, LoadsWithZeroWarningsAndBindsControls)
 {
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
-    AfterglowConfigStore store(dir.filePath(QStringLiteral("config.json")));
-    PrivacyPageController ctrl(QStringLiteral("afterglow:privacy"), &store);
+    Config config(dir.filePath(QStringLiteral("config.json")));
+    PrivacyPageController ctrl(QStringLiteral("afterglow:privacy"), config.settings);
     PhosphorControl::ApplicationController app;
 
     QQmlEngine engine;

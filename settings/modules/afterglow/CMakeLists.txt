@@ -39,9 +39,13 @@ target_include_directories(afterglow_control_module_qml PRIVATE ${CMAKE_CURRENT_
 add_library(afterglow_control_module_core STATIC
     afterglowcomposition.cpp
     afterglowcomposition.h
-    afterglowconfigstore.cpp
-    afterglowconfigstore.h
     afterglowmodulelogging.h
+    afterglowpages.cpp
+    afterglowpages.h
+    afterglowsettings.cpp
+    afterglowsettings.h
+    configschema.cpp
+    configschema.h
     privacypagecontroller.cpp
     privacypagecontroller.h
 )
@@ -56,34 +60,26 @@ target_link_libraries(afterglow_control_module_core
     PUBLIC
         PhosphorConfig::PhosphorConfig
         PhosphorControl::PhosphorControl
+        PhosphorFsLoader::PhosphorFsLoader
         PhosphorPaths::PhosphorPaths
         Qt6::Core
-    PRIVATE
-        afterglow_settings_file
-)
-
-# The other settings: config.json for each key of the schema, the pages as data
-# and the message about a mistake in the file. These pages have no QML yet, so
-# the plugin does not link this library, and only the tests build it. When the
-# pages are here, link it into afterglow_control_module_core. In
-# AfterglowComposition, give AfterglowSettings the shared JsonBackend and the
-# installed config-schema.json, and register its pages and its notice.
-add_library(afterglow_control_module_settings STATIC EXCLUDE_FROM_ALL
-    afterglowpages.cpp
-    afterglowpages.h
-    afterglowsettings.cpp
-    afterglowsettings.h
-    configschema.cpp
-    configschema.h
-)
-target_link_libraries(afterglow_control_module_settings
-    PUBLIC
-        afterglow_control_module_core
-        PhosphorFsLoader::PhosphorFsLoader
     PRIVATE
         afterglow_setting_rules
         afterglow_settings_file
 )
+# The types, the ranges and the defaults of config.json, as this build of
+# Afterglow writes them. The module holds them, so they cannot be missing or
+# belong to another version.
+get_target_property(_afterglow_config_schema afterglow_config_schema SCHEMA_FILE)
+set_source_files_properties("${_afterglow_config_schema}" PROPERTIES
+    GENERATED TRUE
+    QT_RESOURCE_ALIAS config-schema.json
+)
+qt_add_resources(afterglow_control_module_core afterglow_control_module_schema
+    PREFIX /org/phosphor/afterglow/controlmodule
+    FILES "${_afterglow_config_schema}"
+)
+add_dependencies(afterglow_control_module_core afterglow_config_schema)
 
 add_library(afterglow_control_module MODULE
     afterglowmodule.cpp
@@ -112,7 +108,6 @@ phosphor_install_seam_plugin(afterglow_control_module SEAM control)
 if(COMMAND phosphor_link_firewall)
     phosphor_link_firewall(afterglow_control_module_app
         TARGETS afterglow_control_module afterglow_control_module_core afterglow_control_module_qml
-                afterglow_control_module_settings
         FORBID "^(afterglow_app|afterglow_config|afterglow_scripting|afterglow_shaders|afterglow_shell|afterglow_audio|afterglow_overlayspec|afterglow_paths|afterglow_mux_.*|AfterglowRender|AfterglowVt|AfterglowPty|AfterglowProto|AfterglowImage)$"
         REASON "the afterglow Facet module must not link the terminal application, renderer, vt, mux or scripting libraries"
     )

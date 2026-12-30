@@ -116,6 +116,11 @@ std::expected<PhosphorConfig::Schema, QString> readConfigSchema(const QString& p
         });
 }
 
+QString builtInConfigSchemaPath()
+{
+    return QStringLiteral(":/org/phosphor/afterglow/controlmodule/config-schema.json");
+}
+
 QVariant valueFor(const QString& group, const KeyDef& def, const QVariant& value)
 {
     QVariant typed = value;
