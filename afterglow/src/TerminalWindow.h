@@ -1477,7 +1477,7 @@ private:
     QRectF cursorCellRect(Pane* pane) const;
     QRectF m_reportedImeRect;
     void ringBell(Pane* pane);
-    /// Plays Terminal.bellSound, at most once in Terminal.bellSoundInterval.
+    /// Plays Terminal.bellSound or rings the desktop bell, at most once in Terminal.bellSoundInterval.
     void playBellSound();
     /// Starts the visual bell's flash over @p pane.
     void flashPane(Pane* pane);

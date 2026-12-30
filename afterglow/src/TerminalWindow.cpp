@@ -48,6 +48,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QUrl>
+#include <QApplication>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLoggingCategory>
@@ -6418,11 +6419,18 @@ void TerminalWindow::flashPane(Pane* pane)
 
 void TerminalWindow::playBellSound()
 {
+    const bool desktop = settings().bell == Settings::Bell::Desktop;
     const QString sound = settings().bellSound;
-    if (sound.isEmpty() || (m_lastBellSound.isValid() && m_lastBellSound.elapsed() < settings().bellSoundInterval)) {
+    if ((sound.isEmpty() && !desktop)
+        || (m_lastBellSound.isValid() && m_lastBellSound.elapsed() < settings().bellSoundInterval)) {
         return;
     }
     m_lastBellSound.start();
+    if (desktop) {
+        // The desktop decides about sound and flash.
+        QApplication::beep();
+        return;
+    }
     if (sound == QLatin1String("default")) {
         // The desktop sound theme's bell (freedesktop sound naming).
         QProcess::startDetached(QStringLiteral("canberra-gtk-play"),

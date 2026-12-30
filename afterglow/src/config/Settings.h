@@ -628,7 +628,8 @@ struct Settings
         None,
         Attention,
         Visual,
-        Both
+        Both,
+        Desktop ///< the bell of the desktop, which decides about sound and flash
     };
     Bell bell = Bell::Attention;
     /// OSC 9, 99 and 777 notifications, and OSC 7501 status notifications
@@ -1045,6 +1046,8 @@ private:
     bool m_plasmaStyle = false;
     /// Font.family or Font.size comes from the desktop's fixed-width font.
     bool m_desktopFont = false;
+    /// Font.antialiasing or Font.hinting comes from the configuration of fontconfig.
+    bool m_desktopFontRendering = false;
     /// An apply() for the desktop events is posted and has not run yet.
     bool m_applyQueued = false;
     /// No read of the file has worked since the start: read() keeps

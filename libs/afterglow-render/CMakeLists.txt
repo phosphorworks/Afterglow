@@ -11,6 +11,7 @@ pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 pkg_check_modules(FRIBIDI REQUIRED IMPORTED_TARGET fribidi)
 
 qt_add_library(AfterglowRender SHARED
+    src/DesktopFontRendering.cpp
     src/FontSet.cpp
     src/GlyphCache.cpp
     src/GpuDevice.cpp
@@ -31,6 +32,7 @@ qt_add_library(AfterglowRender SHARED
     src/Bidi.cpp
     src/Sprites.cpp
     src/Sprites.h
+    include/AfterglowRender/DesktopFontRendering.h
     include/AfterglowRender/Redaction.h
     include/AfterglowRender/RedactionRules.h
     include/AfterglowRender/RenderFrame.h
