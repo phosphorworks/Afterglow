@@ -59,19 +59,19 @@ set(AFTERGLOW_DEPS phosphor-libs phosphor-components zlib-ng xxhash libpng libjp
 # The phosphor-libs commit (LGPL-2.1-or-later, phosphorworks/phosphor-libs)
 # that the Phosphor libraries are built from (cmake/AfterglowPhosphor.cmake).
 # A commit, not a release, so VERSION is the commit hash.
-set(AFTERGLOW_DEP_phosphor-libs_VERSION "30171101f4b01409e98bd04ee3a0760b57d39740")
-set(AFTERGLOW_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/30171101f4b01409e98bd04ee3a0760b57d39740.tar.gz")
-set(AFTERGLOW_DEP_phosphor-libs_FILE "phosphor-libs-30171101f4b01409e98bd04ee3a0760b57d39740.tar.gz")
-set(AFTERGLOW_DEP_phosphor-libs_SHA256 "4813167147d456f46d64fb8730fb0916baa0a5a79e3207b76dd7159e9ed0c0d8")
+set(AFTERGLOW_DEP_phosphor-libs_VERSION "46397b4d34768ee6489cae07b4a091883e03e967")
+set(AFTERGLOW_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/46397b4d34768ee6489cae07b4a091883e03e967.tar.gz")
+set(AFTERGLOW_DEP_phosphor-libs_FILE "phosphor-libs-46397b4d34768ee6489cae07b4a091883e03e967.tar.gz")
+set(AFTERGLOW_DEP_phosphor-libs_SHA256 "a6d20011f718bae41f7b084558bc8f1e888fadc3f8d51be9a74a1a64b2c5167b")
 
 # The phosphor-components commit (LGPL-2.1-or-later,
 # phosphorworks/phosphor-components): Phosphor.Design and Phosphor.Style, the
 # tokens, components and Qt Quick Controls style of the suite. Afterglow adds
 # only those two Qt-only libraries and not Phosphor.Components (Kirigami).
-set(AFTERGLOW_DEP_phosphor-components_VERSION "8a245b0bbee53b8b12ce9ce57548f4b8a22b21db")
-set(AFTERGLOW_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/8a245b0bbee53b8b12ce9ce57548f4b8a22b21db.tar.gz")
-set(AFTERGLOW_DEP_phosphor-components_FILE "phosphor-components-8a245b0bbee53b8b12ce9ce57548f4b8a22b21db.tar.gz")
-set(AFTERGLOW_DEP_phosphor-components_SHA256 "60efebe3fef45ba8f65d60cf2dd2782cb3b119473ee809392cfffae953d690b7")
+set(AFTERGLOW_DEP_phosphor-components_VERSION "377fa659a91f0e995a3e7603d42233e5fabb3634")
+set(AFTERGLOW_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/377fa659a91f0e995a3e7603d42233e5fabb3634.tar.gz")
+set(AFTERGLOW_DEP_phosphor-components_FILE "phosphor-components-377fa659a91f0e995a3e7603d42233e5fabb3634.tar.gz")
+set(AFTERGLOW_DEP_phosphor-components_SHA256 "c4543eb0438e1db7bc47bad48faffaa98ac1e45119836d881049851000f94d32")
 
 # zlib-ng (Zlib license), in its zlib-compatible build: o=z images, file
 # transfer compression, and the inflate of the bundled libpng. The hash
