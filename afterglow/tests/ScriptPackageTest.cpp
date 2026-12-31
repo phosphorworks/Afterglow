@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "scripting/PackageCatalog.h"
 #include "scripting/ScriptPackage.h"
-#include "scripting/ScriptState.h"
 #include "scripting/ScriptFiles.h"
 #include "QStringPrinter.h" // IWYU pragma: keep (gtest finds PrintTo(QString) by ADL)
 #include <QDir>
@@ -15,7 +14,6 @@
 #include <gtest/gtest.h>
 #include <sys/stat.h>
 #include <algorithm>
-#include <limits>
 using namespace Afterglow;
 namespace {
 void put(const QString& path, const QByteArray& bytes)
@@ -37,6 +35,14 @@ QByteArray manifest(const QJsonObject& extra = {})
     for (auto it = extra.begin(); it != extra.end(); ++it)
         doc[it.key()] = it.value();
     return QJsonDocument(doc).toJson();
+}
+/// A profile with every folder in @p root, where nothing is installed.
+PhosphorPackages::AppProfile profileIn(const QTemporaryDir& root)
+{
+    return packageProfile({.store = root.filePath(QStringLiteral("store")),
+                           .links = root.filePath(QStringLiteral("links")),
+                           .lockFile = root.filePath(QStringLiteral("packages.lock.json")),
+                           .cache = root.filePath(QStringLiteral("cache"))});
 }
 // A failed write stops the test, not only the helper.
 #define PUT(...) ASSERT_NO_FATAL_FAILURE(put(__VA_ARGS__))
@@ -222,6 +228,27 @@ void package(const QString& dir, const QString& id, const QString& version = QSt
 }
 }
 
+// Another program than Afterglow can read the packages, so each path comes from the caller. This test program sets no
+// app directory: a path that the library takes from PhosphorPaths aborts it.
+TEST(PackageInstall, TakesEachFolderFromTheCaller)
+{
+    const PhosphorPackages::AppProfile profile =
+        packageProfile({.store = QStringLiteral("/data/store"),
+                        .links = QStringLiteral("/data/links"),
+                        .lockFile = QStringLiteral("/config/lock.json"),
+                        .cache = QStringLiteral("/cache")},
+                       {{QStringLiteral("one"), QStringLiteral("https://one.example/index.json")},
+                        {QStringLiteral("two"), QStringLiteral("https://two.example/index.json")}});
+    EXPECT_EQ(profile.appName, QStringLiteral("afterglow"));
+    EXPECT_EQ(profile.storeDir, QStringLiteral("/data/store"));
+    EXPECT_EQ(profile.linkDir, QStringLiteral("/data/links"));
+    EXPECT_EQ(profile.lockFile, QStringLiteral("/config/lock.json"));
+    ASSERT_EQ(profile.indexes.size(), 2);
+    for (const auto& index : profile.indexes)
+        EXPECT_TRUE(index.cache.startsWith(QStringLiteral("/cache/package-index-"))) << index.cache.toStdString();
+    EXPECT_NE(profile.indexes[0].cache, profile.indexes[1].cache);
+}
+
 TEST(PackageCatalog, FollowsThePrioritiesAndTheStatesOfTheScriptHost)
 {
     QTemporaryDir root;
@@ -241,7 +268,7 @@ TEST(PackageCatalog, FollowsThePrioritiesAndTheStatesOfTheScriptHost)
     // A directory with no manifest is no package.
     ASSERT_TRUE(QDir().mkpath(scripts + QStringLiteral("/empty")));
     const auto scan = [&](const QHash<QString, bool>& states) {
-        return scanPackages({systemScripts, scripts}, {bundled, installed}, installed, states, {});
+        return scanPackages({systemScripts, scripts}, {bundled, installed}, installed, states, {}, profileIn(root));
     };
     const auto find = [](const QList<PackageEntry>& all, const QString& id) -> const PackageEntry* {
         for (const PackageEntry& entry : all)
@@ -306,7 +333,7 @@ TEST(PackageCatalog, ALibraryPackageWaitsForTheApprovalOfEachPermission)
     }
     const QHash<QString, bool> on{{QStringLiteral("fleet"), true}};
     const auto entry = [&](const QHash<QString, QStringList>& approved, const QString& id) {
-        for (const PackageEntry& e : scanPackages({scripts}, {bundled}, QString(), on, approved))
+        for (const PackageEntry& e : scanPackages({scripts}, {bundled}, QString(), on, approved, profileIn(root)))
             if (e.id == id)
                 return e;
         return PackageEntry{};
@@ -341,7 +368,7 @@ TEST(PackageCatalog, TellsAboutEachNewBundledPackageOnce)
     const auto fresh = [&](const QHash<QString, bool>& states = {}) {
         QStringList ids;
         for (const PackageEntry& entry :
-             newBundledPackages(scanPackages({scripts}, {bundled}, QString(), states, {}), state))
+             newBundledPackages(scanPackages({scripts}, {bundled}, QString(), states, {}, profileIn(root)), state))
             ids << entry.id;
         return ids;
     };
@@ -366,7 +393,7 @@ TEST(PackageCatalog, TellsAboutEachNewBundledPackageOnce)
     ASSERT_NO_FATAL_FAILURE(package(bundled, QStringLiteral("other")));
     const QString blocked = root.filePath(QStringLiteral("file"));
     PUT(blocked, "x");
-    EXPECT_TRUE(newBundledPackages(scanPackages({scripts}, {bundled}, QString(), {}, {}),
+    EXPECT_TRUE(newBundledPackages(scanPackages({scripts}, {bundled}, QString(), {}, {}, profileIn(root)),
                                    blocked + QStringLiteral("/state.json"))
                     .isEmpty());
 }
@@ -392,73 +419,6 @@ TEST(ScriptFiles, Utf8PrefixKeepsACharacterThatEndsAtTheLimit)
                          "b",
                          6),
               QByteArray("a\xF0\x9F\x98\x80\x80"));
-}
-TEST(ScriptState, AtomicRevisionChecksAndRoundTrip)
-{
-    QTemporaryDir dir;
-    ASSERT_TRUE(dir.isValid());
-    ScriptState store(dir.path());
-    ScriptState::Snapshot s;
-    ASSERT_TRUE(store.read(QStringLiteral("navigator"), s).isEmpty());
-    EXPECT_EQ(s.revision, 0);
-    const QVariantMap value{{QStringLiteral("favorites"), QVariantList{QStringLiteral("/tmp/project")}},
-                            {QStringLiteral("count"), 2}};
-    ASSERT_TRUE(store.write(QStringLiteral("navigator"), 1, 0, value, s).isEmpty());
-    EXPECT_EQ(s.revision, 1);
-    ScriptState::Snapshot read;
-    ASSERT_TRUE(store.read(QStringLiteral("navigator"), read).isEmpty());
-    EXPECT_EQ(read.value, value);
-    EXPECT_FALSE(store.write(QStringLiteral("navigator"), 1, 0, {}, s).isEmpty());
-    ASSERT_TRUE(store.write(QStringLiteral("navigator"), 2, 1, {{QStringLiteral("migrated"), true}}, s).isEmpty());
-    EXPECT_FALSE(store.write(QStringLiteral("navigator"), 1, 2, {}, s).isEmpty());
-    EXPECT_FALSE(store.write(QStringLiteral("../escape"), 1, 0, {}, s).isEmpty());
-}
-TEST(ScriptState, RejectsCorruptionSymlinksAndUnserializableValues)
-{
-    QTemporaryDir dir;
-    ASSERT_TRUE(dir.isValid());
-    ScriptState store(dir.path());
-    ScriptState::Snapshot s;
-    PUT(dir.filePath(QStringLiteral("bad.json")), "{oops");
-    EXPECT_FALSE(store.read(QStringLiteral("bad"), s).isEmpty());
-    EXPECT_FALSE(store.write(QStringLiteral("bad"), 1, 0, {}, s).isEmpty());
-    // A link to a valid state: only the symlink rule can refuse it.
-    ASSERT_TRUE(store.write(QStringLiteral("good"), 1, 0, {{QStringLiteral("x"), 1}}, s).isEmpty());
-    ASSERT_TRUE(QFile::link(dir.filePath(QStringLiteral("good.json")), dir.filePath(QStringLiteral("link.json"))));
-    EXPECT_TRUE(store.read(QStringLiteral("link"), s).contains(QStringLiteral("symlinks")));
-    EXPECT_FALSE(store.write(QStringLiteral("link"), 1, 1, {{QStringLiteral("x"), 2}}, s).isEmpty());
-    ASSERT_TRUE(store.read(QStringLiteral("good"), s).isEmpty());
-    EXPECT_EQ(s.value.value(QStringLiteral("x")).toInt(), 1);
-    EXPECT_FALSE(ScriptState::validate({{QStringLiteral("nan"), std::numeric_limits<double>::quiet_NaN()}}).isEmpty());
-    EXPECT_FALSE(ScriptState::validate({{QStringLiteral("large"), QString(300000, QLatin1Char('x'))}}).isEmpty());
-    EXPECT_FALSE(ScriptState::validate({{QStringLiteral("huge"), 1e300}}).isEmpty());
-    EXPECT_FALSE(ScriptState::validate({{QString(257, QLatin1Char('k')), 1}}).isEmpty());
-    QVariantMap nested;
-    for (int i = 0; i < 20; ++i)
-        nested = {{QStringLiteral("child"), nested}};
-    EXPECT_FALSE(ScriptState::validate(nested).isEmpty());
-}
-
-TEST(ScriptState, LimitsSizeCountAndDepth)
-{
-    // Every string is under its own limit, so only the encoded size refuses this.
-    QVariantMap large;
-    for (int i = 0; i < 5; ++i)
-        large.insert(QStringLiteral("k%1").arg(i), QString(60000, QLatin1Char('x')));
-    EXPECT_TRUE(ScriptState::validate(large).contains(QStringLiteral("255 KiB")));
-    // 8192 values, the top-level object and the list included, and no more.
-    QVariantList many;
-    for (int i = 0; i < 8191; ++i)
-        many.append(i);
-    EXPECT_FALSE(ScriptState::validate({{QStringLiteral("many"), many}}).isEmpty());
-    many.removeLast();
-    EXPECT_TRUE(ScriptState::validate({{QStringLiteral("many"), many}}).isEmpty());
-    // Sixteen tables, the top-level object included, and no more.
-    QVariantMap deep{{QStringLiteral("leaf"), 1}};
-    for (int i = 0; i < 15; ++i)
-        deep = {{QStringLiteral("child"), deep}};
-    EXPECT_TRUE(ScriptState::validate(deep).isEmpty());
-    EXPECT_FALSE(ScriptState::validate({{QStringLiteral("child"), deep}}).isEmpty());
 }
 
 TEST(ScriptPackage, ConfigOverridesAndDeclaredAssetsStayLocal)

@@ -6,6 +6,7 @@
 #include "chrome/ChromeController.h"
 #include "app/NotificationCenter.h"
 #include "config/ProfileFiles.h"
+#include "scripting/AppPackages.h"
 #include "scripting/PackageCatalog.h"
 #include "scripting/ScriptHost.h"
 #include "shaders/ShaderRefs.h"

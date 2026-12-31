@@ -39,10 +39,6 @@ struct PackageEntry
     QList<PackageEntry> overrides;
 };
 
-/// The directory of the package library in the user's data directory, where
-/// the user installs packages: ~/.local/share/phosphor-works/afterglow/packages.
-QString installedLibraryPath();
-
 /// The word for @p origin in lists: "bundled", "installed" or "scripts".
 QString originName(PackageEntry::Origin origin);
 
@@ -52,11 +48,10 @@ QString originName(PackageEntry::Origin origin);
 /// and permissions fields of Scripts.packages. A library directory in the
 /// user's data directory (@p installed) holds installed packages, the others
 /// bundled ones. Sorted by ID.
-/// @p profile names the store and the lock file of the installed packages,
-/// as ScriptHost::packageProfile() does.
+/// @p profile names the store and the lock file of the installed packages.
 QList<PackageEntry> scanPackages(const QStringList& scripts, const QStringList& library, const QString& installed,
                                  const QHash<QString, bool>& states, const QHash<QString, QStringList>& approved,
-                                 const PhosphorPackages::AppProfile& profile = packageProfile());
+                                 const PhosphorPackages::AppProfile& profile);
 
 /// The IDs that @p states turns on, which no entry of @p packages, no
 /// single-file script of the directories @p scripts, and no link that points

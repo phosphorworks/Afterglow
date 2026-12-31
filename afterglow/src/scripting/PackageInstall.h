@@ -3,19 +3,30 @@
 #pragma once
 #include <PhosphorPackages/AppProfile.h>
 #include <PhosphorPackages/LockFile.h>
-#include <QFileInfo>
+#include <QList>
+#include <QPair>
 #include <QString>
 
 namespace Afterglow {
 
+/// The folders of the installed packages. The caller gives them, because
+/// another program than Afterglow can read the packages too: its own name
+/// must not choose the folders. Afterglow's own are appPackageFolders().
+struct PackageFolders
+{
+    QString store; ///< the store, which holds the files of each package
+    QString links; ///< the package library of the user, with a link for each package
+    QString lockFile;
+    QString cache; ///< the copies of the package indexes, for offline use
+};
+
 /// Afterglow's profile for the package installer (phosphor-packages): the
 /// script API version, the permission names, Luau and GLSL as the only code,
-/// the store in the data directory, the links in the package library of the
-/// user (installedLibraryPath()), and packages.lock.json in the config
-/// directory of the app. They belong to the user, not to one config file.
+/// and the paths of @p folders.
 /// @p indexes are the package indexes of Scripts.packageIndexes, each a
 /// name and a URL, in order.
-PhosphorPackages::AppProfile packageProfile(const QList<QPair<QString, QString>>& indexes = {});
+PhosphorPackages::AppProfile packageProfile(const PackageFolders& folders,
+                                            const QList<QPair<QString, QString>>& indexes = {});
 
 /// The packages that `afterglow pkg add` installed, for the checks of each
 /// load (workspace#148, D15): an installed package loads only while its files
@@ -38,7 +49,7 @@ struct InstalledPackages
     }
 
     /// @p profile, and its lock file as it is now.
-    static InstalledPackages load(const PhosphorPackages::AppProfile& profile = packageProfile());
+    static InstalledPackages load(const PhosphorPackages::AppProfile& profile);
 };
 
 } // namespace Afterglow

@@ -51,7 +51,7 @@ phosphor_apply_command_test_isolation(afterglow_session_end)
 
 # TestIsolationTest.cpp: the test mode of ScriptHostTest.cpp's main() writes to
 # the HOME of the test, never to the user's real ~/.qttest.
-qt_add_executable(afterglow_scripting_tests ScriptHostTest.cpp ScriptPackageTest.cpp TestIsolationTest.cpp)
+qt_add_executable(afterglow_scripting_tests ScriptHostTest.cpp ScriptStateTest.cpp TestIsolationTest.cpp)
 # afterglow_config: the generic actions, which the permission map must cover.
 target_link_libraries(afterglow_scripting_tests PRIVATE afterglow_scripting afterglow_config Afterglow::Proto GTest::gtest)
 target_compile_definitions(afterglow_scripting_tests PRIVATE
@@ -349,6 +349,12 @@ foreach(test IN LISTS afterglow_test_targets)
         target_link_libraries(${test} PRIVATE afterglow_test_app_directory)
     endif()
 endforeach()
+
+# It links only the library of the packages, so the library needs no script host. It is below the loop, so it has no
+# app folder: a path that the library takes from PhosphorPaths aborts the test.
+qt_add_executable(afterglow_package_tests ScriptPackageTest.cpp)
+target_link_libraries(afterglow_package_tests PRIVATE afterglow_packages GTest::gtest_main)
+phosphor_gtest_discover_tests(afterglow_package_tests PROPERTIES TIMEOUT 60)
 
 # Each text of the dialogs sets a weight of the type scale. The check belongs
 # to the source tree of phosphor-components, beside the scale. It is no test

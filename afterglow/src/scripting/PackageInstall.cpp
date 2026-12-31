@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "PackageInstall.h"
-#include "PackageCatalog.h"
 #include "ScriptPackage.h"
-#include <PhosphorPaths/SuiteDirectories.h>
 #include <QCryptographicHash>
+#include <QFileInfo>
 
 namespace Afterglow {
 
-PhosphorPackages::AppProfile packageProfile(const QList<QPair<QString, QString>>& indexes)
+PhosphorPackages::AppProfile packageProfile(const PackageFolders& folders,
+                                            const QList<QPair<QString, QString>>& indexes)
 {
     PhosphorPackages::AppProfile profile;
     profile.appName = QStringLiteral("afterglow");
@@ -19,16 +19,16 @@ PhosphorPackages::AppProfile packageProfile(const QList<QPair<QString, QString>>
     // API, in its own package directory.
     profile.codeSuffixes = {QStringLiteral(".luau"), QStringLiteral(".glsl"), QStringLiteral(".frag"),
                             QStringLiteral(".vert")};
-    profile.storeDir = PhosphorPaths::appDataDir() + QStringLiteral("/package-store");
-    profile.linkDir = installedLibraryPath();
-    profile.lockFile = PhosphorPaths::appPackagesLockFile();
+    profile.storeDir = folders.store;
+    profile.linkDir = folders.links;
+    profile.lockFile = folders.lockFile;
     // Scripts.packageIndexes, each with the copy of its last read for
     // offline use. One copy for each URL: the copy of one index never
     // stands in for another.
     for (const auto& [name, url] : indexes)
         profile.indexes.append(
             {name, url,
-             PhosphorPaths::appCacheDir()
+             folders.cache
                  + QStringLiteral("/package-index-%1.json")
                        .arg(QString::fromLatin1(
                            QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha256).toHex().left(16)))});
