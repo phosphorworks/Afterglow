@@ -402,7 +402,7 @@ const QStringList& TerminalWindow::temporaryRedactionPatterns() const
     return m_temporaryRedactionPatterns;
 }
 
-void TerminalWindow::openPrivacySettings()
+void TerminalWindow::openSettings(const QString& page)
 {
     QString program = QStandardPaths::findExecutable(QStringLiteral("facet"));
     if (program.isEmpty()) {
@@ -416,8 +416,10 @@ void TerminalWindow::openPrivacySettings()
     if (!program.isEmpty()) {
         QProcess process;
         process.setProgram(program);
-        process.setArguments({QStringLiteral("--module"), QStringLiteral("afterglow"), QStringLiteral("--page"),
-                              QStringLiteral("privacy")});
+        QStringList arguments{QStringLiteral("--module"), QStringLiteral("afterglow")};
+        if (!page.isEmpty())
+            arguments << QStringLiteral("--page") << page;
+        process.setArguments(arguments);
         process.setChildProcessModifier([]() {
             sigset_t emptyMask;
             sigemptyset(&emptyMask);
@@ -428,7 +430,7 @@ void TerminalWindow::openPrivacySettings()
             return;
     }
     if (!m_baseSettings.ensureFile()) {
-        NotificationCenter::instance().showNotice(m_focused, tr("Could not open privacy settings"),
+        NotificationCenter::instance().showNotice(m_focused, tr("Could not open the settings"),
                                                   tr("%1 could not be created.").arg(m_baseSettings.path()));
         return;
     }

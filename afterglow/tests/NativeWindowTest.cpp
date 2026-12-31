@@ -20330,6 +20330,44 @@ TEST_F(NativeWindow, PackagesTurnsAPackageOnAndOffInTheConfigFile)
     EXPECT_EQ(fileContent(directory.filePath(QStringLiteral("profiles/work.json"))), QByteArray("{}"));
 }
 
+// Open Settings starts Facet with the pages of Afterglow, and the privacy
+// button with their page. Without Facet, the config file opens.
+TEST_F(NativeWindow, OpenSettingsStartsFacetOrOpensTheConfigFile)
+{
+    const QString programs = directory.filePath(QStringLiteral("programs"));
+    const QString arguments = directory.filePath(QStringLiteral("arguments"));
+    ASSERT_TRUE(QDir().mkpath(programs));
+    const Saved path("PATH", programs.toUtf8());
+    QList<QUrl> urls;
+    UrlCollector files(QStringLiteral("file"), &urls);
+    Pane* pane = window->focusedPane();
+    ASSERT_TRUE(window->runAction(pane, Action::OpenSettings));
+    const QUrl config = QUrl::fromLocalFile(directory.filePath(QStringLiteral("afterglow.conf")));
+    EXPECT_EQ(urls, QList<QUrl>{config});
+
+    const QString facet = programs + QStringLiteral("/facet");
+    ASSERT_TRUE(writeWhole(facet,
+                           "#!/bin/sh\necho \"$*\" > '" + arguments.toUtf8() + ".new'\n/bin/mv '" + arguments.toUtf8()
+                               + ".new' '" + arguments.toUtf8() + "'\n"));
+    ASSERT_TRUE(QFile::setPermissions(facet, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    const auto started = [&]() -> QByteArray {
+        if (!waitFor([&] {
+                return QFileInfo::exists(arguments);
+            }))
+            return "no start";
+        const QByteArray text = fileContent(arguments);
+        QFile::remove(arguments);
+        return text;
+    };
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    ASSERT_TRUE(window->runAction(pane, Action::OpenSettings));
+    EXPECT_EQ(started(), QByteArray("--module afterglow\n"));
+    chrome->openPrivacySettings();
+    EXPECT_EQ(started(), QByteArray("--module afterglow --page privacy\n"));
+    EXPECT_EQ(urls.size(), 1);
+}
+
 // A package that is on, and waits for the approval of its permissions, can
 // also be turned off in the question, which ends the notice at each start.
 TEST_F(NativeWindow, PackagesTurnsOffAPackageThatWaitsForItsApproval)

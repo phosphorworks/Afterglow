@@ -263,6 +263,7 @@ const ActionInfo Actions[] = {
     {Action::ShowTabMenu, "show_tab_menu", "Show Tab Menu", "more", "Settings", 0, {}},
     {Action::ReloadConfig, "reload_config", "Reload Config", "sync", "Settings", ThisComputer, {"Ctrl+Shift+R"}},
     {Action::OpenConfig, "open_config", "Open Config File", "file", "Settings", ThisComputer, {"Ctrl+Shift+,"}},
+    {Action::OpenSettings, "open_settings", "Open Settings", "tune", "Settings", ThisComputer, {}},
     {Action::OpenProfileFile, "open_profile", "Open Profile File", "file", "Settings", ThisComputer, {}},
     // It reads the profiles beside the config file.
     {Action::SwitchProfile, "switch_profile", "Switch Profile…", "user", "Window", ThisComputer, {}},

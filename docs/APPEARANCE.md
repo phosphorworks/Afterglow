@@ -55,6 +55,7 @@ The file holds only the values that differ from the defaults.
 Afterglow does not create it on the first start.
 Afterglow creates it when it saves a setting for the first time, for example the shaders that a script package suggests.
 The `open_config` action creates a file that holds an empty JSON object if there is no file.
+The `open_settings` action, **Open Settings** in the command palette, shows the pages of Afterglow in Facet, the settings app. Without Facet, it opens the file as `open_config` does.
 Only your user can read the file that Afterglow creates.
 
 The [configuration reference](CONFIGURATION.md) lists all keys, defaults and ranges.

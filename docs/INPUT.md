@@ -101,6 +101,7 @@ A held key also runs these actions once:
 - `show_last_visited_output`
 - `save_scrollback`
 - `open_config`
+- `open_settings`
 - `open_profile`
 - `switch_profile`
 - `new_profile`

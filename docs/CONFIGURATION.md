@@ -416,6 +416,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `open_config` | `"Ctrl+Shift+,"` |
 | `open_file_manager` | `[]` |
 | `open_profile` | `[]` |
+| `open_settings` | `[]` |
 | `pane_overview` | `"Ctrl+Shift+D"` |
 | `paste` | `"Ctrl+Shift+V"` |
 | `previous_tab` | `["Ctrl+Shift+Tab", "Ctrl+PgUp"]` |
