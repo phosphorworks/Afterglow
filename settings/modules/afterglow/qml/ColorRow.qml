@@ -10,30 +10,47 @@ PageRow {
     id: root
 
     required property color automaticColor
+    // A theme gives this color also when its file has none, so the row says so and is disabled.
+    property bool givenByTheme: false
     readonly property bool _isAutomatic: root.value === "" || !root.modified
 
-    ColorButton {
-        id: button
+    enabled: !(givenByTheme && page.controller.themeHasColors)
 
-        // The user opened the picker of an automatic color.
-        property bool _isPicking: false
+    Row {
+        spacing: Metrics.space12
 
-        text: root.label
-        alpha: false
-        automatic: root._isAutomatic && !_isPicking
-        color: root._isAutomatic ? root.automaticColor : root.page.controller.hexColor(root.value)
-        // The button opens no picker while it is automatic.
-        onClicked: {
-            if (automatic) {
-                _isPicking = true;
-                click();
+        Loader {
+            anchors.verticalCenter: parent.verticalCenter
+            active: root.givenByTheme
+            visible: active && root.page.controller.themeHasColors
+            sourceComponent: ThemeNote {
+                page: root.page
             }
         }
-        // Later, because a press that closes the picker must not find an automatic color here and open it again.
-        onOpenChanged: Qt.callLater(() => _isPicking = open)
-        onEdited: {
-            root.page.controller.setColor(root.anchor, color.toString());
-            color = Qt.binding(() => root._isAutomatic ? root.automaticColor : root.page.controller.hexColor(root.value));
+
+        ColorButton {
+            id: button
+
+            // The user opened the picker of an automatic color.
+            property bool _isPicking: false
+
+            text: root.label
+            alpha: false
+            automatic: root._isAutomatic && !_isPicking
+            color: root._isAutomatic ? root.automaticColor : root.page.controller.hexColor(root.value)
+            // The button opens no picker while it is automatic.
+            onClicked: {
+                if (automatic) {
+                    _isPicking = true;
+                    click();
+                }
+            }
+            // Later, because a press that closes the picker must not find an automatic color here and open it again.
+            onOpenChanged: Qt.callLater(() => _isPicking = open)
+            onEdited: {
+                root.page.controller.setColor(root.anchor, color.toString());
+                color = Qt.binding(() => root._isAutomatic ? root.automaticColor : root.page.controller.hexColor(root.value));
+            }
         }
     }
 }

@@ -3768,17 +3768,7 @@ QString SettingsStore::profilePath(const QString& name) const
 
 QStringList SettingsStore::profileNames() const
 {
-    QStringList names;
-    // A link counts, also one to a file elsewhere, as the config file can be one.
-    const QFileInfoList files =
-        QDir(profilesDirectory()).entryInfoList({QStringLiteral("*.json")}, QDir::Files | QDir::CaseSensitive);
-    for (const QFileInfo& file : files) {
-        const QString name = file.fileName().chopped(5);
-        if (validProfileName(name))
-            names << name;
-    }
-    names.sort();
-    return names;
+    return SettingRules::profileNames(profilesDirectory());
 }
 
 QString SettingsStore::profileLaunchProblem(const QString& name) const

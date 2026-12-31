@@ -39,22 +39,29 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/ColorsPage.qml
         qml/FallbackFonts.qml
         qml/FontFeaturesRow.qml
+        qml/FolderRow.qml
         qml/FontPage.qml
         qml/FontRow.qml
         qml/InstalledFonts.qml
         qml/LigaturesRow.qml
         qml/ListMenu.qml
         qml/MoreRows.qml
+        qml/NumberBox.qml
         qml/NumberRow.qml
         qml/PageRow.qml
         qml/PageSection.qml
         qml/PaletteRow.qml
         qml/PrivacyPage.qml
+        qml/ProfileRow.qml
         qml/SliderRow.qml
         qml/SortGrip.qml
+        qml/SwitchRow.qml
         qml/SymbolFonts.qml
+        qml/ThemeNote.qml
         qml/ValueList.qml
         qml/ValueListRow.qml
+        qml/WindowPage.qml
+        qml/WindowSizeRow.qml
         qml/Fonts.js
         qml/Steps.js
 )

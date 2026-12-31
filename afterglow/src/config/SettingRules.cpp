@@ -12,6 +12,7 @@
 #include <PhosphorConfig/Schema.h>
 
 #include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QKeySequence>
 #include <QStringList>
@@ -365,6 +366,21 @@ QString wrongGroupReason(const QString& group)
 QString switchedOff(const QString& reason)
 {
     return reason + QStringLiteral(". It is off now");
+}
+
+QStringList profileNames(const QString& directory)
+{
+    QStringList names;
+    // A link counts, also one to a file elsewhere, as the config file can be one.
+    const QFileInfoList files =
+        QDir(directory).entryInfoList({QStringLiteral("*.json")}, QDir::Files | QDir::CaseSensitive);
+    for (const QFileInfo& file : files) {
+        // The rule of project names.
+        if (const QString name = file.fileName().chopped(5); validName(name))
+            names << name;
+    }
+    names.sort();
+    return names;
 }
 
 } // namespace Afterglow::SettingRules

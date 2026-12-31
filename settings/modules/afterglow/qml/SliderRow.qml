@@ -22,15 +22,21 @@ PageRow {
     // The word for the lowest place, which turns the setting off. The file then has `offValue` or less.
     property string offText
     property real offValue: from * unitSize
-    readonly property real _shown: offText !== "" && root.value <= offValue ? from : Steps.exact(root.value / unitSize)
+    // The word for 0, when 0 is not the lowest place.
+    property string zeroText
+    readonly property real _shown: {
+        const number = Steps.exact(root.value / unitSize);
+        return offText !== "" && (root.value <= offValue || number < from) ? from : number;
+    }
     property real _highest: to
 
     // The number without its unit. The slider shows the unit after it.
     function _format(number: real): string {
-        return _isOff(number) ? offText : Steps.text(number, slider.locale, decimals);
+        return _word(number) || Steps.text(number, slider.locale, decimals);
     }
-    function _isOff(number: real): bool {
-        return offText !== "" && number === from;
+    // The word that a place has in place of its number.
+    function _word(number: real): string {
+        return number === from && offText !== "" ? offText : number === 0 ? zeroText : "";
     }
 
     on_ShownChanged: {
@@ -44,7 +50,7 @@ PageRow {
         id: slider
 
         // The text of the row is only for what the slider cannot show: a word, or more digits than `decimals`.
-        readonly property bool _isPlain: root.offText === "" && Number(value.toFixed(root.decimals)) === Steps.exact(value)
+        readonly property bool _isPlain: root.offText === "" && root.zeroText === "" && Number(value.toFixed(root.decimals)) === Steps.exact(value)
 
         from: root.from
         to: root._highest
@@ -54,10 +60,10 @@ PageRow {
         decimals: root.decimals
         suffix: root.suffix
         format: _isPlain ? null : root._format
-        formatIsNumber: number => !root._isOff(number)
+        formatIsNumber: number => root._word(number) === ""
         Accessible.name: root.label
         // A screen reader reads the number of the slider.
-        Accessible.description: root.offText !== "" && value === root.from ? root.offText : ""
+        Accessible.description: root._word(value)
         onMoved: {
             const next = Steps.onStep(value, root._shown, root.from, root.stepSize);
             root.write(root.offText !== "" && next === root.from ? root.offValue : Steps.exact(next * root.unitSize));

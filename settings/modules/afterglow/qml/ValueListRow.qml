@@ -12,6 +12,7 @@ PageRow {
     ValueList {
         options: root.options
         value: root.value
+        maximumWidth: root.width * 0.6
         Accessible.name: root.label
         onPicked: picked => root.write(picked)
     }
