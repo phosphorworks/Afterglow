@@ -2623,7 +2623,7 @@ TEST_F(ConfigTest, DownloadsAndUploadsHaveTheirChoicesAndLimits)
     // 32 MiB of input holds the answer of 23 MiB in base64, with its line ends.
     EXPECT_EQ(Settings::MaxUploadLimit, 23);
     // A directory that would resolve against wherever Afterglow started is the desktop's.
-    for (const char* directory : {"Downloads", "~someone/Downloads", "./here"}) {
+    for (const char* directory : {"Downloads", "~someone/Downloads", "./here", ":got"}) {
         SettingsStore relative(write(
             QStringLiteral("relative.json"),
             QStringLiteral(R"({"Terminal": {"downloadDirectory": "%1"}})").arg(QString::fromUtf8(directory)).toUtf8()));
