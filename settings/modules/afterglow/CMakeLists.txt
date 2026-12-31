@@ -53,6 +53,7 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/MousePage.qml
         qml/NumberBox.qml
         qml/NumberRow.qml
+        qml/OwnValueRow.qml
         qml/PageRow.qml
         qml/PageSection.qml
         qml/PaletteRow.qml

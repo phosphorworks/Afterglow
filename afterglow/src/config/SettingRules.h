@@ -99,6 +99,9 @@ struct FontFeature
 /// over the other words.
 [[nodiscard]] bool isShellIntegrationOff(const QString& words);
 
+/// The type of a link that @p text, an entry of Links.schemes, names: "https" for "HTTPS:". Empty when it is none.
+[[nodiscard]] QString linkType(const QString& text);
+
 /// Whether an environment variable can have the name @p name.
 [[nodiscard]] bool isVariableName(const QString& name);
 /// Why Terminal.env and Mux.updateEnvironment do not take the variable @p name, or empty. Afterglow keeps the prefix
