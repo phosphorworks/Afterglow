@@ -397,9 +397,16 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     connect(m_controller, &ChromeController::confirmAnswered, this, [this](bool accepted) {
         m_pendingConfirmPanes.clear();
         const std::function<void()> close = std::exchange(m_pendingConfirm, {});
+        m_pendingConfirmExtra = {};
         if (accepted && close) {
             close();
         }
+    });
+    connect(m_controller, &ChromeController::confirmExtraAnswered, this, [this] {
+        m_pendingConfirmPanes.clear();
+        m_pendingConfirm = {};
+        if (const std::function<void()> act = std::exchange(m_pendingConfirmExtra, {}))
+            act();
     });
     connect(m_controller, &ChromeController::detachTabRequested, this, [this](int index) {
         detachTab(index);

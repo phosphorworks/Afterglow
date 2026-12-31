@@ -1178,9 +1178,16 @@ bool TerminalWindow::managePackages(Pane* pane)
             self->m_pendingConfirm = [turn] {
                 turn(true);
             };
+            // The entry of a package that waits for its approval is on. Turned off, no notice asks for the approval.
+            const bool isWaiting = !found->unapproved.isEmpty();
+            if (isWaiting)
+                self->m_pendingConfirmExtra = [turn] {
+                    turn(false);
+                };
             self->m_pendingConfirmPanes.clear();
             self->m_controller->askConfirm(tr("Turn on %1?").arg(package.name.isEmpty() ? id : package.name),
-                                           lines.join(QLatin1Char('\n')), tr("Turn On"));
+                                           lines.join(QLatin1Char('\n')), tr("Turn On"), {}, {},
+                                           isWaiting ? tr("Turn Off") : QString());
         });
     if (!error.isEmpty())
         NotificationCenter::instance().showNotice(pane, tr("Could not show the packages"), error);
