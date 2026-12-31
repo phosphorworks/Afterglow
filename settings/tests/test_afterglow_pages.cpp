@@ -27,9 +27,12 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QQmlAbstractUrlInterceptor>
 #include <QQmlComponent>
+#include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlProperty>
 #include <QQmlPropertyMap>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -1794,6 +1797,115 @@ TEST_F(AfterglowPagesTest, TheMousePageShowsTheRealValues)
     after.insert(QLatin1String("rightClick"), QStringLiteral("extend"));
     EXPECT_EQ(after, before);
     EXPECT_EQ(saved("Hints").value(QLatin1String("alphabet")), QJsonValue(QStringLiteral("ABC")));
+}
+
+TEST_F(AfterglowPagesTest, TheUserHoldsTheKeysForTheCommandOutput)
+{
+    openMouse(R"({"Mouse": {"commandOutputModifier": " Alt+SHIFT", "dragSelection": false}})");
+    QQuickItem* const keys = row("mouseCommandOutputModifier");
+    ASSERT_TRUE(keys);
+    QQuickItem* const list = findItem(keys, [](const QQuickItem* item) {
+        return item->property("capturing").isValid();
+    });
+    ASSERT_TRUE(list);
+    const auto chip = [list] {
+        return control(list, "QQuickAbstractButton");
+    };
+    const auto shown = [&chip] {
+        return QQmlProperty::read(chip(), QStringLiteral("Accessible.name"), qmlContext(chip())).toString();
+    };
+    // Not QTest::keyPress(), which also presses the modifiers of the event.
+    const auto send = [this](QEvent::Type type, Qt::Key key, Qt::KeyboardModifiers held) {
+        QKeyEvent event(type, key, held);
+        QCoreApplication::sendEvent(m_window.get(), &event);
+    };
+    const auto down = [&send](Qt::Key key, Qt::KeyboardModifiers held = {}) {
+        send(QEvent::KeyPress, key, held);
+    };
+    const auto up = [&send](Qt::Key key, Qt::KeyboardModifiers held) {
+        send(QEvent::KeyRelease, key, held);
+    };
+    const auto isCapturing = [list] {
+        return list->property("capturing").toInt() == 0;
+    };
+    EXPECT_EQ(shown(), QStringLiteral("Shift + Alt"));
+    // One combination: nothing to add or to remove.
+    EXPECT_FALSE(named(keys, "Add a trigger"));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    // Another setting leaves the text in the file as it is.
+    click(control(row("mouseDragSelection"), "QQuickSwitch"));
+    m_controller->apply();
+    EXPECT_EQ(saved("Mouse").value(QLatin1String("commandOutputModifier")), QJsonValue(QStringLiteral(" Alt+SHIFT")));
+
+    // Escape and another place change nothing. A held Escape stays in the row.
+    click(chip());
+    EXPECT_TRUE(isCapturing());
+    press(Qt::Key_Escape);
+    EXPECT_FALSE(isCapturing());
+    EXPECT_TRUE(chip()->hasActiveFocus());
+    QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier, QString(), true);
+    QCoreApplication::sendEvent(m_window.get(), &repeat);
+    EXPECT_TRUE(repeat.isAccepted());
+    click(chip());
+    row("mouseDragSelection")->forceActiveFocus();
+    EXPECT_FALSE(isCapturing());
+    EXPECT_FALSE(m_controller->isDirty());
+
+    // A key that is no modifier spoils the combination, and the capture goes on.
+    press(chip(), Qt::Key_Space);
+    EXPECT_TRUE(isCapturing());
+    down(Qt::Key_Control);
+    down(Qt::Key_K, Qt::ControlModifier);
+    up(Qt::Key_K, Qt::ControlModifier);
+    up(Qt::Key_Control, Qt::ControlModifier);
+    EXPECT_TRUE(isCapturing());
+    EXPECT_FALSE(m_controller->isDirty());
+
+    // The release of such a key takes nothing, also with a modifier that came after it.
+    down(Qt::Key_K);
+    down(Qt::Key_Shift);
+    up(Qt::Key_K, Qt::ShiftModifier);
+    EXPECT_TRUE(isCapturing());
+    EXPECT_FALSE(m_controller->isDirty());
+
+    // Another window stops the capture. Back in this one, the keys have the focus.
+    QWindow other;
+    other.show();
+    other.requestActivate();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(&other));
+    EXPECT_FALSE(isCapturing());
+    m_window->requestActivate();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(m_window.get()));
+    EXPECT_TRUE(chip()->hasActiveFocus());
+    EXPECT_FALSE(m_controller->isDirty());
+    press(Qt::Key_Space);
+    EXPECT_TRUE(isCapturing());
+
+    // The first release takes all keys. The keyboard state of an event is the one before it, as on Wayland.
+    down(Qt::Key_Meta);
+    down(Qt::Key_Control, Qt::MetaModifier);
+    EXPECT_FALSE(m_controller->isDirty());
+    up(Qt::Key_Meta, Qt::MetaModifier | Qt::ControlModifier);
+    EXPECT_FALSE(isCapturing());
+    up(Qt::Key_Control, Qt::ControlModifier);
+    EXPECT_EQ(value("mouseCommandOutputModifier"), QVariant(QStringLiteral("ctrl+super")));
+    EXPECT_EQ(shown(), QStringLiteral("Ctrl + Meta"));
+    EXPECT_TRUE(chip()->hasActiveFocus());
+    // The user came with the keyboard, so the ring shows.
+    EXPECT_TRUE(chip()->property("visualFocus").toBool());
+    m_controller->apply();
+    EXPECT_EQ(saved("Mouse").value(QLatin1String("commandOutputModifier")), QJsonValue(QStringLiteral("ctrl+super")));
+
+    // The common layouts give Alt after Shift the key Meta.
+    press(Qt::Key_Space);
+    down(Qt::Key_Shift);
+    down(Qt::Key_Meta, Qt::ShiftModifier);
+    up(Qt::Key_Meta, Qt::ShiftModifier | Qt::AltModifier);
+    EXPECT_EQ(value("mouseCommandOutputModifier"), QVariant(QStringLiteral("shift+alt")));
+
+    m_controller->resetAnchors({QStringLiteral("mouseCommandOutputModifier")});
+    EXPECT_EQ(shown(), QStringLiteral("Ctrl + Shift"));
 }
 
 TEST_F(AfterglowPagesTest, ThePointerHasItsRowOnlyNextToPlasmaZones)

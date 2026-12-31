@@ -213,15 +213,14 @@ const QList<PageData>& afterglowPages()
 QList<ConfigEntry> shownEntries(const PageData& page, const QStringList& modules)
 {
     // The settings that have no row on their page yet.
-    QStringList hidden{QStringLiteral("mouseCommandOutputModifier"), QStringLiteral("scriptsConfig"),
-                       QStringLiteral("quickTerminalShortcut"), QStringLiteral("quickTerminalScreen"),
-                       QStringLiteral("quickTerminalCurve"), QStringLiteral("quickTerminalDuration"),
-                       // The page Shaders of the settings app turns the sound of all effects on or off.
-                       QStringLiteral("audioEnabled"), QStringLiteral("animationCursorCurve"),
-                       QStringLiteral("animationScrollCurve"), QStringLiteral("animationSplitCurve"),
-                       QStringLiteral("animationTabCurve"), QStringLiteral("animationOverviewCurve"),
-                       QStringLiteral("animationOverlayCurve"), QStringLiteral("animationBellCurve"),
-                       QStringLiteral("animationOverlayDuration")};
+    QStringList hidden{
+        QStringLiteral("scriptsConfig"), QStringLiteral("quickTerminalShortcut"), QStringLiteral("quickTerminalScreen"),
+        QStringLiteral("quickTerminalCurve"), QStringLiteral("quickTerminalDuration"),
+        // The page Shaders of the settings app turns the sound of all effects on or off.
+        QStringLiteral("audioEnabled"), QStringLiteral("animationCursorCurve"), QStringLiteral("animationScrollCurve"),
+        QStringLiteral("animationSplitCurve"), QStringLiteral("animationTabCurve"),
+        QStringLiteral("animationOverviewCurve"), QStringLiteral("animationOverlayCurve"),
+        QStringLiteral("animationBellCurve"), QStringLiteral("animationOverlayDuration")};
     if (!modules.contains(QLatin1String("plasmazones"))) {
         hidden.append(QStringLiteral("terminalHideMouseWhileTyping"));
     }

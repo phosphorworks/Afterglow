@@ -57,6 +57,7 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/InstalledFonts.qml
         qml/LigaturesRow.qml
         qml/ListMenu.qml
+        qml/ModifierRow.qml
         qml/MoreRows.qml
         qml/MousePage.qml
         qml/NumberBox.qml

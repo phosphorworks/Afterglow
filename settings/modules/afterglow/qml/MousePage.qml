@@ -104,6 +104,12 @@ AfterglowPage {
                 ]
             }
 
+            ModifierRow {
+                page: root
+                anchor: "mouseCommandOutputModifier"
+                text: qsTr("Key for command output click")
+            }
+
             FieldRow {
                 page: root
                 anchor: "terminalWordSeparators"
