@@ -125,8 +125,9 @@ PackNames namesOf(const QList<Pack>& packs)
 {
     QList<qsizetype> order(packs.size());
     std::iota(order.begin(), order.end(), 0);
-    std::ranges::stable_sort(order, {}, [&packs](qsizetype i) {
-        return packs.at(i).priority;
+    // In one directory, the UUIDs give the order, as in the registry of the terminal.
+    std::ranges::sort(order, {}, [&packs](qsizetype i) {
+        return std::pair(packs.at(i).priority, packs.at(i).id);
     });
     PackNames names;
     for (const qsizetype i : std::as_const(order)) {

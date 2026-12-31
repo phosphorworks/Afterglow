@@ -2363,6 +2363,10 @@ TEST_F(AfterglowPagesTest, AWrongPatternInTheFileMustBeCorrectedBeforeTheListCha
     settle();
     EXPECT_EQ(shown("pattern16")->property("errorText"), QVariant(QStringLiteral("Use 16 patterns or fewer")));
     EXPECT_EQ(shown("pattern0")->property("errorText"), QVariant(QString()));
+    // The line with the keyboard also stays in view when the window gets lower.
+    m_window->resize(800, 480);
+    settle();
+    EXPECT_EQ(shown("pattern16")->property("errorText"), QVariant(QStringLiteral("Use 16 patterns or fewer")));
     EXPECT_FALSE(shown("addEntry")->isEnabled());
     EXPECT_FALSE(shown("accept")->isEnabled());
     ASSERT_TRUE(QMetaObject::invokeMethod(shown("patternAction0"), "picked", Q_ARG(QVariant, QStringLiteral("open"))));
@@ -2462,14 +2466,32 @@ TEST_F(AfterglowPagesTest, ADialogKeepsTheEntriesThatTheUserDoesNotChange)
                   QJsonDocument::fromJson("[" + entries + "]").array());
     };
     expect(wrong + R"(, {"pattern": "z"})");
-    // A change writes only its own part.
+    // An entry that the user changes gets the types that the terminal takes.
     click(edit);
     fill("pattern0", "w");
     fill("patternCommand4", "kill -9");
     click(shown("accept"));
     m_controller->apply();
-    expect(R"({"pattern": "w", "action": "command", "command": "xdg-open {match}"}, "text", 5, {"pattern": 5},
+    expect(R"({"pattern": "w", "action": "command", "command": ["xdg-open", "{match}"]}, "text", 5, {"pattern": 5},
         {"pattern": "k", "action": "command", "command": ["kill", "-9"]}, {"pattern": "z"})");
+}
+
+TEST_F(AfterglowPagesTest, AnEntryWithAnotherActionIsOneThatTheTerminalTakes)
+{
+    // The terminal does not look at the command of an entry that copies.
+    openMouse(R"({"Hints": {"patterns": [{"pattern": "x", "action": "copy", "command": "xdg-open {match}"},
+        {"pattern": 5, "note": 1}]}})");
+    click(named(row("hintsPatterns"), "Edit"));
+    const auto pick = [this](const char* list, const char* action) {
+        return QMetaObject::invokeMethod(shown(list), "picked", Q_ARG(QVariant, QString::fromLatin1(action)));
+    };
+    ASSERT_TRUE(pick("patternAction0", "command"));
+    ASSERT_TRUE(pick("patternAction1", "open"));
+    click(shown("accept"));
+    m_controller->apply();
+    const QByteArray expected = R"([{"pattern": "x", "action": "command", "command": ["xdg-open", "{match}"]},
+        {"pattern": "5", "action": "open", "note": 1}])";
+    EXPECT_EQ(saved("Hints").value(QLatin1String("patterns")).toArray(), QJsonDocument::fromJson(expected).array());
 }
 
 TEST_F(AfterglowPagesTest, TheKeyboardStaysInTheListWhenALineGoes)
@@ -2801,6 +2823,26 @@ TEST_F(AfterglowPagesTest, ADialogChangesTheParametersOfTheEffects)
               (QJsonObject{{QStringLiteral("old"), 1}}));
 }
 
+TEST_F(AfterglowPagesTest, TheResetOfAClosedEffectKeepsTheKeyboardAtTheEffect)
+{
+    open("effects", "EffectsPage.qml", R"({"Shaders": {"pane": ["bloom"], "tabTransition": "", "paneEffects": "",
+        "overview": "", "params": {"bloom": {"strength": 0.5}}}})");
+    click(named(row("shadersParams"), "Edit"));
+    QQuickItem* const effect = shown("effect_bloom");
+    ASSERT_TRUE(effect);
+    effect->setProperty("expanded", false);
+    ASSERT_TRUE(QTest::qWaitFor([&] {
+        return !shown("bloom.strength");
+    }));
+    press(shown("reset_bloom"), Qt::Key_Space);
+    EXPECT_FALSE(shown("reset_bloom"));
+    // The next control is "Cancel", and Return would lose the changes.
+    QQuickItem* const focused = m_window->activeFocusItem();
+    ASSERT_TRUE(focused);
+    EXPECT_TRUE(focused->isVisible());
+    EXPECT_TRUE(focused == effect || effect->isAncestorOf(focused));
+}
+
 TEST_F(AfterglowPagesTest, EffectsWithoutParametersHaveAnEmptyDialog)
 {
     open(
@@ -2978,15 +3020,13 @@ TEST_F(AfterglowPagesTest, AnUpdateOfAPackageAsksAgain)
     });
 }
 
-// A script package that is on brings its effects, by the same rules as in the terminal: one of a scripts directory is
-// on by itself, and one of the library needs its switch and the approval of its permissions. The page turns none on.
 TEST_F(AfterglowPagesTest, AnUpdateWithOnlyOtherPermissionsMarksEachOfThem)
 {
     const PackageFolders packages(m_dir);
-    packages.add(packages.library, "status", "Status wall", R"("open_url": "Opens a commit")");
+    packages.add(packages.library, "status", "Status wall", R"("open_url": "Opens a commit", "mux": "Runs git")");
     openPermissions(R"({"Scripts": {"packages": {"status": {"enabled": true, "permissions": ["process"]}}}})");
     click(control(shown("package_status"), "QQuickSwitch"));
-    EXPECT_TRUE(named(m_window->contentItem(), "The new version asks for one more permission."));
+    EXPECT_TRUE(named(m_window->contentItem(), "The new version asks for 2 more permissions."));
     // A screen reader reads all of the question before the answer.
     QQuickItem* const card = findItem(m_window->contentItem(), [](const QQuickItem* item) {
         return item->isVisible() && item->property("title").toString().startsWith(QLatin1String("Turn on"));
@@ -2994,6 +3034,8 @@ TEST_F(AfterglowPagesTest, AnUpdateWithOnlyOtherPermissionsMarksEachOfThem)
     ASSERT_TRUE(card);
     EXPECT_TRUE(description(card).contains(QLatin1String("clipboard, new. Opens a commit")))
         << qPrintable(description(card));
+    // A reason without a period does not run into the next permission.
+    EXPECT_EQ(description(card).count(QLatin1Char('\n')), 1) << qPrintable(description(card));
     ASSERT_TRUE(shown("permission_open_url"));
     EXPECT_TRUE(named(shown("permission_open_url"), "New"));
     warnings().removeIf([this](const QString& text) {
@@ -3038,6 +3080,30 @@ TEST_F(AfterglowPagesTest, ASliderOfAnEffectKeepsTheLimitOfItsPack)
     EXPECT_EQ(slider->property("to"), QVariant(0.3));
 }
 
+// In one folder, the terminal gives a name that several packs have to the one with the last UUID.
+TEST_F(AfterglowPagesTest, ANameOfSeveralPacksMeansTheSameAsInTheTerminal)
+{
+    const QDir packs(m_dir.filePath(QStringLiteral("shaders")));
+    for (int i = 0; i < 6; ++i) {
+        const QString folder = QStringLiteral("pack-%1").arg(i);
+        ASSERT_TRUE(packs.mkpath(folder));
+        QFile file(packs.filePath(folder + QStringLiteral("/metadata.json")));
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_GT(file.write(R"({"id": ")" + folder.toUtf8()
+                             + R"(", "fragmentShader": "effect.frag", "name": "Same", "places": ["cursor"]})"),
+                  0);
+        QFile shader(packs.filePath(folder + QStringLiteral("/effect.frag")));
+        ASSERT_TRUE(shader.open(QIODevice::WriteOnly));
+    }
+    const QList<Packs::Pack> list = Packs::available({packs.path()});
+    ASSERT_EQ(list.size(), 6);
+    const std::optional<qsizetype> found = Packs::namesOf(list).find(QStringLiteral("same"));
+    ASSERT_TRUE(found);
+    EXPECT_EQ(list.at(*found).id, std::ranges::max(list, {}, &Packs::Pack::id).id);
+}
+
+// A script package that is on brings its effects, by the same rules as in the terminal: one of a scripts directory is
+// on by itself, and one of the library needs its switch and the approval of its permissions. The page turns none on.
 TEST_F(AfterglowPagesTest, ThePackagesThatAreOnBringTheirEffects)
 {
     const PackageFolders packages(m_dir);

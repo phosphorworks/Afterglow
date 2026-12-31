@@ -113,9 +113,10 @@ PageDialog {
                             iconName: "restart"
                             text: qsTr("Reset %1").arg(effect.modelData.name)
                             onClicked: {
-                                // The button hides, so the keys go on at the next control.
+                                // The button hides, so the keys go back to the line of the effect. The next control can
+                                // be "Cancel".
                                 root._reset(effect.modelData);
-                                nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason);
+                                nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason);
                             }
                         }
 

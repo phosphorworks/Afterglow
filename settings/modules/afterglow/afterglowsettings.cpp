@@ -42,7 +42,8 @@ constexpr QLatin1StringView kSwitch("enabled");
 }
 
 /// @p mine with the changes that others made from @p before to @p now. Of a map, each entry counts alone. An invalid
-/// value is an entry that is not there. The change of the user wins.
+/// value is an entry that is not there. The change of the user wins, and one that the user adds or removes is all of
+/// the user.
 [[nodiscard]] QVariant withChangesOfOthers(const QVariant& before, const QVariant& mine, const QVariant& now)
 {
     if (mine == before) {
