@@ -2,6 +2,7 @@
     "id": "tilt",
     "name": "Tilt",
     "category": "Screen",
+    "places": ["pane"],
     "description": "Each pane is a screen turned in space and seen in perspective, with a glowing rim. Clicks and selections follow the tilt. Use it as a pane shader.",
     "author": "afterglow",
     "version": "1.0",

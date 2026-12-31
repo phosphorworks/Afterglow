@@ -163,7 +163,7 @@ target_link_libraries(afterglow_paths PUBLIC PhosphorPaths::PhosphorPaths Qt6::C
 # A binary under the build directory reads the packs and themes of the source
 # tree; an installed one reads those of its own prefix.
 qt_add_library(afterglow_shaders STATIC src/shaders/ShaderLibrary.cpp src/shaders/ShaderLibrary.h
-    src/shaders/ShaderControls.cpp src/shaders/ShaderControls.h src/shaders/ShaderRefs.h)
+    src/shaders/ShaderControls.cpp src/shaders/ShaderControls.h src/shaders/PackPlaces.h src/shaders/ShaderRefs.h)
 target_include_directories(afterglow_shaders PUBLIC src)
 target_compile_definitions(afterglow_shaders PRIVATE AFTERGLOW_BUILD_DIR="${CMAKE_BINARY_DIR}"
     AFTERGLOW_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/data/shaders"

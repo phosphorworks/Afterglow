@@ -2,6 +2,7 @@
     "id": "plain-tabs",
     "name": "Plain Tabs",
     "category": "Transition",
+    "places": ["tabTransition"],
     "description": "When you switch tabs, the new tab slides in over the tab being left, which falls behind and dims. The fade style blends the two tabs with no motion. This is the motion of Phosphor Tabs with no line and no color of its own.",
     "author": "afterglow",
     "version": "1.0",

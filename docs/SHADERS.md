@@ -138,8 +138,8 @@ The three plain packs have the motion of the Phosphor packs with no gradient and
 | `plain-tabs` | `tabTransition` | No | The new tab slides in over the tab being left, or the two fade. |
 | `plain-panes` | `paneEffects` | No | Panes fade in and out. A pane that is away keeps a line in a palette color of the theme. |
 | `overlay-fade` | `overlayTransition` | Yes | An overlay and its pane blend. |
-| `bloom` | `pane` or `window` | No | Bright text and colors glow into the space round them. |
-| `cursor-trail` | `pane` | No | A streak that fades follows the cursor when it jumps. |
+| `bloom` | `background`, `text`, `pane` or `window` | No | Bright text and colors glow into the space round them. |
+| `cursor-trail` | `cursor` or `pane` | No | A streak that fades follows the cursor when it jumps. |
 
 To use the neutral group in place of the Phosphor packs:
 

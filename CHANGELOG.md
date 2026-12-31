@@ -178,6 +178,7 @@ Native desktop tests use KDE Plasma and KWin. Other compositors and screen reade
 
 - Phosphor shader packs in five chains: background, text and cursor layers, panes and the window.
 - A Phosphor shader-family contract: Phosphor's base uniforms plus terminal inputs such as `uCursorRect`, `uSignal` and `uPalette`.
+- Packs name the `Shaders` keys that they are made for, with `places` in their metadata. A settings page can then offer each pack in the correct lists. The bundled packs and the example packs name theirs.
 - Packs that read the pointer (`iMouse` or `uWindowMouse`) draw again when it moves.
 - Packs that react only to event ages (`cursorAge()`, `focusAge()`, `signalAge()`) stop drawing once their animation has settled. A pack sets the time with `settleSeconds`.
 - `uGridRect` and `insideGrid(uv)` in the shader contract, so that a pack can read the text of a pane's grid without the text of its pane areas.

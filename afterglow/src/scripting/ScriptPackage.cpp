@@ -5,7 +5,7 @@
 #include "ScriptFiles.h"
 #include "ScriptNames.h"
 #include "ScriptState.h"
-#include "../shaders/ShaderRefs.h"
+#include "../shaders/PackPlaces.h"
 #include <PhosphorPackages/Source.h>
 #include <PhosphorPackages/Store.h>
 #include <PhosphorPackages/TreeHash.h>
@@ -367,6 +367,10 @@ struct Builder
             const QString expected = id + QLatin1Char('.') + name;
             if (metadata.value(QStringLiteral("id")).toString() != expected) {
                 refuse(QStringLiteral("shader pack %1 must declare the id \"%2\"").arg(name, expected));
+                return false;
+            }
+            if (const auto places = packPlaces(metadata); !places) {
+                refuse(QStringLiteral("shader pack %1: %2").arg(name, places.error()));
                 return false;
             }
             out.shaderPacks << name;

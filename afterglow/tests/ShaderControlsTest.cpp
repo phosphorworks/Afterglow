@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "shaders/PackPlaces.h"
 #include "shaders/ShaderControls.h"
 #include <AfterglowRender/GraphProgram.h>
 #include <AfterglowRender/ShaderProgram.h>
@@ -9,6 +10,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QJsonDocument>
 #include <QSaveFile>
 #include <QElapsedTimer>
 #include <QThread>
@@ -1517,6 +1519,60 @@ QString writePack(const QString& name, const QByteArray& fragment)
         return {};
     return dir;
 }
+}
+
+// A pack that names a place that Afterglow does not have, or gives another
+// type, does not load. A place does not limit the keys that can name the pack.
+TEST(ShaderPackMetadata, PlacesAreShadersKeys)
+{
+    const std::vector<std::pair<QByteArray, bool>> cases{
+        {R"(["text","overlayTransition"])", true},
+        {R"(["window"])", true},
+        {"[]", true},
+        {R"(["window","palette"])", false},
+        {R"(["Window"])", false},
+        {R"("window")", false},
+        {"[1]", false},
+        {"null", false},
+    };
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+        const auto name = QStringLiteral("places-test-%1").arg(i);
+        const auto dir = writePack(name, "vec4 pTerminal(vec2 uv){return terminalTexel(uv);}\n");
+        ASSERT_FALSE(dir.isEmpty());
+        ASSERT_TRUE(writeShaderFixture(dir + QStringLiteral("/metadata.json"),
+                                       "{\"id\":\"" + name.toUtf8() + "\",\"name\":\"" + name.toUtf8()
+                                           + "\",\"fragmentShader\":\"effect.frag\",\"places\":" + cases[i].first
+                                           + "}"));
+        ShaderLibrary library;
+        ShaderLibrary::Refs refs;
+        refs.background = {name};
+        const auto chains = library.build(refs, {});
+        EXPECT_EQ(chains.background.size(), cases[i].second ? 1u : 0u) << cases[i].first.constData();
+        EXPECT_EQ(library.problems().join(QLatin1Char('\n')).contains(QStringLiteral("places must be a list")),
+                  !cases[i].second)
+            << cases[i].first.constData();
+        ASSERT_TRUE(QDir(dir).removeRecursively());
+    }
+}
+
+// A settings page offers a pack only where it names a place, so each pack of
+// this repository names one.
+TEST(ShaderPackMetadata, EachPackOfTheRepositoryNamesItsPlaces)
+{
+    int packs = 0;
+    for (const QString& root :
+         {QStringLiteral(AFTERGLOW_SHADER_DATA_DIR "/shaders"), QStringLiteral(AFTERGLOW_EXAMPLES_DIR)}) {
+        QDirIterator it(root, {QStringLiteral("metadata.json")}, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            QFile file(it.next());
+            ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+            const auto places = packPlaces(QJsonDocument::fromJson(file.readAll()).object());
+            ASSERT_TRUE(places.has_value()) << file.fileName().toStdString();
+            EXPECT_FALSE(places->isEmpty()) << file.fileName().toStdString();
+            ++packs;
+        }
+    }
+    EXPECT_GT(packs, 20);
 }
 
 TEST(ShaderPackMetadata, SettleSecondsIsCheckedAndAgeOnlyPacksSettle)
