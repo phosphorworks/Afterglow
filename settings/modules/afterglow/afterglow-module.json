@@ -33,7 +33,7 @@
             "Name": "Behavior",
             "Icon": "tune",
             "Keywords": ["behavior", "shell", "cursor", "scroll", "bell", "environment", "terminal"],
-            "Anchors": ["shell", "terminalScrollback", "terminalShellIntegration", "terminalSshIntegration", "terminalSshTerminfo", "terminalTerm", "terminalPager", "cursorAndText", "terminalCursorShape", "terminalCursorBlink", "blinkSpeed", "terminalCursorBlinkInterval", "terminalTextBlinkInterval", "terminalBidi", "terminalAmbiguousWide", "scrollCopyClose", "terminalScrollOnInput", "terminalScrollOnOutput", "terminalCopyOnSelect", "terminalConfirmClose", "terminalConfirmUnsafePaste", "terminalSilenceSeconds", "bell", "terminalBell", "terminalBellSound", "flashAndSound", "colorsVisualBell", "colorsVisualBellIntensity", "terminalBellSoundInterval", "terminalEnv"]
+            "Anchors": ["shell", "terminalShell", "terminalScrollback", "terminalShellIntegration", "terminalSshIntegration", "terminalSshTerminfo", "terminalTerm", "terminalPager", "cursorAndText", "terminalCursorShape", "terminalCursorBlink", "blinkSpeed", "terminalCursorBlinkInterval", "terminalTextBlinkInterval", "terminalBidi", "terminalAmbiguousWide", "scrollCopyClose", "terminalScrollOnInput", "terminalScrollOnOutput", "terminalCopyOnSelect", "terminalConfirmClose", "terminalConfirmUnsafePaste", "terminalSilenceSeconds", "bell", "terminalBell", "terminalBellSound", "flashAndSound", "colorsVisualBell", "colorsVisualBellIntensity", "terminalBellSoundInterval", "terminalEnv"]
         },
         {
             "Id": "mouse",
@@ -136,6 +136,7 @@
         {"Page": "window", "Anchor": "windowProfile", "Title": "Profile of new windows", "Keywords": ["settings", "open"]},
         {"Page": "window", "Anchor": "windowRestoreAfterLogout", "Title": "Restore terminal windows after login", "Keywords": ["session", "logout", "restart"]},
         {"Page": "window", "Anchor": "windowRestoreScrollback", "Title": "Restored scrollback", "Keywords": ["history", "lines", "logout"]},
+        {"Page": "behavior", "Anchor": "terminalShell", "Title": "Program of the terminal", "Keywords": ["shell", "bash", "fish", "zsh", "login"]},
         {"Page": "behavior", "Anchor": "terminalScrollback", "Title": "Scrollback", "Keywords": ["history", "lines", "scroll"]},
         {"Page": "behavior", "Anchor": "terminalShellIntegration", "Title": "Shell integration", "Keywords": ["prompt", "bash", "zsh", "fish"]},
         {"Page": "behavior", "Anchor": "terminalSshIntegration", "Title": "SSH integration", "Keywords": ["remote", "host"]},

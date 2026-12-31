@@ -2053,13 +2053,63 @@ TEST_F(AfterglowPagesTest, TheBehaviorPageShowsTheRealValues)
     EXPECT_EQ(saved("Colors"), colors);
 }
 
-// The program has no row yet, so a reset of the page leaves it.
-TEST_F(AfterglowPagesTest, TheProgramStaysAfterAResetOfTheBehaviorPage)
+TEST_F(AfterglowPagesTest, TheProgramIsOneOfTheListOrAnotherOne)
 {
-    openBehavior(R"({"Terminal": {"shell": "fish", "pager": "bat"}})");
+    openBehavior(R"({"Terminal": {"shell": "/opt/my shell", "pager": "bat"}})");
+    QQuickItem* const program = row("terminalShell");
+    ASSERT_TRUE(program);
+    QQuickItem* const list = control(program, "QQuickComboBox");
+    QQuickItem* const field = findItem(program, [](const QQuickItem* item) {
+        return item->objectName() == QLatin1String("ownValueField");
+    });
+    ASSERT_TRUE(list && field);
+    EXPECT_EQ(list->property("model").toStringList(),
+              (QStringList{QStringLiteral("Account default"), QStringLiteral("bash"), QStringLiteral("fish"),
+                           QStringLiteral("zsh"), QStringLiteral("Other program…")}));
+    // The value of the file shows as it is, and only a change in this row writes it.
+    EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("Other program…")));
+    EXPECT_EQ(field->property("text"), QVariant(QStringLiteral("/opt/my shell")));
+    EXPECT_FALSE(m_controller->isDirty());
+    const auto written = [this] {
+        m_controller->apply();
+        return saved("Terminal").value(QLatin1String("shell"));
+    };
+    click(named(row("terminalCursorShape"), "Underline"));
+    EXPECT_EQ(written(), QJsonValue(QStringLiteral("/opt/my shell")));
+
+    const auto pick = [list](int index) {
+        return QMetaObject::invokeMethod(list, "activated", Q_ARG(int, index));
+    };
+    ASSERT_TRUE(pick(2));
+    EXPECT_EQ(written(), QJsonValue(QStringLiteral("fish")));
+    EXPECT_FALSE(field->isVisible());
+
+    // Afterglow runs the text as the name of a program, so options cannot be in it.
+    ASSERT_TRUE(pick(4));
+    for (const char* const wrong : {" ", "bash -l", "/bin/bash -l", "my shell", "-l"}) {
+        type("nu");
+        type(wrong);
+        EXPECT_EQ(field->property("errorText"), QVariant(QStringLiteral("Enter a name or a path without options")))
+            << wrong;
+    }
+    // The terminal does not know "~", and a relative path would start at the folder of each pane.
+    for (const char* const wrong : {"~/bin/nu", "bin/nu", "./nu"}) {
+        type(wrong);
+        EXPECT_EQ(field->property("errorText"), QVariant(QStringLiteral("Enter a path that starts with /"))) << wrong;
+    }
+    for (const char* const right : {"nu", "/usr/bin/nu", "/opt/my shell"}) {
+        type(right);
+        EXPECT_EQ(field->property("errorText"), QVariant(QString())) << right;
+        EXPECT_EQ(written(), QJsonValue(QString::fromLatin1(right)));
+    }
+
+    // The account default is the default, so the file has no value then.
+    ASSERT_TRUE(pick(0));
+    EXPECT_EQ(written(), QJsonValue(QJsonValue::Undefined));
+    ASSERT_TRUE(pick(3));
     m_controller->resetToDefaults();
     m_controller->apply();
-    EXPECT_EQ(saved("Terminal"), (QJsonObject{{QStringLiteral("shell"), QStringLiteral("fish")}}));
+    EXPECT_EQ(saved("Terminal"), QJsonObject());
 }
 
 // The file can turn off parts of the shell integration. The rest of it is on then.

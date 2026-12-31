@@ -17,6 +17,39 @@ AfterglowPage {
         SettingGroup {
             width: parent.width
 
+            OwnValueRow {
+                page: root
+                anchor: "terminalShell"
+                text: qsTr("Program")
+                options: [
+                    {
+                        "value": "",
+                        "text": qsTr("Account default")
+                    },
+                    {
+                        "value": "bash",
+                        "text": "bash"
+                    },
+                    {
+                        "value": "fish",
+                        "text": "fish"
+                    },
+                    {
+                        "value": "zsh",
+                        "text": "zsh"
+                    }
+                ]
+                ownText: qsTr("Other program…")
+                valueOf: text => text.trim()
+                // Afterglow runs all of the text as one program. Only a path can have a space, and no part starts with "-".
+                problem: text => {
+                    const program = text.trim();
+                    if (program === "" || /^[^\/]*\s|(^|\s)-/.test(program))
+                        return qsTr("Enter a name or a path without options");
+                    return program.includes("/") && !program.startsWith("/") ? qsTr("Enter a path that starts with /") : "";
+                }
+            }
+
             NumberRow {
                 page: root
                 anchor: "terminalScrollback"
