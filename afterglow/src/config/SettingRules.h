@@ -60,6 +60,19 @@ struct NumberRange
 /// ends. Nothing when a part is wrong.
 [[nodiscard]] std::optional<std::vector<std::pair<char32_t, char32_t>>> codepointRanges(const QString& text);
 
+/// What an entry of Font.features says
+struct FontFeature
+{
+    /// Four characters, such as "liga".
+    QString name;
+    bool isOn = true;
+    /// False for a code that is only for a part of the text, such as "liga[3:5]".
+    bool isForAllText = true;
+};
+
+/// @p code, an entry of Font.features, as HarfBuzz reads it. Nothing when it is no OpenType feature.
+[[nodiscard]] std::optional<FontFeature> fontFeature(const QString& code);
+
 /// Whether PhosphorConfig reads @p raw as true or false. Anything else silently becomes the default.
 [[nodiscard]] bool isBoolValue(const QJsonValue& raw);
 

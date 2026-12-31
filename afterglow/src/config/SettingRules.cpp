@@ -17,6 +17,8 @@
 #include <QStringList>
 #include <QUrl>
 
+#include <hb.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -156,6 +158,19 @@ QString hintLetters(const QString& value)
         }
     }
     return letters.size() >= 2 ? letters : QString();
+}
+
+std::optional<FontFeature> fontFeature(const QString& code)
+{
+    const QByteArray text = code.toUtf8();
+    hb_feature_t feature;
+    if (!hb_feature_from_string(text.constData(), int(text.size()), &feature)) {
+        return std::nullopt;
+    }
+    std::array<char, 4> name{};
+    hb_tag_to_string(feature.tag, name.data());
+    return FontFeature{QString::fromLatin1(name.data(), name.size()), feature.value != 0,
+                       feature.start == HB_FEATURE_GLOBAL_START && feature.end == HB_FEATURE_GLOBAL_END};
 }
 
 bool isBoolValue(const QJsonValue& raw)

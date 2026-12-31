@@ -798,6 +798,43 @@ TEST_F(AfterglowSettingsTest, AFailedWriteKeepsTheChange)
     EXPECT_EQ(inFile(kFont, kWeight).toInt(), 600);
 }
 
+// The page has no rule of its own for the codes, so each spelling that HarfBuzz reads counts.
+TEST(FontFeatures, SayWhatHarfBuzzReads)
+{
+    struct Case
+    {
+        const char* code;
+        const char* name;
+        bool isOn;
+        bool isForAllText = true;
+    };
+    for (const auto& [code, name, isOn, isForAllText] : {Case{"liga", "liga", true},
+                                                         {"+liga", "liga", true},
+                                                         {"liga=on", "liga", true},
+                                                         {"liga 1", "liga", true},
+                                                         {"cv01=2", "cv01", true},
+                                                         {"-liga", "liga", false},
+                                                         {"-liga true", "liga", false},
+                                                         {"liga=0", "liga", false},
+                                                         {"'liga' off", "liga", false},
+                                                         {"calt=OFF", "calt", false},
+                                                         {"liga[:]=0", "liga", false},
+                                                         {"liga[;]=0", "liga", false},
+                                                         {"-liga[]", "liga", false},
+                                                         {"liga[0]=0", "liga", false, false},
+                                                         {"liga[3:5]", "liga", true, false},
+                                                         {"LIGA", "LIGA", true}}) {
+        const auto feature = SettingRules::fontFeature(QString::fromLatin1(code));
+        ASSERT_TRUE(feature) << code;
+        EXPECT_EQ(feature->name, QLatin1String(name)) << code;
+        EXPECT_EQ(feature->isOn, isOn) << code;
+        EXPECT_EQ(feature->isForAllText, isForAllText) << code;
+    }
+    for (const char* const code : {"", "stylistic", "liga0", "liga=x"}) {
+        EXPECT_FALSE(SettingRules::fontFeature(QString::fromLatin1(code))) << code;
+    }
+}
+
 } // namespace
 } // namespace Afterglow::ControlModule
 

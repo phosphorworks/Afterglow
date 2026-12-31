@@ -35,6 +35,7 @@
 #include <AfterglowVt/Selection.h>
 #include <AfterglowVt/Terminal.h>
 #include <config/AppPaths.h>
+#include <config/SettingRules.h>
 #include <config/Settings.h>
 #include <config/Theme.h>
 #include <config/ThemeRoles.h>
@@ -755,7 +756,7 @@ int run(QGuiApplication& app)
         for (const QString& f : parser.values(QStringLiteral("feature"))) {
             if (f == QLatin1String("none"))
                 continue;
-            if (!AfterglowRender::FontSet::isFeature(f.toStdString())) {
+            if (!Afterglow::SettingRules::fontFeature(f)) {
                 std::fprintf(stderr, "--feature: \"%s\" is not an OpenType feature in HarfBuzz syntax\n",
                              qPrintable(f));
                 return 1;
