@@ -400,6 +400,26 @@ protected:
     }
 };
 
+// The sidebar of the settings app draws only the icons of Phosphor.Design. Another name shows nothing.
+TEST_F(AfterglowPagesTest, EachEntryOfTheSidebarHasAnIcon)
+{
+    open("font", "FontPage.qml");
+    QObject* const icons = m_engine->singletonInstance<QObject*>("Phosphor.Design", "Icons");
+    ASSERT_TRUE(icons);
+    QFile file(QStringLiteral(AFTERGLOW_MODULE_METADATA));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    const QJsonObject module = QJsonDocument::fromJson(file.readAll()).object();
+    QJsonArray entries = module.value(QLatin1String("Pages")).toArray();
+    ASSERT_FALSE(entries.isEmpty());
+    entries.prepend(module);
+    for (const QJsonValue& entry : std::as_const(entries)) {
+        const QString icon = entry[QLatin1String("Icon")].toString();
+        bool isThere = false;
+        ASSERT_TRUE(QMetaObject::invokeMethod(icons, "has", Q_RETURN_ARG(bool, isThere), Q_ARG(QString, icon)));
+        EXPECT_TRUE(isThere) << qPrintable(entry[QLatin1String("Id")].toString()) << ": " << qPrintable(icon);
+    }
+}
+
 // Each setting of the page data has its row, and the search finds it.
 TEST_F(AfterglowPagesTest, EachFontSettingHasItsRow)
 {
