@@ -3,7 +3,6 @@
 #include "PackageCatalog.h"
 #include "PackageInstall.h"
 #include "ScriptPermissions.h"
-#include <PhosphorPaths/SuiteDirectories.h>
 
 #include <QDir>
 #include <QFile>
@@ -11,19 +10,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
-#include <QStandardPaths>
 #include <QFileInfo>
 #include <QMap>
 #include <QSet>
 #include <algorithm>
 
 namespace Afterglow {
-
-QString installedLibraryPath()
-{
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QLatin1Char('/')
-        + PhosphorPaths::appPackagesSubdir();
-}
 
 QString originName(PackageEntry::Origin origin)
 {

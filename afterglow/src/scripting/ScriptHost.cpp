@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ScriptHost.h"
+#include "AppPackages.h"
 #include "PackageInstall.h"
 #include "OverlaySpec.h"
 #include "ScriptGraphSpec.h"
@@ -884,8 +885,7 @@ ScriptHost::ScriptHost(Callbacks callbacks, QObject* parent)
     , m_searchPaths(defaultSearchPaths())
     , m_stateDirectory(PhosphorPaths::appStateDir() + QStringLiteral("/scripts"))
 {
-    // The free function: the member of the same name reads this pointer.
-    m_packageProfile = std::make_unique<PhosphorPackages::AppProfile>(Afterglow::packageProfile());
+    m_packageProfile = std::make_unique<PhosphorPackages::AppProfile>(appPackageProfile());
     QFile prelude(QStringLiteral(":/afterglow/scripting/afterglow.luau"));
     if (prelude.open(QIODevice::ReadOnly)) {
         m_prelude = prelude.readAll();

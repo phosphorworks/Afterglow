@@ -18,6 +18,7 @@
 
 #include <QIcon>
 #include <QStandardPaths>
+#include "../scripting/AppPackages.h"
 #include "../scripting/PackageCatalog.h"
 #include "../scripting/ScriptControl.h"
 

@@ -264,20 +264,28 @@ qt_add_library(afterglow_overlayspec STATIC src/scripting/OverlaySpec.cpp src/sc
 target_include_directories(afterglow_overlayspec PUBLIC src)
 target_link_libraries(afterglow_overlayspec PUBLIC Qt6::Core PRIVATE Afterglow::Vt)
 
+# The script packages: the catalog, the manifests, the permissions and the lock file. The control module
+# (settings/) must be able to link it, so it links no script host and no renderer, and its caller gives every folder.
+add_library(afterglow_packages STATIC
+    src/scripting/PackageCatalog.cpp src/scripting/PackageCatalog.h
+    src/scripting/PackageInstall.cpp src/scripting/PackageInstall.h
+    src/scripting/ScriptPackage.cpp src/scripting/ScriptPackage.h
+    src/scripting/ScriptPermissions.cpp src/scripting/ScriptPermissions.h)
+target_include_directories(afterglow_packages PUBLIC src)
+target_link_libraries(afterglow_packages PUBLIC PhosphorPackages::PhosphorPackages Qt6::Core)
+set_target_properties(afterglow_packages PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # The script host, shared with its tests. The Control binding lives in the app.
 qt_add_library(afterglow_scripting STATIC src/scripting/ScriptHost.cpp src/scripting/ScriptHost.h
     src/scripting/ScriptTasks.cpp src/scripting/ScriptTasks.h
-    src/scripting/ScriptPackage.cpp src/scripting/ScriptPackage.h
-    src/scripting/PackageCatalog.cpp src/scripting/PackageCatalog.h
-    src/scripting/PackageInstall.cpp src/scripting/PackageInstall.h
-    src/scripting/ScriptPermissions.cpp src/scripting/ScriptPermissions.h
+    src/scripting/AppPackages.cpp src/scripting/AppPackages.h
     src/scripting/ScriptState.cpp src/scripting/ScriptState.h
     src/scripting/GraphStrikes.cpp src/scripting/GraphStrikes.h
     src/scripting/ScriptGraphSpec.cpp src/scripting/ScriptGraphSpec.h)
 target_include_directories(afterglow_scripting PUBLIC src)
 target_link_libraries(afterglow_scripting PUBLIC afterglow_paths afterglow_overlayspec PhosphorScripting::PhosphorScripting PhosphorFsLoader::PhosphorFsLoader
-    # The installer of packages, and the lock file that each load checks.
-    PhosphorPackages::PhosphorPackages
+    # The packages of scripts, and the lock file that each load checks.
+    afterglow_packages
     # The render graphs of scripts: their specs, and the worker that compiles them.
     Afterglow::Render
     Qt6::Core Qt6::Concurrent

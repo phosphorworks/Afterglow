@@ -8,6 +8,7 @@
 #include "scripting/OverlaySpec.h"
 #include "scripting/ScriptTasks.h"
 #include "scripting/ScriptState.h"
+#include "scripting/AppPackages.h"
 #include "scripting/PackageInstall.h"
 #include <PhosphorPackages/Store.h>
 #include <PhosphorPackages/TreeHash.h>
@@ -2263,7 +2264,7 @@ TEST_F(ScriptHostTest, InstalledPackagesLoadTheirLibraryAndHoldToTheLock)
     // Directories of its own: the test location of QStandardPaths is shared.
     QTemporaryDir dirs;
     ASSERT_TRUE(dirs.isValid());
-    PhosphorPackages::AppProfile profile = packageProfile();
+    PhosphorPackages::AppProfile profile = appPackageProfile();
     profile.storeDir = dirs.filePath(QStringLiteral("store"));
     profile.linkDir = dirs.filePath(QStringLiteral("packages"));
     profile.lockFile = dirs.filePath(QStringLiteral("packages.lock.json"));

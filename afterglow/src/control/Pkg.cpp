@@ -6,6 +6,7 @@
 #include "CommandText.h"
 
 #include "config/Settings.h"
+#include "scripting/AppPackages.h"
 #include "scripting/PackageCatalog.h"
 #include "scripting/PackageInstall.h"
 #include "scripting/ScriptHost.h"
@@ -230,7 +231,7 @@ public:
         QList<QPair<QString, QString>> list;
         for (const Settings::PackageIndex& index : m_store->settings().scriptPackageIndexes)
             list.append({index.name, index.url});
-        return packageProfile(list);
+        return appPackageProfile(list);
     }
     /// The valid indexes, as read() keeps them.
     QList<Settings::PackageIndex> indexes() const
@@ -262,7 +263,7 @@ private:
         scripts.last() = m_scriptsDirectory;
         // A profile's states, with the permissions of the config file.
         m_packages = scanPackages(scripts, ScriptHost::defaultLibraryPaths(), installedLibraryPath(),
-                                  states().scriptPackages, states().scriptPackagePermissions);
+                                  states().scriptPackages, states().scriptPackagePermissions, appPackageProfile());
         m_missing = missingPackages(m_packages, scripts, ScriptHost::defaultLibraryPaths(), states().scriptPackages);
     }
     const Settings& states() const
