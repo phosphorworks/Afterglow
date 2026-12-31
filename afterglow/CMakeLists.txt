@@ -150,25 +150,32 @@ if(AFTERGLOW_BUILD_AGLOW)
     target_compile_definitions(afterglow PRIVATE AFTERGLOW_HAS_AGLOW)
 endif()
 
-# Where Afterglow's files are: its folder in the suite folder and the tree of
-# the terminal shader packs (cmake/AfterglowInstallDirs.cmake), through
-# PhosphorPaths. Every part of the application that reads a path links it.
+# Where Afterglow's files are: its folder in the suite folder, through PhosphorPaths. Every part of
+# the application that reads a path links it.
 qt_add_library(afterglow_paths STATIC src/config/AppPaths.cpp src/config/AppPaths.h)
 target_include_directories(afterglow_paths PUBLIC src)
-target_compile_definitions(afterglow_paths PRIVATE AFTERGLOW_APP_DIRECTORY_NAME="${AFTERGLOW_APP_DIRECTORY_NAME}"
-    AFTERGLOW_SHADER_TREE="${AFTERGLOW_SHADER_TREE}")
+target_compile_definitions(afterglow_paths PRIVATE AFTERGLOW_APP_DIRECTORY_NAME="${AFTERGLOW_APP_DIRECTORY_NAME}")
 target_link_libraries(afterglow_paths PUBLIC PhosphorPaths::PhosphorPaths Qt6::Core)
+
+# The files of the shader packs, which the control module (settings/) lists too.
+add_library(afterglow_pack_files STATIC src/shaders/PackFiles.cpp src/shaders/PackFiles.h src/shaders/PackPlaces.h
+    src/shaders/ShaderRefs.h)
+target_include_directories(afterglow_pack_files PUBLIC src)
+target_compile_definitions(afterglow_pack_files PRIVATE AFTERGLOW_BUILD_DIR="${CMAKE_BINARY_DIR}"
+    AFTERGLOW_SHADER_TREE="${AFTERGLOW_SHADER_TREE}"
+    AFTERGLOW_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/data/shaders"
+    AFTERGLOW_INSTALLED_SHADER_DIR="${CMAKE_INSTALL_FULL_DATADIR}/${AFTERGLOW_SHADER_SUBDIR}")
+target_link_libraries(afterglow_pack_files PUBLIC Qt6::Core PRIVATE PhosphorPaths::PhosphorPaths
+    PhosphorShaders::PhosphorShaders)
+set_target_properties(afterglow_pack_files PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Shader pack loading, shared with the developer render tool.
 # A binary under the build directory reads the packs and themes of the source
 # tree; an installed one reads those of its own prefix.
 qt_add_library(afterglow_shaders STATIC src/shaders/ShaderLibrary.cpp src/shaders/ShaderLibrary.h
-    src/shaders/ShaderControls.cpp src/shaders/ShaderControls.h src/shaders/PackPlaces.h src/shaders/ShaderRefs.h)
+    src/shaders/ShaderControls.cpp src/shaders/ShaderControls.h)
 target_include_directories(afterglow_shaders PUBLIC src)
-target_compile_definitions(afterglow_shaders PRIVATE AFTERGLOW_BUILD_DIR="${CMAKE_BINARY_DIR}"
-    AFTERGLOW_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/data/shaders"
-    AFTERGLOW_INSTALLED_SHADER_DIR="${CMAKE_INSTALL_FULL_DATADIR}/${AFTERGLOW_SHADER_SUBDIR}")
-target_link_libraries(afterglow_shaders PUBLIC afterglow_paths Afterglow::Render PhosphorShaders::PhosphorShaders PhosphorAnimation::PhosphorAnimation
+target_link_libraries(afterglow_shaders PUBLIC afterglow_paths afterglow_pack_files Afterglow::Render PhosphorShaders::PhosphorShaders PhosphorAnimation::PhosphorAnimation
     PhosphorFsLoader::PhosphorFsLoader Qt6::Core)
 
 find_package(PkgConfig REQUIRED)

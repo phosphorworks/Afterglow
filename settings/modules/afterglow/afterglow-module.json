@@ -43,6 +43,20 @@
             "Anchors": ["programs", "terminalClipboardRead", "terminalClipboardWrite", "terminalDownloads", "terminalDownloadDirectory", "terminalUploads", "terminalSshRemoteCommands", "terminalAllowScreenReadback", "images", "mediaEnabled", "mediaSshForward", "terminalGraphicsFileTransfer", "control", "controlEnabled", "controlAllowReadText", "controlAllowRemoteReadText", "controlAllowAdopt", "scripts", "scriptsEnabled", "scriptsAllowReadText", "scriptsAllowAgentSessions"]
         },
         {
+            "Id": "privacy",
+            "Name": "Privacy",
+            "Icon": "view-private",
+            "Keywords": ["privacy", "redaction", "redact", "screen share", "mask", "blur", "block", "secret", "token", "pattern", "regex", "pcre2", "preset"],
+            "Anchors": ["enabled", "mode", "maskChar", "presets", "redactTitles", "redactChrome", "patterns"]
+        },
+        {
+            "Id": "effects",
+            "Name": "Effects",
+            "Icon": "preferences-desktop-effects",
+            "Keywords": ["effects", "shaders", "animation", "motion", "transition", "terminal"],
+            "Anchors": ["shaders", "shadersPane", "shadersText", "shadersBackground", "shadersCursor", "shadersWindow", "transitions", "shadersTabTransition", "shadersPaneEffects", "shadersOverview", "shadersOverlayTransition", "motion", "cursorMotion", "animationCursor", "scrollMotion", "animationScroll", "paneMotion", "animationSplits", "paneEffectMotion", "animationPaneEffectDuration", "animationContextDuration"]
+        },
+        {
             "Id": "sessions",
             "Name": "Sessions",
             "Icon": "dialog-layers",
@@ -55,13 +69,6 @@
             "Icon": "utilities-terminal",
             "Keywords": ["quick", "drop-down", "slide", "terminal"],
             "Anchors": ["quickTerminal", "quickTerminalPosition", "quickTerminalHeight", "quickTerminalProfile", "quickTerminalAnimate"]
-        },
-        {
-            "Id": "privacy",
-            "Name": "Privacy",
-            "Icon": "view-private",
-            "Keywords": ["privacy", "redaction", "redact", "screen share", "mask", "blur", "block", "secret", "token", "pattern", "regex", "pcre2", "preset"],
-            "Anchors": ["enabled", "mode", "maskChar", "presets", "redactTitles", "redactChrome", "patterns"]
         }
     ],
     "Search": [
@@ -152,6 +159,20 @@
         {"Page": "permissions", "Anchor": "scriptsEnabled", "Title": "Scripts of the terminal", "Keywords": ["luau", "packages"]},
         {"Page": "permissions", "Anchor": "scriptsAllowReadText", "Title": "Scripts can read pane text", "Keywords": ["luau", "security"]},
         {"Page": "permissions", "Anchor": "scriptsAllowAgentSessions", "Title": "Scripts can start agent sessions", "Keywords": ["luau", "mux"]},
+        {"Page": "effects", "Anchor": "shadersPane", "Title": "Effect of the panes", "Keywords": ["shader", "bloom", "glow"]},
+        {"Page": "effects", "Anchor": "shadersText", "Title": "Effect of the text", "Keywords": ["shader", "bloom", "glow"]},
+        {"Page": "effects", "Anchor": "shadersBackground", "Title": "Effect of the background", "Keywords": ["shader"]},
+        {"Page": "effects", "Anchor": "shadersCursor", "Title": "Effect of the cursor", "Keywords": ["shader", "trail"]},
+        {"Page": "effects", "Anchor": "shadersWindow", "Title": "Effect of the window", "Keywords": ["shader", "bloom", "glow"]},
+        {"Page": "effects", "Anchor": "shadersTabTransition", "Title": "Transition of tabs", "Keywords": ["shader", "slide", "fade"]},
+        {"Page": "effects", "Anchor": "shadersPaneEffects", "Title": "Transition of panes", "Keywords": ["shader", "open", "close"]},
+        {"Page": "effects", "Anchor": "shadersOverview", "Title": "Transition of the overview", "Keywords": ["shader", "panes"]},
+        {"Page": "effects", "Anchor": "shadersOverlayTransition", "Title": "Transition of overlays", "Keywords": ["shader", "fade"]},
+        {"Page": "effects", "Anchor": "animationCursor", "Title": "Animation of the cursor", "Keywords": ["motion", "smooth"]},
+        {"Page": "effects", "Anchor": "animationScroll", "Title": "Animation of the scroll", "Keywords": ["motion", "smooth"]},
+        {"Page": "effects", "Anchor": "animationSplits", "Title": "Animation of panes", "Keywords": ["motion", "split"]},
+        {"Page": "effects", "Anchor": "animationPaneEffectDuration", "Title": "Open and close duration of pane effects", "Keywords": ["motion", "time"]},
+        {"Page": "effects", "Anchor": "animationContextDuration", "Title": "Host change duration of pane effects", "Keywords": ["motion", "time", "ssh"]},
         {"Page": "sessions", "Anchor": "muxOnClose", "Title": "When the window of a session closes", "Keywords": ["mux", "detach", "end", "keep"]},
         {"Page": "sessions", "Anchor": "muxSessionInTitle", "Title": "Session name in the title", "Keywords": ["mux", "window"]},
         {"Page": "sessions", "Anchor": "muxAgentLabel", "Title": "Text of the agent session badge", "Keywords": ["label", "tab bar"]},

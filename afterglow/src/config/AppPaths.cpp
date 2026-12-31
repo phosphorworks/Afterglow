@@ -14,9 +14,4 @@ void setAppDirectory()
     PhosphorPaths::setAppDirectoryName(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME));
 }
 
-QString shaderDataSubdir()
-{
-    return PhosphorPaths::commonDataSubdir(QStringLiteral(AFTERGLOW_SHADER_TREE));
-}
-
 } // namespace Afterglow
