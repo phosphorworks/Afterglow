@@ -75,86 +75,89 @@ AfterglowPage {
                     page: root
                 }
 
-                Column {
-                    width: parent.width
+                ColorRow {
+                    page: root
                     enabled: !root.controller.themeHasColors
+                    anchor: "colorsForeground"
+                    group: custom.text
+                    text: qsTr("Text")
+                    automaticColor: Theme.text
+                }
 
-                    ColorRow {
-                        page: root
-                        anchor: "colorsForeground"
-                        group: custom.text
-                        text: qsTr("Text")
-                        automaticColor: Theme.text
-                    }
+                ColorRow {
+                    page: root
+                    enabled: !root.controller.themeHasColors
+                    anchor: "colorsBackground"
+                    group: custom.text
+                    text: qsTr("Background")
+                    automaticColor: Theme.surface
+                }
 
-                    ColorRow {
-                        page: root
-                        anchor: "colorsBackground"
-                        group: custom.text
-                        text: qsTr("Background")
-                        automaticColor: Theme.surface
-                    }
+                ColorRow {
+                    page: root
+                    enabled: !root.controller.themeHasColors
+                    anchor: "colorsCursor"
+                    group: custom.text
+                    text: qsTr("Cursor")
+                    automaticColor: Theme.text
+                }
 
-                    ColorRow {
-                        page: root
-                        anchor: "colorsCursor"
-                        group: custom.text
-                        text: qsTr("Cursor")
-                        automaticColor: Theme.text
-                    }
+                ColorRow {
+                    page: root
+                    enabled: !root.controller.themeHasColors
+                    anchor: "colorsCursorText"
+                    group: custom.text
+                    text: qsTr("Text under cursor")
+                    automaticColor: Theme.surface
+                }
 
-                    ColorRow {
-                        page: root
-                        anchor: "colorsCursorText"
-                        group: custom.text
-                        text: qsTr("Text under cursor")
-                        automaticColor: Theme.surface
-                    }
+                ColorRow {
+                    page: root
+                    enabled: !root.controller.themeHasColors
+                    anchor: "colorsSelectionBackground"
+                    group: custom.text
+                    text: qsTr("Selection")
+                    automaticColor: Theme.selected
+                }
 
-                    ColorRow {
-                        page: root
-                        anchor: "colorsSelectionBackground"
-                        group: custom.text
-                        text: qsTr("Selection")
-                        automaticColor: Theme.selected
-                    }
+                ColorRow {
+                    page: root
+                    enabled: !root.controller.themeHasColors
+                    anchor: "colorsSelectionForeground"
+                    group: custom.text
+                    text: qsTr("Selected text")
+                    automaticColor: Theme.text
+                }
 
-                    ColorRow {
-                        page: root
-                        anchor: "colorsSelectionForeground"
-                        group: custom.text
-                        text: qsTr("Selected text")
-                        automaticColor: Theme.text
-                    }
+                // Few themes have colors for the search, and Afterglow then uses these.
+                ColorRow {
+                    page: root
+                    anchor: "colorsSearchMatch"
+                    group: custom.text
+                    text: qsTr("Search result")
+                    automaticColor: Theme.warning
+                }
 
-                    ColorRow {
-                        page: root
-                        anchor: "colorsSearchMatch"
-                        group: custom.text
-                        text: qsTr("Search result")
-                        automaticColor: Theme.warning
-                    }
+                ColorRow {
+                    page: root
+                    anchor: "colorsSearchCurrentMatch"
+                    group: custom.text
+                    text: qsTr("Current search result")
+                    automaticColor: Theme.accent
+                }
 
-                    ColorRow {
-                        page: root
-                        anchor: "colorsSearchCurrentMatch"
-                        group: custom.text
-                        text: qsTr("Current search result")
-                        automaticColor: Theme.accent
-                    }
+                ColorRow {
+                    page: root
+                    anchor: "colorsSearchMatchText"
+                    group: custom.text
+                    text: qsTr("Search result text")
+                    automaticColor: Theme.surface
+                }
 
-                    ColorRow {
-                        page: root
-                        anchor: "colorsSearchMatchText"
-                        group: custom.text
-                        text: qsTr("Search result text")
-                        automaticColor: Theme.surface
-                    }
-
-                    PaletteRow {
-                        page: root
-                        group: custom.text
-                    }
+                PaletteRow {
+                    page: root
+                    enabled: !root.controller.themeHasColors
+                    group: custom.text
                 }
             }
         }

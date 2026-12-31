@@ -1177,12 +1177,13 @@ TEST_F(AfterglowPagesTest, AThemeDisablesTheCustomColors)
     const char* const note = "This theme has its own colors";
     const QJsonObject colors = saved("Colors");
     ASSERT_TRUE(named(row("customColors"), note));
+    // Few themes have colors for the search, and Afterglow then uses the ones of the user.
+    const QStringList usable{QStringLiteral("colorsTheme"),           QStringLiteral("windowColorScheme"),
+                             QStringLiteral("colorsMinimumContrast"), QStringLiteral("colorsBoldIsBright"),
+                             QStringLiteral("colorsSearchMatch"),     QStringLiteral("colorsSearchCurrentMatch"),
+                             QStringLiteral("colorsSearchMatchText")};
     for (const QString& anchor : m_controller->anchors()) {
-        const bool isCustom =
-            !QStringList{QStringLiteral("colorsTheme"), QStringLiteral("windowColorScheme"),
-                         QStringLiteral("colorsMinimumContrast"), QStringLiteral("colorsBoldIsBright")}
-                 .contains(anchor);
-        EXPECT_EQ(row(qPrintable(anchor))->isEnabled(), !isCustom) << qPrintable(anchor);
+        EXPECT_EQ(row(qPrintable(anchor))->isEnabled(), usable.contains(anchor)) << qPrintable(anchor);
     }
 
     // No press gets through, on the color, its reset button or the palette, and the tab key passes the rows.
@@ -1200,13 +1201,16 @@ TEST_F(AfterglowPagesTest, AThemeDisablesTheCustomColors)
     control(row("colorsTheme"), "QQuickComboBox")->forceActiveFocus(Qt::TabFocusReason);
     QQuickItem* const custom = row("customColors");
     bool headerHadFocus = false;
+    bool searchHadFocus = false;
     for (int i = 0; i < 20; ++i) {
         press(Qt::Key_Tab);
         const QQuickItem* const focus = m_window->activeFocusItem();
-        EXPECT_FALSE(focus && text->parentItem()->isAncestorOf(focus));
+        EXPECT_FALSE(focus && (text->isAncestorOf(focus) || row("colorsPalette")->isAncestorOf(focus)));
+        searchHadFocus |= focus && row("colorsSearchMatch")->isAncestorOf(focus);
         headerHadFocus |= focus && focus->parentItem() == custom;
     }
     EXPECT_TRUE(headerHadFocus);
+    EXPECT_TRUE(searchHadFocus);
 
     // The group itself still closes and opens.
     click(named(custom, note));
