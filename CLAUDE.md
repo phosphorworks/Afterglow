@@ -92,7 +92,7 @@ targets:
   configs or old script APIs. `CHANGELOG.md` describes what the first release supports. It is not a log of changes
   and has no migration notes.
 - **Licenses.** Beyond the conventions' split (`libs/**` LGPL, the rest GPL): new shader packs are
-  `LGPL-2.1-or-later`, so other terminals can build on them. Feedback Glow, Depth Trails and Mesh Reactor are
+  `LGPL-2.1-or-later`, so other terminals can build on them. Feedback glow, Depth trails and Mesh reactor are
   `GPL-3.0-or-later`: keep the header that a file has, and do not relicense it.
 - **Documents.** Check each procedure against the implementation, the local links and heading anchors, and each
   configuration example for valid JSON. Keep recorded measurements with their test conditions. Regenerate the
