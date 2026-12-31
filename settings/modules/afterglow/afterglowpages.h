@@ -191,15 +191,33 @@ public:
 class PermissionsPageController final : public AfterglowPageController
 {
     Q_OBJECT
+    /// The script packages that Afterglow can load, each { id, name, on, permissions, warnings }. A permission is
+    /// { name, text, reason, isNew }. A permission is new when the user approved a version of the package without it.
+    Q_PROPERTY(QVariantList packages READ packages NOTIFY packagesChanged)
 
 public:
-    using AfterglowPageController::AfterglowPageController;
+    PermissionsPageController(const QString& id, AfterglowSettings& settings,
+                              const QList<PhosphorControl::ConfigEntry>& entries, QObject* parent = nullptr);
+
+    [[nodiscard]] QVariantList packages();
+    /// Turns the package @p id on or off. @p approved are the permissions that the user saw and approved.
+    Q_INVOKABLE void setPackage(const QString& id, bool on, const QStringList& approved);
 
     /// The mistake in @p text, a rule of Notifications.filters, or empty.
     [[nodiscard]] Q_INVOKABLE QString notificationRuleMistake(const QString& text) const;
     /// Whether a package source can have the name @p text, or the address @p text.
     [[nodiscard]] Q_INVOKABLE bool isSourceName(const QString& text) const;
     [[nodiscard]] Q_INVOKABLE bool isSourceAddress(const QString& text) const;
+
+Q_SIGNALS:
+    void packagesChanged();
+
+private:
+    [[nodiscard]] QVariantList readPackages() const;
+    void updatePackages();
+
+    /// Nothing until something reads the list.
+    std::optional<QVariantList> m_packages;
 };
 
 /// The page of the effects.

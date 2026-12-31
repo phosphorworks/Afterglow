@@ -61,6 +61,8 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/NumberBox.qml
         qml/NumberRow.qml
         qml/OwnValueRow.qml
+        qml/PackageQuestion.qml
+        qml/PackageRows.qml
         qml/PackageSourcesDialog.qml
         qml/PageDialog.qml
         qml/PageRow.qml
