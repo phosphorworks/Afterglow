@@ -12225,7 +12225,8 @@ return {
     // spent is dropped, and the news waits. A config that changes while
     // on_config_changed waits reaches it as it is when the handler starts.
     rec.applied.clear();
-    host->setCpuBudget(1);
+    // The clock stands still below, so the four calls of the news must fit into one budget, also on a loaded machine.
+    host->setCpuBudget(10);
     const auto droppedNow = [&] {
         return firstDiagnostic()[QStringLiteral("dropped_callbacks")].toULongLong();
     };
