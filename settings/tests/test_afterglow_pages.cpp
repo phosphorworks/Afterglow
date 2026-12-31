@@ -1796,6 +1796,36 @@ TEST_F(AfterglowPagesTest, TheSessionsPageShowsTheRealValues)
     EXPECT_TRUE(color->property("automatic").toBool());
 }
 
+TEST_F(AfterglowPagesTest, TheQuickTerminalPageShowsTheRealValues)
+{
+    open("quick-terminal", "QuickTerminalPage.qml",
+         R"({"QuickTerminal": {"height": 0.455, "profile": "gone", "position": "bottom", "screen": "DP-9",
+                               "shortcut": "Meta+F9", "curve": "0.1,0.2,0.3,0.4", "duration": 333}})");
+    const QVariantMap anchors = m_page->property("_searchAnchors").toMap();
+    for (const QString& anchor : m_controller->anchors()) {
+        EXPECT_TRUE(anchors.contains(anchor)) << qPrintable(anchor);
+    }
+    EXPECT_EQ(readout(control(row("quickTerminalHeight"), "QQuickSlider")), QStringLiteral("45.5"));
+    EXPECT_EQ(control(row("quickTerminalProfile"), "QQuickComboBox")->property("displayText"),
+              QVariant(QStringLiteral("gone")));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    QJsonObject expected = saved("QuickTerminal");
+    click(control(row("quickTerminalAnimate"), "QQuickSwitch"));
+    m_controller->apply();
+    expected.insert(QLatin1String("animate"), false);
+    EXPECT_EQ(saved("QuickTerminal"), expected);
+
+    // These four have no row yet.
+    m_controller->resetToDefaults();
+    m_controller->apply();
+    EXPECT_EQ(saved("QuickTerminal"),
+              (QJsonObject{{QStringLiteral("screen"), QStringLiteral("DP-9")},
+                           {QStringLiteral("shortcut"), QStringLiteral("Meta+F9")},
+                           {QStringLiteral("curve"), QStringLiteral("0.1,0.2,0.3,0.4")},
+                           {QStringLiteral("duration"), 333}}));
+}
+
 } // namespace Afterglow::ControlModule
 
 int main(int argc, char** argv)

@@ -195,7 +195,7 @@ const QList<PageData>& afterglowPages()
 
 QList<ConfigEntry> shownEntries(const PageData& page, const QStringList& modules)
 {
-    // The settings of the pages "mouse" and "permissions" that have no row yet.
+    // The settings that have no row on their page yet.
     QStringList hidden{QStringLiteral("mouseCommandOutputModifier"),
                        QStringLiteral("linksOpenWith"),
                        QStringLiteral("linksOpenFilesWith"),
@@ -206,7 +206,11 @@ QList<ConfigEntry> shownEntries(const PageData& page, const QStringList& modules
                        QStringLiteral("notificationsFilters"),
                        QStringLiteral("scriptsPackages"),
                        QStringLiteral("scriptsConfig"),
-                       QStringLiteral("scriptsPackageIndexes")};
+                       QStringLiteral("scriptsPackageIndexes"),
+                       QStringLiteral("quickTerminalShortcut"),
+                       QStringLiteral("quickTerminalScreen"),
+                       QStringLiteral("quickTerminalCurve"),
+                       QStringLiteral("quickTerminalDuration")};
     if (!modules.contains(QLatin1String("plasmazones"))) {
         hidden.append(QStringLiteral("terminalHideMouseWhileTyping"));
     }

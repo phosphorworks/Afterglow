@@ -322,6 +322,7 @@ See [performance measurements](docs/PERFORMANCE.md) for workloads, conditions an
 - The page Mouse and links of Afterglow in Facet, with the mouse buttons, the scroll, the links and the letters of link hints. "Hide pointer while typing" shows only next to PlasmaZones, because the input settings of Phosphor have it for each program.
 - The page Permissions of Afterglow in Facet, with what programs, other computers and scripts can do: the clipboard, downloads and uploads, images, and the control of Afterglow.
 - The page Sessions of Afterglow in Facet, with what happens when the window of a session closes, and the badge of an agent session.
+- The page Quick terminal of Afterglow in Facet, with the screen edge, the height, the profile and the animation of the quick terminal.
 - With `Window.restoreAfterLogout`, the windows of a logout, restart or shutdown open again at the next start: their tabs, splits and directories, the text of each pane, and the mux sessions that they showed. A new shell starts under the text of a pane, with none of the modes, colors and labels of the old program.
 - Each pane, also a pane of a mux session, runs its program in a systemd scope of its own. When a program fills the memory, systemd-oomd ends that pane, not every window or session. `Terminal.paneMemoryMax` limits the memory of one pane.
 - Terminal text, cursor, selection and geometry for screen readers through Qt and AT-SPI. The tab bar, the search field, the command palette and the prompts give screen readers their place on the screen.
