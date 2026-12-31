@@ -31,8 +31,10 @@ Style.SpinBox {
             const digit = letter.charCodeAt(0) - zero;
             return digit >= 0 && digit <= 9 ? String(digit) : letter;
         }).join("");
-        const isNumber = /^\d+$/.test(plain) || new RegExp(`^\\d{1,3}(${separator}\\d{2,3})*${separator}\\d{3}$`).test(plain);
-        return isNumber ? Math.min(Number(plain.replace(/\D/g, "")), to) : NaN;
+        const minus = lowest < 0 ? ["-", locale.negativeSign].find(sign => plain.startsWith(sign)) : undefined;
+        const digits = plain.slice(minus?.length ?? 0);
+        const isNumber = /^\d+$/.test(digits) || new RegExp(`^\\d{1,3}(${separator}\\d{2,3})*${separator}\\d{3}$`).test(digits);
+        return isNumber ? Math.min(Number(digits.replace(/\D/g, "")) * (minus ? -1 : 1), to) : NaN;
     }
 
     // A step down from 1.5 goes to 1, so the count of 1.5 is not the lowest one.

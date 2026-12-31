@@ -11,7 +11,6 @@
 #include "scripting/PackageCatalog.h"
 #include "scripting/PackageDirs.h"
 #include "scripting/ScriptPermissions.h"
-#include "shaders/PackFiles.h"
 
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorPaths/SuiteDirectories.h>
@@ -42,6 +41,8 @@ const QString kTheme = QStringLiteral("theme");
 const QString kScripts = QStringLiteral("Scripts");
 const QString kEnabled = QStringLiteral("enabled");
 const QString kPackages = QStringLiteral("packages");
+const QString kShaders = QStringLiteral("Shaders");
+const QString kParams = QStringLiteral("params");
 
 /// The name of the theme file @p name in words: "Phosphor Dark" for phosphor-dark. A name with a space or a capital
 /// letter is in words already.
@@ -215,7 +216,7 @@ QList<ConfigEntry> shownEntries(const PageData& page, const QStringList& modules
     QStringList hidden{
         QStringLiteral("terminalShell"), QStringLiteral("mouseCommandOutputModifier"), QStringLiteral("scriptsConfig"),
         QStringLiteral("quickTerminalShortcut"), QStringLiteral("quickTerminalScreen"),
-        QStringLiteral("quickTerminalCurve"), QStringLiteral("quickTerminalDuration"), QStringLiteral("shadersParams"),
+        QStringLiteral("quickTerminalCurve"), QStringLiteral("quickTerminalDuration"),
         // The page Shaders of the settings app turns the sound of all effects on or off.
         QStringLiteral("audioEnabled"), QStringLiteral("animationCursorCurve"), QStringLiteral("animationScrollCurve"),
         QStringLiteral("animationSplitCurve"), QStringLiteral("animationTabCurve"),
@@ -704,20 +705,154 @@ static QMap<QString, QString> packageShaders(const AfterglowSettings& settings)
     return shaders;
 }
 
-QVariantList EffectsPageController::readEffects() const
+QList<Packs::Pack> EffectsPageController::readPacks() const
 {
-    QVariantList effects;
+    return Packs::available(
+        Packs::searchDirs(PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME))),
+        packageShaders(settings()));
+}
+
+/// The name that the page shows for each of @p packs, by its reference. Two packs can have one name, and then the name
+/// of its folder tells them apart.
+[[nodiscard]] static QHash<QString, QString> shownNames(const QList<Packs::Pack>& packs)
+{
+    QHash<QString, QString> shown;
     QSet<QString> names;
-    for (const Packs::Pack& pack : Packs::available(
-             Packs::searchDirs(PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME))),
-             packageShaders(settings()))) {
-        // Two packs can have one name, and then the name of its folder tells them apart.
-        effects.append(QVariantMap{{QStringLiteral("value"), pack.ref},
-                                   {QStringLiteral("text"), names.contains(pack.name) ? pack.ref : pack.name},
-                                   {QStringLiteral("places"), pack.places}});
+    for (const Packs::Pack& pack : packs) {
+        shown.insert(pack.ref, names.contains(pack.name) ? pack.ref : pack.name);
         names.insert(pack.name);
     }
+    return shown;
+}
+
+QVariantList EffectsPageController::readEffects() const
+{
+    const QList<Packs::Pack> packs = readPacks();
+    const QHash<QString, QString> names = shownNames(packs);
+    QVariantList effects;
+    for (const Packs::Pack& pack : packs) {
+        effects.append(QVariantMap{{QStringLiteral("value"), pack.ref},
+                                   {QStringLiteral("text"), names.value(pack.ref)},
+                                   {QStringLiteral("places"), pack.places}});
+    }
     return effects;
+}
+
+/// A row of effectParameters() for @p parameter, with the value @p own of the file. Nothing for one without a control.
+[[nodiscard]] static std::optional<QVariantMap> parameterRow(const Packs::Parameter& parameter, const QVariant& own)
+{
+    const bool isWhole = parameter.type == QLatin1String("int");
+    const bool isNumber = isWhole || parameter.type == QLatin1String("float");
+    if (parameter.slot < 0
+        || (!isNumber && parameter.type != QLatin1String("bool") && parameter.type != QLatin1String("color"))) {
+        return std::nullopt;
+    }
+    const auto isInRange = [&](const QVariant& value) {
+        return !isNumber
+            || ((!parameter.minValue.isValid() || value.toDouble() >= parameter.minValue.toDouble())
+                && (!parameter.maxValue.isValid() || value.toDouble() <= parameter.maxValue.toDouble()));
+    };
+    // The terminal uses the default for a value that the pack does not take.
+    const bool isTaken = own.isValid() && Packs::valueTypeProblem(parameter, own).isEmpty() && isInRange(own);
+    const QVariant value = isTaken ? own : parameter.defaultValue;
+    QVariantMap row{{QStringLiteral("id"), parameter.id},
+                    {QStringLiteral("text"), parameter.name.isEmpty() ? parameter.id : parameter.name},
+                    {QStringLiteral("type"), parameter.type},
+                    {QStringLiteral("unit"), parameter.unit},
+                    {QStringLiteral("standard"), parameter.defaultValue},
+                    {QStringLiteral("value"), value},
+                    {QStringLiteral("isSet"), own.isValid()}};
+    if (isNumber) {
+        // A pack can leave its limits out.
+        const double standard = parameter.defaultValue.toDouble();
+        const double from =
+            parameter.minValue.isValid() ? parameter.minValue.toDouble() : std::min({0.0, standard, value.toDouble()});
+        const double to = parameter.maxValue.isValid() ? parameter.maxValue.toDouble()
+                                                       : std::max({isWhole ? 100.0 : 1.0, standard, value.toDouble()});
+        const double range = to - from;
+        row.insert(QStringLiteral("from"), from);
+        row.insert(QStringLiteral("to"), to);
+        row.insert(QStringLiteral("decimals"),
+                   range >= 20 || parameter.unit == QLatin1String("px") ? 1
+                       : range >= 0.5                                   ? 2
+                                                                        : 3);
+    }
+    return row;
+}
+
+QVariantList EffectsPageController::effectParameters() const
+{
+    const QList<Packs::Pack> packs = readPacks();
+    const QVariantMap params = settings().value(kShaders, kParams).toMap();
+    // The references of the page, each with its places.
+    QStringList refs;
+    QHash<QString, QStringList> places;
+    for (const char* const key : {"pane", "text", "background", "cursor", "window", "tabTransition", "paneEffects",
+                                  "overview", "overlayTransition"}) {
+        const QString place = QString::fromLatin1(key);
+        const QStringList used = settings().value(kShaders, place).toStringList();
+        for (const QString& text : used) {
+            const QString ref = text.trimmed();
+            if (!refs.contains(ref)) {
+                refs.append(ref);
+            }
+            if (!places[ref].contains(place)) {
+                places[ref].append(place);
+            }
+        }
+    }
+    const Packs::PackNames names = Packs::namesOf(packs);
+    const QHash<QString, QString> texts = shownNames(packs);
+    QVariantList effects;
+    for (const QString& ref : std::as_const(refs)) {
+        const auto index = names.find(ref);
+        if (!index) {
+            continue;
+        }
+        const Packs::Pack* const pack = &packs.at(*index);
+        const QVariantMap own = params.value(ref).toMap();
+        QVariantList rows;
+        for (const Packs::Parameter& parameter : pack->parameters) {
+            if (auto row = parameterRow(parameter, own.value(parameter.id))) {
+                row->insert(QStringLiteral("ref"), ref);
+                row->insert(QStringLiteral("effect"), texts.value(pack->ref));
+                rows.append(*row);
+            }
+        }
+        if (!rows.isEmpty()) {
+            effects.append(QVariantMap{{QStringLiteral("ref"), ref},
+                                       {QStringLiteral("name"), texts.value(pack->ref)},
+                                       {QStringLiteral("places"), places.value(ref)},
+                                       {QStringLiteral("rows"), rows}});
+        }
+    }
+    return effects;
+}
+
+void EffectsPageController::setEffectParameters(const QVariantList& changes)
+{
+    const QVariantMap before = settings().value(kShaders, kParams).toMap();
+    QVariantMap params = before;
+    for (const QVariant& entry : changes) {
+        const QVariantMap change = entry.toMap();
+        const QString ref = change.value(QStringLiteral("ref")).toString();
+        const QString id = change.value(QStringLiteral("id")).toString();
+        QVariantMap own = params.value(ref).toMap();
+        if (const QVariant value = change.value(QStringLiteral("value")); value.isValid()) {
+            own.insert(id, value);
+        } else if (!own.remove(id)) {
+            continue;
+        }
+        if (own.isEmpty()) {
+            params.remove(ref);
+        } else {
+            params.insert(ref, own);
+        }
+    }
+    // A write would also replace a wrong value in the file.
+    if (params != before) {
+        settings().setValue(kShaders, kParams, params);
+    }
 }
 
 bool AfterglowPageController::takes(const QString& anchor, const QVariant& value) const

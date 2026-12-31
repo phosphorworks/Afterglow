@@ -62,6 +62,13 @@ AfterglowPage {
                 place: "window"
                 isChain: true
             }
+
+            EditRow {
+                page: root
+                anchor: "shadersParams"
+                text: qsTr("Effect parameters")
+                onEdit: parameters.edit()
+            }
         }
     }
 
@@ -192,5 +199,11 @@ AfterglowPage {
                 }
             }
         }
+    }
+
+    EffectParametersDialog {
+        id: parameters
+
+        page: root
     }
 }

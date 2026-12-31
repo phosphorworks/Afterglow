@@ -14,6 +14,7 @@ T.Popup {
     property alias text: card.text
     property alias acceptText: card.acceptText
     property alias acceptEnabled: card.acceptEnabled
+    property alias rejectText: card.rejectText
     property alias defaultAnswer: card.defaultAnswer
     // What a screen reader reads after `text`, when the content is a part of the question.
     property string details

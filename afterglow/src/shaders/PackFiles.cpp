@@ -8,8 +8,8 @@
 #include "scripting/ScriptNames.h"
 
 #include <PhosphorPaths/SuiteDirectories.h>
-#include <PhosphorShaders/ShaderRegistry.h>
 
+#include <QColor>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -19,6 +19,9 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numeric>
 #include <utility>
 
 namespace Afterglow::Packs {
@@ -71,6 +74,72 @@ bool isPackagePack(const QString& packDir, const QString& ref)
         && QJsonDocument::fromJson(bytes).object().value(QStringLiteral("id")).toString() == ref;
 }
 
+QString valueTypeProblem(const PhosphorShaders::ShaderRegistry::ParameterInfo& p, const QVariant& v)
+{
+    const auto type = v.metaType().id();
+    if (p.type == QLatin1String("float") || p.type == QLatin1String("int")) {
+        const double n = v.toDouble();
+        if ((type != QMetaType::Double && type != QMetaType::Int && type != QMetaType::LongLong) || !std::isfinite(n)
+            || std::abs(n) > std::numeric_limits<float>::max()
+            || (p.type == QLatin1String("int")
+                && (n != std::floor(n) || n < std::numeric_limits<int>::min() || n > std::numeric_limits<int>::max())))
+            return QStringLiteral("Parameter %1 needs a finite %2").arg(p.id, p.type);
+    } else if (p.type == QLatin1String("bool")) {
+        if (type != QMetaType::Bool)
+            return QStringLiteral("Parameter %1 needs a boolean").arg(p.id);
+    } else if (p.type == QLatin1String("color")) {
+        if (type != QMetaType::QString || !QColor(v.toString()).isValid())
+            return QStringLiteral("Parameter %1 needs a color string").arg(p.id);
+    } else if (p.type == QLatin1String("image") || p.type == QLatin1String("texture")) {
+        if (type != QMetaType::QString)
+            return QStringLiteral("Image parameter needs a path string");
+    } else
+        return QStringLiteral("Unsupported parameter type: %1").arg(p.type);
+    return {};
+}
+
+void PackNames::add(qsizetype index, const QString& ref, const QString& id, const QString& name)
+{
+    m_byRef.insert(ref, index);
+    m_byRef.insert(id, index);
+    m_byName.insert(name.toCaseFolded(), index);
+}
+
+void PackNames::addPackaged(qsizetype index, const QString& ref)
+{
+    m_byRef.insert(ref, index);
+}
+
+std::optional<qsizetype> PackNames::find(const QString& ref) const
+{
+    if (const auto it = m_byRef.constFind(ref); it != m_byRef.cend()) {
+        return *it;
+    }
+    if (const auto it = m_byName.constFind(ref.toCaseFolded()); it != m_byName.cend()) {
+        return *it;
+    }
+    return std::nullopt;
+}
+
+PackNames namesOf(const QList<Pack>& packs)
+{
+    QList<qsizetype> order(packs.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::ranges::stable_sort(order, {}, [&packs](qsizetype i) {
+        return packs.at(i).priority;
+    });
+    PackNames names;
+    for (const qsizetype i : std::as_const(order)) {
+        const Pack& pack = packs.at(i);
+        if (pack.priority) {
+            names.add(i, pack.ref, pack.id, pack.name);
+        } else {
+            names.addPackaged(i, pack.ref);
+        }
+    }
+    return names;
+}
+
 QList<Pack> available(const QStringList& dirs, const QMap<QString, QString>& packages)
 {
     // The registry of the terminal tells which packs there are, so a list names no pack that the terminal cannot find.
@@ -106,7 +175,9 @@ QList<Pack> available(const QStringList& dirs, const QMap<QString, QString>& pac
         }
         if (const auto places = packPlaces(QJsonDocument::fromJson(file.readAll()).object())) {
             const QString name = entry.second.name.trimmed();
-            list.append({ref, name.isEmpty() ? ref : name, *places});
+            const bool isPackaged = entry.first == directories.size();
+            list.append({ref, entry.second.id, name.isEmpty() ? ref : name, *places, entry.second.parameters,
+                         isPackaged ? std::nullopt : std::optional(entry.first)});
         }
     }
     std::ranges::stable_sort(list, [](const Pack& a, const Pack& b) {
