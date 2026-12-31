@@ -166,6 +166,9 @@ protected:
             m_controller = std::make_unique<EffectsPageController>(page.id, *m_settings, shownEntries(page, m_modules));
         } else if (page.id == QLatin1String("mouse")) {
             m_controller = std::make_unique<MousePageController>(page.id, *m_settings, shownEntries(page, m_modules));
+        } else if (page.id == QLatin1String("permissions")) {
+            m_controller =
+                std::make_unique<PermissionsPageController>(page.id, *m_settings, shownEntries(page, m_modules));
         } else if (page.id == QLatin1String("behavior")) {
             m_controller =
                 std::make_unique<BehaviorPageController>(page.id, *m_settings, shownEntries(page, m_modules));
@@ -324,6 +327,23 @@ protected:
         field->forceActiveFocus(Qt::TabFocusReason);
         type(color);
         press(Qt::Key_Return);
+    }
+    /// The visible item with the object name @p name, also in a dialog.
+    [[nodiscard]] QQuickItem* shown(const char* name) const
+    {
+        return findItem(m_window->contentItem(), [name](const QQuickItem* item) {
+            return item->isVisible() && item->objectName() == QLatin1String(name);
+        });
+    }
+    /// Replaces the text of the field @p name of a dialog.
+    void fill(const char* name, const char* text) const
+    {
+        QQuickItem* const field = shown(name);
+        ASSERT_TRUE(field) << name;
+        field->forceActiveFocus(Qt::TabFocusReason);
+        ASSERT_TRUE(QMetaObject::invokeMethod(field, "selectAll"));
+        press(Qt::Key_Delete);
+        type(text);
     }
     [[nodiscard]] QVariant value(const char* anchor) const
     {
@@ -1774,7 +1794,7 @@ TEST_F(AfterglowPagesTest, ASettingWithoutARowStaysAfterAReset)
     EXPECT_FALSE(saved("Terminal").contains(QLatin1String("scrollLines")));
     EXPECT_EQ(saved("Terminal").value(QLatin1String("hideMouseWhileTyping")), QJsonValue(true));
     EXPECT_EQ(saved("Links"), QJsonObject());
-    EXPECT_EQ(saved("Hints").value(QLatin1String("patterns")).toArray().size(), 1);
+    EXPECT_EQ(saved("Hints"), QJsonObject());
 }
 
 TEST_F(AfterglowPagesTest, TheLinksOpenInAProgramOrWithACommandOfTheUser)
@@ -2235,6 +2255,175 @@ TEST_F(AfterglowPagesTest, TheSessionsPageShowsTheRealValues)
 
     ASSERT_TRUE(QMetaObject::invokeMethod(row("muxAgentColor"), "reset"));
     EXPECT_TRUE(color->property("automatic").toBool());
+}
+
+TEST_F(AfterglowPagesTest, ADialogChangesThePatternsOfTheLinkHints)
+{
+    // The second entry has a part that the dialog does not know, and an entry without an action copies.
+    openMouse(R"({"Hints": {"patterns": [{"pattern": "a+"},
+        {"pattern": "\\b[0-9a-f]{7,40}\\b", "action": "command", "command": ["git", "show", "a b", ""], "note": 1}]}})");
+    const QVariant original = value("hintsPatterns");
+    QQuickItem* const edit = named(row("hintsPatterns"), "Edit");
+    ASSERT_TRUE(edit);
+    click(edit);
+    ASSERT_TRUE(shown("pattern1"));
+    EXPECT_FALSE(shown("pattern2"));
+    EXPECT_EQ(shown("patternCommand1")->property("text"), QVariant(QStringLiteral("git show \"a b\" \"\"")));
+    EXPECT_FALSE(shown("patternCommand0"));
+    // "Save" without a change writes nothing.
+    click(shown("accept"));
+    EXPECT_FALSE(shown("accept"));
+    EXPECT_FALSE(m_controller->isDirty());
+    EXPECT_EQ(value("hintsPatterns"), original);
+
+    // A new line has the keyboard. It is not finished, so "Save" waits.
+    click(edit);
+    click(shown("addEntry"));
+    EXPECT_TRUE(shown("pattern2")->hasActiveFocus());
+    EXPECT_FALSE(shown("accept")->isEnabled());
+    // No parent cuts the focus ring, which stands 4 px off the field.
+    const QRectF ring = shown("pattern2")->mapRectToScene(shown("pattern2")->boundingRect()).adjusted(-4, -4, 4, 4);
+    for (const QQuickItem* i = shown("pattern2")->parentItem(); i; i = i->parentItem()) {
+        EXPECT_TRUE(!i->clip() || i->mapRectToScene(i->clipRect()).contains(ring)) << i->metaObject()->className();
+    }
+    type("(b");
+    EXPECT_TRUE(shown("pattern2")->hasActiveFocus());
+    // PCRE2 gives the text, so it can differ between versions.
+    EXPECT_FALSE(shown("pattern2")->property("errorText").toString().isEmpty());
+    EXPECT_FALSE(shown("accept")->isEnabled());
+    type("(b)+");
+    EXPECT_EQ(shown("pattern2")->property("errorText"), QVariant(QString()));
+    EXPECT_TRUE(shown("accept")->isEnabled());
+    ASSERT_TRUE(
+        QMetaObject::invokeMethod(shown("patternAction2"), "picked", Q_ARG(QVariant, QStringLiteral("command"))));
+    EXPECT_FALSE(shown("accept")->isEnabled());
+    fill("patternCommand2", "xdg-open {match}");
+    fill("pattern0", "c");
+    click(shown("accept"));
+    ASSERT_TRUE(m_controller->isDirty());
+    m_controller->apply();
+    const QByteArray patterns = R"([{"pattern": "c"},
+        {"pattern": "\\b[0-9a-f]{7,40}\\b", "action": "command", "command": ["git", "show", "a b", ""], "note": 1},
+        {"pattern": "(b)+", "action": "command", "command": ["xdg-open", "{match}"]}])";
+    const QJsonArray expected = QJsonDocument::fromJson(patterns).array();
+    ASSERT_EQ(expected.size(), 3);
+    EXPECT_EQ(saved("Hints").value(QLatin1String("patterns")).toArray(), expected);
+
+    // "Cancel" and Escape leave the list.
+    click(edit);
+    click(shown("removeEntry0"));
+    click(shown("removeEntry0"));
+    click(shown("removeEntry0"));
+    ASSERT_TRUE(shown("addFirstEntry"));
+    click(shown("reject"));
+    EXPECT_FALSE(m_controller->isDirty());
+    click(edit);
+    click(shown("removeEntry1"));
+    EXPECT_EQ(shown("pattern1")->property("text"), QVariant(QStringLiteral("(b)+")));
+    press(Qt::Key_Escape);
+    EXPECT_FALSE(shown("accept"));
+    EXPECT_FALSE(m_controller->isDirty());
+}
+
+TEST_F(AfterglowPagesTest, AWrongPatternInTheFileMustBeCorrectedBeforeTheListChanges)
+{
+    QByteArray many = R"({"pattern": "x", "action": "jump"}, "text")";
+    for (int i = 0; i < 15; ++i) {
+        many += R"(, {"pattern": "y"})";
+    }
+    openMouse(R"({"Hints": {"patterns": [)" + many + "]}}");
+    click(named(row("hintsPatterns"), "Edit"));
+    m_window->resize(800, 600);
+    settle();
+    EXPECT_EQ(shown("pattern0")->property("errorText"), QVariant(QStringLiteral("Select an action")));
+    EXPECT_EQ(shown("pattern1")->property("text"), QVariant(QStringLiteral("text")));
+    // The box with the reason lies over the dialog. So only a line in view has one, and a mistake still counts.
+    EXPECT_EQ(shown("pattern16")->property("errorText"), QVariant(QString()));
+    shown("pattern16")->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    EXPECT_EQ(shown("pattern16")->property("errorText"), QVariant(QStringLiteral("Use 16 patterns or fewer")));
+    EXPECT_EQ(shown("pattern0")->property("errorText"), QVariant(QString()));
+    EXPECT_FALSE(shown("addEntry")->isEnabled());
+    EXPECT_FALSE(shown("accept")->isEnabled());
+    ASSERT_TRUE(QMetaObject::invokeMethod(shown("patternAction0"), "picked", Q_ARG(QVariant, QStringLiteral("open"))));
+    ASSERT_TRUE(QMetaObject::invokeMethod(shown("removeEntry16"), "clicked"));
+    EXPECT_TRUE(shown("accept")->isEnabled());
+    press(Qt::Key_Escape);
+    EXPECT_FALSE(m_controller->isDirty());
+}
+
+TEST_F(AfterglowPagesTest, ADialogKeepsTheEntriesThatTheUserDoesNotChange)
+{
+    // The terminal takes none of the first five. A list of the letters of the command would run the program "x".
+    const QByteArray wrong = R"({"pattern": "x", "action": "command", "command": "xdg-open {match}"}, "text", 5,
+        {"pattern": 5}, {"pattern": "k", "action": "command", "command": ["kill", 9]})";
+    openMouse(R"({"Hints": {"patterns": [)" + wrong + R"(, {"pattern": "y"}]}})");
+    QQuickItem* const edit = named(row("hintsPatterns"), "Edit");
+    click(edit);
+    EXPECT_EQ(shown("patternCommand0")->property("text"), QVariant(QStringLiteral("xdg-open {match}")));
+    fill("pattern5", "z");
+    click(shown("accept"));
+    m_controller->apply();
+    const auto expect = [this](const QByteArray& entries) {
+        EXPECT_EQ(saved("Hints").value(QLatin1String("patterns")).toArray(),
+                  QJsonDocument::fromJson("[" + entries + "]").array());
+    };
+    expect(wrong + R"(, {"pattern": "z"})");
+    // A change writes only its own part.
+    click(edit);
+    fill("pattern0", "w");
+    fill("patternCommand4", "kill -9");
+    click(shown("accept"));
+    m_controller->apply();
+    expect(R"({"pattern": "w", "action": "command", "command": "xdg-open {match}"}, "text", 5, {"pattern": 5},
+        {"pattern": "k", "action": "command", "command": ["kill", "-9"]}, {"pattern": "z"})");
+}
+
+TEST_F(AfterglowPagesTest, TheKeyboardStaysInTheListWhenALineGoes)
+{
+    openMouse(R"({"Hints": {"patterns": [{"pattern": "a"}, {"pattern": "b"}, {"pattern": "c"}]}})");
+    click(named(row("hintsPatterns"), "Edit"));
+    press(shown("removeEntry1"), Qt::Key_Space);
+    EXPECT_EQ(shown("pattern1")->property("text"), QVariant(QStringLiteral("c")));
+    EXPECT_TRUE(shown("removeEntry1")->hasActiveFocus());
+    press(Qt::Key_Space);
+    EXPECT_TRUE(shown("removeEntry0")->hasActiveFocus());
+    press(Qt::Key_Space);
+    ASSERT_TRUE(shown("addFirstEntry"));
+    EXPECT_TRUE(shown("addFirstEntry")->hasActiveFocus());
+}
+
+TEST_F(AfterglowPagesTest, ADialogChangesThePackageSources)
+{
+    openPermissions();
+    QQuickItem* const edit = named(row("scriptsPackageIndexes"), "Edit");
+    ASSERT_TRUE(edit);
+    click(edit);
+    EXPECT_EQ(shown("sourceName0")->property("text"), QVariant(QStringLiteral("official")));
+    click(shown("addEntry"));
+    EXPECT_TRUE(shown("sourceName1")->hasActiveFocus());
+    type("Own");
+    EXPECT_EQ(shown("sourceName1")->property("errorText"), QVariant(QStringLiteral("Use 1 to 32 of a-z, 0-9 and -")));
+    fill("sourceName1", "official");
+    EXPECT_EQ(shown("sourceName1")->property("errorText"), QVariant(QStringLiteral("official is in the list")));
+    // One reason for each line, because the second box would lie on the first one.
+    fill("sourceAddress1", "http://example.org/index.json");
+    EXPECT_EQ(shown("sourceAddress1")->property("errorText"), QVariant(QString()));
+    fill("sourceAddress1", "");
+    fill("sourceName1", "own");
+    EXPECT_EQ(shown("sourceName1")->property("errorText"), QVariant(QString()));
+    EXPECT_FALSE(shown("accept")->isEnabled());
+    fill("sourceAddress1", "http://example.org/index.json");
+    EXPECT_EQ(shown("sourceAddress1")->property("errorText"),
+              QVariant(QStringLiteral("Use an address that starts with https: or file:")));
+    fill("sourceAddress1", "https://example.org/index.json");
+    click(shown("removeEntry0"));
+    EXPECT_EQ(shown("sourceName0")->property("text"), QVariant(QStringLiteral("own")));
+    click(shown("accept"));
+    m_controller->apply();
+    const QJsonObject source{{QStringLiteral("name"), QStringLiteral("own")},
+                             {QStringLiteral("url"), QStringLiteral("https://example.org/index.json")}};
+    EXPECT_EQ(saved("Scripts").value(QLatin1String("packageIndexes")).toArray(), QJsonArray{source});
 }
 
 TEST_F(AfterglowPagesTest, TheQuickTerminalPageShowsTheRealValues)

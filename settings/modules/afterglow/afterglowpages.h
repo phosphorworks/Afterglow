@@ -169,6 +169,9 @@ public:
 class MousePageController final : public AfterglowPageController
 {
     Q_OBJECT
+    /// The most patterns of link hints that Afterglow uses, and the most words of a command, with its program.
+    Q_PROPERTY(int maxHintPatterns READ maxHintPatterns CONSTANT)
+    Q_PROPERTY(int maxCommandWords READ maxCommandWords CONSTANT)
 
 public:
     using AfterglowPageController::AfterglowPageController;
@@ -178,6 +181,23 @@ public:
     [[nodiscard]] Q_INVOKABLE QStringList commandWords(const QString& text) const;
     /// The type of a link that Afterglow reads @p text as: "https" for "HTTPS:". Empty when it is none.
     [[nodiscard]] Q_INVOKABLE QString linkType(const QString& text) const;
+    /// The mistake in the regular expression @p pattern, or empty.
+    [[nodiscard]] Q_INVOKABLE QString patternMistake(const QString& pattern) const;
+    [[nodiscard]] static int maxHintPatterns();
+    [[nodiscard]] static int maxCommandWords();
+};
+
+/// The page of the permissions.
+class PermissionsPageController final : public AfterglowPageController
+{
+    Q_OBJECT
+
+public:
+    using AfterglowPageController::AfterglowPageController;
+
+    /// Whether a package source can have the name @p text, or the address @p text.
+    [[nodiscard]] Q_INVOKABLE bool isSourceName(const QString& text) const;
+    [[nodiscard]] Q_INVOKABLE bool isSourceAddress(const QString& text) const;
 };
 
 /// The page of the effects.

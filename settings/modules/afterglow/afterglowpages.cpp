@@ -211,11 +211,11 @@ QList<ConfigEntry> shownEntries(const PageData& page, const QStringList& modules
 {
     // The settings that have no row on their page yet.
     QStringList hidden{
-        QStringLiteral("terminalShell"), QStringLiteral("mouseCommandOutputModifier"), QStringLiteral("hintsPatterns"),
+        QStringLiteral("terminalShell"), QStringLiteral("mouseCommandOutputModifier"),
         QStringLiteral("notificationsEnabled"), QStringLiteral("notificationsFilters"),
-        QStringLiteral("scriptsPackages"), QStringLiteral("scriptsConfig"), QStringLiteral("scriptsPackageIndexes"),
-        QStringLiteral("quickTerminalShortcut"), QStringLiteral("quickTerminalScreen"),
-        QStringLiteral("quickTerminalCurve"), QStringLiteral("quickTerminalDuration"), QStringLiteral("shadersParams"),
+        QStringLiteral("scriptsPackages"), QStringLiteral("scriptsConfig"), QStringLiteral("quickTerminalShortcut"),
+        QStringLiteral("quickTerminalScreen"), QStringLiteral("quickTerminalCurve"),
+        QStringLiteral("quickTerminalDuration"), QStringLiteral("shadersParams"),
         // The page Shaders of the settings app turns the sound of all effects on or off.
         QStringLiteral("audioEnabled"), QStringLiteral("animationCursorCurve"), QStringLiteral("animationScrollCurve"),
         QStringLiteral("animationSplitCurve"), QStringLiteral("animationTabCurve"),
@@ -501,6 +501,31 @@ QStringList MousePageController::commandWords(const QString& text) const
 QString MousePageController::linkType(const QString& text) const
 {
     return SettingRules::linkType(text);
+}
+
+QString MousePageController::patternMistake(const QString& pattern) const
+{
+    return SettingRules::patternMistake(pattern);
+}
+
+int MousePageController::maxHintPatterns()
+{
+    return int(SettingRules::MaxPatterns);
+}
+
+int MousePageController::maxCommandWords()
+{
+    return int(SettingRules::MaxCommandArguments);
+}
+
+bool PermissionsPageController::isSourceName(const QString& text) const
+{
+    return SettingRules::isPackageIndexName(text);
+}
+
+bool PermissionsPageController::isSourceAddress(const QString& text) const
+{
+    return SettingRules::isPackageIndexAddress(text);
 }
 
 EffectsPageController::EffectsPageController(const QString& id, AfterglowSettings& settings,

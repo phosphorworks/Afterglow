@@ -2038,10 +2038,9 @@ bool SettingsStore::setPackageEnabled(const QString& id, bool enabled, const std
 
 QString Settings::packageIndexProblem(const QString& name, const QString& url)
 {
-    static const QRegularExpression pattern(QStringLiteral("\\A[a-z0-9][a-z0-9-]{0,31}\\z"));
-    if (!pattern.match(name).hasMatch())
+    if (!isPackageIndexName(name))
         return QStringLiteral("an index name is 1 to 32 lowercase letters, digits and -, and does not start with -");
-    if (!url.startsWith(QLatin1String("https://")) && !url.startsWith(QLatin1String("file:///")))
+    if (!isPackageIndexAddress(url))
         return QStringLiteral("the URL of an index is the https or file URL of its index.json");
     return {};
 }

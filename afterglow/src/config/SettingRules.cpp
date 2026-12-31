@@ -22,11 +22,15 @@
 
 #include <hb.h>
 
+#define PCRE2_CODE_UNIT_WIDTH 32
+#include <pcre2.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <string_view>
 
 namespace Afterglow::SettingRules {
@@ -416,6 +420,42 @@ QString linkType(const QString& text)
     // time.
     static const QRegularExpression Syntax(QStringLiteral("^[a-z][a-z0-9+.-]*$"));
     return Syntax.match(scheme).hasMatch() ? scheme : QString();
+}
+
+QString patternMistake(const QString& pattern)
+{
+    constexpr qsizetype Longest = 4096;
+    constexpr uint32_t DeepestParentheses = 64;
+    const QList<uint> text = pattern.toUcs4();
+    if (text.size() > Longest)
+        return QStringLiteral("it has more than %1 characters").arg(Longest);
+    const std::unique_ptr<pcre2_compile_context, decltype(&pcre2_compile_context_free)> limits(
+        pcre2_compile_context_create(nullptr), pcre2_compile_context_free);
+    if (!limits)
+        return QStringLiteral("no memory");
+    pcre2_set_parens_nest_limit(limits.get(), DeepestParentheses);
+    int error = 0;
+    PCRE2_SIZE offset = 0;
+    const std::unique_ptr<pcre2_code, decltype(&pcre2_code_free)> code(
+        pcre2_compile(reinterpret_cast<PCRE2_SPTR>(text.constData()), PCRE2_SIZE(text.size()),
+                      PCRE2_UTF | PCRE2_UCP | PCRE2_AUTO_CALLOUT, &error, &offset, limits.get()),
+        pcre2_code_free);
+    if (code)
+        return {};
+    std::array<PCRE2_UCHAR, 256> message{};
+    pcre2_get_error_message(error, message.data(), message.size());
+    return QString::fromUcs4(reinterpret_cast<const char32_t*>(message.data()));
+}
+
+bool isPackageIndexName(const QString& name)
+{
+    static const QRegularExpression Syntax(QStringLiteral("\\A[a-z0-9][a-z0-9-]{0,31}\\z"));
+    return Syntax.match(name).hasMatch();
+}
+
+bool isPackageIndexAddress(const QString& url)
+{
+    return url.startsWith(QLatin1String("https://")) || url.startsWith(QLatin1String("file:///"));
 }
 
 bool isVariableName(const QString& name)

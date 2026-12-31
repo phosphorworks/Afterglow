@@ -168,6 +168,19 @@ AfterglowPage {
                 anchor: "scriptsAllowAgentSessions"
                 text: qsTr("Scripts can start agent sessions")
             }
+
+            EditRow {
+                page: root
+                anchor: "scriptsPackageIndexes"
+                text: qsTr("Package sources")
+                onEdit: sources.edit(value)
+            }
         }
+    }
+
+    PackageSourcesDialog {
+        id: sources
+
+        page: root
     }
 }

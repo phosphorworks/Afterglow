@@ -23,6 +23,8 @@ namespace Afterglow::SettingRules {
 
 /// The most arguments of a command that a setting holds (Links.openFilesWith, an entry of Hints.patterns).
 inline constexpr qsizetype MaxCommandArguments = 32;
+/// The most entries of Hints.patterns that Afterglow uses.
+inline constexpr qsizetype MaxPatterns = 16;
 
 /// The numbers that a key takes
 struct NumberRange
@@ -101,6 +103,14 @@ struct FontFeature
 
 /// The type of a link that @p text, an entry of Links.schemes, names: "https" for "HTTPS:". Empty when it is none.
 [[nodiscard]] QString linkType(const QString& text);
+
+/// The mistake in the regular expression @p pattern of Hints.patterns, in the words of PCRE2, or empty. It has the
+/// limits and the options of AfterglowVt::searchText(), which the terminal uses.
+[[nodiscard]] QString patternMistake(const QString& pattern);
+
+/// Whether an entry of Scripts.packageIndexes can have the name @p name, or the address @p url of an index.json.
+[[nodiscard]] bool isPackageIndexName(const QString& name);
+[[nodiscard]] bool isPackageIndexAddress(const QString& url);
 
 /// Whether an environment variable can have the name @p name.
 [[nodiscard]] bool isVariableName(const QString& name);

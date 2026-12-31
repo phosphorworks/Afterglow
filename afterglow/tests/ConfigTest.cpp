@@ -4,6 +4,7 @@
 #include "SavedEnvironment.h"
 
 #include "config/ProfileFiles.h"
+#include "config/SettingRules.h"
 #include "config/Settings.h"
 #include "config/Theme.h"
 #include "config/ThemeRoles.h"
@@ -4434,6 +4435,35 @@ TEST_F(ConfigTest, HintPatternsThatDoNotCompileAreReported)
     ASSERT_EQ(store.settings().hintPatterns.size(), 1);
     EXPECT_EQ(store.settings().hintPatterns.first().toMap().value(QStringLiteral("pattern")).toString(),
               QStringLiteral("[a-z]+"));
+}
+
+TEST_F(ConfigTest, TheSettingsPageTakesThePatternsThatTheTerminalTakes)
+{
+    const auto nested = [](int depth) {
+        return QString(depth, QLatin1Char('(')) + QLatin1Char('a') + QString(depth, QLatin1Char(')'));
+    };
+    // A character outside the first plane is one character of the limit.
+    const QString wide = QString::fromUcs4(U"\U0001F600");
+    const QList<std::pair<QString, bool>> patterns{{QStringLiteral("[a-z]+"), true},
+                                                   {QStringLiteral("(a"), false},
+                                                   {QStringLiteral("(?<=a+)b"), false},
+                                                   {QString(4096, QLatin1Char('a')), true},
+                                                   {QString(4097, QLatin1Char('a')), false},
+                                                   {wide.repeated(4096), true},
+                                                   {nested(64), true},
+                                                   {nested(65), false},
+                                                   {QStringLiteral("\\(").repeated(70), true},
+                                                   {QStringLiteral("\\p{L}+"), true}};
+    for (const auto& [pattern, isGood] : patterns) {
+        const QByteArray text =
+            QJsonDocument(QJsonObject{{QStringLiteral("Hints"),
+                                       QJsonObject{{QStringLiteral("patterns"),
+                                                    QJsonArray{QJsonObject{{QStringLiteral("pattern"), pattern}}}}}}})
+                .toJson();
+        SettingsStore store(write(QStringLiteral("config.json"), text));
+        EXPECT_EQ(store.settings().hintPatterns.size(), isGood ? 1 : 0) << pattern.left(20).toStdString();
+        EXPECT_EQ(SettingRules::patternMistake(pattern).isEmpty(), isGood) << pattern.left(20).toStdString();
+    }
 }
 
 TEST_F(ConfigTest, AWriteThatCannotBeSavedChangesNothing)
