@@ -37,6 +37,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <ostream>
@@ -406,6 +407,54 @@ protected:
             for (QQuickItem* item : polished())
                 item->ensurePolished();
         }
+    }
+
+    // Lets the animations run until @p done. The limit only ends a test that failed.
+    static bool waitUntil(const std::function<bool()>& done)
+    {
+        const QDeadlineTimer limit(std::chrono::seconds(20));
+        while (!done()) {
+            if (limit.hasExpired())
+                return false;
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(1);
+        }
+        return true;
+    }
+
+    // Waits until many turns of the event loop in a row do not move @p strip.
+    static void waitForRest(const QQuickItem* strip)
+    {
+        qreal last = -1;
+        int still = 0;
+        EXPECT_TRUE(waitUntil([&] {
+            const qreal now = strip->property("contentX").toReal();
+            still = now == last ? still + 1 : 0;
+            last = now;
+            return still == 100;
+        }));
+    }
+
+    // The part of the tab bar that scrolls, or null.
+    QQuickItem* tabStrip() const
+    {
+        QQuickItem* strip = nullptr;
+        QQuickItem* const bar = shown(QStringLiteral("TabBar"));
+        if (!bar)
+            return nullptr;
+        visitVisible(bar, [&](QQuickItem* item) {
+            if (item->property("contentX").isValid())
+                strip = item;
+        });
+        return strip;
+    }
+
+    static QStringList nineTabs()
+    {
+        QStringList titles;
+        for (int i = 0; i < 9; ++i)
+            titles.append(QString::number(i));
+        return titles;
     }
 
     QList<QQuickItem*> polished() const
@@ -999,6 +1048,103 @@ TEST_F(ChromeScene, TheTabsMoveAtOnceWithoutAnimations)
     QCoreApplication::processEvents(); // the call that shows the current tab
     EXPECT_GT(strip->property("contentX").toReal(), 0);
     EXPECT_EQ(strip->property("contentX").toReal(), strip->property("contentWidth").toReal() - strip->width());
+}
+
+// Without tabs there is nothing to scroll to, and the first tabs must not slide
+// in from the side. A press on a strip that still moves would drag a tab that is
+// partly outside the window.
+TEST_F(ChromeScene, TheFirstTabsDoNotSlideIn)
+{
+    // A scroll without its animation is at its end at once.
+    QObject* const motion = engine.component().engine()->singletonInstance<QObject*>(QStringLiteral("Phosphor.Design"),
+                                                                                     QStringLiteral("Motion"));
+    ASSERT_NE(motion, nullptr);
+    motion->setProperty("reduced", true);
+    controller.setTabs({}, 0, 36);
+    settle();
+    const QQuickItem* const strip = tabStrip();
+    ASSERT_NE(strip, nullptr);
+    EXPECT_EQ(strip->property("contentX").toReal(), 0);
+    controller.setTabs({QStringLiteral("one"), QStringLiteral("two")}, 0, 36);
+    settle();
+    EXPECT_EQ(strip->property("contentX").toReal(), 0);
+}
+
+// The strip gets wide enough for all tabs while it still scrolls to the last one.
+TEST_F(ChromeScene, AScrollOfTheStripStopsAtItsTabs)
+{
+    chrome->setWidth(600);
+    controller.setTabs(nineTabs(), 0, 36);
+    settle();
+    const QQuickItem* const strip = tabStrip();
+    ASSERT_NE(strip, nullptr);
+    ASSERT_EQ(strip->property("contentX").toReal(), 0);
+    controller.setTabs(nineTabs(), 8, 36);
+    ASSERT_TRUE(waitUntil([&] {
+        return strip->property("contentX").toReal() > 0;
+    }));
+    chrome->setWidth(2400);
+    waitForRest(strip);
+    EXPECT_EQ(strip->property("contentX").toReal(), 0);
+}
+
+// The badge of an agent goes away and gives its room to the strip, which still
+// scrolls. The bar keeps its width.
+TEST_F(ChromeScene, AScrollOfTheStripStopsAtItsTabsWhenTheBadgeGoes)
+{
+    chrome->setWidth(600);
+    controller.setAgentMarker(
+        {{QStringLiteral("label"), QStringLiteral("Agent")}, {QStringLiteral("color"), QColor(Qt::blue)}});
+    controller.setTabs(nineTabs(), 0, 36);
+    settle();
+    const QQuickItem* const strip = tabStrip();
+    ASSERT_NE(strip, nullptr);
+    const qreal before = strip->width();
+    controller.setTabs(nineTabs(), 8, 36);
+    ASSERT_TRUE(waitUntil([&] {
+        return strip->property("contentX").toReal() > 0;
+    }));
+    controller.setAgentMarker({});
+    settle();
+    ASSERT_GT(strip->width(), before);
+    waitForRest(strip);
+    EXPECT_EQ(strip->property("contentX").toReal(), strip->property("contentWidth").toReal() - strip->width());
+}
+
+// The menu of the keyboard opens below the place where the tab stops, also
+// when the strip only starts to scroll there.
+TEST_F(ChromeScene, TheTabMenuOpensWhereTheTabStops)
+{
+    std::vector<qreal> places;
+    QObject::connect(&controller, &ChromeController::tabMenuRequested, &controller, [&](int index, const QPointF& at) {
+        EXPECT_EQ(index, 8);
+        places.push_back(at.x());
+    });
+    chrome->setWidth(600);
+    controller.setTabs(nineTabs(), 0, 36);
+    settle();
+    const QQuickItem* const strip = tabStrip();
+    ASSERT_NE(strip, nullptr);
+    controller.setTabs(nineTabs(), 8, 36);
+    controller.requestTabMenu(8);
+    const qreal end = strip->property("contentWidth").toReal() - strip->width();
+    ASSERT_GT(end, 0);
+    ASSERT_TRUE(waitUntil([&] {
+        return strip->property("contentX").toReal() == end;
+    })) << strip->property("contentX").toReal();
+    controller.requestTabMenu(8);
+    ASSERT_EQ(places.size(), 2U);
+    EXPECT_NEAR(places[0], places[1], 0.01);
+    const QQuickItem* const bar = shown(QStringLiteral("TabBar"));
+    QQuickItem* tab = nullptr;
+    visitVisible(chrome, [&](QQuickItem* item) {
+        if (item->property("shownTitle").toString() == QStringLiteral("8"))
+            tab = item;
+    });
+    ASSERT_NE(tab, nullptr);
+    EXPECT_TRUE(waitUntil([&] {
+        return std::abs(tab->mapToItem(bar, QPointF(0, 0)).x() - places[1]) < 0.01;
+    }));
 }
 
 // A tab that leaves the window goes on as the image of a system drag. The
