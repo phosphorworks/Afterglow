@@ -39,6 +39,7 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/ColorsPage.qml
         qml/FallbackFonts.qml
         qml/FieldRow.qml
+        qml/FolderPicker.qml
         qml/FolderRow.qml
         qml/FontFeaturesRow.qml
         qml/FontPage.qml
@@ -53,13 +54,17 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/PageRow.qml
         qml/PageSection.qml
         qml/PaletteRow.qml
+        qml/PathRow.qml
+        qml/PermissionsPage.qml
         qml/PrivacyPage.qml
         qml/ProfileRow.qml
         qml/SliderRow.qml
         qml/SortGrip.qml
         qml/SwitchRow.qml
+        qml/SwitchSection.qml
         qml/SymbolFonts.qml
         qml/ThemeNote.qml
+        qml/ValueField.qml
         qml/ValueList.qml
         qml/ValueListRow.qml
         qml/WindowPage.qml

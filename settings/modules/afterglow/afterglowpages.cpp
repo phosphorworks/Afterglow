@@ -128,11 +128,10 @@ struct Section
         page("permissions",
              {{"programs",
                {{"Terminal",
-                 {"clipboardRead", "clipboardWrite", "downloads", "downloadDirectory", "uploads",
-                  "graphicsFileTransfer"}},
-                {"Media", {"enabled", "sshForward"}},
-                {"Notifications", {"enabled", "filters"}},
-                {"Terminal", {"allowScreenReadback", "sshRemoteCommands"}}}},
+                 {"clipboardRead", "clipboardWrite", "downloads", "downloadDirectory", "uploads", "sshRemoteCommands",
+                  "allowScreenReadback"}}}},
+              {"images", {{"Media", {"enabled", "sshForward"}}, {"Terminal", {"graphicsFileTransfer"}}}},
+              {"notifications", {{"Notifications", {"enabled", "filters"}}}},
               {"control", {{"Control", {"enabled", "allowReadText", "allowRemoteReadText", "allowAdopt"}}}},
               {"scripts", {{"Scripts", {"enabled", "allowReadText", "allowAgentSessions"}}}},
               {"packages", {{"Scripts", {"packages", "config", "packageIndexes"}}}}}),
@@ -194,13 +193,18 @@ const QList<PageData>& afterglowPages()
 
 QList<ConfigEntry> shownEntries(const PageData& page, const QStringList& modules)
 {
-    // The settings of the page "mouse" that have no row yet.
+    // The settings of the pages "mouse" and "permissions" that have no row yet.
     QStringList hidden{QStringLiteral("mouseCommandOutputModifier"),
                        QStringLiteral("linksOpenWith"),
                        QStringLiteral("linksOpenFilesWith"),
                        QStringLiteral("linksSearchUrl"),
                        QStringLiteral("linksSchemes"),
-                       QStringLiteral("hintsPatterns")};
+                       QStringLiteral("hintsPatterns"),
+                       QStringLiteral("notificationsEnabled"),
+                       QStringLiteral("notificationsFilters"),
+                       QStringLiteral("scriptsPackages"),
+                       QStringLiteral("scriptsConfig"),
+                       QStringLiteral("scriptsPackageIndexes")};
     if (!modules.contains(QLatin1String("plasmazones"))) {
         hidden.append(QStringLiteral("terminalHideMouseWhileTyping"));
     }

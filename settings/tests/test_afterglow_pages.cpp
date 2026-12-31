@@ -159,7 +159,7 @@ protected:
         const PageData& page = *std::ranges::find(afterglowPages(), QString::fromLatin1(id), &PageData::id);
         if (page.id == QLatin1String("colors")) {
             m_controller = std::make_unique<ColorsPageController>(page.id, *m_settings, page.entries);
-        } else if (page.id == QLatin1String("window") || page.id == QLatin1String("mouse")) {
+        } else if (page.id != QLatin1String("font")) {
             m_controller =
                 std::make_unique<AfterglowPageController>(page.id, *m_settings, shownEntries(page, m_modules));
         } else {
@@ -208,6 +208,10 @@ protected:
     {
         open("mouse", "MousePage.qml", config);
         expand({"linkHints"}, "hintsAlphabet");
+    }
+    void openPermissions(const QByteArray& config = "{}")
+    {
+        open("permissions", "PermissionsPage.qml", config);
     }
     /// Opens @p groups, the last one of which has the row @p last.
     void expand(std::initializer_list<const char*> groups, const char* last)
@@ -1681,6 +1685,82 @@ TEST_F(AfterglowPagesTest, AWrongTextStaysInItsFieldWithTheReason)
     ASSERT_TRUE(QMetaObject::invokeMethod(row("terminalWordSeparators"), "reset"));
     EXPECT_EQ(separators->property("text"), value("terminalWordSeparators"));
     EXPECT_FALSE(separators->property("text").toString().isEmpty());
+}
+
+TEST_F(AfterglowPagesTest, EachPermissionHasItsRow)
+{
+    openPermissions();
+    const QVariantMap anchors = m_page->property("_searchAnchors").toMap();
+    for (const QString& anchor : m_controller->anchors()) {
+        EXPECT_TRUE(anchors.contains(anchor)) << qPrintable(anchor);
+    }
+    EXPECT_FALSE(m_controller->isDirty());
+}
+
+TEST_F(AfterglowPagesTest, ThePermissionsShowTheRealValues)
+{
+    openPermissions(R"({"Terminal": {"clipboardRead": "deny", "uploads": "deny", "graphicsFileTransfer": "deny",
+        "downloadDirectory": "~/in"}, "Media": {"enabled": false}, "Scripts": {"allowReadText": false}})");
+    const auto isOn = [this](const char* anchor) {
+        return control(row(anchor), "QQuickSwitch")->property("checked").toBool();
+    };
+    EXPECT_FALSE(isOn("terminalGraphicsFileTransfer"));
+    EXPECT_FALSE(isOn("mediaEnabled"));
+    EXPECT_TRUE(isOn("mediaSshForward"));
+    EXPECT_FALSE(isOn("scriptsAllowReadText"));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    // Two words, with the switch of a yes and a no.
+    click(control(row("terminalGraphicsFileTransfer"), "QQuickSwitch"));
+    EXPECT_EQ(value("terminalGraphicsFileTransfer"), QVariant(QStringLiteral("allow")));
+    click(control(row("terminalGraphicsFileTransfer"), "QQuickSwitch"));
+    EXPECT_EQ(value("terminalGraphicsFileTransfer"), QVariant(QStringLiteral("deny")));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    const QJsonObject before = saved("Terminal");
+    click(named(row("terminalDownloads"), "Allow"));
+    m_controller->apply();
+    QJsonObject after = saved("Terminal");
+    EXPECT_EQ(after.take(QLatin1String("downloads")), QJsonValue(QStringLiteral("allow")));
+    EXPECT_EQ(after, before);
+}
+
+TEST_F(AfterglowPagesTest, ASwitchBesideAHeadingTurnsTheSectionOff)
+{
+    openPermissions();
+    QQuickItem* const heading = control(row("scriptsEnabled"), "QQuickSwitch");
+    EXPECT_TRUE(row("scriptsAllowReadText")->isEnabled());
+    click(heading);
+    EXPECT_EQ(value("scriptsEnabled"), QVariant(false));
+    EXPECT_FALSE(row("scriptsAllowReadText")->isEnabled());
+    EXPECT_TRUE(row("controlAllowReadText")->isEnabled());
+    EXPECT_EQ(value("scriptsAllowReadText"), QVariant(true));
+    m_controller->discard();
+    EXPECT_TRUE(heading->property("checked").toBool());
+    EXPECT_TRUE(row("scriptsAllowReadText")->isEnabled());
+}
+
+TEST_F(AfterglowPagesTest, TheDownloadFolderIsATextOrComesFromADialog)
+{
+    openPermissions();
+    QQuickItem* const field = control(row("terminalDownloadDirectory"), "QQuickTextField");
+    click(field);
+    type("~/in");
+    EXPECT_EQ(value("terminalDownloadDirectory"), QVariant(QStringLiteral("~/in")));
+
+    // A path that is not absolute writes nothing, and the field does not keep it.
+    type("in");
+    EXPECT_EQ(field->property("errorText"), QVariant(QStringLiteral("Use a path that starts with / or ~/")));
+    EXPECT_EQ(value("terminalDownloadDirectory"), QVariant(QStringLiteral("~/in")));
+
+    click(named(row("terminalDownloadDirectory"), "Browse"));
+    EXPECT_EQ(field->property("text"), QVariant(QStringLiteral("~/in")));
+    QObject* const dialog = m_page->findChild<QObject*>(QStringLiteral("folderDialog"));
+    ASSERT_TRUE(dialog);
+    dialog->setProperty("selectedFolder", QUrl::fromLocalFile(m_dir.path()));
+    EXPECT_TRUE(QMetaObject::invokeMethod(dialog, "accept"));
+    EXPECT_EQ(value("terminalDownloadDirectory"), QVariant(m_dir.path()));
+    EXPECT_EQ(field->property("text"), QVariant(m_dir.path()));
 }
 
 } // namespace Afterglow::ControlModule
