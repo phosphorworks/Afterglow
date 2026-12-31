@@ -18,6 +18,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QQmlAbstractUrlInterceptor>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlPropertyMap>
@@ -60,6 +61,28 @@ void takeMessage(QtMsgType type, const QMessageLogContext&, const QString& text)
     fprintf(stderr, "%s\n", qPrintable(text));
 }
 
+/// The pages use no Kirigami, and a computer can be without it. So the engine finds none here, also when it is
+/// installed.
+class NoKirigami : public QQmlAbstractUrlInterceptor
+{
+public:
+    QUrl intercept(const QUrl& url, DataType) override
+    {
+        return url.path().contains(QLatin1String("/org/kde/kirigami")) ? QUrl() : url;
+    }
+};
+
+/// A failed ASSERT in a helper ends the test too, so no test goes on with a page that did not load.
+class EndTestOnFailure : public ::testing::EmptyTestEventListener
+{
+    void OnTestPartResult(const ::testing::TestPartResult& result) override
+    {
+        if (result.fatally_failed()) {
+            throw ::testing::AssertionException(result);
+        }
+    }
+};
+
 template<typename Predicate>
 [[nodiscard]] QQuickItem* findItem(QQuickItem* root, const Predicate& matches)
 {
@@ -82,6 +105,7 @@ protected:
     std::unique_ptr<AfterglowSettings> m_settings;
     std::unique_ptr<AfterglowPageController> m_controller;
     PhosphorControl::ApplicationController m_app;
+    NoKirigami m_noKirigami;
     std::unique_ptr<QQmlEngine> m_engine;
     std::unique_ptr<QQuickWindow> m_window;
     QQuickItem* m_page = nullptr;
@@ -127,6 +151,7 @@ protected:
         m_controller = std::make_unique<FontPageController>(page.id, *m_settings, page.entries);
 
         m_engine = std::make_unique<QQmlEngine>();
+        m_engine->addUrlInterceptor(&m_noKirigami);
         QQmlComponent component(
             m_engine.get(),
             QUrl(QStringLiteral("qrc:/qt/qml/org/phosphor/afterglow/controlmodule/qml/") + QLatin1String(qmlFile)));
@@ -743,5 +768,6 @@ int main(int argc, char** argv)
     QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
     QGuiApplication app(argc, argv);
     ::testing::InitGoogleTest(&argc, argv);
+    ::testing::UnitTest::GetInstance()->listeners().Append(new Afterglow::ControlModule::EndTestOnFailure);
     return RUN_ALL_TESTS();
 }
