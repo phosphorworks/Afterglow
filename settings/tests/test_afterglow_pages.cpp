@@ -1001,6 +1001,57 @@ TEST_F(AfterglowPagesTest, TheColorsPageShowsTheRealValues)
     EXPECT_EQ(saved("Window").value(QLatin1String("colorScheme")), QJsonValue(QStringLiteral("dark")));
 }
 
+// The first row of a group has no line above it, and each other row has one, also in a component of its own.
+TEST_F(AfterglowPagesTest, ALineSeparatesTheRows)
+{
+    const auto check = [this](const char* page, int groups) {
+        QHash<const QQuickItem*, QList<QQuickItem*>> rows;
+        QList<QQuickItem*> items{m_page};
+        while (!items.isEmpty()) {
+            QQuickItem* const item = items.takeLast();
+            items += item->childItems();
+            if (!item->property("lineAbove").isValid() || !item->isVisible()) {
+                continue;
+            }
+            const QQuickItem* group = item->parentItem();
+            while (group && !group->property("expanded").isValid()
+                   && !QByteArray(group->metaObject()->className()).startsWith("SettingGroup")
+                   && !QByteArray(group->metaObject()->superClass()->className()).startsWith("SettingGroup")) {
+                group = group->parentItem();
+            }
+            rows[group].append(item);
+        }
+        EXPECT_EQ(rows.size(), groups) << page;
+        for (QList<QQuickItem*>& group : rows) {
+            std::ranges::sort(group, {}, [](const QQuickItem* item) {
+                return item->mapToScene({}).y();
+            });
+            for (QQuickItem* const item : std::as_const(group)) {
+                EXPECT_EQ(item->childItems().constFirst()->isVisible(), item != group.constFirst())
+                    << page << ": " << qPrintable(item->property("text").toString());
+            }
+        }
+    };
+    openFont(R"({"Font": {"symbolMap": {"U+E000": "Icons", "U+F000": "Signs"}, "fallbackFamilies": ["One", "Two"]}})");
+    check("Font", 4);
+    // The lines follow the rows that go and move.
+    click(named(object("symbols-0"), "Remove"));
+    settle();
+    EXPECT_FALSE(object("symbols-1"));
+    check("Font with one symbol font", 4);
+    findItem(object("fallback-0"), [](const QQuickItem* item) {
+        return item->property("iconName").toString() == QLatin1String("grip");
+    })->forceActiveFocus(Qt::TabFocusReason);
+    press(Qt::Key_Down, Qt::AltModifier);
+    EXPECT_EQ(value("fontFallbackFamilies").toStringList(),
+              QStringList({QStringLiteral("Two"), QStringLiteral("One")}));
+    settle();
+    check("Font with a moved font", 4);
+    m_window.reset();
+    openColors();
+    check("Colors", 2);
+}
+
 TEST_F(AfterglowPagesTest, AThemeHasItsNameInWords)
 {
     openColors();
