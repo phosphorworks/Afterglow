@@ -1571,6 +1571,20 @@ TEST_F(AfterglowPagesTest, AKeyOpensTheListOfTheStartingFolder)
     EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("/srv/work")));
 }
 
+// "Cursor" alone does not tell what the row or its reset button is about.
+TEST_F(AfterglowPagesTest, AScreenReaderHearsTheGroupOfARow)
+{
+    openBehavior(R"({"Terminal": {"cursorBlinkInterval": 700}})");
+    const auto name = [](QQuickItem* item) {
+        QAccessibleInterface* const accessible = QAccessible::queryAccessibleInterface(item);
+        return accessible ? accessible->text(QAccessible::Name) : QString();
+    };
+    QQuickItem* const speed = row("terminalCursorBlinkInterval");
+    EXPECT_EQ(name(speed), QStringLiteral("Blink speed, Cursor"));
+    EXPECT_EQ(name(named(speed, "Reset Cursor")), QStringLiteral("Reset Blink speed, Cursor"));
+    EXPECT_EQ(name(row("terminalCursorShape")), QStringLiteral("Cursor shape"));
+}
+
 TEST_F(AfterglowPagesTest, ALongPathLeavesTheNameOfTheRowInView)
 {
     openWindow(QByteArray(R"({"Window": {"workingDirectory": "/)") + QByteArray(200, 'w') + R"("}})");

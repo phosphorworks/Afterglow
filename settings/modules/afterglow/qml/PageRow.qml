@@ -20,6 +20,7 @@ SettingRow {
         page.controller.values[anchor] = newValue;
     }
 
+    accessibleName: label
     modified: page.controller.customized.includes(anchor)
     onReset: page.controller.resetAnchors([anchor])
 
