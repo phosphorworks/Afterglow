@@ -2027,6 +2027,80 @@ TEST_F(AfterglowPagesTest, EachListHasTheEffectsOfItsPlace)
     });
 }
 
+// A script package that is on brings its effects, by the same rules as in the terminal: one of a scripts directory is
+// on by itself, and one of the library needs its switch and the approval of its permissions. The page turns none on.
+TEST_F(AfterglowPagesTest, ThePackagesThatAreOnBringTheirEffects)
+{
+    const Afterglow::Test::Saved configHome("XDG_CONFIG_HOME", m_dir.path().toUtf8());
+    const QString data = m_dir.filePath(QStringLiteral("data"));
+    const Afterglow::Test::Saved dataHome("XDG_DATA_HOME", data.toUtf8());
+    const Afterglow::Test::Saved dataDirs("XDG_DATA_DIRS", m_dir.filePath(QStringLiteral("none")).toUtf8());
+    const QString app = QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME);
+    const QString scripts = PhosphorPaths::appConfigDirFor(app) + QStringLiteral("/scripts/");
+    const QString library =
+        data + QLatin1Char('/') + PhosphorPaths::appDataSubdirFor(app) + QStringLiteral("/packages/");
+    ASSERT_TRUE(scripts.startsWith(m_dir.path()));
+    const auto put = [](const QString& path, const QString& text) {
+        ASSERT_TRUE(QDir().mkpath(QFileInfo(path).path()));
+        QFile file(path);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_EQ(file.write(text.toUtf8()), text.toUtf8().size());
+    };
+    const auto add = [&put](const QString& directory, const QString& id, const QString& name, const QString& more) {
+        const QString package = directory + id;
+        put(package + QStringLiteral("/package.json"),
+            QStringLiteral(R"({"id": "%1", "version": "1.0.0", "api_version": 1, "entry": "main",
+                "modules": {"main": "init.luau"}, "shaders": {"path": "shaders"}%2})")
+                .arg(id, more));
+        put(package + QStringLiteral("/init.luau"), QStringLiteral("return {}"));
+        put(package + QStringLiteral("/shaders/wall/metadata.json"),
+            QStringLiteral(
+                R"({"id": "%1.wall", "name": "%2", "fragmentShader": "effect.frag", "places": ["overview"]})")
+                .arg(id, name));
+        put(package + QStringLiteral("/shaders/wall/effect.frag"), QStringLiteral("// an effect"));
+    };
+    add(scripts, QStringLiteral("mine"), QStringLiteral("My wall"), QString());
+    add(library, QStringLiteral("plain"), QStringLiteral("Plain wall"), QString());
+    add(library, QStringLiteral("reader"), QStringLiteral("Reader wall"),
+        QStringLiteral(R"(, "permissions": {"terminal.read": "Reads the text"})"));
+    open("effects", "EffectsPage.qml", R"({"Shaders": {"overview": "plain.wall"}})");
+    const auto effects = [this] {
+        QStringList refs;
+        for (const QVariant& option : control(row("shadersOverview"), "QQuickComboBox")->property("options").toList()) {
+            const QVariantMap entry = option.toMap();
+            if (const QString ref = entry.value(QStringLiteral("value")).toString(); ref.contains(QLatin1Char('.'))) {
+                refs << ref + QLatin1Char('=') + entry.value(QStringLiteral("text")).toString();
+            }
+        }
+        return refs.join(QLatin1Char('|'));
+    };
+    EXPECT_EQ(effects(), QStringLiteral("mine.wall=My wall"));
+    EXPECT_FALSE(m_controller->isDirty());
+    // The value of a package that is off stays, and the row shows it.
+    EXPECT_EQ(control(row("shadersOverview"), "QQuickComboBox")->property("displayText"),
+              QVariant(QStringLiteral("plain.wall")));
+
+    const auto setPackages = [this](const char* json) {
+        m_settings->setValue(QStringLiteral("Scripts"), QStringLiteral("packages"),
+                             QJsonDocument::fromJson(json).object().toVariantMap());
+    };
+    setPackages(R"({"plain": {"enabled": true}, "reader": {"enabled": true}, "mine": {"enabled": false}})");
+    EXPECT_EQ(effects(), QStringLiteral("plain.wall=Plain wall"));
+    EXPECT_EQ(control(row("shadersOverview"), "QQuickComboBox")->property("displayText"),
+              QVariant(QStringLiteral("Plain wall")));
+    setPackages(R"({"reader": {"enabled": true, "permissions": ["terminal.read"]}})");
+    EXPECT_EQ(effects(), QStringLiteral("mine.wall=My wall|reader.wall=Reader wall"));
+
+    // No package loads while the scripts are off.
+    m_settings->setValue(QStringLiteral("Scripts"), QStringLiteral("enabled"), false);
+    EXPECT_EQ(effects(), QString());
+
+    // The registry warns about the bundled packs that this folder does not have.
+    warnings().removeIf([this](const QString& text) {
+        return text.contains(m_dir.path());
+    });
+}
+
 } // namespace Afterglow::ControlModule
 
 int main(int argc, char** argv)

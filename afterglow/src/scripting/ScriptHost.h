@@ -273,7 +273,7 @@ public:
     static QStringList defaultSearchPaths();
     /// The package library: afterglow/packages in the system data
     /// directories, then ~/.local/share/phosphor-works/afterglow/packages
-    /// (PhosphorPaths::appPackagesSubdir). Its packages load only when
+    /// (packageDirs()). Its packages load only when
     /// setPackageStates() turns them on.
     static QStringList defaultLibraryPaths();
     void setStateDirectory(const QString& directory);

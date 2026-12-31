@@ -95,6 +95,14 @@ struct FontFeature
 /// @p reason for a switch that fails closed.
 [[nodiscard]] QString switchedOff(const QString& reason);
 
+/// What an entry of Scripts.packages says. A part that is missing or wrong has no value.
+struct PackageEntryRule
+{
+    std::optional<bool> enabled; ///< whether the package is on
+    std::optional<QStringList> approved; ///< the permissions that the user approved
+};
+[[nodiscard]] PackageEntryRule packageEntryRule(const QVariantMap& entry);
+
 /// The names of the profile files in @p directory, sorted. A file whose name is no valid profile name is not one.
 [[nodiscard]] QStringList profileNames(const QString& directory);
 

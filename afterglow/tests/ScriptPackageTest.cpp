@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "scripting/PackageCatalog.h"
+#include "scripting/PackageDirs.h"
 #include "scripting/ScriptPackage.h"
 #include "scripting/ScriptFiles.h"
 #include "QStringPrinter.h" // IWYU pragma: keep (gtest finds PrintTo(QString) by ADL)
@@ -247,6 +248,21 @@ TEST(PackageInstall, TakesEachFolderFromTheCaller)
     for (const auto& index : profile.indexes)
         EXPECT_TRUE(index.cache.startsWith(QStringLiteral("/cache/package-index-"))) << index.cache.toStdString();
     EXPECT_NE(profile.indexes[0].cache, profile.indexes[1].cache);
+}
+
+// The directories follow the name that the caller gives, in the order of their priority.
+TEST(PackageDirs, FollowTheNameOfTheApp)
+{
+    const PackageDirs dirs = packageDirs(QStringLiteral("other"));
+    ASSERT_GE(dirs.scripts.size(), 2);
+    ASSERT_EQ(dirs.library.size(), dirs.scripts.size() - 1);
+    EXPECT_TRUE(dirs.scripts.last().endsWith(QStringLiteral("/other/scripts"))) << dirs.scripts.last().toStdString();
+    EXPECT_NE(dirs.scripts.last(), dirs.scripts.at(dirs.scripts.size() - 2));
+    // The user installs into the last directory of the library.
+    EXPECT_EQ(dirs.folders.links, dirs.library.last());
+    EXPECT_TRUE(dirs.folders.store.endsWith(QStringLiteral("/other/package-store")));
+    EXPECT_TRUE(dirs.folders.lockFile.endsWith(QStringLiteral("/other/packages.lock.json")));
+    EXPECT_TRUE(dirs.folders.cache.endsWith(QStringLiteral("/other")));
 }
 
 TEST(PackageCatalog, FollowsThePrioritiesAndTheStatesOfTheScriptHost)

@@ -280,11 +280,13 @@ target_link_libraries(afterglow_overlayspec PUBLIC Qt6::Core PRIVATE Afterglow::
 # (settings/) must be able to link it, so it links no script host and no renderer, and its caller gives every folder.
 add_library(afterglow_packages STATIC
     src/scripting/PackageCatalog.cpp src/scripting/PackageCatalog.h
+    src/scripting/PackageDirs.cpp src/scripting/PackageDirs.h
     src/scripting/PackageInstall.cpp src/scripting/PackageInstall.h
     src/scripting/ScriptPackage.cpp src/scripting/ScriptPackage.h
     src/scripting/ScriptPermissions.cpp src/scripting/ScriptPermissions.h)
 target_include_directories(afterglow_packages PUBLIC src)
-target_link_libraries(afterglow_packages PUBLIC PhosphorPackages::PhosphorPackages Qt6::Core)
+target_link_libraries(afterglow_packages PUBLIC PhosphorPackages::PhosphorPackages Qt6::Core
+    PRIVATE PhosphorPaths::PhosphorPaths)
 set_target_properties(afterglow_packages PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # The script host, shared with its tests. The Control binding lives in the app.

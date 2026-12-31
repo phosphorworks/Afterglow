@@ -3367,11 +3367,12 @@ Settings SettingsStore::read()
         const QVariantMap packages =
             objectEntries(ScriptsGroup, QStringLiteral("packages"), QStringLiteral("enabled: true or false"));
         for (auto it = packages.cbegin(); it != packages.cend(); ++it) {
+            const SettingRules::PackageEntryRule rule = SettingRules::packageEntryRule(it.value().toMap());
             const QVariant enabled = it.value().toMap().value(QStringLiteral("enabled"));
             // An entry with no enabled only approves permissions: a
             // profile turns the package on.
-            if (enabled.typeId() == QMetaType::Bool)
-                s.scriptPackages.insert(it.key(), enabled.toBool());
+            if (rule.enabled)
+                s.scriptPackages.insert(it.key(), *rule.enabled);
             else if (enabled.isValid())
                 problem(QStringLiteral("Scripts.packages.%1.enabled must be true or false. Ignoring it").arg(it.key()));
             const QVariant approved = it.value().toMap().value(QStringLiteral("permissions"));
@@ -3385,15 +3386,8 @@ Settings SettingsStore::read()
                                 .arg(it.key()));
                 continue;
             }
-            // A list of names. Another value approves nothing: the package
-            // asks again.
-            const QVariantList list = approved.toList();
-            const bool names = approved.typeId() == QMetaType::QVariantList
-                && std::all_of(list.cbegin(), list.cend(), [](const QVariant& name) {
-                                   return name.typeId() == QMetaType::QString;
-                               });
-            if (names)
-                s.scriptPackagePermissions.insert(it.key(), approved.toStringList());
+            if (rule.approved)
+                s.scriptPackagePermissions.insert(it.key(), *rule.approved);
             else
                 problem(
                     QStringLiteral("Scripts.packages.%1.permissions must be a list of permission names. Ignoring it")
