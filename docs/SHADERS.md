@@ -76,7 +76,7 @@ The render graphs of scripts keep their stages in `~/.cache/phosphor-works/after
 The change rebuilds the chains, so it resets buffer history and expires instance IDs.
 
 The pane overview (`pane_overview`, Ctrl+Shift+D) shows the panes of every tab.
-The default overview pack is Phosphor Overview. Each tab becomes a small picture of its panes, each pane in its real place.
+The default overview pack is Phosphor overview. Each tab becomes a small picture of its panes, each pane in its real place.
 The cards keep clear of the tab bar, the key-mode badge and the docks that stay over the overview.
 The highlighted pane lifts a little, and its rim carries the Phosphor spectrum.
 Set `Shaders.overview` to another pack ID, or to an empty string to turn the overview off.
@@ -84,7 +84,7 @@ When the overview closes, the chosen pane stays highlighted until the close ends
 Script packages can ship packs of their own, such as an overview with the script that drives it. See [packages](PACKAGES.md#shaders).
 The [shader API](SHADER-API.md#panes-and-the-overview) describes how to write an overview pack.
 
-Switching tabs runs `Shaders.tabTransition`. The default pack is Phosphor Tabs.
+Switching tabs runs `Shaders.tabTransition`. The default pack is Phosphor tabs.
 The new tab slides in over the tab being left, and a line of the spectrum runs down the edge between them.
 Its `style` parameter chooses the slide (0) or a fade with no motion (1).
 The tab being left keeps running until the new tab arrives.
@@ -92,7 +92,7 @@ It shows without its layer, pane and window shaders. With window shaders, the fi
 `Animation.tabCurve` and `Animation.tabDuration` set the motion.
 Set `Shaders.tabTransition` to an empty string to switch tabs at once.
 
-Splitting and closing panes run `Shaders.paneEffects`. The default pack is Phosphor Panes.
+Splitting and closing panes run `Shaders.paneEffects`. The default pack is Phosphor panes.
 A new pane fades in where it opens. A closed pane fades out.
 The rim of the pane is bright at once, in the spectrum, and then fades.
 `Animation.paneEffectDuration` sets the time.
@@ -108,7 +108,7 @@ The `mark` parameter sets the strength of the line. A value of 0 removes it.
 
 An [overlay](SCRIPTING.md#overlays) is a program that a script or [`afterglow ctl overlay`](CONTROL.md#overlays) runs over a pane.
 It runs `Shaders.overlayTransition` when it opens and closes.
-The default pack is Overlay Fade, which blends the pane and the overlay.
+The default pack is Overlay fade, which blends the pane and the overlay.
 Both have the pane's layer and pane shaders while they blend, and the window shaders run over the result.
 `Animation.overlayCurve` and `Animation.overlayDuration` set the time.
 Set `Shaders.overlayTransition` to an empty string to switch at once.
@@ -173,9 +173,9 @@ The Phosphor scene does this in its `phosphor-lens` pass, before text compositio
 Packs support render graphs (the `graph` key of their metadata): up to 16 fragment, mesh and compute passes, with targets and storage buffers.
 They also support four image parameters, auxiliary depth outputs and a quad vertex stage.
 Mesh passes add imported or shader-generated triangles, instancing and hardware depth testing.
-[Mesh Reactor](../examples/shaders/mesh-reactor/README.md) demonstrates this path.
+[Mesh reactor](../examples/shaders/mesh-reactor/README.md) demonstrates this path.
 See the [shader API](SHADER-API.md) for pass order, coordinates, reset conditions and memory limits.
-[Depth Trails](../examples/shaders/depth-trails/README.md) demonstrates these interfaces.
+[Depth trails](../examples/shaders/depth-trails/README.md) demonstrates these interfaces.
 
 ## System audio
 

@@ -4224,7 +4224,7 @@ QByteArray fileContent(const QString& path)
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
-// CRT Curve's bend at curvature @p k, as its effect.frag has it: where the
+// CRT curve's bend at curvature @p k, as its effect.frag has it: where the
 // content shown at @p at on @p canvas comes from (both logical pixels).
 QPointF crtSource(const QRectF& canvas, const QPointF& at, double k)
 {
@@ -4267,7 +4267,7 @@ int reportedColumn(QWindow* window, const QString& reports, const QPointF& at)
 
 TEST_F(NativeWindow, AClickOnABentPaneReachesTheCellDrawnThere)
 {
-    // CRT Curve bends each pane: content near the edges is drawn closer to
+    // CRT curve bends each pane: content near the edges is drawn closer to
     // the center, so a click there must reach a column further out. Its
     // pointer map (pPointerMap) moves the click the same way.
     constexpr double Curvature = 0.3;
@@ -4312,7 +4312,7 @@ TEST_F(NativeWindow, AClickOnABentPaneReachesTheCellDrawnThere)
     }
 }
 
-// Where CRT Curve at curvature @p k draws the content of @p source on
+// Where CRT curve at curvature @p k draws the content of @p source on
 // @p canvas: the inverse of crtSource(), by fixed-point iteration.
 QPointF crtShown(const QRectF& canvas, const QPointF& source, double k)
 {
@@ -4329,7 +4329,7 @@ QPointF crtShown(const QRectF& canvas, const QPointF& source, double k)
 
 TEST_F(NativeWindow, AClickThroughABentWindowReachesThePaneDrawnThere)
 {
-    // CRT Curve over the whole window (the window chain) bends the panes
+    // CRT curve over the whole window (the window chain) bends the panes
     // together: a pane's content can show where the layout has its
     // neighbor. A click goes to the pane drawn under it, at the drawn cell.
     constexpr double Curvature = 0.3;
@@ -4538,7 +4538,7 @@ TEST_F(NativeWindow, APaneHearsThePointerLeaveForTheScrollbarOverItsCells)
 
 TEST_F(NativeWindow, APaneDockIsClickedWhereTheWindowChainDrawsIt)
 {
-    // A pane's dock is drawn through the window chain: under CRT Curve, the
+    // A pane's dock is drawn through the window chain: under CRT curve, the
     // dock at the top of the pane shows well inside the window, and a click
     // there reaches its item.
     constexpr double Curvature = 0.3;
@@ -7581,7 +7581,7 @@ TEST_F(NativeWindow, PaneOverviewSpansTabsAndSwitchesToTheChosenTab)
 
 TEST_F(NativeWindow, AnOverviewOfCardsInARingStepsThroughThemAndJumpsBetweenTabs)
 {
-    // Pane Deck, an example pack, draws the cards round a ring and does not
+    // Pane deck, an example pack, draws the cards round a ring and does not
     // ask for arrows by direction: Left and Right step through the cards in
     // order, and Up and Down go to the first pane of the previous or next tab.
     ASSERT_TRUE(installExamplePack(directory, QStringLiteral("pane-deck")));
@@ -7627,7 +7627,7 @@ TEST_F(NativeWindow, AnOverviewOfCardsInARingStepsThroughThemAndJumpsBetweenTabs
 
 TEST_F(NativeWindow, AnOverviewOfCardsInARingFindsTheCardUnderThePointer)
 {
-    // Pane Deck draws its cards round a carousel, and Afterglow knows no flat
+    // Pane deck draws its cards round a carousel, and Afterglow knows no flat
     // rectangle that holds them: only the pack's pOverviewCard finds a card
     // under the pointer. The highlighted card faces the camera, so the cards
     // either side of it are out to the left and right.

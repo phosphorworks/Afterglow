@@ -414,7 +414,7 @@ The map moves only the pointer. These stay where the layout has them:
 - The docks of the window, which are drawn over the chains.
 - The labels of URL hints, the input method's cursor and what accessibility tools read.
 
-[CRT Curve](../examples/shaders/crt-curve/effect.frag) bends the canvas and moves the pointer the same way.
+[CRT curve](../examples/shaders/crt-curve/effect.frag) bends the canvas and moves the pointer the same way.
 [Tilt](../examples/shaders/tilt/effect.frag) turns the canvas in perspective. Its map casts the same ray as its picture.
 
 ## Mesh passes
@@ -498,7 +498,7 @@ A pass that exceeds that budget renders at a smaller size that fits, and logs a 
 It grows back when the budget has room again.
 Resize and shader replacement release obsolete GPU resources.
 
-[Mesh Reactor](../examples/shaders/mesh-reactor/README.md) demonstrates instanced geometry,
+[Mesh reactor](../examples/shaders/mesh-reactor/README.md) demonstrates instanced geometry,
 parent and child rotations in a shader, a perspective camera, lighting and audio response.
 
 ### Object hierarchies
@@ -653,8 +653,8 @@ Afterglow runs it after the window chain and the pane effects while the switch r
 Draw the tab being left at progress 0 and the new tab at 1. The switch then starts and ends without a jump.
 The tab being left includes layer, pane and window shaders, so the switch starts from what was on screen.
 The overview takes precedence: a switch that the overview makes does not run the transition.
-[The flat tab transition](../data/shaders/shared/flat_tabs.glsl) of Phosphor Tabs and Plain Tabs slides the new tab in flat.
-The example pack [Tab Switch](../examples/shaders/tab-switch/effect.frag) shows a cube, a page flip, a shatter and a slide.
+[The flat tab transition](../data/shaders/shared/flat_tabs.glsl) of Phosphor tabs and Plain tabs slides the new tab in flat.
+The example pack [Tab switch](../examples/shaders/tab-switch/effect.frag) shows a cube, a page flip, a shatter and a slide.
 
 `Shaders.paneEffects` names the pack that animates panes as they split open and close.
 Afterglow runs it after the window chain while a pane opens or closes, a pulse runs or a pane is away.
@@ -674,9 +674,9 @@ Scripts play pulses with `afterglow.pulse`. `panePulse(i)` runs from 0 to 1, lin
 `panePulseEffect(i)` is 0 for none, 1 for a portal, 2 for a flash or 3 for a shake. A pack can define its own numbers from 4 to 255.
 `panePulseColor(i)` is the palette color the script chose.
 While any pane is away from here, the pack also runs on each frame Afterglow draws. Those frames come only from changes, so a static mark costs no extra frames.
-[The flat pane effects](../data/shaders/shared/flat_panes.glsl) of Phosphor Panes and Plain Panes fade panes in and out.
+[The flat pane effects](../data/shaders/shared/flat_panes.glsl) of Phosphor panes and Plain panes fade panes in and out.
 They also mark a pane that is away with a line at its edge.
-The example pack [Pane Effects](../examples/shaders/pane-effects/effect.frag) shows a hinge and a picture tube, and a ring and a vortex for the context change.
+The example pack [Pane effects](../examples/shaders/pane-effects/effect.frag) shows a hinge and a picture tube, and a ring and a vortex for the context change.
 
 The arrow keys of the overview follow the layout that the pack draws. The pack names it with `overviewNavigation` in its metadata.
 With `order`, the default, Left and Right step through the cards in order and wrap round. Up and Down go to the first pane of the previous or next tab.
@@ -708,8 +708,8 @@ While cards move (while opening, while a carousel turns, or in a pack that anima
 Without `pOverviewCard`, a pack still opens and closes by the keyboard's highlight, and the pointer chooses no card of its own: Afterglow has no hardcoded layout to guess.
 Afterglow draws the function into a one-pixel RGBA8 target and reads it back, so any device that draws the overview can also pick its cards.
 While the overview shows, other tabs use two more window-sized textures. Afterglow releases them when it closes.
-[The flat overview](../data/shaders/shared/flat_overview.glsl) of Phosphor Overview and Plain Overview lays the panes out flat, each tab as a picture of its layout.
-The example pack [Pane Deck](../examples/shaders/pane-deck/effect.frag) traces the panes as live cards on a carousel in one pass.
+[The flat overview](../data/shaders/shared/flat_overview.glsl) of Phosphor overview and Plain overview lays the panes out flat, each tab as a picture of its layout.
+The example pack [Pane deck](../examples/shaders/pane-deck/effect.frag) traces the panes as live cards on a carousel in one pass.
 
 ### Overlay transitions
 
@@ -756,7 +756,7 @@ If the overview, the tab switch or the closing pane takes the tab image, the fad
 An overview of one tab does not take the tab image, so a fade that runs in it still blends.
 A fade whose pane stops showing, for example behind a zoomed pane or in another tab, switches at once.
 Without `Shaders.overlayTransition`, or when its pack does not load, an overlay also opens and closes without a fade.
-[Overlay Fade](../data/shaders/overlay-fade/effect.frag) blends the two images.
+[Overlay fade](../data/shaders/overlay-fade/effect.frag) blends the two images.
 
 ## Images
 
@@ -817,7 +817,7 @@ Its `pTerminal` returns the function of the file. Afterglow looks for `pTerminal
 | `flat_panes.glsl` | `flatPanes(uv)` | `PANE_CONTEXT_TINT(context)`, and optionally `PANE_EDGE_TINT(pixel, r)`, `PANE_RIM`, `PANE_GLOW`, `PANE_REACH`, `PANE_HALO` and `PANE_SETTLED` | `phosphor-panes`, `plain-panes` |
 
 The comment at the top of each file gives its parameters and what each macro does.
-[Plain Panes](../data/shaders/plain-panes/effect.frag) is a complete pack in one macro, one include and one call.
+[Plain panes](../data/shaders/plain-panes/effect.frag) is a complete pack in one macro, one include and one call.
 A pack of your own can do the same to change only the colors.
 
 ## Ownership and reset
@@ -877,9 +877,9 @@ The feedback-glow half-resolution RGBA16F target counts approximately 31.6 MiB a
 
 The [example packs](../examples/shaders/README.md) are in the source repository. Afterglow does not install them.
 
-- [Feedback Glow](../examples/shaders/feedback-glow/README.md): one target with feedback, which keeps bright pixels.
-- [Depth Trails](../examples/shaders/depth-trails/README.md): two passes, auxiliary depth outputs, a quad vertex stage and an image parameter.
-- [Orrery](../examples/shaders/orrery/metadata.json) and [Mesh Reactor](../examples/shaders/mesh-reactor/README.md): mesh passes.
+- [Feedback glow](../examples/shaders/feedback-glow/README.md): one target with feedback, which keeps bright pixels.
+- [Depth trails](../examples/shaders/depth-trails/README.md): two passes, auxiliary depth outputs, a quad vertex stage and an image parameter.
+- [Orrery](../examples/shaders/orrery/metadata.json) and [Mesh reactor](../examples/shaders/mesh-reactor/README.md): mesh passes.
 - [The Phosphor scene](../examples/phosphor/README.md): a complete reactive scene.
 - [Load glow](../examples/scripts/load-glow.luau): a script graph with a compute pass, a storage buffer that the script writes each second, and a target with feedback.
 - [Window drift](../examples/scripts/window-drift.luau): a window graph, as a window background or on the window chain, with particles in a storage buffer and atomics in a grid that clears each frame.

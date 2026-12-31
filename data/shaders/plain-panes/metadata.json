@@ -1,9 +1,9 @@
 {
     "id": "plain-panes",
-    "name": "Plain Panes",
+    "name": "Plain panes",
     "category": "Transition",
     "places": ["paneEffects"],
-    "description": "A new pane fades in where it opens, and a closed pane fades out. A pane whose shell moves to another host, user or container keeps a thin line at its edge in a palette color of the theme. This is the motion of Phosphor Panes with no rim and no glow.",
+    "description": "A new pane fades in where it opens, and a closed pane fades out. A pane whose shell moves to another host, user or container keeps a thin line at its edge in a palette color of the theme. This is the motion of Phosphor panes with no rim and no glow.",
     "author": "afterglow",
     "version": "1.0",
     "fragmentShader": "effect.frag",

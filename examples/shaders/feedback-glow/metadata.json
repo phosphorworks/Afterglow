@@ -1,6 +1,6 @@
 {
   "id": "feedback-glow",
-  "name": "Feedback Glow",
+  "name": "Feedback glow",
   "category": "Pane",
   "places": ["text", "pane"],
   "description": "A bounded linear-light afterimage of bright terminal pixels.",

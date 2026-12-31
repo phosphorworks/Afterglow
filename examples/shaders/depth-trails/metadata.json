@@ -1,6 +1,6 @@
 {
   "id": "depth-trails",
-  "name": "Depth Trails",
+  "name": "Depth trails",
   "category": "Background",
   "places": ["background"],
   "description": "A moving field with trails glows under the terminal. The pack is an example of a render graph with feedback, auxiliary depth outputs, an image parameter and a quad vertex stage.",

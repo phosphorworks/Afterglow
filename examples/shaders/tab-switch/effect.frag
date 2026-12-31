@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Tab Switch: the tab transition. The new tab is this pass's input and the
+// Tab switch: the tab transition. The new tab is this pass's input and the
 // tab being left comes from previousTabTexel(); both keep running. Every
 // style shows the old tab exactly as the window did at progress 0 and the new
 // one at progress 1. The cube and the page flip share one camera:

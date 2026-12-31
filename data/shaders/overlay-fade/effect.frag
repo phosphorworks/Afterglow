@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Overlay Fade: the overlay transition. This pass runs over the pane of an
+// Overlay fade: the overlay transition. This pass runs over the pane of an
 // overlay while it fades in or out. Its input is the overlay, and the pane
 // under it comes from overlayHostTexel(). Both have their pane shaders. At
 // progress 0 it is the pane alone, at 1 the overlay alone. Afterglow keeps

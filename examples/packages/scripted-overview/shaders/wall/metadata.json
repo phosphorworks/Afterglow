@@ -1,6 +1,6 @@
 {
     "id": "scripted-overview.wall",
-    "name": "Overview Wall",
+    "name": "Overview wall",
     "category": "Overview",
     "places": ["overview"],
     "description": "A pane overview in a grid on a gently curved wall. The highlighted card lifts toward you.",

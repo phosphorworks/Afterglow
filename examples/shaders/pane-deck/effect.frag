@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Pane Deck: the pane overview. Each pane of every tab is a card in 3D,
+// Pane deck: the pane overview. Each pane of every tab is a card in 3D,
 // textured with the pane's live pixels, on a carousel whose highlighted card
 // faces the camera. Each tab's cards form a group, with a gap between groups.
 // Other tabs wait one window width per tab to the side, like pages, so they

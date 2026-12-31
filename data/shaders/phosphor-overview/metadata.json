@@ -1,6 +1,6 @@
 {
     "id": "phosphor-overview",
-    "name": "Phosphor Overview",
+    "name": "Phosphor overview",
     "category": "Overview",
     "places": ["overview"],
     "description": "In the pane overview, the window steps back and each tab becomes a small picture of its panes, each pane in its real place. The panes stay live. The highlighted pane lifts a little, and its rim carries the Phosphor spectrum.",

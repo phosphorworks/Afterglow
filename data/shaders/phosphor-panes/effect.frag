@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Phosphor Panes: panes opening from a split and closing, in the Phosphor
+// Phosphor panes: panes opening from a split and closing, in the Phosphor
 // design language. flat_panes.glsl has the motion: panes fade in and out,
 // and a pane whose shell is away from here keeps a line at its edge. This
 // pack gives it the spectrum: the rim of a pane that opens or closes carries

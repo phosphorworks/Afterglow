@@ -2059,7 +2059,7 @@ TEST(ShaderLibraryPackages, APackagePackWithAnotherIdIsLeftOut)
     const QMap<QString, QString> packages{
         {QStringLiteral("scripted-overview"), tmp.filePath(QStringLiteral("shaders"))}};
 
-    // It claims the id of the bundled Phosphor Overview pack.
+    // It claims the id of the bundled Phosphor overview pack.
     QByteArray claimed = original;
     claimed.replace("\"scripted-overview.wall\"", "\"phosphor-overview\"");
     ASSERT_TRUE(writeMetadata(claimed));

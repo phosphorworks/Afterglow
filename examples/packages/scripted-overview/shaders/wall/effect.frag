@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Overview Wall: the pane overview as a grid of live cards on a wall that
+// Overview wall: the pane overview as a grid of live cards on a wall that
 // curves gently toward you at its sides. The highlighted card lifts out of
-// the wall. As in Pane Deck, each pixel casts one camera ray at the cards,
+// the wall. As in Pane deck, each pixel casts one camera ray at the cards,
 // keeps the two nearest and shades only those; at overviewAmount() 0 every
 // card is exactly where its pane is.
 

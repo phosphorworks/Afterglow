@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Pane Effects: panes opening from a split and closing. The input holds every
+// Pane effects: panes opening from a split and closing. The input holds every
 // open pane where it is; a closed pane's last frame comes from
 // closingPaneTexel() at closingPaneRect(). Two styles:
 //   0 hinge  a new pane swings in from the edge it split from; a closed one

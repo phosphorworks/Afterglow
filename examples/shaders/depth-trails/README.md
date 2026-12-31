@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Phosphor Works Team -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-# Depth Trails
+# Depth trails
 
 Afterglow does not install this pack. [Copy it](../README.md) into the `shaders` directory of your configuration first.
 

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Phosphor Overview: the pane overview, in the Phosphor design language.
+// Phosphor overview: the pane overview, in the Phosphor design language.
 // flat_overview.glsl has the layout: each tab is a small picture of its
 // panes, each pane in its real place. This pack gives the highlighted pane
 // the spectrum on its rim, with a halo behind it.

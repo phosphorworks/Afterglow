@@ -1,6 +1,6 @@
 {
     "id": "crt-curve",
-    "name": "CRT Curve",
+    "name": "CRT curve",
     "category": "Screen",
     "places": ["pane", "window"],
     "description": "The text bends like the glass of an old tube, with darker corners. Clicks and selections follow the bend.",

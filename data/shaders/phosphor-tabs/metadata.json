@@ -1,6 +1,6 @@
 {
     "id": "phosphor-tabs",
-    "name": "Phosphor Tabs",
+    "name": "Phosphor tabs",
     "category": "Transition",
     "places": ["tabTransition"],
     "description": "When you switch tabs, the new tab slides in over the tab being left, which falls behind and dims. A line of the Phosphor spectrum runs down the edge between them and fades as the new tab arrives. The fade style blends the two tabs with no motion.",

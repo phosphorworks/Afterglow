@@ -1917,7 +1917,7 @@ TEST_F(Render, AnOverviewPackFindsTheCardAtAWindowPixel)
 
 TEST_F(Render, AnOverviewPackInheritsItsCardTestFromAnInclude)
 {
-    // Phosphor Overview and Plain Overview include flat_overview.glsl without
+    // Phosphor overview and Plain overview include flat_overview.glsl without
     // writing pOverviewCard in effect.frag: the stage must still be baked.
     QTemporaryDir sharedDir;
     ASSERT_TRUE(sharedDir.isValid());
@@ -5190,7 +5190,7 @@ TEST_F(Render, AnOverviewCardPickNamesACardPastTheTwoHundredAndFiftyFifth)
 
 TEST_F(Render, AFlatPanesPackTakesTheEffectsOfThePaneUnderEachPixel)
 {
-    // Three panes side by side with the Plain Panes pack as it ships: the
+    // Three panes side by side with the Plain panes pack as it ships: the
     // middle pane opens, the right one is away from here. A pixel takes the
     // effects of its own pane and no other.
     QFile file(QStringLiteral(AFTERGLOW_PLAIN_PANES_PACK));

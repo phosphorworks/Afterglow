@@ -1,6 +1,6 @@
 {
     "id": "cursor-trail",
-    "name": "Cursor Trail",
+    "name": "Cursor trail",
     "category": "Cursor",
     "places": ["cursor", "pane"],
     "description": "When the cursor jumps, a fading streak follows it from where it was to where it is.",

@@ -1,6 +1,6 @@
 {
     "id": "phosphor-frame",
-    "name": "Phosphor Frame",
+    "name": "Phosphor frame",
     "category": "Pane",
     "places": ["pane"],
     "description": "Command heat, failure pulses and completion sweeps around the pane.",
