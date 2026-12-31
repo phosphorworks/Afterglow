@@ -38,14 +38,16 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/ColorRow.qml
         qml/ColorsPage.qml
         qml/FallbackFonts.qml
-        qml/FontFeaturesRow.qml
+        qml/FieldRow.qml
         qml/FolderRow.qml
+        qml/FontFeaturesRow.qml
         qml/FontPage.qml
         qml/FontRow.qml
         qml/InstalledFonts.qml
         qml/LigaturesRow.qml
         qml/ListMenu.qml
         qml/MoreRows.qml
+        qml/MousePage.qml
         qml/NumberBox.qml
         qml/NumberRow.qml
         qml/PageRow.qml

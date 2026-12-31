@@ -116,12 +116,11 @@ struct Section
               {"languages", {{"Terminal", {"bidi", "ambiguousWide"}}}}}),
         page("mouse",
              {{"mouse",
-               {{"Mouse", {"rightClick", "middleClick"}},
-                {"Terminal", {"scrollLines"}},
-                {"Mouse",
-                 {"touchScrollMultiplier", "momentumScroll", "clickMovesCursor", "dragSelection", "commandOutputClick",
+               {{"Mouse",
+                 {"rightClick", "middleClick", "clickMovesCursor", "dragSelection", "commandOutputClick",
                   "commandOutputModifier"}},
-                {"Terminal", {"wordSeparators"}}}},
+                {"Terminal", {"hideMouseWhileTyping", "wordSeparators"}}}},
+              {"scroll", {{"Terminal", {"scrollLines"}}, {"Mouse", {"touchScrollMultiplier", "momentumScroll"}}}},
               {"links",
                {{"Links",
                  {"detectUrls", "detectPaths", "modifier", "openWith", "openFilesWith", "searchUrl", "schemes"}},
@@ -191,6 +190,25 @@ const QList<PageData>& afterglowPages()
 {
     static const QList<PageData> Pages = makePages();
     return Pages;
+}
+
+QList<ConfigEntry> shownEntries(const PageData& page, const QStringList& modules)
+{
+    // The settings of the page "mouse" that have no row yet.
+    QStringList hidden{QStringLiteral("mouseCommandOutputModifier"),
+                       QStringLiteral("linksOpenWith"),
+                       QStringLiteral("linksOpenFilesWith"),
+                       QStringLiteral("linksSearchUrl"),
+                       QStringLiteral("linksSchemes"),
+                       QStringLiteral("hintsPatterns")};
+    if (!modules.contains(QLatin1String("plasmazones"))) {
+        hidden.append(QStringLiteral("terminalHideMouseWhileTyping"));
+    }
+    QList<ConfigEntry> entries = page.entries;
+    entries.removeIf([&hidden](const ConfigEntry& entry) {
+        return hidden.contains(entry.anchor);
+    });
+    return entries;
 }
 
 AfterglowPageController::AfterglowPageController(const QString& id, AfterglowSettings& settings,

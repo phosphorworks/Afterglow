@@ -27,6 +27,11 @@ struct PageData
 /// The pages in the order of the sidebar. The page "privacy" is not one of them: it has a controller of its own.
 [[nodiscard]] const QList<PageData>& afterglowPages();
 
+/// The settings of @p page that have a row in a settings app with @p modules. A reset of the page leaves the others.
+/// The pointer hides for each program in the input settings of Phosphor, so the setting of Afterglow has a row only
+/// next to PlasmaZones, on a desktop without them.
+[[nodiscard]] QList<PhosphorControl::ConfigEntry> shownEntries(const PageData& page, const QStringList& modules);
+
 /// Whether a reset of a page leaves @p setting as it is. The packages, their options and their sources are choices and
 /// approvals of the user, and no default can stand in for them.
 /// They are the section "packages" of their own, so a reset of the section "scripts" leaves them too. resetSection() of

@@ -112,6 +112,7 @@ protected:
     std::unique_ptr<PhosphorConfig::JsonBackend> m_file;
     std::unique_ptr<AfterglowSettings> m_settings;
     std::unique_ptr<AfterglowPageController> m_controller;
+    QStringList m_modules{QStringLiteral("afterglow"), QStringLiteral("plasmazones")};
     PhosphorControl::ApplicationController m_app;
     NoKirigami m_noKirigami;
     std::unique_ptr<QQmlEngine> m_engine;
@@ -158,8 +159,9 @@ protected:
         const PageData& page = *std::ranges::find(afterglowPages(), QString::fromLatin1(id), &PageData::id);
         if (page.id == QLatin1String("colors")) {
             m_controller = std::make_unique<ColorsPageController>(page.id, *m_settings, page.entries);
-        } else if (page.id == QLatin1String("window")) {
-            m_controller = std::make_unique<AfterglowPageController>(page.id, *m_settings, page.entries);
+        } else if (page.id == QLatin1String("window") || page.id == QLatin1String("mouse")) {
+            m_controller =
+                std::make_unique<AfterglowPageController>(page.id, *m_settings, shownEntries(page, m_modules));
         } else {
             m_controller = std::make_unique<FontPageController>(page.id, *m_settings, page.entries);
         }
@@ -201,6 +203,11 @@ protected:
     {
         open("window", "WindowPage.qml", config);
         expand({"colorsAndPopups"}, "colorsPopupDim");
+    }
+    void openMouse(const QByteArray& config = "{}")
+    {
+        open("mouse", "MousePage.qml", config);
+        expand({"linkHints"}, "hintsAlphabet");
     }
     /// Opens @p groups, the last one of which has the row @p last.
     void expand(std::initializer_list<const char*> groups, const char* last)
@@ -1557,6 +1564,123 @@ TEST_F(AfterglowPagesTest, TheProfilesAreTheFilesBesideTheConfigFile)
     ASSERT_TRUE(QFile(profiles.filePath(QStringLiteral("new.json"))).open(QIODevice::WriteOnly));
     Q_EMIT qGuiApp->applicationStateChanged(Qt::ApplicationActive);
     EXPECT_EQ(row("windowProfile")->property("options").toList().size(), 4);
+}
+
+TEST_F(AfterglowPagesTest, EachMouseSettingHasItsRow)
+{
+    openMouse();
+    const QVariantMap anchors = m_page->property("_searchAnchors").toMap();
+    for (const QString& anchor : m_controller->anchors()) {
+        EXPECT_TRUE(anchors.contains(anchor)) << qPrintable(anchor);
+    }
+    EXPECT_FALSE(m_controller->isDirty());
+}
+
+TEST_F(AfterglowPagesTest, TheMousePageShowsTheRealValues)
+{
+    openMouse(R"({"Mouse": {"rightClick": "extend", "middleClick": "none", "touchScrollMultiplier": -1.234,
+        "momentumScroll": 0.955, "commandOutputClick": "select"}, "Terminal": {"scrollLines": 7,
+        "wordSeparators": " ,;"}, "Links": {"modifier": "super"}, "Hints": {"alphabet": "ABC"}})");
+    const auto slider = [this](const char* anchor) {
+        return readout(control(row(anchor), "QQuickSlider"));
+    };
+    const auto text = [this](const char* anchor) {
+        return control(row(anchor), "QQuickTextField")->property("text").toString();
+    };
+    EXPECT_TRUE(slider("mouseTouchScrollMultiplier").startsWith(QStringLiteral("-123.4")));
+    EXPECT_EQ(slider("mouseMomentumScroll"), QStringLiteral("95.5"));
+    EXPECT_TRUE(slider("terminalScrollLines").startsWith(QStringLiteral("7")));
+    EXPECT_EQ(text("terminalWordSeparators"), QStringLiteral(" ,;"));
+    EXPECT_EQ(text("hintsAlphabet"), QStringLiteral("ABC"));
+    EXPECT_EQ(control(row("linksModifier"), "QQuickComboBox")->property("displayText"),
+              QVariant(QStringLiteral("Meta")));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    const QJsonObject before = saved("Mouse");
+    click(named(row("mouseRightClick"), "Copy or paste"));
+    m_controller->apply();
+    QJsonObject after = saved("Mouse");
+    EXPECT_EQ(after.value(QLatin1String("rightClick")), QJsonValue(QStringLiteral("copy-or-paste")));
+    after.insert(QLatin1String("rightClick"), QStringLiteral("extend"));
+    EXPECT_EQ(after, before);
+    EXPECT_EQ(saved("Hints").value(QLatin1String("alphabet")), QJsonValue(QStringLiteral("ABC")));
+}
+
+TEST_F(AfterglowPagesTest, ThePointerHasItsRowOnlyNextToPlasmaZones)
+{
+    openMouse();
+    QQuickItem* const pointer = row("terminalHideMouseWhileTyping");
+    ASSERT_TRUE(pointer);
+    const bool standard = value("terminalHideMouseWhileTyping").toBool();
+    // The rows are in the order of the storybook.
+    const auto top = [this](const char* anchor) {
+        return row(anchor)->mapToScene({}).y();
+    };
+    EXPECT_GT(top("terminalHideMouseWhileTyping"), top("mouseDragSelection"));
+    EXPECT_LT(top("terminalHideMouseWhileTyping"), top("mouseCommandOutputClick"));
+    click(control(pointer, "QQuickSwitch"));
+    EXPECT_EQ(value("terminalHideMouseWhileTyping"), QVariant(!standard));
+    m_controller->apply();
+    EXPECT_EQ(saved("Terminal").value(QLatin1String("hideMouseWhileTyping")), QJsonValue(!standard));
+}
+
+TEST_F(AfterglowPagesTest, ASettingWithoutARowStaysAfterAReset)
+{
+    m_modules = {QStringLiteral("afterglow"), QStringLiteral("phosphor")};
+    openMouse(R"({"Terminal": {"hideMouseWhileTyping": true, "scrollLines": 7},
+        "Links": {"openWith": "browser", "detectPaths": false}})");
+    EXPECT_FALSE(row("terminalHideMouseWhileTyping"));
+    m_controller->resetToDefaults();
+    m_controller->apply();
+    EXPECT_FALSE(saved("Terminal").contains(QLatin1String("scrollLines")));
+    EXPECT_EQ(saved("Terminal").value(QLatin1String("hideMouseWhileTyping")), QJsonValue(true));
+    EXPECT_EQ(saved("Links"), (QJsonObject{{QStringLiteral("openWith"), QStringLiteral("browser")}}));
+}
+
+// The user types a new set of letters. It has fewer than two letters for a moment.
+TEST_F(AfterglowPagesTest, AWrongTextStaysInItsFieldWithTheReason)
+{
+    openMouse();
+    QQuickItem* const field = control(row("hintsAlphabet"), "QQuickTextField");
+    const QVariant standard = value("hintsAlphabet");
+    const QString reason = QStringLiteral("Use two or more letters, each one time");
+    EXPECT_EQ(field->property("errorText"), QVariant(QString()));
+    click(field);
+    type("a");
+    EXPECT_EQ(field->property("text"), QVariant(QStringLiteral("a")));
+    EXPECT_EQ(field->property("errorText"), QVariant(reason));
+    EXPECT_EQ(value("hintsAlphabet"), standard);
+    EXPECT_FALSE(m_controller->isDirty());
+    press(Qt::Key_B);
+    EXPECT_EQ(field->property("errorText"), QVariant(QString()));
+    EXPECT_EQ(value("hintsAlphabet"), QVariant(QStringLiteral("ab")));
+    press(Qt::Key_B);
+    EXPECT_EQ(field->property("errorText"), QVariant(reason));
+    EXPECT_EQ(value("hintsAlphabet"), QVariant(QStringLiteral("ab")));
+    m_controller->discard();
+    EXPECT_EQ(field->property("text"), standard);
+    EXPECT_EQ(field->property("errorText"), QVariant(QString()));
+
+    // A wrong text over the default, which no reset button can take back.
+    for (const Qt::Key key : {Qt::Key_Escape, Qt::Key_Tab}) {
+        click(field);
+        type("a");
+        EXPECT_EQ(field->property("errorText"), QVariant(reason));
+        press(key);
+        EXPECT_EQ(field->property("text"), standard);
+        EXPECT_EQ(field->property("errorText"), QVariant(QString()));
+        EXPECT_FALSE(m_controller->isDirty());
+    }
+
+    // Only spaces end a word when the text is empty.
+    QQuickItem* const separators = control(row("terminalWordSeparators"), "QQuickTextField");
+    click(separators);
+    type("");
+    press(Qt::Key_Delete);
+    EXPECT_EQ(value("terminalWordSeparators"), QVariant(QString()));
+    ASSERT_TRUE(QMetaObject::invokeMethod(row("terminalWordSeparators"), "reset"));
+    EXPECT_EQ(separators->property("text"), value("terminalWordSeparators"));
+    EXPECT_FALSE(separators->property("text").toString().isEmpty());
 }
 
 } // namespace Afterglow::ControlModule
