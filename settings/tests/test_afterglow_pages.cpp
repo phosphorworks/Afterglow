@@ -224,6 +224,8 @@ protected:
     void click(QQuickItem* item) const
     {
         ASSERT_TRUE(item);
+        // A new row lies on the first one until the next frame, and would take the click.
+        ASSERT_FALSE(m_window->grabWindow().isNull());
         ASSERT_GT(item->width(), 0);
         QTest::mouseClick(m_window.get(), Qt::LeftButton, Qt::NoModifier,
                           item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
