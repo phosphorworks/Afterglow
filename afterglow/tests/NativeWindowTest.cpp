@@ -30236,7 +30236,6 @@ int main(int argc, char** argv)
     // The plugin paths, the layer-shell integration and the names, as afterglow sets them.
     prepareApplication();
     QApplication app(argc, argv);
-    restoreEnvironment();
     // The default colors are not those of the desktop that runs the tests.
     qunsetenv("XDG_CURRENT_DESKTOP");
     if (argc > 1 && QByteArray(argv[1]) == "--drop-target")

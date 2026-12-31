@@ -239,9 +239,8 @@ def desktop_environment(root, socket):
     # session. `afterglow ctl` and `aglow run` would then call the
     # user's instance instead of the nested one, and default to a pane that
     # the nested one does not have. Without them they find the socket of the
-    # nested display. An Afterglow from before restoreEnvironment() also
-    # handed its panes its shell integration, which the tests' own startup
-    # sets when it was not given.
+    # nested display. An older Afterglow also handed its panes its shell
+    # integration, which the tests' own startup sets when it was not given.
     for name in ("AFTERGLOW_SOCKET", "AFTERGLOW_PANE_ID", "AFTERGLOW_SESSION", "PHOSPHOR_SOCKET",
                  "PHOSPHOR_APPEARANCE_SOCKET", "PHOSPHOR_PLACEMENT_SOCKET", "QT_WAYLAND_SHELL_INTEGRATION"):
         env.pop(name, None)
