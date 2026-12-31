@@ -802,8 +802,12 @@ bool installExamplePack(const QTemporaryDir& directory, const QString& id)
 }
 QJsonObject testSettings(const QJsonObject& overrides = {})
 {
-    // These are overrides, which a test's edit of the file does not change.
+    // These are overrides, which a test's edit of the file does not change. The font rendering does not follow the
+    // machine, so that the pixels are the same on each one.
     QJsonObject settings{
+        {QStringLiteral("Font"),
+         QJsonObject{{QStringLiteral("antialiasing"), QStringLiteral("grayscale")},
+                     {QStringLiteral("hinting"), QStringLiteral("light")}}},
         {QStringLiteral("Terminal"),
          QJsonObject{{QStringLiteral("cursorBlink"), false},
                      {QStringLiteral("shell"), QStringLiteral("/bin/sh")},

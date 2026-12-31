@@ -94,7 +94,8 @@ Native desktop tests use KDE Plasma and KWin. Other compositors and screen reade
 - Desktop notifications from OSC 9, OSC 777 and the Kitty notification protocol (OSC 99), which `Notifications.enabled` turns on and off. With notifications off, programs that ask learn that the terminal shows none.
 - `Notifications.filters`, rules for the notifications that Afterglow does not show, as `filter_notification` in Kitty. A rule matches the title, body, application and type of a notification.
 - A notification limit for each pane (`Notifications.rateLimit` in `Notifications.rateWindow`, 20 in 10 seconds by default). Notices from Afterglow itself do not count, and neither do `afterglow ctl notify` and script notifications. The notice at the end of a script command that has no client counts.
-- The value `desktop` for the bell and the font rendering (`Terminal.bell`, `Font.antialiasing`, `Font.hinting`). The bell is then the one of the desktop, and the glyph edges follow fontconfig. The defaults stay.
+- The value `desktop` for the bell and the font rendering (`Terminal.bell`, `Font.antialiasing`, `Font.hinting`). The bell is then the one of the desktop, and the glyph edges follow fontconfig.
+- **Breaking:** the defaults of `Font.antialiasing` and `Font.hinting` are `desktop`, so text can look different when the desktop has font settings. Without them, text has grayscale edges and light hinting as before. For the old look on each desktop, set `Font.antialiasing` to `grayscale` and `Font.hinting` to `light`.
 - Settings for the shortest time between two bell sounds (`Terminal.bellSoundInterval`) and between two status notifications of a pane (`Notifications.statusInterval`).
 - `Control.eventInterval` sets the shortest time between two control events of one kind for a pane.
 - `Terminal.pasteReadTimeout` sets how long a paste event lets a program read the clipboard.
