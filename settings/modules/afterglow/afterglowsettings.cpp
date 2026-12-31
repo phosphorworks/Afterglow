@@ -41,6 +41,35 @@ constexpr QLatin1StringView kSwitch("enabled");
     return SettingRules::isColorKey(group, def) && !def.defaultValue.toString().isEmpty();
 }
 
+/// @p mine with the changes that others made from @p before to @p now. Of a map, each entry counts alone. An invalid
+/// value is an entry that is not there. The change of the user wins.
+[[nodiscard]] QVariant withChangesOfOthers(const QVariant& before, const QVariant& mine, const QVariant& now)
+{
+    if (mine == before) {
+        return now;
+    }
+    const auto isMap = [](const QVariant& value) {
+        return value.typeId() == QMetaType::QVariantMap;
+    };
+    if (now == before || !isMap(before) || !isMap(mine) || !isMap(now)) {
+        return mine;
+    }
+    const QVariantMap old = before.toMap();
+    const QVariantMap own = mine.toMap();
+    QVariantMap entries = now.toMap();
+    QStringList names = old.keys() + own.keys();
+    names.removeDuplicates();
+    for (const QString& name : std::as_const(names)) {
+        if (const QVariant entry = withChangesOfOthers(old.value(name), own.value(name), entries.value(name));
+            entry.isValid()) {
+            entries.insert(name, entry);
+        } else {
+            entries.remove(name);
+        }
+    }
+    return entries;
+}
+
 } // namespace
 
 AfterglowSettings::AfterglowSettings(PhosphorConfig::JsonBackend& file, PhosphorConfig::Schema schema, QObject* parent)
@@ -254,6 +283,14 @@ void AfterglowSettings::takeDocument()
                     (m_onDefault.contains(key) ? m_defaultMistakes : m_keptMistakes).append(reason);
                 }
             }
+        }
+    }
+    // A change of one entry of a map, such as one package, keeps what others changed in the rest of it. The value of an
+    // edit can also be the one from before, and then it is there to replace a wrong one.
+    for (auto edit = m_edits.begin(); edit != m_edits.end(); ++edit) {
+        const QVariant old = before.value(edit.key());
+        if (old.typeId() == QMetaType::QVariantMap && edit.value() != old) {
+            edit.value() = withChangesOfOthers(old, edit.value(), m_used.value(edit.key()));
         }
     }
     m_edits.removeIf([this](const auto& edit) {

@@ -554,6 +554,25 @@ TEST_F(AfterglowSettingsTest, AnEditOfTheFileShowsAndAChangeOfAnotherSettingStay
     EXPECT_TRUE(settings.notice()->text().isEmpty());
 }
 
+TEST_F(AfterglowSettingsTest, AChangeOfOneEntryKeepsTheChangesOfOthersToTheRest)
+{
+    const QString packages = QStringLiteral("packages");
+    write(R"({"Scripts": {"packages": {"a": {"enabled": false}, "b": {"enabled": true, "permissions": ["mux"]},
+        "c": {"enabled": false}}}})");
+    AfterglowSettings& settings = open();
+    QVariantMap entries = settings.value(kScripts, packages).toMap();
+    entries.insert(QStringLiteral("a"), QVariantMap{{kEnabled, true}});
+    settings.setValue(kScripts, packages, entries);
+    // Another program turns one off, adds one, and removes one.
+    write(R"({"Scripts": {"packages": {"a": {"enabled": false, "note": 1},
+        "b": {"enabled": false, "permissions": ["mux"]}, "d": {"enabled": true}}}})");
+    ASSERT_TRUE(settings.commit());
+    const QByteArray expected = R"({"a": {"enabled": true, "note": 1},
+        "b": {"enabled": false, "permissions": ["mux"]}, "d": {"enabled": true}})";
+    EXPECT_EQ(inFile(kScripts, packages).toObject(), QJsonDocument::fromJson(expected).object());
+    EXPECT_FALSE(settings.isModified(kScripts, packages));
+}
+
 TEST_F(AfterglowSettingsTest, AFaultyFileGivesOneNoticeAndNoSaveTouchesIt)
 {
     const QByteArray faulty = "{\"Font\": {\"weight\": 500}\n\"Terminal\": {}}";
