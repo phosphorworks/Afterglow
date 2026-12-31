@@ -100,13 +100,13 @@ AfterglowPage {
             SwitchRow {
                 page: root
                 anchor: "mediaEnabled"
-                text: qsTr("Inline images")
+                text: qsTr("Media socket")
             }
 
             SwitchRow {
                 page: root
                 anchor: "mediaSshForward"
-                text: qsTr("Images over SSH")
+                text: qsTr("Media socket over SSH")
             }
 
             SwitchRow {
