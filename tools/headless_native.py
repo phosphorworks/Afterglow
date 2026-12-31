@@ -12,6 +12,7 @@ session bus that starts no service, in a private environment (run_on_private_bus
 and the tests reach no part of the user's session.
 """
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -33,6 +34,9 @@ parser.add_argument('--icd', help='Vulkan ICD manifest (for example a lavapipe l
 parser.add_argument('--timeout', type=int, default=1800, help='seconds for the whole test binary')
 parser.add_argument('--size', default='1100x750', help='virtual output size')
 parser.add_argument('--outputs', type=int, default=1, help='virtual outputs (2 runs the tests that move between screens)')
+parser.add_argument('--stacked', action='store_true',
+                    help='two virtual outputs of different heights, one above the other '
+                         '(runs the test of the height of the quick terminal)')
 parser.add_argument('--validation', action='store_true', help='enable the Vulkan validation layer')
 parser.add_argument('--platform-theme', default='generic',
                     help='QT_QPA_PLATFORMTHEME of the tests (kde runs the native KDE file dialogs, gtk3 the GTK one)')
@@ -40,6 +44,8 @@ parser.add_argument('--private-bus', action='store_true', help=argparse.SUPPRESS
 args = parser.parse_args()
 if not re.fullmatch(r'[1-9][0-9]*x[1-9][0-9]*', args.size):
     parser.error(f'--size takes WIDTHxHEIGHT, such as 1100x750, not {args.size}')
+if args.stacked:
+    args.outputs = 2
 if args.timeout < 1 or args.outputs < 1:
     parser.error('--timeout and --outputs take 1 or more')
 binary = Path(args.binary).resolve()
@@ -62,6 +68,15 @@ with tempfile.TemporaryDirectory(prefix='afterglow-headless-') as temporary:
     config.mkdir()
     # The user's KWin plugins (PlasmaZones) must not load into the test compositor
     (config / 'kwinrc').write_text(KWINRC)
+    if args.stacked:
+        # Every virtual output has the same mode, so the scale of the lower one makes its height different.
+        (config / 'kwinoutputconfig.json').write_text(json.dumps([
+            {'name': 'outputs', 'data': [{'connectorName': 'Virtual-0', 'scale': 1},
+                                         {'connectorName': 'Virtual-1', 'scale': 1.25}]},
+            {'name': 'setups', 'data': [{'lidClosed': False, 'outputs': [
+                {'outputIndex': index, 'enabled': True, 'priority': index, 'position': {'x': 0, 'y': y}}
+                for index, y in enumerate((0, int(height)))]}]},
+        ]))
     # A Save dialog of a download opens in the download directory: a private one, so that a test
     # that saves never writes to the user's.
     (root / 'downloads').mkdir()

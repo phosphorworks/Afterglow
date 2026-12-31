@@ -1550,7 +1550,18 @@ private:
     void setQuickOffset(int offset);
     /// The offset of the slide's frame now, with one pixel row on screen at least.
     int slideOffset() const;
+    /// Takes the size of the output that the compositor chose for the quick terminal.
+    void followQuickScreen();
+    /// Calls followQuickScreen() after quickFollowFrames frames, when the compositor chose the output.
+    void awaitQuickScreen();
     QMetaObject::Connection m_quickScreenWatch; ///< the quick terminal's screen changing size
+    QPointer<QScreen> m_quickScreen; ///< the output whose size the quick terminal has
+    /// The quick terminal takes the size of its output after the compositor placed it at its edge: only then the
+    /// window knows that output. The frames are the first one at the edge and two more. Each comes with an answer of
+    /// the compositor, and the answer to the first one is the second at the latest: an expose that drew during the
+    /// slide can put the answers one frame behind.
+    static constexpr int quickFollowFrames = 3;
+    int m_quickFollowFrames = 0; ///< the frames left until then
     /// Encodes @p e for @p pane (the focused pane's input pane when null) and
     /// sends it. A release takes @p pressedAs, the terminal's name of the key
     /// at its press.

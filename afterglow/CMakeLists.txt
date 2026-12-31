@@ -354,6 +354,7 @@ endif()
 
 if(BUILD_TESTING)
     find_package(GTest REQUIRED)
+    find_package(Qt6WaylandClientPrivate CONFIG REQUIRED) # the outputs that a surface entered
     # The media client of aglow, with which the media and native window
     # tests send a hello to the media server.
     add_library(afterglow_test_media_client OBJECT ${PROJECT_SOURCE_DIR}/tools/aglow/MediaClient.cpp
@@ -363,7 +364,8 @@ if(BUILD_TESTING)
     # MediaClient uses no Qt.
     set_target_properties(afterglow_test_media_client PROPERTIES AUTOMOC OFF AUTOUIC OFF)
     qt_add_executable(afterglow_native_tests tests/NativeWindowTest.cpp tests/FakeDesktopAppearance.h)
-    target_link_libraries(afterglow_native_tests PRIVATE afterglow_app afterglow_test_media_client GTest::gtest)
+    target_link_libraries(afterglow_native_tests PRIVATE afterglow_app afterglow_test_media_client GTest::gtest
+        Qt6::WaylandClientPrivate)
     # The mux tests run a daemon of their own (mux/tests/TestDaemon.h).
     target_include_directories(afterglow_native_tests PRIVATE ${PROJECT_SOURCE_DIR}/mux/tests)
     afterglow_test_runs(afterglow_native_tests AFTERGLOW_MUX aglow-mux)

@@ -290,7 +290,9 @@ struct QuickTerminalSettings
         Bottom
     };
     Position position = Position::Top;
-    QString screen; ///< output name (QScreen::name); empty for the primary screen
+    /// The value of `screen` for the output that the compositor chooses, which usually is the one in use.
+    static constexpr QLatin1StringView CurrentScreen{"current"};
+    QString screen; ///< output name (QScreen::name), CurrentScreen, or empty for the primary screen
     QString profile; ///< the profile of the quick terminal, empty for the base config
     bool operator==(const QuickTerminalSettings&) const = default;
 };

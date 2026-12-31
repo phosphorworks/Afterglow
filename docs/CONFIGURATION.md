@@ -232,7 +232,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `height` | `0.4` | 0.1–1 | app | Height as a fraction of the screen. |
 | `position` | `"top"` | `"top"`, `"bottom"` | app | Screen edge the quick terminal slides from. |
 | `profile` | `""` |  | app | Profile of the quick terminal: profiles/NAME.json beside this file. An empty value uses this file alone. A name with no file uses this file alone until the file appears, and the problem list names it. |
-| `screen` | `""` |  | app | Screen that shows the quick terminal, by its output name such as DP-1. An empty or unknown name uses the primary screen. |
+| `screen` | `""` |  | app | Screen that shows the quick terminal, by its output name such as DP-1. With current, the compositor chooses the screen, which usually is the one that you use. An empty or unknown name uses the primary screen. |
 | `shortcut` | `` "Meta+`" `` |  | app | Global shortcut to show or hide the quick terminal. An empty value turns the shortcut off. A value that is not a key combination is a wrong value, which keeps the shortcut in use. |
 
 ## Scripts

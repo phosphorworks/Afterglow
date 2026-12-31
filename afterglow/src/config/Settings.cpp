@@ -1024,7 +1024,8 @@ PhosphorConfig::Schema buildSchema()
                 QStringLiteral("Screen edge the quick terminal slides from.")),
         stringKey(QStringLiteral("screen"), {},
                   QStringLiteral(
-                      "Screen that shows the quick terminal, by its output name such as DP-1. An empty or unknown name "
+                      "Screen that shows the quick terminal, by its output name such as DP-1. With current, the "
+                      "compositor chooses the screen, which usually is the one that you use. An empty or unknown name "
                       "uses the primary screen.")),
         stringKey(QStringLiteral("profile"), {},
                   QStringLiteral("Profile of the quick terminal: profiles/NAME.json beside this file. An empty value "
