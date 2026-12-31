@@ -555,13 +555,13 @@ PhosphorConfig::Schema buildSchema()
              "U+E0B0 to U+E0BF itself. It also draws the block shapes of Symbols for Legacy Computing. This "
              "setting does not change them.")},
         enumKey(
-            QStringLiteral("hinting"), HintingChoices, std::optional(font.hinting),
+            QStringLiteral("hinting"), HintingChoices, std::optional<Hinting>(),
             QStringLiteral(
                 "How glyph outlines align to the pixel grid. The none value keeps the outlines as designed. The light "
                 "value aligns vertical positions only. The full value aligns both axes. The desktop value follows "
                 "fontconfig, and is light when fontconfig sets nothing.")),
         enumKey(
-            QStringLiteral("antialiasing"), AntialiasingChoices, std::optional(font.antialiasing),
+            QStringLiteral("antialiasing"), AntialiasingChoices, std::optional<Antialiasing>(),
             QStringLiteral(
                 "How Afterglow smooths glyph edges. The rgb and bgr values use grayscale while transparency or shaders "
                 "are active. Pane effects and overlay fades count as shaders. Pane effects also run while a pane shows "
@@ -2683,10 +2683,11 @@ Settings SettingsStore::read()
             f.symbolMap.push_back({first, last, symbolFamily.toStdString()});
         }
     }
-    const auto hinting = readEnum(st, Font, QStringLiteral("hinting"), HintingChoices, std::optional(f.hinting));
+    const auto hinting = readEnum(st, Font, QStringLiteral("hinting"), HintingChoices, std::optional<Hinting>());
     const auto antialiasing =
-        readEnum(st, Font, QStringLiteral("antialiasing"), AntialiasingChoices, std::optional(f.antialiasing));
-    m_desktopFontRendering = !hinting || !antialiasing;
+        readEnum(st, Font, QStringLiteral("antialiasing"), AntialiasingChoices, std::optional<Antialiasing>());
+    // A program without a window, such as afterglow ctl, draws no text, so it needs no rules of fontconfig.
+    m_desktopFontRendering = hasGuiApplication() && (!hinting || !antialiasing);
     const auto rendering =
         m_desktopFontRendering ? AfterglowRender::desktopFontRendering() : AfterglowRender::DesktopFontRendering{};
     f.hinting = hinting.value_or(rendering.hinting.value_or(f.hinting));

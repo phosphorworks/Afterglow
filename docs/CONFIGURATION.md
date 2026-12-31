@@ -94,7 +94,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 
 | Key | Default | Range or choices | Scope | Meaning |
 | --- | --- | --- | --- | --- |
-| `antialiasing` | `"grayscale"` | `"desktop"`, `"grayscale"`, `"none"`, `"rgb"`, `"bgr"` | window | How Afterglow smooths glyph edges. The rgb and bgr values use grayscale while transparency or shaders are active. Pane effects and overlay fades count as shaders. Pane effects also run while a pane shows a shell on another host, as another user or in a container. The desktop value follows fontconfig, and is grayscale when fontconfig sets nothing. |
+| `antialiasing` | `"desktop"` | `"desktop"`, `"grayscale"`, `"none"`, `"rgb"`, `"bgr"` | window | How Afterglow smooths glyph edges. The rgb and bgr values use grayscale while transparency or shaders are active. Pane effects and overlay fades count as shaders. Pane effects also run while a pane shows a shell on another host, as another user or in a container. The desktop value follows fontconfig, and is grayscale when fontconfig sets nothing. |
 | `boldFamily` | `""` |  | window | Font family of bold text. An empty value uses family. |
 | `boldItalicFamily` | `""` |  | window | Font family of bold italic text. An empty value uses the italic family. |
 | `boldWeight` | `700` | 100–900 | window | Weight of bold text. It selects a static font and sets the weight axis of a variable font. |
@@ -104,7 +104,7 @@ A profile reads only `enabled` from each entry of `Scripts.packages`. Only the c
 | `family` | `""` |  | window | Font family of regular text. An empty value uses the desktop's fixed-width font. |
 | `features` | `["calt", "liga"]` |  | window | OpenType features in HarfBuzz syntax, such as calt, liga, ss01, cv01=2 or -liga. |
 | `gamma` | `1` | 0.5–3 | window | Glyph coverage gamma. A value of 1 preserves coverage. Higher values increase edge coverage. |
-| `hinting` | `"light"` | `"desktop"`, `"none"`, `"light"`, `"full"` | window | How glyph outlines align to the pixel grid. The none value keeps the outlines as designed. The light value aligns vertical positions only. The full value aligns both axes. The desktop value follows fontconfig, and is light when fontconfig sets nothing. |
+| `hinting` | `"desktop"` | `"desktop"`, `"none"`, `"light"`, `"full"` | window | How glyph outlines align to the pixel grid. The none value keeps the outlines as designed. The light value aligns vertical positions only. The full value aligns both axes. The desktop value follows fontconfig, and is light when fontconfig sets nothing. |
 | `italicFamily` | `""` |  | window | Font family of italic text. An empty value uses family. |
 | `italicSlant` | `-11` | -90–90 | window | Slant of italic text in degrees, for variable fonts with a slant axis. |
 | `size` | `0` | 4–96 | window | Size in points, from 4 to 96. A value of 0 or less uses the size of the desktop's fixed-width font. |

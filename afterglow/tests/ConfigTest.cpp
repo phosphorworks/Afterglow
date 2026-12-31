@@ -2800,6 +2800,7 @@ TEST_F(ConfigTest, FontRenderingDefaultsNormalizationAndReload)
     const QString path = write(QStringLiteral("fonts.json"), "{}");
     SettingsStore store(path);
     EXPECT_EQ(store.settings().font.antialiasing, AfterglowRender::Antialiasing::Grayscale);
+    EXPECT_EQ(store.settings().font.hinting, AfterglowRender::Hinting::Light);
     EXPECT_FLOAT_EQ(store.settings().font.gamma, 1.0f);
     const std::pair<const char*, AfterglowRender::Antialiasing> modes[] = {
         {"RGB", AfterglowRender::Antialiasing::Rgb},
@@ -2829,17 +2830,16 @@ TEST_F(ConfigTest, FontRenderingDefaultsNormalizationAndReload)
 
 TEST_F(ConfigTest, FontRenderingFollowsTheDesktop)
 {
-    const auto application = watchApplication();
+    const Afterglow::Test::Saved platform("QT_QPA_PLATFORM", "offscreen");
+    int argc = 1;
+    char program[] = "config-test";
+    char* argv[] = {program, nullptr};
+    const QGuiApplication application(argc, argv);
     // Only the file of the user, not the configuration of the machine.
-    const QByteArray before = qgetenv("FONTCONFIG_FILE");
-    const auto restore = qScopeGuard([&before] {
-        before.isNull() ? qunsetenv("FONTCONFIG_FILE") : qputenv("FONTCONFIG_FILE", before);
-    });
-    qputenv("FONTCONFIG_FILE",
-            write(QStringLiteral("machine.conf"), R"(<?xml version="1.0"?>
+    const QString machine = write(QStringLiteral("machine.conf"), R"(<?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
-<fontconfig><include ignore_missing="yes" prefix="xdg">fontconfig/fonts.conf</include></fontconfig>)")
-                .toUtf8());
+<fontconfig><include ignore_missing="yes" prefix="xdg">fontconfig/fonts.conf</include></fontconfig>)");
+    const Afterglow::Test::Saved rules("FONTCONFIG_FILE", machine.toUtf8());
     ASSERT_TRUE(QDir().mkpath(m_home.filePath(QStringLiteral("fontconfig"))));
     const auto desktop = [&](const char* target, const QByteArray& values) {
         write(
@@ -2850,9 +2850,8 @@ TEST_F(ConfigTest, FontRenderingFollowsTheDesktop)
     const auto edit = [](const char* name, const char* value) {
         return QByteArray("<edit name=\"") + name + "\" mode=\"assign\">" + value + "</edit>";
     };
-    SettingsStore store(
-        write(QStringLiteral("follow.json"),
-              R"({"Font": {"antialiasing": "desktop", "hinting": "desktop"}, "Terminal": {"bell": "desktop"}})"));
+    // The font rendering follows the desktop by default.
+    SettingsStore store(write(QStringLiteral("follow.json"), R"({"Terminal": {"bell": "desktop"}})"));
     EXPECT_TRUE(store.problems().isEmpty());
     EXPECT_EQ(store.settings().bell, Settings::Bell::Desktop);
     EXPECT_TRUE(store.watchedPaths().contains(m_home.filePath(QStringLiteral("fontconfig/fonts.conf"))));
@@ -2906,12 +2905,37 @@ TEST_F(ConfigTest, FontRenderingFollowsTheDesktop)
         })) << c.values.constData();
     }
 
-    // A value of the user wins, and a file without "desktop" follows nothing.
-    SettingsStore own(write(QStringLiteral("own.json"), R"({"Font": {"antialiasing": "grayscale"}})"));
+    // A value of the user wins, and with both of them nothing follows the desktop.
+    desktop("font", edit("antialias", "<bool>false</bool>") + edit("hinting", "<bool>false</bool>"));
+    SettingsStore named(
+        write(QStringLiteral("named.json"), R"({"Font": {"antialiasing": "desktop", "hinting": "desktop"}})"));
+    EXPECT_EQ(named.settings().font.antialiasing, Antialiasing::None);
+    EXPECT_EQ(named.settings().font.hinting, Hinting::None);
+    SettingsStore half(write(QStringLiteral("half.json"), R"({"Font": {"antialiasing": "grayscale"}})"));
+    EXPECT_EQ(half.settings().font.antialiasing, Antialiasing::Grayscale);
+    EXPECT_EQ(half.settings().font.hinting, Hinting::None);
+    SettingsStore own(
+        write(QStringLiteral("own.json"), R"({"Font": {"antialiasing": "grayscale", "hinting": "light"}})"));
     EXPECT_EQ(own.settings().font.antialiasing, Antialiasing::Grayscale);
     EXPECT_EQ(own.settings().font.hinting, Hinting::Light);
     EXPECT_EQ(own.settings().bell, Settings::Bell::Attention);
     EXPECT_FALSE(own.watchedPaths().contains(m_home.filePath(QStringLiteral("fontconfig/fonts.conf"))));
+}
+
+// afterglow ctl draws no text, so its settings do not load fontconfig, which also tells of its problems on standard
+// error.
+TEST_F(ConfigTest, WithoutTheDesktopTheFontRenderingFollowsNothing)
+{
+    ASSERT_EQ(qobject_cast<QGuiApplication*>(QCoreApplication::instance()), nullptr);
+    const QString machine = write(QStringLiteral("machine.conf"), R"(<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig><match target="font"><edit name="antialias" mode="assign"><bool>false</bool></edit>
+<edit name="hinting" mode="assign"><bool>false</bool></edit></match></fontconfig>)");
+    const Afterglow::Test::Saved rules("FONTCONFIG_FILE", machine.toUtf8());
+    const SettingsStore store(write(QStringLiteral("config.json"), "{}"));
+    EXPECT_EQ(store.settings().font.antialiasing, AfterglowRender::Antialiasing::Grayscale);
+    EXPECT_EQ(store.settings().font.hinting, AfterglowRender::Hinting::Light);
+    EXPECT_FALSE(store.watchedPaths().contains(m_home.filePath(QStringLiteral("fontconfig/fonts.conf"))));
 }
 
 TEST(KeyModes, LeaderSequenceAndMismatchFallback)
@@ -3020,7 +3044,7 @@ TEST(Config, ReferenceUsesRuntimeDefaultsAndChoices)
     const auto groups = Afterglow::SettingsStore::reference().value(QStringLiteral("groups")).toObject();
     const auto font = groups.value(QStringLiteral("Font")).toObject();
     EXPECT_EQ(font.value(QStringLiteral("antialiasing")).toObject().value(QStringLiteral("default")).toString(),
-              QStringLiteral("grayscale"));
+              QStringLiteral("desktop"));
     // The choices are the ones that the store reads, in their order. A key
     // with a narrower set than its type (graphicsFileTransfer has no ask)
     // lists only its own.
