@@ -83,6 +83,11 @@ AfterglowComposition::AfterglowComposition(PhosphorControl::ModuleContext& conte
                 new AfterglowPageController(context.pageId(page.id), *settings, shownEntries(page, context.moduleIds()),
                                             this),
                 "MousePage.qml");
+        } else if (page.id == QLatin1String("permissions")) {
+            add(page.id,
+                new AfterglowPageController(context.pageId(page.id), *settings, shownEntries(page, context.moduleIds()),
+                                            this),
+                "PermissionsPage.qml");
         }
     }
     const QString privacy = QStringLiteral("privacy");
