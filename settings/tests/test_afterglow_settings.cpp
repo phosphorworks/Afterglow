@@ -113,8 +113,6 @@ const QMap<QString, QStringList>& settingsWithoutRow()
         {QStringLiteral("for agents, not for the user"), {QStringLiteral("Mcp.endSessionOnExit")}},
         {QStringLiteral("a switch for a faulty driver"), {QStringLiteral("Shaders.compute")}},
         {QStringLiteral("a secret"), {QStringLiteral("Terminal.fileTransferPassword")}},
-        {QStringLiteral("the input settings of the desktop have it for each program"),
-         {QStringLiteral("Terminal.hideMouseWhileTyping")}},
         {QStringLiteral("the page privacy has a controller of its own"),
          {QStringLiteral("Privacy.enabled"), QStringLiteral("Privacy.maskChar"), QStringLiteral("Privacy.mode"),
           QStringLiteral("Privacy.patterns"), QStringLiteral("Privacy.presets"), QStringLiteral("Privacy.redactChrome"),

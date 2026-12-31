@@ -29,6 +29,13 @@
             "Anchors": ["window", "windowBackgroundOpacity", "windowBlur", "windowDecorations", "windowPadding", "windowBalancePadding", "tabs", "panes", "windowTabBar", "windowTabBarHeight", "windowPaneTitles", "windowFocusFrameWidth", "colorsUnfocusedDim", "colorsAndPopups", "colorsFocusFrame", "colorsDivider", "windowPopupCorners", "colorsPopupBorder", "colorsPopupDim", "scrollbar", "windowScrollbar", "windowScrollbarWidth", "windowScrollbarHideDelay", "newWindows", "windowStartMode", "windowInitialColumns", "windowInitialRows", "windowWorkingDirectory", "windowProfile", "windowRestoreAfterLogout", "windowRestoreScrollback"]
         },
         {
+            "Id": "mouse",
+            "Name": "Mouse and links",
+            "Icon": "input-mouse",
+            "Keywords": ["mouse", "pointer", "touchpad", "scroll", "links", "click", "terminal"],
+            "Anchors": ["mouse", "mouseRightClick", "mouseMiddleClick", "mouseClickMovesCursor", "mouseDragSelection", "terminalHideMouseWhileTyping", "mouseCommandOutputClick", "terminalWordSeparators", "scroll", "terminalScrollLines", "mouseTouchScrollMultiplier", "mouseMomentumScroll", "links", "linksDetectUrls", "linksDetectPaths", "linksModifier", "linkHints", "hintsAlphabet"]
+        },
+        {
             "Id": "privacy",
             "Name": "Privacy",
             "Icon": "view-private",
@@ -94,6 +101,19 @@
         {"Page": "window", "Anchor": "windowProfile", "Title": "Profile of new windows", "Keywords": ["settings", "open"]},
         {"Page": "window", "Anchor": "windowRestoreAfterLogout", "Title": "Restore terminal windows after login", "Keywords": ["session", "logout", "restart"]},
         {"Page": "window", "Anchor": "windowRestoreScrollback", "Title": "Restored scrollback", "Keywords": ["history", "lines", "logout"]},
+        {"Page": "mouse", "Anchor": "mouseRightClick", "Title": "Right-click action", "Keywords": ["menu", "paste", "button"]},
+        {"Page": "mouse", "Anchor": "mouseMiddleClick", "Title": "Middle-click paste", "Keywords": ["primary", "clipboard", "button"]},
+        {"Page": "mouse", "Anchor": "mouseClickMovesCursor", "Title": "Click to move the cursor", "Keywords": ["shell", "prompt"]},
+        {"Page": "mouse", "Anchor": "mouseDragSelection", "Title": "Drag selected text", "Keywords": ["drop", "selection"]},
+        {"Page": "mouse", "Anchor": "mouseCommandOutputClick", "Title": "Right-click on command output", "Keywords": ["pager", "select"]},
+        {"Page": "mouse", "Anchor": "terminalWordSeparators", "Title": "Word separators", "Keywords": ["double-click", "selection"]},
+        {"Page": "mouse", "Anchor": "terminalScrollLines", "Title": "Lines per wheel step", "Keywords": ["scroll", "speed"]},
+        {"Page": "mouse", "Anchor": "mouseTouchScrollMultiplier", "Title": "Touchpad scroll speed of the terminal", "Keywords": ["natural", "direction"]},
+        {"Page": "mouse", "Anchor": "mouseMomentumScroll", "Title": "Scroll momentum of the terminal", "Keywords": ["touchpad", "kinetic"]},
+        {"Page": "mouse", "Anchor": "linksDetectUrls", "Title": "Detect web addresses", "Keywords": ["url", "links"]},
+        {"Page": "mouse", "Anchor": "linksDetectPaths", "Title": "Detect file paths", "Keywords": ["files", "links"]},
+        {"Page": "mouse", "Anchor": "linksModifier", "Title": "Key to open links", "Keywords": ["modifier", "ctrl"]},
+        {"Page": "mouse", "Anchor": "hintsAlphabet", "Title": "Letters of link hints", "Keywords": ["keyboard", "labels"]},
         {"Page": "privacy", "Anchor": "enabled", "Title": "Start windows with redaction", "Keywords": ["privacy", "redaction", "startup", "screen share"]},
         {"Page": "privacy", "Anchor": "mode", "Title": "Redaction style", "Keywords": ["block", "blur", "mask", "redaction", "style"]},
         {"Page": "privacy", "Anchor": "maskChar", "Title": "Mask character", "Keywords": ["mask", "character", "bullet", "redaction"]},
