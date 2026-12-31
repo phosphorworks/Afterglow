@@ -35,6 +35,7 @@ qt_add_qml_module(afterglow_control_module_qml
     QML_FILES
         qml/AfterglowPage.qml
         qml/BehaviorPage.qml
+        qml/BlockedNotifications.qml
         qml/ChoiceRow.qml
         qml/ColorRow.qml
         qml/ColorsPage.qml

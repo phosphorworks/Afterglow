@@ -4023,10 +4023,10 @@ TEST_F(ConfigTest, NotificationFilterRules)
     // Rules that do not parse, each for its own reason.
     const std::pair<const char*, const char*> bad[] = {
         {"", "the rule ends where a term should be"},
-        {"titl:x", "\"titl\" is not a field"},
-        {"title:", "title: has no pattern"},
-        {"title: x", "title: has no pattern"},
-        {"title:(", "is not a regular expression"},
+        {"titl:x", "\"titl\" is not a field. Use title, body, app or type"},
+        {"title:", "\"title\" has no pattern"},
+        {"title: x", "\"title\" has no pattern"},
+        {"title:(", "\"(\" is not a regular expression"},
         {"(title:x", "a parenthesis is not closed"},
         {"title:x)", "unexpected text after the rule"},
         {"title:x and", "the rule ends where a term should be"},

@@ -5,6 +5,7 @@
 
 #include "afterglowsettings.h"
 
+#include "config/NotificationFilter.h"
 #include "config/SettingRules.h"
 #include "config/ThemeFiles.h"
 #include "scripting/PackageCatalog.h"
@@ -212,7 +213,6 @@ QList<ConfigEntry> shownEntries(const PageData& page, const QStringList& modules
     // The settings that have no row on their page yet.
     QStringList hidden{
         QStringLiteral("terminalShell"), QStringLiteral("mouseCommandOutputModifier"),
-        QStringLiteral("notificationsEnabled"), QStringLiteral("notificationsFilters"),
         QStringLiteral("scriptsPackages"), QStringLiteral("scriptsConfig"), QStringLiteral("quickTerminalShortcut"),
         QStringLiteral("quickTerminalScreen"), QStringLiteral("quickTerminalCurve"),
         QStringLiteral("quickTerminalDuration"), QStringLiteral("shadersParams"),
@@ -516,6 +516,16 @@ int MousePageController::maxHintPatterns()
 int MousePageController::maxCommandWords()
 {
     return int(SettingRules::MaxCommandArguments);
+}
+
+QString PermissionsPageController::notificationRuleMistake(const QString& text) const
+{
+    QString mistake;
+    if (NotificationFilter::parse(text, &mistake)) {
+        return {};
+    }
+    mistake[0] = mistake.at(0).toUpper();
+    return mistake;
 }
 
 bool PermissionsPageController::isSourceName(const QString& text) const

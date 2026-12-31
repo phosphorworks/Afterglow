@@ -47,7 +47,7 @@
             "Name": "Permissions",
             "Icon": "security-high",
             "Keywords": ["permissions", "clipboard", "download", "upload", "images", "scripts", "security", "terminal"],
-            "Anchors": ["programs", "terminalClipboardRead", "terminalClipboardWrite", "terminalDownloads", "terminalDownloadDirectory", "terminalUploads", "terminalSshRemoteCommands", "terminalAllowScreenReadback", "images", "mediaEnabled", "mediaSshForward", "terminalGraphicsFileTransfer", "control", "controlEnabled", "controlAllowReadText", "controlAllowRemoteReadText", "controlAllowAdopt", "scripts", "scriptsEnabled", "scriptsAllowReadText", "scriptsAllowAgentSessions", "scriptsPackageIndexes"]
+            "Anchors": ["programs", "terminalClipboardRead", "terminalClipboardWrite", "terminalDownloads", "terminalDownloadDirectory", "terminalUploads", "terminalSshRemoteCommands", "terminalAllowScreenReadback", "images", "mediaEnabled", "mediaSshForward", "terminalGraphicsFileTransfer", "notifications", "notificationsEnabled", "notificationsFilters", "control", "controlEnabled", "controlAllowReadText", "controlAllowRemoteReadText", "controlAllowAdopt", "scripts", "scriptsEnabled", "scriptsAllowReadText", "scriptsAllowAgentSessions", "scriptsPackageIndexes"]
         },
         {
             "Id": "privacy",
@@ -188,6 +188,8 @@
         {"Page": "permissions", "Anchor": "mediaEnabled", "Title": "Media socket", "Keywords": ["images", "pictures", "video", "terminal"]},
         {"Page": "permissions", "Anchor": "mediaSshForward", "Title": "Media socket over SSH", "Keywords": ["images", "pictures", "remote"]},
         {"Page": "permissions", "Anchor": "terminalGraphicsFileTransfer", "Title": "Images from files", "Keywords": ["kitty", "graphics", "shared memory"]},
+        {"Page": "permissions", "Anchor": "notificationsEnabled", "Title": "Program notifications", "Keywords": ["notification", "osc 9", "osc 99", "osc 777"]},
+        {"Page": "permissions", "Anchor": "notificationsFilters", "Title": "Blocked notifications", "Keywords": ["filter", "rule", "hide", "notification"]},
         {"Page": "permissions", "Anchor": "controlEnabled", "Title": "Control by other programs", "Keywords": ["socket", "afterglow ctl", "automation"]},
         {"Page": "permissions", "Anchor": "controlAllowReadText", "Title": "Other programs can read pane text", "Keywords": ["afterglow ctl", "scrollback", "security"]},
         {"Page": "permissions", "Anchor": "controlAllowRemoteReadText", "Title": "Other computers can read pane text", "Keywords": ["ssh", "remote", "security"]},

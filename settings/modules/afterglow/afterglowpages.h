@@ -195,6 +195,8 @@ class PermissionsPageController final : public AfterglowPageController
 public:
     using AfterglowPageController::AfterglowPageController;
 
+    /// The mistake in @p text, a rule of Notifications.filters, or empty.
+    [[nodiscard]] Q_INVOKABLE QString notificationRuleMistake(const QString& text) const;
     /// Whether a package source can have the name @p text, or the address @p text.
     [[nodiscard]] Q_INVOKABLE bool isSourceName(const QString& text) const;
     [[nodiscard]] Q_INVOKABLE bool isSourceAddress(const QString& text) const;

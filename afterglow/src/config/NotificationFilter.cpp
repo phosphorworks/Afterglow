@@ -233,7 +233,7 @@ private:
                 m_token = next();
                 return std::make_shared<Node>();
             }
-            fail(QStringLiteral("\"%1\" is not a term: use title:, body:, app: or type:, or all").arg(m_token.word));
+            fail(QStringLiteral("\"%1\" is not a term. Use title:, body:, app: or type:, or all").arg(m_token.word));
             return nullptr;
         case Token::Kind::Term: {
             auto node = std::make_shared<Node>();
@@ -248,17 +248,17 @@ private:
             else if (field == QLatin1String("type"))
                 node->field = Node::Field::Type;
             else {
-                fail(QStringLiteral("\"%1\" is not a field: use title, body, app or type").arg(field));
+                fail(QStringLiteral("\"%1\" is not a field. Use title, body, app or type").arg(field));
                 return nullptr;
             }
             if (m_token.value.isEmpty()) {
-                fail(QStringLiteral("%1: has no pattern").arg(field));
+                fail(QStringLiteral("\"%1\" has no pattern").arg(field));
                 return nullptr;
             }
             // \w, \d and \b of all scripts, as in kitty's Python re.
             node->pattern = QRegularExpression(m_token.value, QRegularExpression::UseUnicodePropertiesOption);
             if (!node->pattern.isValid()) {
-                fail(QStringLiteral("%1 is not a regular expression: %2")
+                fail(QStringLiteral("\"%1\" is not a regular expression: %2")
                          .arg(m_token.value, node->pattern.errorString()));
                 return nullptr;
             }
