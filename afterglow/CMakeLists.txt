@@ -191,7 +191,14 @@ add_library(afterglow_setting_rules STATIC
 target_include_directories(afterglow_setting_rules PUBLIC src PRIVATE "${PROJECT_SOURCE_DIR}/libs/afterglow-render/include")
 target_link_libraries(afterglow_setting_rules PUBLIC PhosphorConfig::PhosphorConfig Qt6::Core
     PRIVATE afterglow_proto_color PhosphorAnimation::PhosphorAnimation PkgConfig::HARFBUZZ Qt6::Gui)
-set_target_properties(afterglow_settings_file afterglow_setting_rules PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_library(afterglow_theme_files STATIC src/config/ThemeFiles.cpp src/config/ThemeFiles.h)
+target_include_directories(afterglow_theme_files PUBLIC src)
+target_compile_definitions(afterglow_theme_files PRIVATE AFTERGLOW_BUILD_DIR="${CMAKE_BINARY_DIR}"
+    AFTERGLOW_APP_DIRECTORY_NAME="${AFTERGLOW_APP_DIRECTORY_NAME}"
+    AFTERGLOW_SOURCE_THEME_DIR="${PROJECT_SOURCE_DIR}/data/themes"
+    AFTERGLOW_INSTALLED_THEME_DIR="${CMAKE_INSTALL_FULL_DATADIR}/${AFTERGLOW_DATA_SUBDIR}/themes")
+target_link_libraries(afterglow_theme_files PUBLIC Qt6::Core PRIVATE PhosphorPaths::PhosphorPaths)
+set_target_properties(afterglow_settings_file afterglow_setting_rules afterglow_theme_files PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Settings, keybinds, key modes, the modifier remap, themes, the compositor's
 # xkb keymap and the terminal text capture, shared with their tests.
@@ -228,10 +235,7 @@ string(JSON AFTERGLOW_DEFAULT_FOCUS_FRAME GET "${AFTERGLOW_DARK_THEME_JSON}" foc
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/config/DefaultFocusFrame.h
     CONTENT "#pragma once\n\n/// focusFrame of data/themes/afterglow-dark.json.\n#define AFTERGLOW_DEFAULT_FOCUS_FRAME \"@AFTERGLOW_DEFAULT_FOCUS_FRAME@\"\n" @ONLY)
 target_include_directories(afterglow_config PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/config)
-target_compile_definitions(afterglow_config PRIVATE AFTERGLOW_BUILD_DIR="${CMAKE_BINARY_DIR}"
-    AFTERGLOW_SOURCE_THEME_DIR="${PROJECT_SOURCE_DIR}/data/themes"
-    AFTERGLOW_INSTALLED_THEME_DIR="${CMAKE_INSTALL_FULL_DATADIR}/${AFTERGLOW_DATA_SUBDIR}/themes")
-target_link_libraries(afterglow_config PUBLIC afterglow_paths afterglow_setting_rules afterglow_settings_file afterglow_shaders Afterglow::Render Afterglow::Vt
+target_link_libraries(afterglow_config PUBLIC afterglow_paths afterglow_setting_rules afterglow_settings_file afterglow_theme_files afterglow_shaders Afterglow::Render Afterglow::Vt
     PhosphorConfig::PhosphorConfig PhosphorFsLoader::PhosphorFsLoader Qt6::Core Qt6::Gui PkgConfig::WAYLAND_CLIENT PkgConfig::XKBCOMMON)
 # The bounds of the Mux settings are the daemon's (MuxProtocol.h). Color
 # names are read as the escape codes read them (AfterglowProto/Color.h).

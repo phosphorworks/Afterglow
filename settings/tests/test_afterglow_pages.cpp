@@ -8,10 +8,13 @@
 #include "afterglowsettings.h"
 #include "configschema.h"
 
+#include "config/SettingRules.h"
+
 #include <PhosphorConfig/JsonBackend.h>
 #include <PhosphorControl/ApplicationController.h>
 
 #include <QAccessible>
+#include <QColor>
 #include <QFile>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -34,7 +37,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 #include <memory>
+#include <tuple>
 #include <utility>
 
 Q_IMPORT_QML_PLUGIN(Phosphor_DesignPlugin)
@@ -148,7 +153,11 @@ protected:
         m_file = std::make_unique<PhosphorConfig::JsonBackend>(path());
         m_settings = std::make_unique<AfterglowSettings>(*m_file, readConfigSchema(builtInConfigSchemaPath()).value());
         const PageData& page = *std::ranges::find(afterglowPages(), QString::fromLatin1(id), &PageData::id);
-        m_controller = std::make_unique<FontPageController>(page.id, *m_settings, page.entries);
+        if (page.id == QLatin1String("colors")) {
+            m_controller = std::make_unique<ColorsPageController>(page.id, *m_settings, page.entries);
+        } else {
+            m_controller = std::make_unique<FontPageController>(page.id, *m_settings, page.entries);
+        }
 
         m_engine = std::make_unique<QQmlEngine>();
         m_engine->addUrlInterceptor(&m_noKirigami);
@@ -176,15 +185,32 @@ protected:
     void openFont(const QByteArray& config = "{}")
     {
         open("font", "FontPage.qml", config);
-        for (const char* const group : {"fontShape", "otherFonts"}) {
+        expand({"fontShape", "otherFonts"}, "fontFallbackFamilies");
+    }
+    void openColors(const QByteArray& config = "{}")
+    {
+        open("colors", "ColorsPage.qml", config);
+        expand({"customColors"}, "colorsPalette");
+    }
+    /// Opens @p groups, the last one of which has the row @p last.
+    void expand(std::initializer_list<const char*> groups, const char* last)
+    {
+        for (const char* const group : groups) {
             row(group)->setProperty("expanded", true);
         }
-        // The rows open with a motion.
-        qreal last = -1;
-        ASSERT_TRUE(QTest::qWaitFor([this, &last] {
+        ASSERT_TRUE(QTest::qWaitFor([&] {
+            return row(last)->isVisible();
+        }));
+        waitForMotion();
+    }
+    /// Rows open with a motion, and only then each one is in its place.
+    void waitForMotion() const
+    {
+        qreal before = -1;
+        ASSERT_TRUE(QTest::qWaitFor([&] {
             QTest::qWait(50);
             const qreal height = m_page->property("naturalContentHeight").toReal();
-            return row("fontFallbackFamilies")->isVisible() && std::exchange(last, height) == height;
+            return std::exchange(before, height) == height;
         }));
         settle();
     }
@@ -213,6 +239,12 @@ protected:
     {
         return findItem(root, [type](const QQuickItem* item) {
             return item->inherits(type);
+        });
+    }
+    [[nodiscard]] static QQuickItem* colorButton(QQuickItem* root)
+    {
+        return findItem(root, [](const QQuickItem* item) {
+            return item->property("automatic").isValid();
         });
     }
     [[nodiscard]] static QQuickItem* named(QQuickItem* root, const char* text)
@@ -245,6 +277,17 @@ protected:
         for (const char* key = text; *key; ++key) {
             QTest::keyClick(m_window.get(), *key);
         }
+    }
+    /// Types a color into the open color picker.
+    void pick(const char* color) const
+    {
+        QQuickItem* const field = findItem(m_window->contentItem(), [](const QQuickItem* item) {
+            return item->inherits("QQuickTextField") && item->isVisible();
+        });
+        ASSERT_TRUE(field);
+        field->forceActiveFocus(Qt::TabFocusReason);
+        type(color);
+        press(Qt::Key_Return);
     }
     [[nodiscard]] QVariant value(const char* anchor) const
     {
@@ -866,6 +909,301 @@ TEST_F(AfterglowPagesTest, ASymbolFontGetsItsCharacters)
     settle();
     click(named(object("symbols-0"), "Remove"));
     EXPECT_EQ(value("fontSymbolMap").toMap(), QVariantMap({{QStringLiteral("nonsense"), 5}}));
+}
+
+// Each setting of the page has its row, and the search finds it.
+TEST_F(AfterglowPagesTest, EachColorSettingHasItsRow)
+{
+    open("colors", "ColorsPage.qml");
+    const QVariantMap anchors = m_page->property("_searchAnchors").toMap();
+    for (const QString& anchor : m_controller->anchors()) {
+        EXPECT_TRUE(anchors.contains(anchor)) << qPrintable(anchor);
+        EXPECT_FALSE(row(qPrintable(anchor))->property("modified").toBool()) << qPrintable(anchor);
+    }
+    ASSERT_TRUE(QMetaObject::invokeMethod(m_page, "revealAnchor", Q_ARG(QVariant, QStringLiteral("colorsPalette"))));
+    EXPECT_TRUE(QTest::qWaitFor([this] {
+        return row("colorsPalette")->isVisible();
+    }));
+}
+
+// A value that the page has no option for stays as it is, also after a change of a different row and Apply.
+TEST_F(AfterglowPagesTest, TheColorsPageShowsTheRealValues)
+{
+    openColors(R"({"Colors": {"theme": "light:one-light,dark:/x/Night.conf", "minimumContrast": 4.7,
+        "foreground": "rgb:12/34/56", "cursor": "#ABC", "palette": ["#000000", "no color", 5]},
+        "Window": {"colorScheme": "system"}})");
+    EXPECT_EQ(control(row("colorsTheme"), "QQuickComboBox")->property("displayText"),
+              QVariant(QStringLiteral("light:one-light,dark:/x/Night.conf")));
+    EXPECT_EQ(readout(control(row("colorsMinimumContrast"), "QQuickSlider")), QStringLiteral("4.7"));
+    EXPECT_TRUE(named(row("windowColorScheme"), "system"));
+    EXPECT_EQ(colorButton(row("colorsForeground"))->property("color").value<QColor>(), QColor(0x12, 0x34, 0x56));
+    EXPECT_FALSE(colorButton(row("colorsForeground"))->property("automatic").toBool());
+    EXPECT_EQ(colorButton(row("colorsCursor"))->property("_value"), QVariant(QStringLiteral("#AABBCC")));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    const QJsonObject colors = saved("Colors");
+    click(named(row("windowColorScheme"), "On"));
+    EXPECT_EQ(value("windowColorScheme"), QVariant(QStringLiteral("dark")));
+    EXPECT_FALSE(named(row("windowColorScheme"), "system"));
+    m_controller->apply();
+    EXPECT_EQ(saved("Colors"), colors);
+    EXPECT_EQ(saved("Window").value(QLatin1String("colorScheme")), QJsonValue(QStringLiteral("dark")));
+}
+
+TEST_F(AfterglowPagesTest, AThemeHasItsNameInWords)
+{
+    openColors();
+    QQuickItem* const list = control(row("colorsTheme"), "QQuickComboBox");
+    EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("Follow desktop")));
+    const QVariantList options = list->property("options").toList();
+    const auto textOf = [&options](const char* value) {
+        const auto it = std::ranges::find_if(options, [value](const QVariant& option) {
+            return option.toMap().value(QStringLiteral("value")) == QVariant(QLatin1String(value));
+        });
+        return it == options.end() ? QString() : it->toMap().value(QStringLiteral("text")).toString();
+    };
+    EXPECT_EQ(textOf("phosphor-dark"), QStringLiteral("Phosphor Dark"));
+    EXPECT_EQ(textOf("nord"), QStringLiteral("Nord"));
+    press(list, Qt::Key_Down);
+    EXPECT_EQ(value("colorsTheme"), options.at(1).toMap().value(QStringLiteral("value")));
+    EXPECT_FALSE(value("colorsTheme").toString().isEmpty());
+    ASSERT_TRUE(QMetaObject::invokeMethod(row("colorsTheme"), "reset"));
+    EXPECT_FALSE(m_controller->isDirty());
+}
+
+// An automatic color opens the picker with one press, and it stays automatic until the user changes the color.
+TEST_F(AfterglowPagesTest, AnAutomaticColorBecomesAColorOfTheUser)
+{
+    openColors();
+    QQuickItem* const button = colorButton(row("colorsForeground"));
+    ASSERT_TRUE(button->property("automatic").toBool());
+    click(button);
+    ASSERT_TRUE(button->property("open").toBool());
+    EXPECT_FALSE(m_controller->isDirty());
+    press(Qt::Key_Escape);
+    ASSERT_TRUE(QTest::qWaitFor([button] {
+        return !button->property("open").toBool();
+    }));
+    EXPECT_TRUE(button->property("automatic").toBool());
+    EXPECT_FALSE(m_controller->isDirty());
+
+    // The button closes the picker too.
+    const QColor automatic = button->property("color").value<QColor>();
+    click(button);
+    ASSERT_TRUE(button->property("open").toBool());
+    click(button);
+    QTest::qWait(50);
+    EXPECT_FALSE(button->property("open").toBool());
+    EXPECT_TRUE(button->property("automatic").toBool());
+    EXPECT_FALSE(m_controller->isDirty());
+
+    click(button);
+    pick("123456");
+    EXPECT_EQ(value("colorsForeground"), QVariant(QStringLiteral("#123456")));
+    EXPECT_TRUE(button->property("open").toBool());
+    EXPECT_FALSE(button->property("automatic").toBool());
+    press(Qt::Key_Escape);
+    EXPECT_FALSE(button->property("automatic").toBool());
+    ASSERT_TRUE(QMetaObject::invokeMethod(row("colorsForeground"), "reset"));
+    EXPECT_TRUE(QTest::qWaitFor([button] {
+        return button->property("automatic").toBool();
+    }));
+    EXPECT_EQ(button->property("color").value<QColor>(), automatic);
+    EXPECT_FALSE(m_controller->isDirty());
+}
+
+// The default color is a color of the user too, and Afterglow then does not take the one of the desktop.
+TEST_F(AfterglowPagesTest, TheDefaultColorCounts)
+{
+    openColors();
+    for (const auto& [anchor, key, color] : {std::tuple("colorsForeground", "foreground", "d8d8d8"),
+                                             {"colorsSearchMatchText", "searchMatchText", "101010"}}) {
+        QQuickItem* const button = colorButton(row(anchor));
+        click(button);
+        pick(color);
+        press(Qt::Key_Escape);
+        settle();
+        EXPECT_FALSE(button->property("automatic").toBool()) << anchor;
+        EXPECT_EQ(button->property("color").value<QColor>(), QColor(QLatin1Char('#') + QLatin1String(color)));
+        m_controller->apply();
+        const QString own = saved("Colors").value(QLatin1String(key)).toString();
+        EXPECT_EQ(SettingRules::hexColor(own), QLatin1Char('#') + QLatin1String(color));
+
+        ASSERT_TRUE(QMetaObject::invokeMethod(row(anchor), "reset"));
+        m_controller->apply();
+        EXPECT_FALSE(saved("Colors").contains(QLatin1String(key))) << anchor;
+    }
+}
+
+// The same for a default color that the user wrote into the file. A reset removes it.
+TEST_F(AfterglowPagesTest, ADefaultColorInTheFileShowsAndGoesWithAReset)
+{
+    openColors(R"({"Colors": {"foreground": "#d8d8d8", "cursor": ""}})");
+    QQuickItem* const text = row("colorsForeground");
+    EXPECT_FALSE(colorButton(text)->property("automatic").toBool());
+    EXPECT_TRUE(text->property("modified").toBool());
+    EXPECT_TRUE(colorButton(row("colorsCursor"))->property("automatic").toBool());
+    EXPECT_FALSE(row("colorsCursor")->property("modified").toBool());
+    EXPECT_FALSE(m_controller->isDirty());
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(text, "reset"));
+    EXPECT_TRUE(m_controller->isDirty());
+    EXPECT_TRUE(colorButton(text)->property("automatic").toBool());
+    m_controller->discard();
+    EXPECT_FALSE(colorButton(text)->property("automatic").toBool());
+    m_controller->resetToDefaults();
+    m_controller->apply();
+    EXPECT_FALSE(m_controller->isDirty());
+    EXPECT_TRUE(colorButton(text)->property("automatic").toBool());
+    EXPECT_FALSE(saved("Colors").contains(QLatin1String("foreground")));
+}
+
+// The colors of a theme replace the custom ones, so nothing can change these until there is no theme.
+TEST_F(AfterglowPagesTest, AThemeDisablesTheCustomColors)
+{
+    openColors(R"({"Colors": {"theme": "nord", "foreground": "#ABC", "palette": ["#000"]}})");
+    const char* const note = "This theme has its own colors";
+    const QJsonObject colors = saved("Colors");
+    ASSERT_TRUE(named(row("customColors"), note));
+    for (const QString& anchor : m_controller->anchors()) {
+        const bool isCustom =
+            !QStringList{QStringLiteral("colorsTheme"), QStringLiteral("windowColorScheme"),
+                         QStringLiteral("colorsMinimumContrast"), QStringLiteral("colorsBoldIsBright")}
+                 .contains(anchor);
+        EXPECT_EQ(row(qPrintable(anchor))->isEnabled(), !isCustom) << qPrintable(anchor);
+    }
+
+    // No press gets through, on the color, its reset button or the palette, and the tab key passes the rows.
+    QQuickItem* const text = row("colorsForeground");
+    EXPECT_TRUE(text->property("modified").toBool());
+    EXPECT_EQ(colorButton(text)->property("_value"), QVariant(QStringLiteral("#AABBCC")));
+    click(colorButton(text));
+    EXPECT_FALSE(colorButton(text)->property("open").toBool());
+    click(named(text, "Reset Text"));
+    click(object("changePalette"));
+    EXPECT_FALSE(object("palette-0")->isVisible());
+    const QAccessibleInterface* const spoken = QAccessible::queryAccessibleInterface(colorButton(text));
+    ASSERT_TRUE(spoken);
+    EXPECT_TRUE(spoken->state().disabled);
+    control(row("colorsTheme"), "QQuickComboBox")->forceActiveFocus(Qt::TabFocusReason);
+    QQuickItem* const custom = row("customColors");
+    bool headerHadFocus = false;
+    for (int i = 0; i < 20; ++i) {
+        press(Qt::Key_Tab);
+        const QQuickItem* const focus = m_window->activeFocusItem();
+        EXPECT_FALSE(focus && text->parentItem()->isAncestorOf(focus));
+        headerHadFocus |= focus && focus->parentItem() == custom;
+    }
+    EXPECT_TRUE(headerHadFocus);
+
+    // The group itself still closes and opens.
+    click(named(custom, note));
+    EXPECT_FALSE(custom->property("expanded").toBool());
+    click(named(custom, note));
+    EXPECT_TRUE(custom->property("expanded").toBool());
+    waitForMotion();
+    EXPECT_FALSE(m_controller->isDirty());
+
+    // Another change and Apply keep the colors in the file.
+    click(named(row("windowColorScheme"), "On"));
+    m_controller->apply();
+    EXPECT_EQ(saved("Colors"), colors);
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(row("colorsTheme"), "reset"));
+    EXPECT_FALSE(named(row("customColors"), note));
+    EXPECT_TRUE(text->isEnabled());
+    click(named(text, "Reset Text"));
+    EXPECT_FALSE(text->property("modified").toBool());
+    EXPECT_TRUE(row("colorsPalette")->property("modified").toBool());
+
+    // Afterglow reads a name of only spaces as no theme.
+    m_settings->setValue(QStringLiteral("Colors"), QStringLiteral("theme"), QStringLiteral("  "));
+    EXPECT_TRUE(text->isEnabled());
+    m_settings->setValue(QStringLiteral("Colors"), QStringLiteral("theme"), QStringLiteral("nord"));
+    EXPECT_FALSE(text->isEnabled());
+    EXPECT_TRUE(named(custom, note));
+}
+
+// Afterglow uses the custom colors when it finds no file for the theme.
+TEST_F(AfterglowPagesTest, OnlyAThemeThatExistsDisablesTheCustomColors)
+{
+    const QString own = m_dir.filePath(QStringLiteral("own.json"));
+    QFile file(own);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write(R"({"foreground": "#ffffff"})");
+    file.close();
+    openColors(R"({"Colors": {"theme": "no-such-theme", "foreground": "#ABC"}})");
+    const char* const note = "This theme has its own colors";
+    QQuickItem* const text = row("colorsForeground");
+    EXPECT_TRUE(text->isEnabled());
+    EXPECT_FALSE(named(row("customColors"), note));
+
+    // Without a desktop that is light, the dark half counts.
+    const std::pair<QString, bool> cases[] = {
+        {QStringLiteral("nord"), true},
+        {own + QStringLiteral(".gone"), false},
+        {own, true},
+        {QStringLiteral("light:nord,dark:no-such-theme"), false},
+        {QStringLiteral("light:no-such-theme,dark:nord"), true},
+        {QStringLiteral("dark:"), false},
+        {QStringLiteral("Plasma"), true},
+    };
+    for (const auto& [theme, hasColors] : cases) {
+        m_settings->setValue(QStringLiteral("Colors"), QStringLiteral("theme"), theme);
+        EXPECT_EQ(text->isEnabled(), !hasColors) << qPrintable(theme);
+        EXPECT_EQ(named(row("customColors"), note) != nullptr, hasColors) << qPrintable(theme);
+    }
+
+    // The user removes the file, and comes back to the settings app.
+    m_settings->setValue(QStringLiteral("Colors"), QStringLiteral("theme"), own);
+    EXPECT_FALSE(text->isEnabled());
+    ASSERT_TRUE(QFile::remove(own));
+    Q_EMIT qGuiApp->applicationStateChanged(Qt::ApplicationActive);
+    EXPECT_TRUE(text->isEnabled());
+}
+
+// A change of one color of the palette leaves the other entries as they are, also those that are no color.
+TEST_F(AfterglowPagesTest, APaletteColorChangesAlone)
+{
+    openColors(R"({"Colors": {"palette": ["#000", "no color"]}})");
+    EXPECT_FALSE(object("palette-0")->isVisible());
+    click(object("changePalette"));
+    waitForMotion();
+    ASSERT_TRUE(object("palette-15")->isVisible());
+    EXPECT_EQ(object("palette-0")->property("color").value<QColor>(), QColor(Qt::black));
+    EXPECT_EQ(object("palette-1")->property("color").value<QColor>(), QColor(0xcc, 0x55, 0x55));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    click(object("palette-3"));
+    EXPECT_TRUE(object("palette-3")->property("open").toBool());
+    pick("010203");
+    EXPECT_EQ(value("colorsPalette").toStringList(),
+              QStringList({QStringLiteral("#000"), QStringLiteral("no color"), QStringLiteral("#55cc55"),
+                           QStringLiteral("#010203")}));
+    press(Qt::Key_Escape);
+    m_controller->discard();
+    EXPECT_EQ(object("palette-3")->property("color").value<QColor>(), QColor(0xcd, 0xcd, 0x55));
+
+    // Color 8 with its default color, in a palette that is the default one before
+    m_controller->resetToDefaults();
+    settle();
+    click(object("palette-8"));
+    pick("555555");
+    EXPECT_TRUE(row("colorsPalette")->property("modified").toBool());
+    EXPECT_EQ(object("palette-8")->property("color").value<QColor>(), QColor(0x55, 0x55, 0x55));
+}
+
+TEST_F(AfterglowPagesTest, MinimumContrastIsOffAtItsLowestPlace)
+{
+    openColors(R"({"Colors": {"minimumContrast": 1.5, "boldIsBright": true}})");
+    QQuickItem* const contrast = control(row("colorsMinimumContrast"), "QQuickSlider");
+    press(contrast, Qt::Key_Left);
+    EXPECT_EQ(value("colorsMinimumContrast"), QVariant(1.0));
+    EXPECT_EQ(readout(contrast), QStringLiteral("Off"));
+    QQuickItem* const bold = control(row("colorsBoldIsBright"), "QQuickSwitch");
+    EXPECT_TRUE(bold->property("checked").toBool());
+    click(bold);
+    EXPECT_EQ(value("colorsBoldIsBright"), QVariant(false));
 }
 
 /// Installs fonts for this program: the two test fonts, and one whose characters are pictures of 8 by 8 pixels. The

@@ -8,6 +8,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
 #include <QVariantMap>
 
 namespace Afterglow::ControlModule {
@@ -39,20 +40,39 @@ class AfterglowPageController : public PhosphorControl::ConfigPageController
 {
     Q_OBJECT
     /// The anchors of the settings that do not have their default, for the reset button of a row.
-    Q_PROPERTY(QStringList customized READ customized NOTIFY changed)
+    Q_PROPERTY(QStringList customized READ customized NOTIFY customizedChanged)
+    /// Whether the terminal has the colors of a theme in place of the ones of the user. A theme without a file, for
+    /// example one that is gone, has none.
+    Q_PROPERTY(bool themeHasColors READ themeHasColors NOTIFY themeHasColorsChanged)
 
 public:
     AfterglowPageController(const QString& id, AfterglowSettings& settings,
                             const QList<PhosphorControl::ConfigEntry>& entries, QObject* parent = nullptr);
 
     [[nodiscard]] QStringList customized() const;
+    [[nodiscard]] bool themeHasColors() const;
 
     void apply() override;
     /// Leaves each setting of isKeptOnReset() as it is.
     void resetToDefaults() override;
 
+Q_SIGNALS:
+    void customizedChanged();
+    void themeHasColorsChanged();
+
+protected:
+    [[nodiscard]] AfterglowSettings& settings() const;
+
 private:
+    [[nodiscard]] QStringList readCustomized() const;
+    [[nodiscard]] QString theme() const;
+    [[nodiscard]] bool readThemeHasColors() const;
+    void updateTheme();
+
     AfterglowSettings& m_settings;
+    QStringList m_customized;
+    QString m_theme;
+    bool m_themeHasColors = false;
 };
 
 /// The page of the fonts.
@@ -74,6 +94,29 @@ public:
     /// font, but no font of the settings app itself. With @p isForText only the ones with the letters A to Z, which
     /// symbol and emoji fonts do not have.
     [[nodiscard]] Q_INVOKABLE QStringList drawableFonts(bool isForText) const;
+};
+
+/// The page of the colors.
+class ColorsPageController final : public AfterglowPageController
+{
+    Q_OBJECT
+    /// The 16 colors of Colors.palette, each as "#rrggbb". The default stands in for an entry that is missing or that
+    /// is no color.
+    Q_PROPERTY(QStringList palette READ palette NOTIFY changed)
+
+public:
+    using AfterglowPageController::AfterglowPageController;
+
+    [[nodiscard]] QStringList palette() const;
+    /// Gives the setting at @p anchor the color of the user, also when it is the default one.
+    Q_INVOKABLE void setColor(const QString& anchor, const QString& color);
+    /// The same for one color of the palette. The other entries stay as they are.
+    Q_INVOKABLE void setPaletteColor(int index, const QString& color);
+
+    /// The installed themes, each { value, text }. The first one has no value and follows the desktop.
+    [[nodiscard]] Q_INVOKABLE QVariantList themes() const;
+    /// The color @p text of a setting as "#rrggbb". Empty when Afterglow does not read it as a color.
+    [[nodiscard]] Q_INVOKABLE QString hexColor(const QString& text) const;
 };
 
 } // namespace Afterglow::ControlModule

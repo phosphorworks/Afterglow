@@ -72,6 +72,9 @@ AfterglowComposition::AfterglowComposition(PhosphorControl::ModuleContext& conte
         if (page.id == QLatin1String("font")) {
             add(page.id, new FontPageController(context.pageId(page.id), *settings, page.entries, this),
                 "FontPage.qml");
+        } else if (page.id == QLatin1String("colors")) {
+            add(page.id, new ColorsPageController(context.pageId(page.id), *settings, page.entries, this),
+                "ColorsPage.qml");
         }
     }
     const QString privacy = QStringLiteral("privacy");

@@ -31,6 +31,16 @@ namespace {
 /// The key that turns off a group that fails closed
 constexpr QLatin1StringView kSwitch("enabled");
 
+/// Whether Afterglow makes a difference between the default of @p def in the file and no value there.
+[[nodiscard]] bool countsAsGiven(const QString& group, const KeyDef& def)
+{
+    if (group == QLatin1String("Colors")
+        && (def.key == QLatin1String("palette") || def.key == QLatin1String("visualBellIntensity"))) {
+        return true;
+    }
+    return SettingRules::isColorKey(group, def) && !def.defaultValue.toString().isEmpty();
+}
+
 } // namespace
 
 AfterglowSettings::AfterglowSettings(PhosphorConfig::JsonBackend& file, PhosphorConfig::Schema schema, QObject* parent)
@@ -45,7 +55,7 @@ AfterglowSettings::AfterglowSettings(PhosphorConfig::JsonBackend& file, Phosphor
         const bool isOff = SettingRules::failsClosed(key.first) && key.second == kSwitch;
         m_used.insert(key, isOff ? QVariant(false) : keyDef(key.first, key.second)->defaultValue);
         m_onDefault.insert(key);
-        m_shown.insert(key, {m_used.value(key), false});
+        m_shown.insert(key, shown(key));
     }
     connect(&m_watcher, &SettingsFileWatcher::settingsRead, this, &AfterglowSettings::reload);
     connect(&m_watcher, &SettingsFileWatcher::mistakeFound, this, &AfterglowSettings::tellMistake);
@@ -95,6 +105,22 @@ bool AfterglowSettings::isModified(const QString& group, const QString& key) con
     return m_edits.contains({group, key});
 }
 
+bool AfterglowSettings::isCustomized(const QString& group, const QString& key) const
+{
+    const KeyDef* const def = keyDef(group, key);
+    if (!def) {
+        return false;
+    }
+    const bool isDefault = value(group, key) == def->defaultValue;
+    return !isDefault || (m_givenDefaults.contains({group, key}) && !m_edits.contains({group, key}));
+}
+
+AfterglowSettings::Shown AfterglowSettings::shown(const Key& key) const
+{
+    const auto& [group, name] = key;
+    return {value(group, name), isModified(group, name), isCustomized(group, name)};
+}
+
 bool AfterglowSettings::stage(const Key& key, const QVariant& value)
 {
     const KeyDef* const def = keyDef(key.first, key.second);
@@ -128,7 +154,14 @@ void AfterglowSettings::discard(const ConfigKeyList& keys)
 void AfterglowSettings::reset(const ConfigKeyList& keys)
 {
     for (const Key& key : keys) {
-        if (const KeyDef* const def = keyDef(key.first, key.second)) {
+        const KeyDef* const def = keyDef(key.first, key.second);
+        if (!def) {
+            continue;
+        }
+        if (m_givenDefaults.contains(key)) {
+            // The store removes a default from the file.
+            m_edits.insert(key, def->defaultValue);
+        } else {
             (void)stage(key, def->defaultValue);
         }
     }
@@ -140,8 +173,7 @@ void AfterglowSettings::announce()
     // First all of them, so that a listener that reads another key gets its new state.
     ConfigKeyList changed;
     for (auto it = m_shown.begin(); it != m_shown.end(); ++it) {
-        const auto& [group, key] = it.key();
-        if (const Shown now{value(group, key), isModified(group, key)}; now != it.value()) {
+        if (const Shown now = shown(it.key()); now != it.value()) {
             it.value() = now;
             changed.append(it.key());
         }
@@ -196,8 +228,14 @@ void AfterglowSettings::takeDocument()
             if (reason.isEmpty() && !isWrongGroup) {
                 m_used.insert(key, m_store.readVariant(name, def.key));
                 m_onDefault.remove(key);
+                if (!text.isUndefined() && countsAsGiven(name, def) && m_used.value(key) == def.defaultValue) {
+                    m_givenDefaults.insert(key);
+                } else {
+                    m_givenDefaults.remove(key);
+                }
                 continue;
             }
+            // The last good value stays, and also whether the file gave it.
             m_wrong.insert(key);
             const bool isSwitch = isOff && def.key == kSwitch;
             if (isSwitch) {
@@ -213,7 +251,8 @@ void AfterglowSettings::takeDocument()
         }
     }
     m_edits.removeIf([this](const auto& edit) {
-        return !m_wrong.contains(edit.key()) && m_used.value(edit.key()) == edit.value();
+        return !m_wrong.contains(edit.key()) && !m_givenDefaults.contains(edit.key())
+            && m_used.value(edit.key()) == edit.value();
     });
     tellWrongValues();
     announce();

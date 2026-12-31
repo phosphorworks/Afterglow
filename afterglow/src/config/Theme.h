@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "ThemeFiles.h"
 #include "ThemeRoles.h"
 
 #include <AfterglowVt/Terminal.h>
@@ -84,37 +85,6 @@ constexpr AfterglowVt::Rgb derivedPopupBorder(AfterglowVt::Rgb background, After
 /// those of its afterglow-dark theme: the focusFrame of that theme.
 AfterglowVt::Rgb defaultFocusFrame();
 
-/// The theme name to use from @p spec: "name", or "light:a,dark:b" to follow
-/// the desktop's color scheme (either half may be left out, and either may
-/// be a path). A spec without a light: or dark: part is one name or path.
-QString pick(const QString& spec, bool dark);
-
-/// Where themes live, most important first: themes in @p configDirectory,
-/// the directory of the config file (empty for ~/.config/phosphor-works/afterglow), then the XDG data directories'
-/// (from
-/// ~/.local/share on), then the bundled ones, then other terminals' themes:
-/// Ghostty's (~/.config/ghostty/themes, then ghostty/themes in each XDG data
-/// directory), Kitty's (~/.config/kitty/themes) and Konsole's (konsole in
-/// each XDG data directory). A build-tree binary puts the checkout's themes
-/// before the XDG data directories. The data directories' entries are listed
-/// whether they exist or not, so that a watch of them sees a new one.
-QStringList searchDirs(const QString& configDirectory = {});
-
-/// Every file that could hold theme @p name, in search order: name.json,
-/// name.conf, name.colorscheme and name in each of @p dirs. A name with a
-/// slash is one path (~ for the home directory); a relative one is resolved
-/// against @p base, the config file's directory.
-QStringList candidates(const QString& name, const QStringList& dirs, const QString& base);
-
-/// The first of candidates() that is a file. Empty if none is.
-QString locate(const QString& name, const QStringList& dirs, const QString& base = {});
-
-/// The names of the themes in @p dirs, each once, sorted without regard to
-/// case: the files whose names end in .json, .conf or .colorscheme, without
-/// that ending, and the files with no ending, as Ghostty names its themes.
-/// locate() finds each name in @p dirs. Hidden files are left out.
-QStringList available(const QStringList& dirs);
-
 /// A color as a setting or a theme writes it, with white space around it
 /// or not (AfterglowProto::parseSettingColor): "#rgb", "#rrggbb",
 /// "#rrrgggbbb" or "#rrrrggggbbbb" as Qt reads them ("#fff" is white), and
@@ -161,11 +131,6 @@ bool isKonsole(const QByteArray& data);
 /// not an array) go to @p invalid, palette entries as "palette[3]".
 std::optional<Theme> parse(const QByteArray& data, QString* error = nullptr, QStringList* ignored = nullptr,
                            QStringList* invalid = nullptr);
-
-/// Whether theme name @p name is "plasma" or "plasma:NAME": colors from the
-/// desktop's color scheme over theme NAME. @p base gets NAME, empty for
-/// "plasma" alone.
-bool isPlasma(const QString& name, QString* base = nullptr);
 
 /// The kdeglobals files that hold the desktop's color scheme and fonts, the system's
 /// first and the user's last, which overrides them. The user's is listed even
