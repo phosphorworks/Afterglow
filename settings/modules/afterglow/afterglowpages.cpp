@@ -7,6 +7,8 @@
 
 #include "config/SettingRules.h"
 #include "config/ThemeFiles.h"
+#include "scripting/PackageCatalog.h"
+#include "scripting/PackageDirs.h"
 #include "shaders/PackFiles.h"
 
 #include <PhosphorConfig/Schema.h>
@@ -33,6 +35,9 @@ namespace {
 const QString kColors = QStringLiteral("Colors");
 const QString kPalette = QStringLiteral("palette");
 const QString kTheme = QStringLiteral("theme");
+const QString kScripts = QStringLiteral("Scripts");
+const QString kEnabled = QStringLiteral("enabled");
+const QString kPackages = QStringLiteral("packages");
 
 /// The name of the theme file @p name in words: "Phosphor Dark" for phosphor-dark. A name with a space or a capital
 /// letter is in words already.
@@ -429,30 +434,79 @@ QVariantList ColorsPageController::themes() const
 EffectsPageController::EffectsPageController(const QString& id, AfterglowSettings& settings,
                                              const QList<ConfigEntry>& entries, QObject* parent)
     : AfterglowPageController(id, settings, entries, parent)
-    , m_effects(readEffects())
 {
     if (auto* const app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
         // The user can add or remove a pack in a different window.
-        connect(app, &QGuiApplication::applicationStateChanged, this, [this] {
-            if (const QVariantList now = readEffects(); now != m_effects) {
-                m_effects = now;
-                Q_EMIT effectsChanged();
+        connect(app, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive) {
+                updateEffects();
             }
         });
     }
+    connect(&settings, &AfterglowSettings::valueChanged, this, [this](const QString& group, const QString& key) {
+        if (group == kScripts && (key == kEnabled || key == kPackages)) {
+            updateEffects();
+        }
+    });
 }
 
-QVariantList EffectsPageController::effects() const
+void EffectsPageController::updateEffects()
 {
-    return m_effects;
+    // Nothing shows the list yet.
+    if (!m_effects) {
+        return;
+    }
+    if (const QVariantList now = readEffects(); now != *m_effects) {
+        m_effects = now;
+        Q_EMIT effectsChanged();
+    }
 }
 
-QVariantList EffectsPageController::readEffects()
+QVariantList EffectsPageController::effects()
+{
+    // The settings app makes every page at its start. So the packages are read only when the page shows.
+    if (!m_effects) {
+        m_effects = readEffects();
+    }
+    return *m_effects;
+}
+
+/// The shader directories of the script packages that are on, by package ID.
+static QMap<QString, QString> packageShaders(const AfterglowSettings& settings)
+{
+    if (!settings.value(kScripts, kEnabled).toBool()) {
+        return {};
+    }
+    QHash<QString, bool> states;
+    QHash<QString, QStringList> approved;
+    const QVariantMap entries = settings.value(kScripts, kPackages).toMap();
+    for (const auto& [id, entry] : entries.asKeyValueRange()) {
+        const SettingRules::PackageEntryRule rule = SettingRules::packageEntryRule(entry.toMap());
+        if (rule.enabled) {
+            states.insert(id, *rule.enabled);
+        }
+        if (rule.approved) {
+            approved.insert(id, *rule.approved);
+        }
+    }
+    const PackageDirs dirs = packageDirs(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME));
+    QMap<QString, QString> shaders;
+    for (const PackageEntry& entry :
+         scanPackages(dirs.scripts, dirs.library, dirs.folders.links, states, approved, packageProfile(dirs.folders))) {
+        if (entry.on && !entry.package.shaderDirectory.isEmpty()) {
+            shaders.insert(entry.id, entry.package.shaderDirectory);
+        }
+    }
+    return shaders;
+}
+
+QVariantList EffectsPageController::readEffects() const
 {
     QVariantList effects;
     QSet<QString> names;
     for (const Packs::Pack& pack : Packs::available(
-             Packs::searchDirs(PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME))))) {
+             Packs::searchDirs(PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME))),
+             packageShaders(settings()))) {
         // Two packs can have one name, and then the name of its folder tells them apart.
         effects.append(QVariantMap{{QStringLiteral("value"), pack.ref},
                                    {QStringLiteral("text"), names.contains(pack.name) ? pack.ref : pack.name},

@@ -3,6 +3,7 @@
 
 #include "ScriptHost.h"
 #include "AppPackages.h"
+#include "PackageDirs.h"
 #include "PackageInstall.h"
 #include "OverlaySpec.h"
 #include "ScriptGraphSpec.h"
@@ -914,23 +915,12 @@ ScriptHost::~ScriptHost()
 
 QStringList ScriptHost::defaultSearchPaths()
 {
-    QStringList dirs;
-    // standardLocations lists the most important first; scripts want the reverse.
-    const QStringList data = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
-    for (auto it = data.crbegin(); it != data.crend(); ++it) {
-        dirs.append(*it + QLatin1Char('/') + PhosphorPaths::appSubdir() + QStringLiteral("/scripts"));
-    }
-    dirs.append(PhosphorPaths::appConfigDir() + QStringLiteral("/scripts"));
-    return dirs;
+    return packageDirs(PhosphorPaths::appDirectoryName()).scripts;
 }
 
 QStringList ScriptHost::defaultLibraryPaths()
 {
-    QStringList dirs;
-    const QStringList data = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
-    for (auto it = data.crbegin(); it != data.crend(); ++it)
-        dirs.append(*it + QLatin1Char('/') + PhosphorPaths::appPackagesSubdir());
-    return dirs;
+    return packageDirs(PhosphorPaths::appDirectoryName()).library;
 }
 
 void ScriptHost::setLibraryPaths(const QStringList& dirs)

@@ -368,6 +368,21 @@ QString switchedOff(const QString& reason)
     return reason + QStringLiteral(". It is off now");
 }
 
+PackageEntryRule packageEntryRule(const QVariantMap& entry)
+{
+    PackageEntryRule rule;
+    if (const QVariant enabled = entry.value(QStringLiteral("enabled")); enabled.typeId() == QMetaType::Bool)
+        rule.enabled = enabled.toBool();
+    // A list of names. Another value approves nothing: the package asks again.
+    if (const QVariant approved = entry.value(QStringLiteral("permissions"));
+        approved.typeId() == QMetaType::QVariantList
+        && std::ranges::all_of(approved.toList(), [](const QVariant& name) {
+               return name.typeId() == QMetaType::QString;
+           }))
+        rule.approved = approved.toStringList();
+    return rule;
+}
+
 QStringList profileNames(const QString& directory)
 {
     QStringList names;

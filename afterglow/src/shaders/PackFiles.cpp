@@ -5,6 +5,7 @@
 
 #include "PackPlaces.h"
 #include "app/BuildTree.h"
+#include "scripting/ScriptNames.h"
 
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorShaders/ShaderRegistry.h>
@@ -43,11 +44,40 @@ QStringList searchDirs(const QString& configDirectory)
     return dirs;
 }
 
-QList<Pack> available(const QStringList& dirs)
+QString packagedRef(const QString& packDir, const QMap<QString, QString>& packages)
+{
+    const QString parent = QFileInfo(packDir).absolutePath();
+    for (const auto& [package, directory] : packages.asKeyValueRange()) {
+        if (QFileInfo(directory).absoluteFilePath() == parent) {
+            return package + QLatin1Char('.') + QDir(packDir).dirName();
+        }
+    }
+    return {};
+}
+
+bool isPackagePack(const QString& packDir, const QString& ref)
+{
+    // The package loader's limit for a JSON file: a larger one never loaded.
+    constexpr qint64 Limit = 64 * 1024;
+    if (!packageShaderPack(QDir(packDir).dirName())) {
+        return false;
+    }
+    QFile file(QDir(packDir).filePath(QStringLiteral("metadata.json")));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QByteArray bytes = file.read(Limit + 1);
+    return bytes.size() <= Limit
+        && QJsonDocument::fromJson(bytes).object().value(QStringLiteral("id")).toString() == ref;
+}
+
+QList<Pack> available(const QStringList& dirs, const QMap<QString, QString>& packages)
 {
     // The registry of the terminal tells which packs there are, so a list names no pack that the terminal cannot find.
     PhosphorShaders::ShaderRegistry registry;
-    registry.addSearchPaths(dirs, PhosphorFsLoader::LiveReload::Off,
+    // The packages are below every other directory, as in the terminal: a pack of a package that declares the ID of
+    // another pack does not replace it.
+    registry.addSearchPaths(packages.values() + dirs, PhosphorFsLoader::LiveReload::Off,
                             PhosphorFsLoader::RegistrationOrder::LowestPriorityFirst);
     // The registry has the clean paths.
     const QStringList directories = registry.searchPaths();
@@ -55,6 +85,13 @@ QList<Pack> available(const QStringList& dirs)
     QMap<QString, std::pair<qsizetype, PhosphorShaders::ShaderRegistry::ShaderInfo>> packs;
     for (const auto& info : registry.availableShaders()) {
         const QFileInfo directory(info.packDir);
+        const QString packaged = packagedRef(info.packDir, packages);
+        if (!packaged.isEmpty()) {
+            if (isPackagePack(info.packDir, packaged)) {
+                packs.insert(packaged, {directories.size(), info});
+            }
+            continue;
+        }
         const qsizetype priority = directories.indexOf(directory.path());
         const auto other = packs.constFind(directory.fileName());
         if (other == packs.constEnd() || other->first < priority) {

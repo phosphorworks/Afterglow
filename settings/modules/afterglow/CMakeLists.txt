@@ -117,6 +117,7 @@ target_link_libraries(afterglow_control_module_core
         Qt6::Core
     PRIVATE
         afterglow_pack_files
+        afterglow_packages
         afterglow_setting_rules
         afterglow_settings_file
         afterglow_theme_files

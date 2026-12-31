@@ -12,6 +12,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <optional>
+
 namespace Afterglow::ControlModule {
 
 class AfterglowSettings;
@@ -142,22 +144,26 @@ public:
 class EffectsPageController final : public AfterglowPageController
 {
     Q_OBJECT
-    /// The installed shader packs, each { value, text, places }. The packs of script packages are not in it.
+    /// The installed shader packs, each { value, text, places }. The packs of a script package are in it
+    /// when the package is on. The page cannot know that a package fails to run, and it leaves out the packages that
+    /// only a profile turns on.
     Q_PROPERTY(QVariantList effects READ effects NOTIFY effectsChanged)
 
 public:
     EffectsPageController(const QString& id, AfterglowSettings& settings,
                           const QList<PhosphorControl::ConfigEntry>& entries, QObject* parent = nullptr);
 
-    [[nodiscard]] QVariantList effects() const;
+    [[nodiscard]] QVariantList effects();
 
 Q_SIGNALS:
     void effectsChanged();
 
 private:
-    [[nodiscard]] static QVariantList readEffects();
+    [[nodiscard]] QVariantList readEffects() const;
+    void updateEffects();
 
-    QVariantList m_effects;
+    /// Nothing until something reads the list.
+    std::optional<QVariantList> m_effects;
 };
 
 } // namespace Afterglow::ControlModule

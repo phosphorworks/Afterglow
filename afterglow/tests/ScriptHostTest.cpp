@@ -11,6 +11,7 @@
 #include "scripting/AppPackages.h"
 #include "scripting/PackageCatalog.h"
 #include "scripting/PackageInstall.h"
+#include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorPackages/Store.h>
 #include <PhosphorPackages/TreeHash.h>
 #include <AfterglowProto/Zlib.h>
@@ -2255,6 +2256,18 @@ TEST_F(ScriptHostTest, LibraryPackagesLoadOnlyWhenTurnedOn)
     ASSERT_TRUE(await([&] {
         return statusOf(QStringLiteral("missing")).isEmpty();
     })) << statusOf(QStringLiteral("missing")).join(QLatin1Char(',')).toStdString();
+}
+
+// The rules of packageDirs() are those of PhosphorPaths for the name of the process.
+TEST(AppPackages, AreInTheFoldersOfTheProcess)
+{
+    const PackageFolders folders = appPackageFolders();
+    EXPECT_EQ(folders.store, PhosphorPaths::appDataDir() + QStringLiteral("/package-store"));
+    EXPECT_EQ(folders.links, PhosphorPaths::appPackagesDir());
+    EXPECT_EQ(folders.lockFile, PhosphorPaths::appPackagesLockFile());
+    EXPECT_EQ(folders.cache, PhosphorPaths::appCacheDir());
+    EXPECT_EQ(ScriptHost::defaultLibraryPaths().last(), folders.links);
+    EXPECT_EQ(ScriptHost::defaultSearchPaths().last(), PhosphorPaths::appConfigDir() + QStringLiteral("/scripts"));
 }
 
 // workspace#148: an installed package loads from the store only while its

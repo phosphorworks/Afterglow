@@ -3,7 +3,6 @@
 
 #include "ShaderLibrary.h"
 
-#include "scripting/ScriptNames.h"
 #include "shaders/PackFiles.h"
 #include "shaders/PackPlaces.h"
 #include <AfterglowRender/GraphProgram.h>
@@ -784,28 +783,6 @@ QByteArray signature(const QStringList& paths)
 
 using ShaderInfo = PhosphorShaders::ShaderRegistry::ShaderInfo;
 
-/// The id that a pack's metadata.json declares, or empty. The registry keeps
-/// only a UUID made from it.
-QString declaredId(const QString& packDir)
-{
-    QByteArray bytes;
-    // The package loader's limit for a JSON file: a larger one never loaded.
-    if (!readCapped(QDir(packDir).filePath(QStringLiteral("metadata.json")), 64 * 1024, bytes))
-        return {};
-    return QJsonDocument::fromJson(bytes).object().value(QStringLiteral("id")).toString();
-}
-
-/// "<package>.<pack>" for a pack from a script package, else empty.
-QString packagedRef(const ShaderInfo& info, const QMap<QString, QString>& packages)
-{
-    const QString parent = QFileInfo(info.packDir).absolutePath();
-    for (auto it = packages.cbegin(); it != packages.cend(); ++it) {
-        if (QFileInfo(it.value()).absoluteFilePath() == parent)
-            return it.key() + QLatin1Char('.') + QDir(info.packDir).dirName();
-    }
-    return {};
-}
-
 /// Why @p v cannot be a value of @p p, or empty. Phosphor checks only the
 /// range, after a conversion that accepts strings, rounds a fraction for an
 /// int and passes NaN, so the type and finiteness come first, for every
@@ -928,15 +905,14 @@ void ShaderLibrary::reindex()
     });
     // Later, more important packs overwrite the names that earlier ones took.
     for (const ShaderInfo& info : std::as_const(packs)) {
-        const QString packaged = packagedRef(info, m_packageShaders);
+        const QString packaged = Packs::packagedRef(info.packDir, m_packageShaders);
         // The package loader checked its packs when the package loaded, but
         // the registry also reads a pack that was added or changed after
         // that. Only a pack that the loader would take, by its directory and
         // the id it declares, is there, also before the package loads again
         // with it. The count of packs is the loader's alone: it refuses a
         // package with too many when the new directory makes it load again.
-        if (!packaged.isEmpty()
-            && (!packageShaderPack(QDir(info.packDir).dirName()) || declaredId(info.packDir) != packaged))
+        if (!packaged.isEmpty() && !Packs::isPackagePack(info.packDir, packaged))
             continue;
         const qsizetype i = index->packs.size();
         index->packs << info;
@@ -1044,7 +1020,7 @@ QStringList ShaderLibrary::packIds() const
 {
     QStringList ids;
     for (const auto& info : m_index->packs) {
-        const QString packaged = packagedRef(info, m_packageShaders);
+        const QString packaged = Packs::packagedRef(info.packDir, m_packageShaders);
         ids << (packaged.isEmpty() ? QDir(info.packDir).dirName() : packaged);
     }
     ids.removeDuplicates();
