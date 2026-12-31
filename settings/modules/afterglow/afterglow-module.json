@@ -40,7 +40,7 @@
             "Name": "Mouse and links",
             "Icon": "mouse",
             "Keywords": ["mouse", "pointer", "touchpad", "scroll", "links", "click", "terminal"],
-            "Anchors": ["mouse", "mouseRightClick", "mouseMiddleClick", "mouseClickMovesCursor", "mouseDragSelection", "terminalHideMouseWhileTyping", "mouseCommandOutputClick", "terminalWordSeparators", "scroll", "terminalScrollLines", "mouseTouchScrollMultiplier", "mouseMomentumScroll", "links", "linksDetectUrls", "linksDetectPaths", "linksModifier", "linksOpenWith", "linksOpenFilesWith", "linksSearchUrl", "linksSchemes", "linkHints", "hintsAlphabet", "hintsPatterns"]
+            "Anchors": ["mouse", "mouseRightClick", "mouseMiddleClick", "mouseClickMovesCursor", "mouseDragSelection", "terminalHideMouseWhileTyping", "mouseCommandOutputClick", "mouseCommandOutputModifier", "terminalWordSeparators", "scroll", "terminalScrollLines", "mouseTouchScrollMultiplier", "mouseMomentumScroll", "links", "linksDetectUrls", "linksDetectPaths", "linksModifier", "linksOpenWith", "linksOpenFilesWith", "linksSearchUrl", "linksSchemes", "linkHints", "hintsAlphabet", "hintsPatterns"]
         },
         {
             "Id": "permissions",
@@ -166,6 +166,7 @@
         {"Page": "mouse", "Anchor": "mouseClickMovesCursor", "Title": "Click to move the cursor", "Keywords": ["shell", "prompt"]},
         {"Page": "mouse", "Anchor": "mouseDragSelection", "Title": "Drag selected text", "Keywords": ["drop", "selection"]},
         {"Page": "mouse", "Anchor": "mouseCommandOutputClick", "Title": "Right-click on command output", "Keywords": ["pager", "select"]},
+        {"Page": "mouse", "Anchor": "mouseCommandOutputModifier", "Title": "Key for command output click", "Keywords": ["modifier", "ctrl", "shift"]},
         {"Page": "mouse", "Anchor": "terminalWordSeparators", "Title": "Word separators", "Keywords": ["double-click", "selection"]},
         {"Page": "mouse", "Anchor": "terminalScrollLines", "Title": "Lines per wheel step", "Keywords": ["scroll", "speed"]},
         {"Page": "mouse", "Anchor": "mouseTouchScrollMultiplier", "Title": "Touchpad scroll speed of the terminal", "Keywords": ["natural", "direction"]},
