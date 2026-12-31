@@ -6,11 +6,18 @@
 #include "afterglowsettings.h"
 
 #include "config/SettingRules.h"
+#include "config/ThemeFiles.h"
 
 #include <PhosphorConfig/Schema.h>
+#include <PhosphorPaths/SuiteDirectories.h>
+
+#include <QGuiApplication>
+#include <QSet>
+#include <QStyleHints>
 
 #include <fontconfig/fontconfig.h>
 
+#include <algorithm>
 #include <initializer_list>
 #include <memory>
 
@@ -20,6 +27,24 @@ using PhosphorControl::ConfigEntry;
 using PhosphorControl::ConfigKey;
 
 namespace {
+
+const QString kColors = QStringLiteral("Colors");
+const QString kPalette = QStringLiteral("palette");
+const QString kTheme = QStringLiteral("theme");
+
+/// The name of the theme file @p name in words: "Phosphor Dark" for phosphor-dark. A name with a space or a capital
+/// letter is in words already.
+[[nodiscard]] QString themeTitle(const QString& name)
+{
+    if (name.contains(QLatin1Char(' ')) || name != name.toLower()) {
+        return name;
+    }
+    QStringList words = name.split(QLatin1Char('-'), Qt::SkipEmptyParts);
+    for (QString& word : words) {
+        word[0] = word.at(0).toUpper();
+    }
+    return words.isEmpty() ? name : words.join(QLatin1Char(' '));
+}
 
 /// Settings of one group that are together in a section
 struct Rows
@@ -129,6 +154,20 @@ struct Section
     };
 }
 
+/// The color @p color, "#rrggbb", as the file gets it. The file does not keep a value that is the same as the default,
+/// so the default color has a longer spelling there, "#rrrrggggbbbb".
+[[nodiscard]] QString ownColor(const QString& color, const QString& standard)
+{
+    if (SettingRules::hexColor(color) != SettingRules::hexColor(standard)) {
+        return color;
+    }
+    QString longer = QStringLiteral("#");
+    for (const qsizetype channel : {1, 3, 5}) {
+        longer += color.mid(channel, 2).repeated(2);
+    }
+    return longer;
+}
+
 } // namespace
 
 bool isKeptOnReset(const ConfigKey& setting)
@@ -156,21 +195,82 @@ AfterglowPageController::AfterglowPageController(const QString& id, AfterglowSet
                                                  const QList<ConfigEntry>& entries, QObject* parent)
     : ConfigPageController(id, settings, entries, parent)
     , m_settings(settings)
+    , m_customized(readCustomized())
+    , m_theme(theme())
+    , m_themeHasColors(readThemeHasColors())
 {
+    // A reset can change this and not the value, so changed() does not tell it.
+    connect(&settings, &AfterglowSettings::valueChanged, this, [this] {
+        if (const QStringList now = readCustomized(); now != m_customized) {
+            m_customized = now;
+            Q_EMIT customizedChanged();
+        }
+        if (const QString now = theme(); now != m_theme) {
+            m_theme = now;
+            updateTheme();
+        }
+    });
+    if (auto* const app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+        connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,
+                &AfterglowPageController::updateTheme);
+        // The user can add or remove the file of a theme in a different window.
+        connect(app, &QGuiApplication::applicationStateChanged, this, &AfterglowPageController::updateTheme);
+    }
+}
+
+AfterglowSettings& AfterglowPageController::settings() const
+{
+    return m_settings;
 }
 
 QStringList AfterglowPageController::customized() const
+{
+    return m_customized;
+}
+
+QStringList AfterglowPageController::readCustomized() const
 {
     QStringList customized;
     const PhosphorControl::ConfigKeyList pageKeys = keys();
     const QStringList pageAnchors = anchors();
     for (qsizetype i = 0; i < pageKeys.size(); ++i) {
         const auto& [group, key] = pageKeys.at(i);
-        if (m_settings.value(group, key) != m_settings.keyDef(group, key)->defaultValue) {
+        if (m_settings.isCustomized(group, key)) {
             customized.append(pageAnchors.at(i));
         }
     }
     return customized;
+}
+
+QString AfterglowPageController::theme() const
+{
+    return m_settings.value(kColors, kTheme).toString().trimmed();
+}
+
+void AfterglowPageController::updateTheme()
+{
+    if (const bool now = readThemeHasColors(); now != m_themeHasColors) {
+        m_themeHasColors = now;
+        Q_EMIT themeHasColorsChanged();
+    }
+}
+
+bool AfterglowPageController::themeHasColors() const
+{
+    return m_themeHasColors;
+}
+
+bool AfterglowPageController::readThemeHasColors() const
+{
+    const bool dark = !qobject_cast<QGuiApplication*>(QCoreApplication::instance())
+        || QGuiApplication::styleHints()->colorScheme() != Qt::ColorScheme::Light;
+    const QString name = Themes::pick(m_theme, dark);
+    // The colors of the desktop need no file. The palette of plasma:NAME does, but most of its colors do not.
+    if (Themes::isPlasma(name)) {
+        return true;
+    }
+    const QString directory = PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME));
+    return !Themes::locate(name, Themes::searchDirs(directory), directory).isEmpty();
 }
 
 void AfterglowPageController::resetToDefaults()
@@ -235,6 +335,65 @@ QStringList FontPageController::drawableFonts(bool isForText) const
         }
     }
     return families;
+}
+
+void ColorsPageController::setColor(const QString& anchor, const QString& color)
+{
+    const qsizetype index = anchors().indexOf(anchor);
+    if (index < 0) {
+        return;
+    }
+    const auto [group, key] = keys().at(index);
+    settings().setValue(group, key, ownColor(color, settings().keyDef(group, key)->defaultValue.toString()));
+}
+
+QStringList ColorsPageController::palette() const
+{
+    QStringList colors = settings().keyDef(kColors, kPalette)->defaultValue.toStringList();
+    const QVariantList own = settings().value(kColors, kPalette).toList();
+    for (qsizetype i = 0; i < std::min(colors.size(), own.size()); ++i) {
+        if (const QString color = hexColor(own.at(i).toString()); !color.isEmpty()) {
+            colors[i] = color;
+        }
+    }
+    return colors;
+}
+
+void ColorsPageController::setPaletteColor(int index, const QString& color)
+{
+    const QStringList used = palette();
+    if (index < 0 || index >= used.size()) {
+        return;
+    }
+    QVariantList own = settings().value(kColors, kPalette).toList();
+    for (qsizetype i = own.size(); i <= index; ++i) {
+        own.append(used.at(i));
+    }
+    const QStringList standard = settings().keyDef(kColors, kPalette)->defaultValue.toStringList();
+    own[index] = ownColor(color, standard.at(index));
+    settings().setValue(kColors, kPalette, own);
+}
+
+QVariantList ColorsPageController::themes() const
+{
+    const auto option = [](const QString& value, const QString& text) {
+        return QVariantMap{{QStringLiteral("value"), value}, {QStringLiteral("text"), text}};
+    };
+    QVariantList themes{option(QString(), tr("Follow desktop"))};
+    QSet<QString> titles;
+    const QStringList names = Themes::available(Themes::searchDirs());
+    for (const QString& name : names) {
+        const QString title = themeTitle(name);
+        // Another terminal can have a theme with the same words, and then the name of its file tells them apart.
+        themes.append(option(name, titles.contains(title) ? name : title));
+        titles.insert(title);
+    }
+    return themes;
+}
+
+QString ColorsPageController::hexColor(const QString& text) const
+{
+    return SettingRules::hexColor(text.trimmed());
 }
 
 } // namespace Afterglow::ControlModule

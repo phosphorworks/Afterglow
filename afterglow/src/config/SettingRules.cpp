@@ -95,14 +95,25 @@ QString wrongNumberReason(const QString& name, const KeyDef& def, const QJsonVal
 
 } // namespace
 
-bool isColorName(const QString& name)
+QString hexColor(const QString& name)
 {
     // The mux daemon reads the colors of afterglow ctl --session with the same rules.
     const QByteArray utf8 = name.toUtf8();
     std::uint8_t r = 0;
     std::uint8_t g = 0;
     std::uint8_t b = 0;
-    return AfterglowProto::parseSettingColor(std::string_view(utf8.constData(), std::size_t(utf8.size())), r, g, b);
+    if (!AfterglowProto::parseSettingColor(std::string_view(utf8.constData(), std::size_t(utf8.size())), r, g, b)) {
+        return {};
+    }
+    return QStringLiteral("#%1%2%3")
+        .arg(uint(r), 2, 16, QLatin1Char('0'))
+        .arg(uint(g), 2, 16, QLatin1Char('0'))
+        .arg(uint(b), 2, 16, QLatin1Char('0'));
+}
+
+bool isColorName(const QString& name)
+{
+    return !hexColor(name).isEmpty();
 }
 
 QString modifierNames(Qt::KeyboardModifiers modifiers)

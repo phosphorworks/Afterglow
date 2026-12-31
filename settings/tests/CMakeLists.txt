@@ -48,6 +48,7 @@ target_link_libraries(afterglow_settings_pages_tests
         afterglow_control_module_core
         afterglow_control_module_qml
         afterglow_control_module_qmlplugin
+        afterglow_setting_rules
         PhosphorControl::PhosphorControlQml
         PhosphorControlQmlplugin
         PhosphorDesign::PhosphorDesignQml

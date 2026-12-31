@@ -45,6 +45,9 @@ public:
     /// A value that the file cannot hold changes nothing.
     void setValue(const QString& group, const QString& key, const QVariant& value) override;
     [[nodiscard]] bool isModified(const QString& group, const QString& key) const override;
+    /// Whether the user gives the setting a value of its own. A color in the file counts also when it is the default
+    /// one, because Afterglow then does not take the color of the desktop. A reset removes it from the file.
+    [[nodiscard]] bool isCustomized(const QString& group, const QString& key) const;
     bool commit() override;
     void discard(const PhosphorControl::ConfigKeyList& keys) override;
     void reset(const PhosphorControl::ConfigKeyList& keys) override;
@@ -62,6 +65,7 @@ private:
     {
         QVariant value;
         bool isModified = false;
+        bool isCustomized = false;
         bool operator==(const Shown&) const = default;
     };
 
@@ -69,6 +73,7 @@ private:
     bool reload();
     /// Takes the values of the document in memory.
     void takeDocument();
+    [[nodiscard]] Shown shown(const Key& key) const;
     [[nodiscard]] bool stage(const Key& key, const QVariant& value);
     /// Tells each key that is not as before.
     void announce();
@@ -90,6 +95,8 @@ private:
     /// The keys with a wrong value in the file. A change can put one to the value in use, so that the file is good
     /// again.
     QSet<Key> m_wrong;
+    /// The keys of Colors that the file has with their default value. See isCustomized().
+    QSet<Key> m_givenDefaults;
     /// The values in use are those of the file. Else a change to one of them is a change too: the file can have
     /// another.
     bool m_isFileRead = false;

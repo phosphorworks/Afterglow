@@ -617,6 +617,49 @@ TEST_F(AfterglowSettingsTest, AnEmptyFileAndALinkWithoutTargetAreFaulty)
     EXPECT_EQ(inFile(kFont, kWeight).toInt(), 600);
 }
 
+// Afterglow does not take these values from the desktop when the file has them, also with the default value. A wrong
+// value keeps the last good one, so it keeps this too.
+TEST_F(AfterglowSettingsTest, AGivenDefaultStaysGivenAfterAMistake)
+{
+    const QString text = QStringLiteral("foreground");
+    const QString bell = QStringLiteral("visualBellIntensity");
+    const auto schemaDefault = [this](const QString& key) {
+        const auto& keys = m_schema.groups.value(kColors);
+        const auto def = std::ranges::find(keys, key, &PhosphorConfig::KeyDef::key);
+        return def == keys.end() ? QVariant() : def->defaultValue;
+    };
+    const QJsonObject colors{{text, schemaDefault(text).toString()}, {bell, schemaDefault(bell).toDouble()}};
+    write(QJsonDocument(QJsonObject{{kColors, colors}}).toJson());
+    AfterglowSettings& settings = open();
+    EXPECT_TRUE(settings.isCustomized(kColors, text));
+    EXPECT_TRUE(settings.isCustomized(kColors, bell));
+
+    for (const QByteArray& wrong : {QByteArray(R"({"Colors": {"foreground": "bogus", "visualBellIntensity": "much"}})"),
+                                    QByteArray(R"({"Colors": 3})")}) {
+        const QString last = settings.notice()->detail();
+        write(wrong);
+        ASSERT_TRUE(waitFor([&] {
+            return settings.notice()->detail() != last;
+        }));
+        EXPECT_TRUE(settings.isCustomized(kColors, text)) << wrong.toStdString();
+        EXPECT_TRUE(settings.isCustomized(kColors, bell)) << wrong.toStdString();
+    }
+
+    write("{}");
+    EXPECT_TRUE(waitFor([&] {
+        return !settings.isCustomized(kColors, text) && !settings.isCustomized(kColors, bell);
+    }));
+
+    write(QJsonDocument(QJsonObject{{kColors, colors}}).toJson());
+    ASSERT_TRUE(waitFor([&] {
+        return settings.isCustomized(kColors, bell);
+    }));
+    settings.reset({{kColors, bell}});
+    ASSERT_TRUE(settings.save());
+    EXPECT_TRUE(inFile(kColors, bell).isUndefined());
+    EXPECT_FALSE(inFile(kColors, text).isUndefined());
+}
+
 // The same message as in Afterglow, and the last good value. With two mistakes in a group, the order can differ:
 // config-schema.json has the keys in the order of the alphabet.
 TEST_F(AfterglowSettingsTest, AWrongValueKeepsTheLastGoodOne)

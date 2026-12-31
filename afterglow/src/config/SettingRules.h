@@ -35,6 +35,8 @@ struct NumberRange
 /// The range of the number key @p def, as its validator keeps to it
 [[nodiscard]] NumberRange rangeOf(const PhosphorConfig::KeyDef& def);
 
+/// The color @p name as the settings read it, as "#rrggbb". Empty for a name that is no color.
+[[nodiscard]] QString hexColor(const QString& name);
 /// Whether the settings read @p name as a color.
 [[nodiscard]] bool isColorName(const QString& name);
 /// The color settings: the colors of Colors (not its theme or palette) and

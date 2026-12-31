@@ -35,6 +35,8 @@ qt_add_qml_module(afterglow_control_module_qml
     QML_FILES
         qml/AfterglowPage.qml
         qml/ChoiceRow.qml
+        qml/ColorRow.qml
+        qml/ColorsPage.qml
         qml/FallbackFonts.qml
         qml/FontFeaturesRow.qml
         qml/FontPage.qml
@@ -46,6 +48,7 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/NumberRow.qml
         qml/PageRow.qml
         qml/PageSection.qml
+        qml/PaletteRow.qml
         qml/PrivacyPage.qml
         qml/SliderRow.qml
         qml/SortGrip.qml
@@ -97,7 +100,9 @@ target_link_libraries(afterglow_control_module_core
     PRIVATE
         afterglow_setting_rules
         afterglow_settings_file
+        afterglow_theme_files
         PkgConfig::FONTCONFIG
+        Qt6::Gui
 )
 # The types, the ranges and the defaults of config.json, as this build of
 # Afterglow writes them. The module holds them, so they cannot be missing or
