@@ -9,6 +9,7 @@
 #include "scripting/ScriptTasks.h"
 #include "scripting/ScriptState.h"
 #include "scripting/AppPackages.h"
+#include "scripting/PackageCatalog.h"
 #include "scripting/PackageInstall.h"
 #include <PhosphorPackages/Store.h>
 #include <PhosphorPackages/TreeHash.h>
@@ -2304,6 +2305,11 @@ TEST_F(ScriptHostTest, InstalledPackagesLoadTheirLibraryAndHoldToTheLock)
               R"({"id": "fmt", "version": "0.3.1", "api_version": 1, "kind": "library", "entry": "init",
                   "modules": {"init": "init.luau"}})"},
              {QStringLiteral("init.luau"), "return { name = \"fmt\", fail = function() error(\"in fmt\") end }"}});
+    install(QStringLiteral("asker"), PhosphorPackages::Manifest::Kind::Package,
+            {{QStringLiteral("package.json"),
+              R"({"id": "asker", "version": "0.3.1", "api_version": 1, "entry": "main",
+                  "modules": {"main": "init.luau"}, "permissions": {"process": "Runs git"}})"},
+             {QStringLiteral("init.luau"), "return {}"}});
     install(QStringLiteral("tool"), PhosphorPackages::Manifest::Kind::Package,
             {{QStringLiteral("package.json"),
               R"({"id": "tool", "version": "0.3.1", "api_version": 1, "entry": "main",
@@ -2371,6 +2377,31 @@ return {
         if (d.toMap().value(QStringLiteral("id")) == QLatin1String("tool"))
             lastError = d.toMap().value(QStringLiteral("last_error")).toString();
     EXPECT_TRUE(lastError.contains(QLatin1String("@fmt/init.luau:1:"))) << lastError.toStdString();
+
+    // The catalog has the rules of the scan for a package of the store. In the package library it is off by itself. A
+    // link to it from a scripts directory is on, but still waits for the approval of its permissions.
+    {
+        QTemporaryDir linked;
+        ASSERT_TRUE(linked.isValid());
+        const QString tool = QStringLiteral("tool");
+        const QString asker = QStringLiteral("asker");
+        for (const QString& id : {tool, asker})
+            ASSERT_TRUE(QFile::link(store.directory(id, lock.packages.value(id).tree), linked.filePath(id)));
+        const auto entry = [&](const QStringList& searchPaths, const QHash<QString, QStringList>& approved,
+                               const QString& id) {
+            for (const PackageEntry& e :
+                 scanPackages(searchPaths, {profile.linkDir}, profile.linkDir, {}, approved, profile))
+                if (e.id == id)
+                    return e;
+            return PackageEntry{};
+        };
+        const QStringList link{linked.path()};
+        EXPECT_FALSE(entry({}, {}, tool).on);
+        EXPECT_TRUE(entry(link, {}, tool).on) << entry(link, {}, tool).error.toStdString();
+        EXPECT_FALSE(entry(link, {}, asker).on);
+        EXPECT_EQ(entry(link, {}, asker).unapproved, QStringList{QStringLiteral("process")});
+        EXPECT_TRUE(entry(link, {{asker, {QStringLiteral("process")}}}, asker).on);
+    }
 
     // A library whose files changed does not load, and neither does its package.
     const QString file = store.directory(QStringLiteral("fmt"), lock.packages.value(QStringLiteral("fmt")).tree)

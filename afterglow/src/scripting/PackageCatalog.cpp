@@ -17,6 +17,18 @@
 
 namespace Afterglow {
 
+namespace {
+
+/// Where @p path leads, with every link resolved. The clean path when it does not exist.
+QString placeOf(const QString& path)
+{
+    const QFileInfo info(path);
+    const QString place = info.canonicalFilePath();
+    return place.isEmpty() ? QDir::cleanPath(info.absoluteFilePath()) : place;
+}
+
+} // namespace
+
 QString originName(PackageEntry::Origin origin)
 {
     switch (origin) {
@@ -34,24 +46,27 @@ QList<PackageEntry> scanPackages(const QStringList& scripts, const QStringList& 
                                  const QHash<QString, bool>& states, const QHash<QString, QStringList>& approved,
                                  const PhosphorPackages::AppProfile& profile)
 {
-    const auto clean = [](const QString& dir) {
-        return QDir::cleanPath(QFileInfo(dir).absoluteFilePath());
-    };
+    // By where each directory leads, as ScriptHost: a scripts directory that
+    // is a link to a directory of the library holds packages of the library.
+    QHash<QString, PackageEntry::Origin> libraryPlaces;
+    for (const QString& dir : library)
+        libraryPlaces.insert(placeOf(dir),
+                             placeOf(dir) == placeOf(installed) ? PackageEntry::Origin::Installed
+                                                                : PackageEntry::Origin::Bundled);
     // Lowest priority first, as ScriptHost watches them: the library below
     // the scripts directories. A directory named twice counts where it has
     // the higher priority.
     QList<std::pair<QString, PackageEntry::Origin>> dirs;
-    for (const QString& dir : library)
-        dirs.append({clean(dir),
-                     clean(dir) == clean(installed) ? PackageEntry::Origin::Installed : PackageEntry::Origin::Bundled});
-    for (const QString& dir : scripts)
-        dirs.append({clean(dir), PackageEntry::Origin::Scripts});
+    for (const QString& dir : library + scripts)
+        dirs.append({QDir::cleanPath(QFileInfo(dir).absoluteFilePath()),
+                     libraryPlaces.value(placeOf(dir), PackageEntry::Origin::Scripts)});
     QSet<QString> seen;
     for (qsizetype i = dirs.size() - 1; i >= 0; --i) {
-        if (seen.contains(dirs[i].first))
+        const QString place = placeOf(dirs[i].first);
+        if (seen.contains(place))
             dirs.removeAt(i);
         else
-            seen.insert(dirs[i].first);
+            seen.insert(place);
     }
     // Each ID's copies, highest priority first.
     QMap<QString, QList<PackageEntry>> copies;
@@ -80,21 +95,29 @@ QList<PackageEntry> scanPackages(const QStringList& scripts, const QStringList& 
     QList<PackageEntry> result;
     for (auto it = copies.begin(); it != copies.end(); ++it) {
         QList<PackageEntry>& all = it.value();
-        // A copy that does not load holds no ID: the next one loads.
-        const auto loads = std::find_if(all.begin(), all.end(), [](const PackageEntry& entry) {
-            return entry.error.isEmpty();
-        });
+        // As ScriptHost: a package in a scripts directory is on by itself,
+        // also when it is a link, and one of the library is not.
+        const auto isOn = [&states](const PackageEntry& entry) {
+            return entry.error.isEmpty() && states.value(entry.id, entry.origin == PackageEntry::Origin::Scripts);
+        };
+        // A copy that does not load or that is off holds no ID: the next one
+        // loads.
+        auto loads = std::find_if(all.begin(), all.end(), isOn);
+        if (loads == all.end())
+            loads = std::find_if(all.begin(), all.end(), [](const PackageEntry& entry) {
+                return entry.error.isEmpty();
+            });
         PackageEntry winner = loads == all.end() ? all.front() : *loads;
         all.erase(loads == all.end() ? all.begin() : loads);
         winner.overrides = all;
-        // A package of the store is installed, also through a link from a
-        // scripts directory: its grant is enforced, as ScriptHost does.
-        const bool fromLibrary = winner.origin != PackageEntry::Origin::Scripts
-            || installedPackages.inStore(QFileInfo(winner.directory).canonicalFilePath());
-        winner.on = winner.error.isEmpty() && states.value(winner.id, !fromLibrary);
-        // As ScriptHost: a package of the library waits for the approval of
-        // each permission that it declares.
-        if (winner.on && fromLibrary) {
+        winner.on = isOn(winner);
+        // A package of the library waits for the approval of each permission
+        // that it declares. So does a link to a package of the library or of
+        // the store.
+        const QString place = placeOf(winner.directory);
+        if (winner.on
+            && (winner.origin != PackageEntry::Origin::Scripts || libraryPlaces.contains(QFileInfo(place).path())
+                || installedPackages.inStore(place))) {
             winner.unapproved = unapprovedPermissions(winner.package, approved.value(winner.id));
             winner.on = winner.unapproved.isEmpty();
         }
@@ -113,7 +136,13 @@ QStringList missingPackages(const QList<PackageEntry>& packages, const QStringLi
     QSet<QString> present;
     for (const PackageEntry& entry : packages)
         present.insert(entry.id);
+    QSet<QString> libraryPlaces;
+    for (const QString& dir : library)
+        libraryPlaces.insert(placeOf(dir));
     for (const QString& dir : scripts) {
+        // The library holds packages only, also through a link.
+        if (libraryPlaces.contains(placeOf(dir)))
+            continue;
         for (const QFileInfo& file :
              QDir(dir).entryInfoList({QStringLiteral("*.luau")}, QDir::Files | QDir::System, QDir::Name))
             if (!file.fileName().endsWith(QLatin1String(".d.luau")))

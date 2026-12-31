@@ -48,6 +48,9 @@ QString originName(PackageEntry::Origin origin);
 /// and permissions fields of Scripts.packages. A library directory in the
 /// user's data directory (@p installed) holds installed packages, the others
 /// bundled ones. Sorted by ID.
+/// A single-file script that takes the ID of a package does not count: only
+/// a run of the script tells its ID. A copy that only another profile turns
+/// on does not count either: @p states are those of one profile.
 /// @p profile names the store and the lock file of the installed packages.
 QList<PackageEntry> scanPackages(const QStringList& scripts, const QStringList& library, const QString& installed,
                                  const QHash<QString, bool>& states, const QHash<QString, QStringList>& approved,
