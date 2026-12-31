@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Phosphor Depths: the terminal floats over a deep, dark luminous volume.
+// Phosphor depths: the terminal floats over a deep, dark luminous volume.
 // Far below the glass, slow clouds of the phosphor gradient drift and fold.
 // Depth and darkness are the point; nothing is busy, nothing sits under text.
 //   1. Deep glow      a domain-warped fbm field read as two shells: a broad dim

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // A flat tab transition, for the tab transition packs that Afterglow
-// installs (Phosphor Tabs, Plain Tabs) and for packs that want the same
+// installs (Phosphor tabs, Plain tabs) and for packs that want the same
 // motion. Both tabs stay flat. The new tab is the pass's input and the tab
 // being left comes from previousTabTexel(); both keep running. Two styles:
 //   0 slide  the new tab slides in over the tab being left, which trails

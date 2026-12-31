@@ -221,7 +221,7 @@ Synthetic bass, mids and treble were 0.5, 0.3 and 0.2. History was 5,000 rows.
 Quiet, Balanced and Cinematic used shipped field presets and the complete lens, text, cursor and frame chains.
 The no-shader case used equivalent terminal content.
 The feedback case added feedback-glow to the text chain.
-The mesh cases used the Mesh Reactor pack alone, then in linear light with the launcher's `--mesh` chains.
+The mesh cases used the Mesh reactor pack alone, then in linear light with the launcher's `--mesh` chains.
 The two-pane case rendered two half-width panes that share one window background.
 The mesh pass draws 13 instances of 73,728 vertices with 2× multisampling.
 
@@ -242,8 +242,8 @@ A second run gave p50 values within 15% of the table. Its p95 values differed by
 | Quiet | 4.94 / 5.26 | 267 | 19.19 / 20.38 | 747 |
 | Balanced | 8.22 / 8.44 | 267 | 29.17 / 40.73 | 747 |
 | Cinematic | 14.36 / 14.63 | 267 | 34.46 / 53.32 | 747 |
-| Balanced + Feedback Glow on text | 8.46 / 8.75 | 267 | 29.24 / 40.64 | 747 |
-| Mesh Reactor alone | 1.04 / 1.42 | 280 | 4.92 / 6.25 | 798 |
+| Balanced + Feedback glow on text | 8.46 / 8.75 | 267 | 29.24 / 40.64 | 747 |
+| Mesh reactor alone | 1.04 / 1.42 | 280 | 4.92 / 6.25 | 798 |
 | Mesh scene (`--mesh` launcher chain) | 2.15 / 4.99 | 280 | 8.20 / 18.89 | 1054 |
 | Mesh scene, two panes | 2.22 / 2.48 | 536 | 8.77 / 19.49 | 1310 |
 

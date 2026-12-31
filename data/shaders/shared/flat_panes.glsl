@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // Flat pane effects, for the pane effects packs that Afterglow installs
-// (Phosphor Panes, Plain Panes) and for packs that want the same motion.
+// (Phosphor panes, Plain panes) and for packs that want the same motion.
 // Nothing turns or bends: a position moves on the window's own split
 // animation, and this file changes only light.
 //   open     the pane's picture fades in from its background

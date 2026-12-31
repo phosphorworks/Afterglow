@@ -1,6 +1,6 @@
 {
   "id": "mesh-reactor",
-  "name": "Mesh Reactor",
+  "name": "Mesh reactor",
   "category": "Background",
   "places": ["background"],
   "description": "A segmented containment core with beveled armor, plasma and orbiting emitters in a lit chamber. Audio, scrollback history and Luau scripts drive it.",

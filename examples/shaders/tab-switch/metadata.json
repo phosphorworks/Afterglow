@@ -1,6 +1,6 @@
 {
     "id": "tab-switch",
-    "name": "Tab Switch",
+    "name": "Tab switch",
     "category": "Transition",
     "places": ["tabTransition"],
     "description": "When you switch tabs, the tab being left turns away on a cube, lifts like a page, breaks into shards or slides out. It keeps running until the new tab has arrived.",

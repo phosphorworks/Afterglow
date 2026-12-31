@@ -905,7 +905,7 @@ It also closes with `cancelled`, and its program gets `SIGHUP`, in these conditi
 - The user runs the `cancel_overlay` action while the pane has the focus. The default key is Ctrl+Shift+Alt+Escape.
 
 The overlay fades in and out over the pane, through the `Shaders.overlayTransition` pack.
-The default pack, Overlay Fade, blends the pane and the overlay. `Animation.overlayCurve` and `Animation.overlayDuration` set the fade.
+The default pack, Overlay fade, blends the pane and the overlay. `Animation.overlayCurve` and `Animation.overlayDuration` set the fade.
 For a popup, the pack blends the pane and the pane as it shows with the popup.
 That is the pane around the popup, darkened by `Colors.popupDim`, then the popup's border if it has one, then the popup.
 With an empty `Shaders.overlayTransition`, the overlay shows and goes at once.
@@ -1496,7 +1496,7 @@ A key mode that starts before the overview opens continues.
 ## Pane pulses
 
 `pulse(pane, effect, options?)` plays an effect over the pane in `Shaders.paneEffects`.
-The bundled Phosphor Panes pack draws these effects:
+The bundled Phosphor panes pack draws these effects:
 
 | Effect | Number | Look |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
 {
     "id": "phosphor-depths",
-    "name": "Phosphor Depths",
+    "name": "Phosphor depths",
     "category": "Window",
     "places": ["window"],
     "description": "The terminal floats over a deep, dark luminous volume. Slow clouds of the phosphor gradient drift far below, and dust hangs in the glass. The cursor carries a breathing ember that leaves a wake when it jumps. Nothing glows under text. Use it as a window shader.",

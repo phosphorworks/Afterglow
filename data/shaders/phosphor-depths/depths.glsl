@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Phosphor Depths: the gradient, the noise and the deep glow (layer 1). Both
+// Phosphor depths: the gradient, the noise and the deep glow (layer 1). Both
 // passes include it: glow.frag renders the deep glow into a half-resolution
 // buffer, and effect.frag reads the gradient for the dust and the ember.
 

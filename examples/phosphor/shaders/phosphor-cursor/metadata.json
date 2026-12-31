@@ -1,6 +1,6 @@
 {
     "id": "phosphor-cursor",
-    "name": "Phosphor Cursor",
+    "name": "Phosphor cursor",
     "category": "Cursor",
     "places": ["cursor"],
     "description": "A tapered filament follows cursor movement.",

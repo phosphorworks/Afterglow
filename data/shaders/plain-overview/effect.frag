@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Plain Overview: the flat overview of flat_overview.glsl with no gradient
+// Plain overview: the flat overview of flat_overview.glsl with no gradient
 // and no halo. The rim of the highlighted pane takes the theme's cursor
 // color.
 

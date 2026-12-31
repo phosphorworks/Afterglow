@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// CRT Curve: the canvas bends like the glass of an old tube, with darker
+// CRT curve: the canvas bends like the glass of an old tube, with darker
 // corners. pPointerMap gives the mouse the same bend, so a click lands on the
 // cell drawn under the pointer, not on the cell that the layout has there.
 

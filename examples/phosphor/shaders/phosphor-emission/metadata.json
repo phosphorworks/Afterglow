@@ -1,6 +1,6 @@
 {
     "id": "phosphor-emission",
-    "name": "Phosphor Emission",
+    "name": "Phosphor emission",
     "category": "Text",
     "places": ["text"],
     "description": "Text casts colored light and leaves a brief, decaying afterimage.",

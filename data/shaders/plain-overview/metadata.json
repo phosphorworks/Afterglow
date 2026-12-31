@@ -1,9 +1,9 @@
 {
     "id": "plain-overview",
-    "name": "Plain Overview",
+    "name": "Plain overview",
     "category": "Overview",
     "places": ["overview"],
-    "description": "In the pane overview, the window steps back and each tab becomes a small picture of its panes, each pane in its real place. The panes stay live. The highlighted pane lifts a little, and its rim takes the cursor color of the theme. This is the layout of Phosphor Overview with no gradient and no glow.",
+    "description": "In the pane overview, the window steps back and each tab becomes a small picture of its panes, each pane in its real place. The panes stay live. The highlighted pane lifts a little, and its rim takes the cursor color of the theme. This is the layout of Phosphor overview with no gradient and no glow.",
     "author": "afterglow",
     "version": "1.0",
     "fragmentShader": "effect.frag",

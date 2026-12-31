@@ -1,6 +1,6 @@
 {
     "id": "phosphor-panes",
-    "name": "Phosphor Panes",
+    "name": "Phosphor panes",
     "category": "Transition",
     "places": ["paneEffects"],
     "description": "A new pane fades in where it opens, and a closed pane fades out. The rim of the pane carries the Phosphor spectrum: it is bright at once and then fades. A pane whose shell moves to another host, user or container keeps a thin line at its edge in the color of that place.",

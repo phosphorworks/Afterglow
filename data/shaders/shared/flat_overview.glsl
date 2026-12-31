@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // A flat pane overview, for the overview packs that Afterglow installs
-// (Phosphor Overview, Plain Overview) and for packs that want the same
+// (Phosphor overview, Plain overview) and for packs that want the same
 // layout. The window steps back, and each tab becomes a small picture of its
 // pane area (paneArea()), with every pane in its real place and its live
 // pixels. The tabs sit in a grid, in tab order: the smallest square grid

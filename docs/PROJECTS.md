@@ -52,7 +52,7 @@ A sequence bound to `pane_overview` closes the overview.
 A sequence bound to a script command runs the command for the pane of the highlighted card.
 A key table stays open after a key that runs a command, as outside the overview.
 Other actions of a sequence or a key table do nothing in the overview.
-An overview pack that shows the cards in a row or round a ring has other arrow keys. [Pane Deck](../examples/shaders/README.md) is one example.
+An overview pack that shows the cards in a row or round a ring has other arrow keys. [Pane deck](../examples/shaders/README.md) is one example.
 With such a pack, Right or `l` and Left or `h` highlight the next and the previous pane.
 Down or `j` and Up or `k` highlight the first pane of the next and the previous tab.
 A pack chooses the arrow keys with [`overviewNavigation`](SHADER-API.md#metadata) in its metadata.

@@ -1,6 +1,6 @@
 {
     "id": "overlay-fade",
-    "name": "Overlay Fade",
+    "name": "Overlay fade",
     "category": "Transition",
     "places": ["overlayTransition"],
     "description": "A program that runs over a pane fades in over it, and fades out when it ends. The pane keeps running while they blend. The program runs while it fades in, and its last frame fades out.",
