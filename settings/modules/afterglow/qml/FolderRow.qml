@@ -38,7 +38,7 @@ PageRow {
         }
     }
 
-    FolderPicker {
+    PathPicker {
         id: picker
 
         page: root.page

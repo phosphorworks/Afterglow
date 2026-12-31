@@ -68,8 +68,8 @@ public:
     [[nodiscard]] Q_INVOKABLE QString hexColor(const QString& text) const;
 
     [[nodiscard]] QStringList profiles() const;
-    /// The path of the folder @p folder of a dialog. Empty when it is not on this computer.
-    [[nodiscard]] Q_INVOKABLE QString folderPath(const QUrl& folder) const;
+    /// The path of the file or folder @p url of a dialog. Empty when it is not on this computer.
+    [[nodiscard]] Q_INVOKABLE QString localPath(const QUrl& url) const;
     /// The folder where a dialog for @p path starts: the one at @p path, or the home folder when there is none.
     [[nodiscard]] Q_INVOKABLE QUrl folderUrl(const QString& path) const;
 
@@ -138,6 +138,22 @@ public:
 
     /// The installed themes, each { value, text }. The first one has no value and follows the desktop.
     [[nodiscard]] Q_INVOKABLE QVariantList themes() const;
+};
+
+/// The page of the shell, the cursor and the bell.
+class BehaviorPageController final : public AfterglowPageController
+{
+    Q_OBJECT
+
+public:
+    using AfterglowPageController::AfterglowPageController;
+
+    /// Whether @p text, a value of Terminal.shellIntegration, turns off all of it.
+    [[nodiscard]] Q_INVOKABLE bool isShellIntegrationOff(const QString& text) const;
+    /// Whether an environment variable can have the name @p name.
+    [[nodiscard]] Q_INVOKABLE bool isVariableName(const QString& name) const;
+    /// Whether Afterglow sets the variable @p name itself, so that Terminal.env cannot.
+    [[nodiscard]] Q_INVOKABLE bool isOwnVariable(const QString& name) const;
 };
 
 /// The page of the effects.

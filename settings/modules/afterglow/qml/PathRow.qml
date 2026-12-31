@@ -5,11 +5,13 @@ import QtQuick
 import Phosphor.Design
 import Phosphor.Style as Style
 
-// The path of a folder, as a text or from the folder dialog. An empty path is the folder `placeholder`.
+// The path of a folder, or of a file with `isFile`, as a text or from the dialog of the desktop. `placeholder` tells
+// what an empty path does.
 PageRow {
     id: root
 
     property alias placeholder: field.placeholderText
+    property alias isFile: picker.isFile
 
     Row {
         spacing: Metrics.space8
@@ -30,7 +32,7 @@ PageRow {
         }
     }
 
-    FolderPicker {
+    PathPicker {
         id: picker
 
         page: root.page

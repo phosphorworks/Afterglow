@@ -157,6 +157,7 @@ const QMap<QString, QStringList>& settingsWithoutRow()
         {QStringLiteral("Links.searchUrl"), QStringLiteral("https://example.org/?q=%s")},
         {QStringLiteral("Mouse.commandOutputModifier"), QStringLiteral("alt")},
         {QStringLiteral("QuickTerminal.shortcut"), QStringLiteral("Meta+F12")},
+        {QStringLiteral("Terminal.bellSound"), QStringLiteral("~/bell.oga")},
         {QStringLiteral("Terminal.downloadDirectory"), QStringLiteral("~/files")},
         {QStringLiteral("Window.workingDirectory"), QStringLiteral("home")},
     };

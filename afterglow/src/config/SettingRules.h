@@ -95,6 +95,18 @@ struct FontFeature
 /// @p reason for a switch that fails closed.
 [[nodiscard]] QString switchedOff(const QString& reason);
 
+/// Whether @p words, a value of Terminal.shellIntegration, turns all of it off. As in Kitty, the word disabled wins
+/// over the other words.
+[[nodiscard]] bool isShellIntegrationOff(const QString& words);
+
+/// Whether an environment variable can have the name @p name.
+[[nodiscard]] bool isVariableName(const QString& name);
+/// Why Terminal.env and Mux.updateEnvironment do not take the variable @p name, or empty. Afterglow keeps the prefix
+/// AFTERGLOW_ for its own variables, which it and the daemon set, read or remove for each pane
+/// (AFTERGLOW_BASH_INJECT and the saved AFTERGLOW_ORIGINAL_ values of shell integration too), and a value from the user
+/// would fight them. AFTERGLOW_SHELL_INTEGRATION is the user's own: 0 turns shell integration off (docs/INPUT.md).
+[[nodiscard]] QString ownedVariable(const QString& name);
+
 /// What an entry of Scripts.packages says. A part that is missing or wrong has no value.
 struct PackageEntryRule
 {

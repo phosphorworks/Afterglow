@@ -13,6 +13,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QKeySequence>
 #include <QStringList>
@@ -92,6 +93,28 @@ QString wrongNumberReason(const QString& name, const KeyDef& def, const QJsonVal
     return (isInt ? QStringLiteral("%1 must be a whole number from %2 to %3")
                   : QStringLiteral("%1 must be a number from %2 to %3"))
         .arg(name, range.minimum.toString(), range.maximum.toString());
+}
+
+/// The variable names that Afterglow does not take from Terminal.env or
+/// Mux.updateEnvironment, each with what to use instead: a setting gives the
+/// value, or Afterglow always sets it (ownedVariable()).
+const QHash<QString, QString>& reservedVariables()
+{
+    static const QHash<QString, QString> Names{
+        {QStringLiteral("TERM"), QStringLiteral("Use Terminal.term")},
+        {QStringLiteral("AFTERGLOW_SSH_HELPER"), QStringLiteral("Use Terminal.sshIntegration")},
+        {QStringLiteral("AFTERGLOW_SSH_TERMINFO"), QStringLiteral("Use Terminal.sshTerminfo")},
+        {QStringLiteral("AFTERGLOW_PANE_ID"), QStringLiteral("Afterglow sets it for each pane")},
+        {QStringLiteral("AFTERGLOW_SOCKET"), QStringLiteral("Afterglow sets it for each pane")},
+        {QStringLiteral("AFTERGLOW_MEDIA_SOCKET"), QStringLiteral("Afterglow sets it for each pane")},
+        {QStringLiteral("AFTERGLOW_MEDIA_TOKEN"), QStringLiteral("Afterglow sets it for each pane")},
+        {QStringLiteral("AFTERGLOW_OVERLAY"),
+         QStringLiteral("Afterglow sets it for the program of an overlay and removes it for other panes")},
+        {QStringLiteral("AFTERGLOW_SESSION"), QStringLiteral("Afterglow sets it for each pane of a mux session")},
+        {QStringLiteral("AFTERGLOW_RESULT"),
+         QStringLiteral("Afterglow sets it for an overlay that captures a file and removes it for other panes")},
+    };
+    return Names;
 }
 
 } // namespace
@@ -287,6 +310,15 @@ QString wrongValueReason(const QString& group, const KeyDef& def, const QJsonVal
             return QStringLiteral("%1 \"%2\" must be an absolute path, ~, or start with ~/").arg(name, trimmed);
         return {};
     }
+    // The player would look for a relative path wherever Afterglow was started.
+    // Not QDir::isAbsolutePath: it takes ":file" for a Qt resource.
+    if (name == QLatin1String("Terminal.bellSound") && !trimmed.isEmpty()) {
+        const bool isGood = trimmed == QLatin1String("default") || trimmed.startsWith(QLatin1String("~/"))
+            || trimmed.startsWith(QLatin1Char('/'));
+        return isGood
+            ? QString()
+            : QStringLiteral("%1 \"%2\" must be an absolute path, start with ~/, or be default").arg(name, trimmed);
+    }
     // A name that no file can have names no profile. A valid name without a file is the profile store's problem.
     if (name == QLatin1String("Window.profile") || name == QLatin1String("QuickTerminal.profile")) {
         if (trimmed.isEmpty() || validName(trimmed))
@@ -366,6 +398,26 @@ QString wrongGroupReason(const QString& group)
 QString switchedOff(const QString& reason)
 {
     return reason + QStringLiteral(". It is off now");
+}
+
+bool isShellIntegrationOff(const QString& words)
+{
+    return words.simplified().split(QLatin1Char(' ')).contains(QLatin1String("disabled"), Qt::CaseInsensitive);
+}
+
+bool isVariableName(const QString& name)
+{
+    return !name.isEmpty() && !name.contains(QLatin1Char('=')) && !name.contains(QChar(u'\0'));
+}
+
+QString ownedVariable(const QString& name)
+{
+    if (const QString reason = reservedVariables().value(name); !reason.isEmpty())
+        return reason;
+    if (name.startsWith(QLatin1String("AFTERGLOW_")) && name != QLatin1String("AFTERGLOW_SHELL_INTEGRATION")) {
+        return QStringLiteral("Afterglow keeps the names that start with AFTERGLOW_ for itself");
+    }
+    return {};
 }
 
 PackageEntryRule packageEntryRule(const QVariantMap& entry)
