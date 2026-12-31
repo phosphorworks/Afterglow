@@ -310,13 +310,13 @@ QString wrongValueReason(const QString& group, const KeyDef& def, const QJsonVal
         const bool isWord = group == QLatin1String("Window")
             && (trimmed == QLatin1String("inherit") || trimmed == QLatin1String("home"));
         // A relative path, or ~user, would resolve against wherever Afterglow was started.
+        // Not QDir::isAbsolutePath: it takes ":file" for a Qt resource.
         if (!isWord && trimmed != QLatin1String("~") && !trimmed.startsWith(QLatin1String("~/"))
-            && QDir::isRelativePath(trimmed))
+            && !trimmed.startsWith(QLatin1Char('/')))
             return QStringLiteral("%1 \"%2\" must be an absolute path, ~, or start with ~/").arg(name, trimmed);
         return {};
     }
     // The player would look for a relative path wherever Afterglow was started.
-    // Not QDir::isAbsolutePath: it takes ":file" for a Qt resource.
     if (name == QLatin1String("Terminal.bellSound") && !trimmed.isEmpty()) {
         const bool isGood = trimmed == QLatin1String("default") || trimmed.startsWith(QLatin1String("~/"))
             || trimmed.startsWith(QLatin1Char('/'));
