@@ -12,17 +12,7 @@
 #include <QQuickStyle>
 #include <QString>
 
-#include <utility>
-
 namespace Afterglow {
-
-/// Whether prepareApplication() set QT_WAYLAND_SHELL_INTEGRATION itself, for
-/// restoreEnvironment().
-inline bool& setShellIntegration()
-{
-    static bool set = false;
-    return set;
-}
 
 /// What the process sets up before QApplication exists, for afterglow and
 /// for the native window tests alike: the folder of its files, the plugin
@@ -33,10 +23,11 @@ inline void prepareApplication()
 {
     setAppDirectory();
     // registerLayerShellPlugin() also points Qt at the plugin beside the
-    // embedded phosphor libraries, installed and in the build tree alike.
-    const bool given = !qEnvironmentVariableIsEmpty("QT_WAYLAND_SHELL_INTEGRATION");
+    // embedded phosphor libraries, installed and in the build tree alike. It
+    // sets QT_WAYLAND_SHELL_INTEGRATION for Qt in this process, and puts the
+    // earlier value back when Qt has read it. So the programs of the panes,
+    // the sessions and the scripts get the environment that afterglow got.
     PhosphorWayland::registerLayerShellPlugin();
-    setShellIntegration() = !given && !qEnvironmentVariableIsEmpty("QT_WAYLAND_SHELL_INTEGRATION");
     QCoreApplication::setApplicationName(QStringLiteral("afterglow"));
     QCoreApplication::setApplicationVersion(QStringLiteral(AFTERGLOW_VERSION));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Afterglow"));
@@ -45,24 +36,6 @@ inline void prepareApplication()
     // binary. Setting it once before QML loads keeps external desktop styles
     // and portal lookups out of the QML scene.
     QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
-}
-
-/// Call once QApplication exists. The variable that prepareApplication() set
-/// is for Qt in this process: Qt reads it as it makes its platform
-/// integration (QWaylandDisplay::initialize) and never again, also not when
-/// it reconnects to a compositor. The programs of the panes, the sessions
-/// and the scripts get the environment that afterglow got: a Qt program
-/// started in a pane would ask for afterglow's shell integration plugin,
-/// and one that links another PhosphorWayland than the plugin it finds
-/// writes past the objects of that plugin. With
-/// QT_WAYLAND_DONT_CHECK_SHELL_INTEGRATION, Qt reads it at the first window
-/// instead, and it stays.
-inline void restoreEnvironment()
-{
-    if (std::exchange(setShellIntegration(), false)
-        && qEnvironmentVariableIntValue("QT_WAYLAND_DONT_CHECK_SHELL_INTEGRATION") == 0) {
-        qunsetenv("QT_WAYLAND_SHELL_INTEGRATION");
-    }
 }
 
 } // namespace Afterglow
