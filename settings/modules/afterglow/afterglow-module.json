@@ -1,7 +1,7 @@
 {
     "Id": "afterglow",
     "ApiVersion": 1,
-    "Name": "Afterglow",
+    "Name": "Terminal",
     "Icon": "terminal",
     "AppDirectory": "afterglow",
     "ReleaseNotes": "phosphor-works/afterglow/whatsnew.json",

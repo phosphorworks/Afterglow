@@ -101,7 +101,7 @@ As a result, a syntax error names the module that contains it, as for a single-f
 
 A package declares the permissions that it uses, each with a reason.
 `afterglow pkg info` shows them, and `afterglow pkg enable` shows them and asks before it turns the package on.
-**Packages…** in the command palette and the page Permissions of Afterglow in Facet ask the same question.
+**Packages…** in the command palette and the page Permissions of **Terminal** in Facet ask the same question.
 The answer approves every permission that the package declares, and Afterglow writes them in `Scripts.packages.<id>.permissions` of the configuration file.
 It writes them there also when a profile turns the package on (see [packages of a profile](PROFILES.md#packages)).
 
@@ -614,7 +614,7 @@ A copy of a bundled package in a scripts directory overrides the bundled package
 these commands in the window. It lists the packages with their state, their description and their permissions. Choose a package to turn
 it off, or to turn it on. Before it turns on a package that declares permissions, it shows them and asks.
 In a window with a profile, it lists the states of that profile. It writes to the file that gives `Scripts.packages` for the window (see [profiles](PROFILES.md#packages)).
-The page Permissions of Afterglow in Facet has a switch for each package that can load. It always writes to `config.json`.
+The page Permissions of **Terminal** in Facet has a switch for each package that can load. It always writes to `config.json`.
 
 Afterglow tells once about each bundled package that an install or an upgrade brings, while the package is off.
 The notice names the package and the Packages… command. `state/bundled-packages.json` beside `config.json` records the bundled

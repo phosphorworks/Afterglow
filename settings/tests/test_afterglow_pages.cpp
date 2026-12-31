@@ -420,6 +420,17 @@ TEST_F(AfterglowPagesTest, EachEntryOfTheSidebarHasAnIcon)
     }
 }
 
+// The storybook names the group in the sidebar after its use, not after the program.
+TEST(AfterglowModuleTest, TheSidebarNamesTheTerminal)
+{
+    QFile file(QStringLiteral(AFTERGLOW_MODULE_METADATA));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    const QJsonObject module = QJsonDocument::fromJson(file.readAll()).object();
+    EXPECT_EQ(module.value(QLatin1String("Name")), QJsonValue(QStringLiteral("Terminal")));
+    // Links and saved places of the settings app use the ID.
+    EXPECT_EQ(module.value(QLatin1String("Id")), QJsonValue(QStringLiteral("afterglow")));
+}
+
 // Each setting of the page data has its row, and the search finds it.
 TEST_F(AfterglowPagesTest, EachFontSettingHasItsRow)
 {

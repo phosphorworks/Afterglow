@@ -316,16 +316,16 @@ See [performance measurements](docs/PERFORMANCE.md) for workloads, conditions an
 
 ### Desktop integration
 
-- The Font page of Afterglow in Facet, with the fonts, the text size, ligatures, font features, symbol fonts, fallback fonts and the font rendering.
-- The Colors page of Afterglow in Facet, with the theme, dark mode, the minimum contrast, your own colors and the 16-color palette. While a theme gives the colors, the rows of your own colors are disabled, and the colors stay in the file. The three colors of the search stay usable, because few themes have them.
-- The Window page of Afterglow in Facet, with the background, the padding, the tabs and panes, the scrollbar, and how new windows open.
-- The page Behavior of Afterglow in Facet, with the program of the terminal, the scrollback, the integration of the shell and of SSH, the cursor, the scroll, the copy, the bell and the environment variables.
-- The page Mouse and links of Afterglow in Facet, with the mouse buttons, the scroll, the links, and the letters and the patterns of link hints. "Hide pointer while typing" shows only next to PlasmaZones, because the input settings of Phosphor have it for each program.
-- The page Permissions of Afterglow in Facet, with what programs, other computers and scripts can do: the clipboard, downloads and uploads, images, notifications, the control of Afterglow, and the script packages with their sources. A package that asks for permissions turns on only after you allow them. An update that asks for more permissions asks again.
-- The page Sessions of Afterglow in Facet, with what happens when the window of a session closes, and the badge of an agent session.
-- **Open Settings** (`open_settings`) in the command palette opens the pages of Afterglow in Facet. Without Facet, it opens the configuration file.
-- The page Effects of Afterglow in Facet, with the effect of each part of the terminal, the effect of each transition, the parameters of the effects in use, the animations and the durations of the pane effects. The lists also have the effects of the script packages that are on.
-- The page Quick terminal of Afterglow in Facet, with the screen edge, the height, the profile and the animation of the quick terminal.
+- The Font page of **Terminal** in Facet, with the fonts, the text size, ligatures, font features, symbol fonts, fallback fonts and the font rendering.
+- The Colors page of **Terminal** in Facet, with the theme, dark mode, the minimum contrast, your own colors and the 16-color palette. While a theme gives the colors, the rows of your own colors are disabled, and the colors stay in the file. The three colors of the search stay usable, because few themes have them.
+- The Window page of **Terminal** in Facet, with the background, the padding, the tabs and panes, the scrollbar, and how new windows open.
+- The page Behavior of **Terminal** in Facet, with the program of the terminal, the scrollback, the integration of the shell and of SSH, the cursor, the scroll, the copy, the bell and the environment variables.
+- The page Mouse and links of **Terminal** in Facet, with the mouse buttons, the scroll, the links, and the letters and the patterns of link hints. "Hide pointer while typing" shows only next to PlasmaZones, because the input settings of Phosphor have it for each program.
+- The page Permissions of **Terminal** in Facet, with what programs, other computers and scripts can do: the clipboard, downloads and uploads, images, notifications, the control of Afterglow, and the script packages with their sources. A package that asks for permissions turns on only after you allow them. An update that asks for more permissions asks again.
+- The page Sessions of **Terminal** in Facet, with what happens when the window of a session closes, and the badge of an agent session.
+- **Open Settings** (`open_settings`) in the command palette opens the pages of **Terminal** in Facet. Without Facet, it opens the configuration file.
+- The page Effects of **Terminal** in Facet, with the effect of each part of the terminal, the effect of each transition, the parameters of the effects in use, the animations and the durations of the pane effects. The lists also have the effects of the script packages that are on.
+- The page Quick terminal of **Terminal** in Facet, with the screen edge, the height, the profile and the animation of the quick terminal.
 - With `Window.restoreAfterLogout`, the windows of a logout, restart or shutdown open again at the next start: their tabs, splits and directories, the text of each pane, and the mux sessions that they showed. A new shell starts under the text of a pane, with none of the modes, colors and labels of the old program.
 - Each pane, also a pane of a mux session, runs its program in a systemd scope of its own. When a program fills the memory, systemd-oomd ends that pane, not every window or session. `Terminal.paneMemoryMax` limits the memory of one pane.
 - Terminal text, cursor, selection and geometry for screen readers through Qt and AT-SPI. The tab bar, the search field, the command palette and the prompts give screen readers their place on the screen.

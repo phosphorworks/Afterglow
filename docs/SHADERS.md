@@ -67,7 +67,7 @@ Without layer shaders, Afterglow does not allocate separate layers.
 {"Shaders": {"window": ["bloom"], "params": {"bloom": {"strength": 0.5}}}}
 ```
 
-**Effect parameters** on the page Effects of Afterglow in Facet changes them for the effects in use. It has no image parameters.
+**Effect parameters** on the page Effects of **Terminal** in Facet changes them for the effects in use. It has no image parameters.
 Afterglow compiles a pack one time. A change of `Shaders.params` does not compile it again.
 Afterglow keeps each compiled stage in `~/.cache/phosphor-works/afterglow/shaders`, named by a hash of its source and the Qt version.
 At the next start, a pack whose source did not change loads from there and does not compile.
