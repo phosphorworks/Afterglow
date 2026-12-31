@@ -760,6 +760,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
 
     if (m_quick) {
         setUpQuickTerminal();
+        connect(this, &QWindow::screenChanged, this, &TerminalWindow::followQuickScreen);
     }
     applyWindowEffects();
 
@@ -4226,6 +4227,8 @@ void TerminalWindow::renderNow()
             return;
         }
         setQuickOffset(slideOffset());
+        if (!sliding)
+            awaitQuickScreen();
     }
     ensureLayout();
 
@@ -4444,6 +4447,8 @@ void TerminalWindow::renderNow()
     prepareCaptures(tempRedacted);
     const FrameResult frame = m_renderer->render(panes, shading, clear, chrome, m_chrome->serial());
     const bool frameFailed = frame == FrameResult::Failed || frame == FrameResult::DeviceLost;
+    if (m_quickFollowFrames > 0 && !frameFailed)
+        scheduleRender();
     if (frame == FrameResult::Retry)
         scheduleRender();
     else if (frameFailed && !tempRedacted.empty()) {
@@ -4902,9 +4907,15 @@ bool TerminalWindow::event(QEvent* e)
         }
     }
     switch (e->type()) {
-    case QEvent::UpdateRequest:
+    case QEvent::UpdateRequest: {
+        const std::uint64_t submitted = submittedFrames();
         renderNow();
+        // Only a frame of an update request counts: an expose draws one before the compositor answered the last one.
+        // A new size needs a new swap chain, so the follow does not run in this frame.
+        if (m_quickFollowFrames > 0 && submittedFrames() != submitted && --m_quickFollowFrames == 0)
+            QMetaObject::invokeMethod(this, &TerminalWindow::followQuickScreen, Qt::QueuedConnection);
         return true;
+    }
     case QEvent::InputMethodQuery: {
         // The window is its own focus object; tell the input method about the terminal.
         auto* q = static_cast<QInputMethodQueryEvent*>(e);
@@ -7903,18 +7914,27 @@ void TerminalWindow::setUpQuickTerminal()
 {
     using PhosphorWayland::LayerSurface;
     const QuickTerminalSettings& quick = settings().quickTerminal;
+    LayerSurface* surface = LayerSurface::get(this);
+    // A shown layer surface keeps its output (LayerSurface::setScreen refuses
+    // it), so it keeps that output's size: toggleQuick sets it up again
+    // before the next show, on the output named by then.
+    const bool shown = isVisible();
+    if (!shown && quick.screen == QuickTerminalSettings::CurrentScreen)
+        surface->letCompositorChooseScreen();
+    const bool compositorChooses =
+        shown ? surface->isScreenChosenByCompositor() : quick.screen == QuickTerminalSettings::CurrentScreen;
     // The output it names, or the primary one when it names none or one that is not there.
     QScreen* screen = QGuiApplication::primaryScreen();
     for (QScreen* candidate : QGuiApplication::screens()) {
         if (!quick.screen.isEmpty() && candidate->name() == quick.screen)
             screen = candidate;
     }
-    LayerSurface* surface = LayerSurface::get(this);
-    // A shown layer surface keeps its output (LayerSurface::setScreen refuses
-    // it), so it keeps that output's size: toggleQuick sets it up again
-    // before the next show, on the output named by then.
-    if (isVisible() && surface->screen())
+    // Before the compositor chooses, the output of the last show is the best guess of its size.
+    if (compositorChooses)
+        screen = m_quickScreen ? m_quickScreen.data() : this->screen();
+    else if (shown && surface->screen())
         screen = surface->screen();
+    m_quickScreen = screen;
     const QRect avail = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 800);
     m_quickHeight = int(std::lround(avail.height() * quick.height));
     surface->setLayer(LayerSurface::LayerTop);
@@ -7925,16 +7945,48 @@ void TerminalWindow::setUpQuickTerminal()
     surface->setScope(QStringLiteral("afterglow-quick-terminal"));
     surface->setExclusiveZone(0);
     surface->setDesiredSize(QSize(0, m_quickHeight));
-    if (screen && !isVisible())
+    if (screen && !shown && !compositorChooses)
         surface->setScreen(screen);
     // Margins from an earlier edge would push it off the new one.
     setQuickOffset(m_slide.isAnimating() ? slideOffset() : m_quickShown ? 0 : -m_quickHeight);
-    resize(avail.width(), m_quickHeight);
+    // The compositor gives the width of a shown surface: a panel at the side can make it smaller than the output.
+    resize(shown ? width() : avail.width(), m_quickHeight);
     // A resolution change or a panel moving changes the space it fills.
     disconnect(m_quickScreenWatch);
     if (screen)
         m_quickScreenWatch =
             connect(screen, &QScreen::availableGeometryChanged, this, &TerminalWindow::setUpQuickTerminal);
+}
+
+void TerminalWindow::awaitQuickScreen()
+{
+    // A quick terminal on a fixed output follows none, so it draws no frames for that.
+    if (PhosphorWayland::LayerSurface::get(this)->isScreenChosenByCompositor())
+        m_quickFollowFrames = quickFollowFrames;
+}
+
+void TerminalWindow::followQuickScreen()
+{
+    QScreen* const now = screen();
+    if (!now || now == m_quickScreen || !isVisible()
+        || !PhosphorWayland::LayerSurface::get(this)->isScreenChosenByCompositor()) {
+        return;
+    }
+    // A slide goes over the output beyond the edge, when there is one, and that output is the first one that Qt
+    // names. So an output with another one on its inner side counts only after the slide, when the compositor answered
+    // the last frame of it.
+    if (m_slide.isAnimating() || m_quickFollowFrames > 0) {
+        const bool bottom = settings().quickTerminal.position == QuickTerminalSettings::Position::Bottom;
+        const QRect area = now->geometry();
+        for (const QScreen* const other : QGuiApplication::screens()) {
+            const QRect next = other->geometry();
+            const bool isInside = bottom ? next.bottom() < area.top() : next.top() > area.bottom();
+            if (isInside && next.left() <= area.right() && next.right() >= area.left())
+                return;
+        }
+    }
+    m_quickScreen = now;
+    setUpQuickTerminal();
 }
 
 void TerminalWindow::setQuickOffset(int offset)
@@ -8002,7 +8054,7 @@ int TerminalWindow::slideOffset() const
     // output, and Qt then stops sending update requests: a frame drawn wholly
     // off screen would be the last frame of the slide. One pixel row stays on
     // screen until the slide ends, and the end of a slide out hides the window.
-    return std::max(int(std::lround(m_slide.value())), 1 - m_quickHeight);
+    return std::max(int(std::lround(m_slide.value() * m_quickHeight)), 1 - m_quickHeight);
 }
 
 void TerminalWindow::toggleQuick()
@@ -8017,18 +8069,22 @@ void TerminalWindow::toggleQuick()
     const auto spec =
         motionSpec(quick.curve, quick.duration, m_quickCurve, "QuickTerminal.curve", QuickTerminalSettings{}.curve);
     m_quickShown = !m_quickShown;
+    m_quickFollowFrames = 0;
     if (m_quickShown && !isVisible()) {
         // The output named while it showed, and that output's size.
         setUpQuickTerminal();
         setQuickOffset(animate ? -m_quickHeight : 0);
         show();
     }
-    const qreal hidden = -qreal(m_quickHeight);
+    // In heights of the quick terminal, which can change while it slides.
+    constexpr qreal hidden = -1;
     if (m_quickShown) {
         requestActivate();
         // A slide with no distance to go does not start, and no frame ends it.
-        if (!m_slide.start(animate ? (m_slide.isAnimating() ? m_slide.value() : hidden) : 0.0, 0.0, spec))
+        if (!m_slide.start(animate ? (m_slide.isAnimating() ? m_slide.value() : hidden) : 0.0, 0.0, spec)) {
             setQuickOffset(0);
+            awaitQuickScreen();
+        }
     } else if (!animate || !m_slide.start(m_slide.isAnimating() ? m_slide.value() : 0.0, hidden, spec)) {
         // Toggled out before its slide in moved, it has no distance to go.
         // A hidden quick terminal has no slide: the next one starts at its edge.

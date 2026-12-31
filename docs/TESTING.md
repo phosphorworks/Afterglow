@@ -182,6 +182,15 @@ It uses the Basic control style and generic Qt platform theme.
 | `--filter` | All tests | A GTest filter, for example `NativeWindow.AglowDragAndDropClient` |
 | `--timeout` | 1800 | Seconds for the whole run. The runner stops the suite at the limit and fails. The whole suite takes about 15 minutes. |
 
+The tests that move a window between outputs need two outputs, and the runner above has one. Run them with the other runner:
+
+```sh
+python3 tools/headless_native.py --outputs 2 --filter '*Screen*'
+python3 tools/headless_native.py --stacked --filter '*TakesTheHeightOfItsScreenOnce'
+```
+
+`--stacked` puts two outputs of different heights one above the other.
+
 See [desktop integration](DESKTOP.md#native-acceptance-coverage) for coverage and limits.
 
 ## Accessibility and downloads

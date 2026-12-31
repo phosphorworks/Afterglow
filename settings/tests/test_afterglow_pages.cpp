@@ -2728,6 +2728,25 @@ TEST_F(AfterglowPagesTest, ADialogChangesThePackageSources)
     EXPECT_EQ(saved("Scripts").value(QLatin1String("packageIndexes")).toArray(), QJsonArray{source});
 }
 
+TEST_F(AfterglowPagesTest, TheQuickTerminalOpensOnTheCurrentScreenOrOnANamedOne)
+{
+    open("quick-terminal", "QuickTerminalPage.qml");
+    QQuickItem* const list = control(row("quickTerminalScreen"), "QQuickComboBox");
+    ASSERT_TRUE(list);
+    EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("Primary screen")));
+    // A screen without a name is no option.
+    m_page->setProperty("screenNames", QStringList{QString(), QStringLiteral("DP-1")});
+    QStringList values;
+    for (const QVariant& option : list->property("options").toList()) {
+        values << option.toMap().value(QStringLiteral("value")).toString();
+    }
+    EXPECT_EQ(values, QStringList({QString(), QStringLiteral("current"), QStringLiteral("DP-1")}));
+    ASSERT_TRUE(QMetaObject::invokeMethod(list, "picked", Q_ARG(QVariant, QStringLiteral("current"))));
+    EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("Current screen")));
+    m_controller->apply();
+    EXPECT_EQ(saved("QuickTerminal"), (QJsonObject{{QStringLiteral("screen"), QStringLiteral("current")}}));
+}
+
 TEST_F(AfterglowPagesTest, TheQuickTerminalPageShowsTheRealValues)
 {
     open("quick-terminal", "QuickTerminalPage.qml",
@@ -2738,6 +2757,9 @@ TEST_F(AfterglowPagesTest, TheQuickTerminalPageShowsTheRealValues)
         EXPECT_TRUE(anchors.contains(anchor)) << qPrintable(anchor);
     }
     EXPECT_EQ(readout(control(row("quickTerminalHeight"), "QQuickSlider")), QStringLiteral("45.5"));
+    // A screen that is not connected now.
+    EXPECT_EQ(control(row("quickTerminalScreen"), "QQuickComboBox")->property("displayText"),
+              QVariant(QStringLiteral("DP-9")));
     EXPECT_EQ(control(row("quickTerminalProfile"), "QQuickComboBox")->property("displayText"),
               QVariant(QStringLiteral("gone")));
     EXPECT_FALSE(m_controller->isDirty());
@@ -2748,12 +2770,11 @@ TEST_F(AfterglowPagesTest, TheQuickTerminalPageShowsTheRealValues)
     expected.insert(QLatin1String("animate"), false);
     EXPECT_EQ(saved("QuickTerminal"), expected);
 
-    // These four have no row yet.
+    // These three have no row yet.
     m_controller->resetToDefaults();
     m_controller->apply();
     EXPECT_EQ(saved("QuickTerminal"),
-              (QJsonObject{{QStringLiteral("screen"), QStringLiteral("DP-9")},
-                           {QStringLiteral("shortcut"), QStringLiteral("Meta+F9")},
+              (QJsonObject{{QStringLiteral("shortcut"), QStringLiteral("Meta+F9")},
                            {QStringLiteral("curve"), QStringLiteral("0.1,0.2,0.3,0.4")},
                            {QStringLiteral("duration"), 333}}));
 }

@@ -71,6 +71,9 @@
 #include <QRasterWindow>
 #include <PhosphorWayland/BackgroundEffect.h>
 #include <PhosphorWayland/LayerSurface.h>
+#include <QtWaylandClient/private/qwaylandscreen_p.h>
+#include <QtWaylandClient/private/qwaylandsurface_p.h>
+#include <QtWaylandClient/private/qwaylandwindow_p.h>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QStyleHints>
@@ -421,6 +424,50 @@ void waitIdle(TerminalWindow* window, int deadlineMs = 10000)
             return;
         }
     }
+}
+// The outputs that the compositor says @p window is on (wl_surface.enter and leave). QWindow::screen() can also be the
+// screen that a test or Qt itself set.
+QStringList enteredScreens(const QWindow* window)
+{
+    struct Entered : QtWaylandClient::QWaylandSurface
+    {
+        static auto list(const QtWaylandClient::QWaylandSurface* surface)
+        {
+            return surface->*(&Entered::m_screens);
+        }
+    };
+    QStringList names;
+    const auto* const platform =
+        window ? static_cast<const QtWaylandClient::QWaylandWindow*>(window->handle()) : nullptr;
+    if (const QtWaylandClient::QWaylandSurface* const surface = platform ? platform->waylandSurface() : nullptr) {
+        for (const QtWaylandClient::QWaylandScreen* const screen : Entered::list(surface))
+            names.append(screen->QPlatformScreen::screen()->name());
+    }
+    return names;
+}
+// Moves the user's work to @p screen: @p window fills it and is active.
+// Qt can lose a focus that comes back at once. The loss waits in its event queue while QWaylandDisplay compares the
+// new focus with the old one, so the loss counts last. So no hidden window has the focus before this one hides, and it
+// shows again only after Qt took its focus away. The compositor can leave all windows without the focus when a quick
+// terminal hides.
+void workOn(TerminalWindow* window, QScreen* screen)
+{
+    ASSERT_TRUE(waitFor([] {
+        const QWindow* const focused = QGuiApplication::focusWindow();
+        return !focused || focused->isVisible();
+    })) << "a hidden window keeps the focus";
+    window->hide();
+    ASSERT_TRUE(waitFor([&] {
+        return !window->isActive();
+    })) << "the hidden window keeps the focus";
+    window->setScreen(screen);
+    window->showFullScreen();
+    window->requestActivate();
+    ASSERT_TRUE(waitFor([&] {
+        return window->isActive() && enteredScreens(window) == QStringList{screen->name()};
+    })) << "the window in use is "
+        << (window->isActive() ? "active" : "not active") << " and on "
+        << enteredScreens(window).join(QLatin1Char(' ')).toStdString();
 }
 // Expects the window to stop asking for frames once nothing moves, after a
 // change whose motion can start some frames later: 1.5 s pass first, so
@@ -17492,6 +17539,189 @@ TEST_F(NativeWindow, AQuickTerminalMovesToTheScreenNamedWhileItShowedAtItsNextSh
         << (quick && quick->screen() ? quick->screen()->name() : QString()).toStdString();
     expectIdle(quick);
     EXPECT_EQ(LayerSurface::get(quick)->margins().top(), 0);
+}
+
+TEST_F(NativeWindow, AQuickTerminalShowsOnTheScreenThatTheCompositorChooses)
+{
+    using PhosphorWayland::LayerSurface;
+    SettingsStore file(directory.filePath(QStringLiteral("afterglow.conf")));
+    ASSERT_TRUE(file.write(QStringLiteral("QuickTerminal"), QStringLiteral("screen"), QStringLiteral("current")));
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::ReloadConfig));
+    WindowOptions options;
+    options.command = {QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exec cat")};
+    options.quick = true;
+    QPointer<TerminalWindow> quick = application->newWindow(options);
+    ASSERT_TRUE(quick);
+    const LayerSurface* const surface = LayerSurface::get(quick);
+    const auto toggle = [&](bool shows) {
+        quick->toggleQuick();
+        return waitFor(
+            [&] {
+                return quick && (shows ? quick->isExposed() : !quick->isVisible());
+            },
+            5000);
+    };
+    ASSERT_TRUE(toggle(true));
+    expectIdle(quick);
+    EXPECT_TRUE(surface->isScreenChosenByCompositor());
+    EXPECT_EQ(surface->screen(), nullptr);
+    ASSERT_TRUE(quick->screen());
+    const QRect area = quick->screen()->availableGeometry();
+    EXPECT_EQ(quick->size(), QSize(area.width(), int(std::lround(area.height() * 0.4))));
+    EXPECT_EQ(surface->margins().top(), 0);
+
+    // A named screen counts from the next show, and so does the way back.
+    const QString named = QGuiApplication::screens().last()->name();
+    ASSERT_TRUE(file.write(QStringLiteral("QuickTerminal"), QStringLiteral("screen"), named));
+    ASSERT_TRUE(quick->runAction(quick->focusedPane(), Action::ReloadConfig));
+    EXPECT_TRUE(surface->isScreenChosenByCompositor());
+    ASSERT_TRUE(toggle(false));
+    ASSERT_TRUE(toggle(true));
+    EXPECT_FALSE(surface->isScreenChosenByCompositor());
+    ASSERT_TRUE(surface->screen());
+    EXPECT_EQ(surface->screen()->name(), named);
+    ASSERT_TRUE(file.write(QStringLiteral("QuickTerminal"), QStringLiteral("screen"), QStringLiteral("current")));
+    ASSERT_TRUE(quick->runAction(quick->focusedPane(), Action::ReloadConfig));
+    EXPECT_FALSE(surface->isScreenChosenByCompositor());
+    ASSERT_TRUE(toggle(false));
+    ASSERT_TRUE(toggle(true));
+    EXPECT_TRUE(surface->isScreenChosenByCompositor());
+    expectIdle(quick);
+}
+
+TEST_F(NativeWindow, AQuickTerminalFollowsTheCompositorToAnotherScreen)
+{
+    using PhosphorWayland::LayerSurface;
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    if (screens.size() < 2)
+        GTEST_SKIP() << "needs two outputs (kwin_wayland --output-count 2)";
+    ASSERT_TRUE(waitFor([&] {
+        return window->isActive();
+    }));
+    SettingsStore file(directory.filePath(QStringLiteral("afterglow.conf")));
+    ASSERT_TRUE(file.write(QStringLiteral("QuickTerminal"), QStringLiteral("screen"), QStringLiteral("current")));
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::ReloadConfig));
+    WindowOptions options;
+    options.command = {QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exec cat")};
+    options.quick = true;
+    QPointer<TerminalWindow> quick = application->newWindow(options);
+    ASSERT_TRUE(quick);
+    for (QScreen* const used : {screens.at(0), screens.at(1), screens.at(0)}) {
+        SCOPED_TRACE(used->name().toStdString());
+        ASSERT_NO_FATAL_FAILURE(workOn(window, used));
+        const QStringList expected{used->name()};
+        quick->toggleQuick();
+        EXPECT_TRUE(waitFor([&] {
+            return quick && quick->isExposed() && enteredScreens(quick) == expected;
+        })) << "the compositor shows the quick terminal on "
+            << enteredScreens(quick).join(QLatin1Char(' ')).toStdString();
+        EXPECT_TRUE(waitFor([&] {
+            return quick && quick->screen() == used;
+        })) << "the quick terminal has the screen "
+            << (quick && quick->screen() ? quick->screen()->name() : QString()).toStdString();
+        expectIdle(quick);
+        // Two outputs of one size do not show a height of the wrong one: AQuickTerminalTakesTheHeightOfItsScreenOnce.
+        const QRect area = used->availableGeometry();
+        EXPECT_EQ(quick->size(), QSize(area.width(), int(std::lround(area.height() * 0.4))));
+        EXPECT_EQ(LayerSurface::get(quick)->margins().top(), 0);
+        quick->toggleQuick();
+        ASSERT_TRUE(waitFor(
+            [&] {
+                return quick && !quick->isVisible();
+            },
+            5000));
+    }
+}
+
+TEST_F(NativeWindow, AQuickTerminalTakesTheHeightOfItsScreenOnce)
+{
+    // A slide goes over the output beyond the edge, and Qt then names that one. The quick terminal takes no size of
+    // it, so a show on the same screen as before changes no height.
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    if (screens.size() < 2 || screens.at(0)->size().height() == screens.at(1)->size().height())
+        GTEST_SKIP() << "needs two outputs of different heights (headless_native.py --stacked)";
+    ASSERT_GE(screens.at(1)->geometry().top(), screens.at(0)->geometry().bottom());
+    ASSERT_TRUE(waitFor([&] {
+        return window->isActive();
+    }));
+    SettingsStore file(directory.filePath(QStringLiteral("afterglow.conf")));
+    const auto set = [&](const QString& key, const QVariant& value) {
+        return file.write(QStringLiteral("QuickTerminal"), key, value)
+            && window->runAction(window->focusedPane(), Action::ReloadConfig);
+    };
+    ASSERT_TRUE(set(QStringLiteral("screen"), QStringLiteral("current")));
+    WindowOptions options;
+    options.command = {QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exec cat")};
+    options.quick = true;
+    QPointer<TerminalWindow> quick = application->newWindow(options);
+    ASSERT_TRUE(quick);
+    const auto heightOn = [](const QScreen* screen) {
+        return int(std::lround(screen->availableGeometry().height() * 0.4));
+    };
+    const auto hideQuick = [&] {
+        quick->toggleQuick();
+        return waitFor(
+            [&] {
+                return quick && !quick->isVisible();
+            },
+            5000);
+    };
+    // The second curve ends fast: its last frame but one is still far over the output beyond the edge. A size that is
+    // taken too early then depends on which output the compositor names first, so it has more shows on one screen.
+    const QString spring = QStringLiteral("spring:22,1");
+    const QString fastEnd = QStringLiteral("0.8,0,1,0.2");
+    for (const auto& [position, curve] :
+         {std::pair(QStringLiteral("top"), spring), std::pair(QStringLiteral("top"), fastEnd),
+          std::pair(QStringLiteral("bottom"), spring), std::pair(QStringLiteral("bottom"), fastEnd)}) {
+        SCOPED_TRACE(QStringLiteral("%1, %2").arg(position, curve).toStdString());
+        ASSERT_TRUE(set(QStringLiteral("position"), position));
+        ASSERT_TRUE(set(QStringLiteral("curve"), curve));
+        QScreen* last = nullptr;
+        const QList<int> shows = curve == fastEnd ? QList<int>{0, 1, 1, 1, 1, 0, 0, 0, 0} : QList<int>{0, 1, 1, 0, 0};
+        for (const int index : shows) {
+            QScreen* const used = screens.at(index);
+            SCOPED_TRACE(used->name().toStdString());
+            ASSERT_NO_FATAL_FAILURE(workOn(window, used));
+            quick->toggleQuick();
+            QList<int> heights;
+            const QMetaObject::Connection counter =
+                QObject::connect(quick.data(), &QWindow::heightChanged, quick.data(), [&heights](int height) {
+                    heights.append(height);
+                });
+            EXPECT_TRUE(waitFor([&] {
+                return quick && quick->isExposed() && enteredScreens(quick) == QStringList{used->name()}
+                && quick->height() == heightOn(used);
+            })) << "the height is "
+                << quick->height() << " and not " << heightOn(used);
+            expectIdle(quick);
+            QObject::disconnect(counter);
+            EXPECT_EQ(quick->height(), heightOn(used));
+            if (used == last)
+                EXPECT_TRUE(heights.isEmpty()) << "it took the height " << heights.value(0);
+            else
+                EXPECT_LE(heights.size(), 1);
+            last = used;
+            ASSERT_TRUE(hideQuick());
+        }
+    }
+
+    // With no slide, and Qt already names the screen that it comes to: no change of the screen tells the height.
+    ASSERT_TRUE(set(QStringLiteral("animate"), false));
+    ASSERT_NO_FATAL_FAILURE(workOn(window, screens.at(1)));
+    quick->toggleQuick();
+    EXPECT_TRUE(waitFor([&] {
+        return quick && quick->isExposed() && quick->height() == heightOn(screens.at(1));
+    }));
+    expectIdle(quick);
+    ASSERT_TRUE(hideQuick());
+    quick->setScreen(screens.at(0));
+    ASSERT_NO_FATAL_FAILURE(workOn(window, screens.at(0)));
+    quick->toggleQuick();
+    EXPECT_TRUE(waitFor([&] {
+        return quick && quick->isExposed() && quick->height() == heightOn(screens.at(0));
+    })) << "the height is "
+        << quick->height() << " and not " << heightOn(screens.at(0));
+    expectIdle(quick);
 }
 
 // The file chooser of the gtk3 platform theme, which is no Qt widget: the

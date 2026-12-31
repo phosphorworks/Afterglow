@@ -720,7 +720,7 @@ Its global shortcut shows and hides it. `afterglow --quick-terminal` does the sa
 | `QuickTerminal.shortcut` | ``Meta+` `` | Global shortcut. Empty turns it off. |
 | `QuickTerminal.height` | 0.4 | Height as a fraction of the screen |
 | `QuickTerminal.position` | `top` | Screen edge, `top` or `bottom` |
-| `QuickTerminal.screen` | empty | Output name, such as `DP-1`. Empty uses the primary screen. |
+| `QuickTerminal.screen` | empty | Output name, such as `DP-1`. With `current`, the compositor chooses the screen, which usually is the one that you use. Empty uses the primary screen. |
 | `QuickTerminal.animate` | `true` | Slides the window in and out |
 
 A quick terminal that shows stays on its output.

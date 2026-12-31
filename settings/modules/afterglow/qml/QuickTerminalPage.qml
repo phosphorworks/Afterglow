@@ -8,6 +8,9 @@ import Phosphor.Design
 AfterglowPage {
     id: root
 
+    // The list leaves out an empty name, because an empty value means the primary screen.
+    property var screenNames: Application.screens.map(screen => screen.name)
+
     PageSection {
         page: root
         anchorIds: ["quickTerminal"]
@@ -40,6 +43,25 @@ AfterglowPage {
                 to: 100
                 unitSize: 0.01
                 suffix: "%"
+            }
+
+            ValueListRow {
+                page: root
+                anchor: "quickTerminalScreen"
+                text: qsTr("Screen")
+                options: [
+                    {
+                        "value": "",
+                        "text": qsTr("Primary screen")
+                    },
+                    {
+                        "value": "current",
+                        "text": qsTr("Current screen")
+                    }
+                ].concat(root.screenNames.filter(name => name !== "").map(name => ({
+                            "value": name,
+                            "text": name
+                        })))
             }
 
             ProfileRow {
