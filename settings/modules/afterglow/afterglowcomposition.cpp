@@ -88,6 +88,9 @@ AfterglowComposition::AfterglowComposition(PhosphorControl::ModuleContext& conte
                 new AfterglowPageController(context.pageId(page.id), *settings, shownEntries(page, context.moduleIds()),
                                             this),
                 "PermissionsPage.qml");
+        } else if (page.id == QLatin1String("sessions")) {
+            add(page.id, new AfterglowPageController(context.pageId(page.id), *settings, page.entries, this),
+                "SessionsPage.qml");
         }
     }
     const QString privacy = QStringLiteral("privacy");

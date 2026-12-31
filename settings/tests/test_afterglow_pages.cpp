@@ -1763,6 +1763,39 @@ TEST_F(AfterglowPagesTest, TheDownloadFolderIsATextOrComesFromADialog)
     EXPECT_EQ(field->property("text"), QVariant(m_dir.path()));
 }
 
+TEST_F(AfterglowPagesTest, TheSessionsPageShowsTheRealValues)
+{
+    open("sessions", "SessionsPage.qml",
+         R"({"Mux": {"onClose": "detach", "agentLabel": " bot ", "agentColor": "tomato"}})");
+    const QVariantMap anchors = m_page->property("_searchAnchors").toMap();
+    for (const QString& anchor : m_controller->anchors()) {
+        EXPECT_TRUE(anchors.contains(anchor)) << qPrintable(anchor);
+    }
+    QQuickItem* const label = control(row("muxAgentLabel"), "QQuickTextField");
+    QQuickItem* const color = colorButton(row("muxAgentColor"));
+    EXPECT_EQ(label->property("text"), QVariant(QStringLiteral(" bot ")));
+    EXPECT_EQ(color->property("color").value<QColor>(), QColor(0xff, 0x63, 0x47));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    const QJsonObject before = saved("Mux");
+    click(named(row("muxOnClose"), "End session"));
+    m_controller->apply();
+    QJsonObject after = before;
+    after.remove(QLatin1String("onClose"));
+    EXPECT_EQ(saved("Mux"), after);
+
+    // No text shows no badge, so an empty text is a value of the user.
+    click(label);
+    press(Qt::Key_A, Qt::ControlModifier);
+    press(Qt::Key_Delete);
+    EXPECT_EQ(value("muxAgentLabel"), QVariant(QString()));
+    m_controller->apply();
+    EXPECT_EQ(saved("Mux").value(QLatin1String("agentLabel")), QJsonValue(QString()));
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(row("muxAgentColor"), "reset"));
+    EXPECT_TRUE(color->property("automatic").toBool());
+}
+
 } // namespace Afterglow::ControlModule
 
 int main(int argc, char** argv)
