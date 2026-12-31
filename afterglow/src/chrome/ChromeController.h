@@ -651,7 +651,7 @@ public:
     Q_INVOKABLE void answerTitle(const QString& title);
     Q_INVOKABLE void cancelTitle();
 
-    /// Asks to go ahead with something: { open, heading, body, accept, preview, processes }.
+    /// Asks to go ahead with something: { open, heading, body, accept, preview, processes, extra }.
     QVariantMap confirmPrompt() const
     {
         return m_confirmPrompt;
@@ -661,8 +661,10 @@ public:
         return m_confirmPrompt.value(QStringLiteral("open")).toBool();
     }
     void askConfirm(const QString& heading, const QString& body, const QString& accept, const QString& preview = {},
-                    const QVariantList& processes = {});
+                    const QVariantList& processes = {}, const QString& extra = {});
     Q_INVOKABLE void answerConfirm(bool accepted);
+    /// Takes the third action, `extra`.
+    Q_INVOKABLE void answerConfirmExtra();
 
     /// Active file transfer question (download, upload, OSC 5113 read/write).
     QVariantMap transferPrompt() const
@@ -897,6 +899,7 @@ Q_SIGNALS:
     void titleAnswered(const QString& title);
     void confirmPromptChanged();
     void confirmAnswered(bool accepted);
+    void confirmExtraAnswered();
     void transferPromptChanged();
     void transferPromptAnswered(quint64 id, int choice);
     void transferPromptExpanded(quint64 id);

@@ -115,7 +115,7 @@ An update of the package that declares a new permission does not load until you 
 Result: Afterglow writes the new list, and the package loads.
 
 Until you approve them, `afterglow pkg list` and `afterglow ctl scripts` show the package as `needs-approval`, and a notice at each start names it.
-To stop the notice without an approval, turn the package off.
+To stop the notice without an approval, turn the package off with `afterglow pkg disable ID`, or with **Turn Off** in the question of **Packages…**.
 A package of a scripts directory is your own: it asks nothing, also with a `permissions` field.
 
 Each script has a grant: the permissions that it has.

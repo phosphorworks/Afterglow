@@ -46,6 +46,7 @@
 #include "control/CtlRuns.h"
 #include "media/MediaServer.h"
 #include "MediaClient.h"
+#include "scripting/PackageDirs.h"
 #include "scripting/ScriptControl.h"
 #include "TerminalWindow.h"
 #include "config/ModifierRemap.h"
@@ -20327,6 +20328,88 @@ TEST_F(NativeWindow, PackagesTurnsAPackageOnAndOffInTheConfigFile)
     chrome->answerConfirm(true);
     EXPECT_EQ(state(), QVariant(false));
     EXPECT_EQ(fileContent(directory.filePath(QStringLiteral("profiles/work.json"))), QByteArray("{}"));
+}
+
+// A package that is on, and waits for the approval of its permissions, can
+// also be turned off in the question, which ends the notice at each start.
+TEST_F(NativeWindow, PackagesTurnsOffAPackageThatWaitsForItsApproval)
+{
+    const QString root = directory.filePath(QStringLiteral("system"));
+    const Saved home("XDG_DATA_HOME", directory.filePath(QStringLiteral("home")).toUtf8());
+    // The Vulkan loader finds the driver in the directories of the system.
+    const Saved system("XDG_DATA_DIRS", root.toUtf8() + ":/usr/local/share:/usr/share");
+    const QStringList libraries = Afterglow::packageDirs(PhosphorPaths::appDirectoryName()).library;
+    const auto library = std::ranges::find_if(libraries, [&root](const QString& path) {
+        return path.startsWith(root);
+    });
+    ASSERT_NE(library, libraries.end());
+    const QString package = *library + QStringLiteral("/tool");
+    ASSERT_TRUE(QDir().mkpath(package));
+    ASSERT_TRUE(writeWhole(package + QStringLiteral("/init.luau"), "return {}"));
+    ASSERT_TRUE(writeWhole(package + QStringLiteral("/package.json"), R"({
+        "id": "tool", "name": "Tool", "description": "Does a test", "version": "1.0.0", "api_version": 1,
+        "entry": "main", "modules": {"main": "init.luau"},
+        "permissions": {"process": "Runs the test"}
+    })"));
+    const QString config = directory.filePath(QStringLiteral("afterglow.conf"));
+    ASSERT_TRUE(SettingsStore(config).write(
+        QStringLiteral("Scripts"), QStringLiteral("packages"),
+        QVariantMap{{QStringLiteral("tool"), QVariantMap{{QStringLiteral("enabled"), true}}}}));
+    application.reset();
+    window = nullptr;
+    drainDeferredDeletes();
+    application =
+        std::make_unique<Application>(testSocket(), config, testSettings({}), Application::ScriptDirectories::System);
+    openWindow(catWithoutEcho());
+    auto* chrome = window->findChild<ChromeController*>();
+    ASSERT_NE(chrome, nullptr);
+    const auto title = [chrome] {
+        for (const QVariant& item : chrome->scriptDialog().value(QStringLiteral("items")).toList())
+            if (item.toMap().value(QStringLiteral("id")) == QLatin1String("tool"))
+                return item.toMap().value(QStringLiteral("title")).toString();
+        return QString();
+    };
+    const auto ask = [&] {
+        ASSERT_TRUE(window->runAction(window->focusedPane(), Action::ManagePackages));
+        ASSERT_TRUE(waitFor([&] {
+            return chrome->scriptDialog().value(QStringLiteral("open")).toBool();
+        }));
+    };
+    const auto entry = [this] {
+        return SettingsStore(directory.filePath(QStringLiteral("afterglow.conf")))
+            .persisted(QStringLiteral("Scripts"), QStringLiteral("packages"))
+            .toMap()
+            .value(QStringLiteral("tool"))
+            .toMap();
+    };
+    ask();
+    EXPECT_EQ(title(), QStringLiteral("Tool (needs approval)"));
+    chrome->answerScriptDialog(true, QStringLiteral("tool"));
+    ASSERT_TRUE(chrome->confirmPromptOpen());
+    EXPECT_EQ(chrome->confirmPrompt().value(QStringLiteral("extra")).toString(), QStringLiteral("Turn Off"));
+    // Cancel leaves the package as it is, and forgets the action.
+    chrome->answerConfirm(false);
+    EXPECT_EQ(entry().value(QStringLiteral("enabled")), QVariant(true));
+    chrome->answerConfirmExtra();
+    EXPECT_EQ(entry().value(QStringLiteral("enabled")), QVariant(true));
+    ask();
+    chrome->answerScriptDialog(true, QStringLiteral("tool"));
+    ASSERT_TRUE(chrome->confirmPromptOpen());
+    chrome->answerConfirmExtra();
+    EXPECT_FALSE(chrome->confirmPromptOpen());
+    EXPECT_EQ(entry().value(QStringLiteral("enabled")), QVariant(false));
+    EXPECT_FALSE(entry().contains(QStringLiteral("permissions")));
+
+    // A package that is off has no such action.
+    ask();
+    EXPECT_EQ(title(), QStringLiteral("Tool (off)"));
+    chrome->answerScriptDialog(true, QStringLiteral("tool"));
+    ASSERT_TRUE(chrome->confirmPromptOpen());
+    EXPECT_EQ(chrome->confirmPrompt().value(QStringLiteral("extra")).toString(), QString());
+    chrome->answerConfirmExtra();
+    EXPECT_TRUE(chrome->confirmPromptOpen());
+    chrome->answerConfirm(true);
+    EXPECT_EQ(entry().value(QStringLiteral("enabled")), QVariant(true));
 }
 
 // The font size actions change one window, and their _all twins change

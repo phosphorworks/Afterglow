@@ -36,9 +36,11 @@ Item {
         text: prompt.spec.body || ""
         acceptText: prompt.spec.accept || qsTr("OK")
         rejectText: qsTr("Cancel")
+        extraText: prompt.spec.extra || ""
         defaultAnswer: "accept"
         onAccepted: prompt.controller.answerConfirm(true)
         onRejected: prompt.controller.answerConfirm(false)
+        onExtraClicked: prompt.controller.answerConfirmExtra()
 
         // Active command list for scoped single-pane or multi-pane tab close dialogs.
         Rectangle {

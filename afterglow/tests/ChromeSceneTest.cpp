@@ -1603,6 +1603,28 @@ TEST_F(ChromeScene, ConfirmPromptShowsStructuredProcessesList)
     EXPECT_FALSE(processesBox->isVisible());
 }
 
+TEST_F(ChromeScene, TheThirdActionOfAQuestionAnswersIt)
+{
+    int answered = 0;
+    int extraAnswered = 0;
+    QObject::connect(&controller, &ChromeController::confirmAnswered, chrome, [&answered] {
+        ++answered;
+    });
+    QObject::connect(&controller, &ChromeController::confirmExtraAnswered, chrome, [&extraAnswered] {
+        ++extraAnswered;
+    });
+    controller.askConfirm(QStringLiteral("Turn on Tool?"), QStringLiteral("It runs programs."),
+                          QStringLiteral("Turn On"), {}, {}, QStringLiteral("Turn Off"));
+    ASSERT_TRUE(comes("ConfirmPrompt"));
+    QQuickItem* const card = shown(QStringLiteral("DialogCard"));
+    ASSERT_NE(card, nullptr);
+    EXPECT_EQ(card->property("extraText"), QVariant(QStringLiteral("Turn Off")));
+    ASSERT_TRUE(QMetaObject::invokeMethod(card, "extraClicked"));
+    EXPECT_FALSE(controller.confirmPromptOpen());
+    EXPECT_EQ(extraAnswered, 1);
+    EXPECT_EQ(answered, 0);
+}
+
 // A new QML file of the chrome needs a case above that shows it.
 TEST_F(ChromeScene, PaneHeaderBarDisplaysMetadataChipsActionsAndWantsPointer)
 {

@@ -259,11 +259,12 @@ void ChromeController::cancelTitle()
 }
 
 void ChromeController::askConfirm(const QString& heading, const QString& body, const QString& accept,
-                                  const QString& preview, const QVariantList& processes)
+                                  const QString& preview, const QVariantList& processes, const QString& extra)
 {
     m_confirmPrompt = {{QStringLiteral("open"), true},       {QStringLiteral("heading"), heading},
                        {QStringLiteral("body"), body},       {QStringLiteral("accept"), accept},
-                       {QStringLiteral("preview"), preview}, {QStringLiteral("processes"), processes}};
+                       {QStringLiteral("preview"), preview}, {QStringLiteral("processes"), processes},
+                       {QStringLiteral("extra"), extra}};
     Q_EMIT confirmPromptChanged();
 }
 
@@ -275,6 +276,15 @@ void ChromeController::answerConfirm(bool accepted)
     m_confirmPrompt.insert(QStringLiteral("open"), false);
     Q_EMIT confirmPromptChanged();
     Q_EMIT confirmAnswered(accepted);
+}
+
+void ChromeController::answerConfirmExtra()
+{
+    if (!confirmPromptOpen() || m_confirmPrompt.value(QStringLiteral("extra")).toString().isEmpty())
+        return;
+    m_confirmPrompt.insert(QStringLiteral("open"), false);
+    Q_EMIT confirmPromptChanged();
+    Q_EMIT confirmExtraAnswered();
 }
 
 void ChromeController::setTransferPrompts(const QVariantList& prompts)

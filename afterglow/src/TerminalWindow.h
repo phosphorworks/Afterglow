@@ -2451,6 +2451,7 @@ private:
     /// once the compositor makes the window normal.
     std::optional<QSize> m_sizeWhenNormal;
     std::function<void()> m_pendingConfirm; ///< what a confirm prompt goes ahead with
+    std::function<void()> m_pendingConfirmExtra; ///< what its third action does
     QList<QPointer<Pane>> m_pendingConfirmPanes; ///< the panes the confirm prompt is about
     bool m_closeConfirmed = false; ///< the window may close without asking
     /// The mux session that the window shows, else null (WindowOptions::session).
