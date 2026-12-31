@@ -173,6 +173,7 @@ _afterglow_actions() {
         'show_tab_menu:open the menu of the current tab'
         'reload_config:reload config'
         'open_config:open config file'
+        'open_settings:open the settings of Afterglow'
         'open_profile:open the profile file of the window'
         'new_window_with_profile:open a window with a profile'
         'switch_profile:switch the profile of the window'

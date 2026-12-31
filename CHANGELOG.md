@@ -323,6 +323,7 @@ See [performance measurements](docs/PERFORMANCE.md) for workloads, conditions an
 - The page Mouse and links of Afterglow in Facet, with the mouse buttons, the scroll, the links and the letters of link hints. "Hide pointer while typing" shows only next to PlasmaZones, because the input settings of Phosphor have it for each program.
 - The page Permissions of Afterglow in Facet, with what programs, other computers and scripts can do: the clipboard, downloads and uploads, images, and the control of Afterglow.
 - The page Sessions of Afterglow in Facet, with what happens when the window of a session closes, and the badge of an agent session.
+- **Open Settings** (`open_settings`) in the command palette opens the pages of Afterglow in Facet. Without Facet, it opens the configuration file.
 - The page Effects of Afterglow in Facet, with the effect of each part of the terminal, the effect of each transition, the animations and the durations of the pane effects. The lists also have the effects of the script packages that are on.
 - The page Quick terminal of Afterglow in Facet, with the screen edge, the height, the profile and the animation of the quick terminal.
 - With `Window.restoreAfterLogout`, the windows of a logout, restart or shutdown open again at the next start: their tabs, splits and directories, the text of each pane, and the mux sessions that they showed. A new shell starts under the text of a pane, with none of the modes, colors and labels of the old program.

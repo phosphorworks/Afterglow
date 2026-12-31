@@ -120,6 +120,7 @@ enum class Action {
     CopyHtml,
     ChooseTabColor,
     NewWindowWithProfile, ///< a chooser of the profiles, then a new window with the chosen one
+    OpenSettings, ///< opens the pages of Afterglow in the settings app
     OpenProfileFile, ///< opens the profile file of the window, which has a profile
     SwitchProfile, ///< a chooser of the profiles, then the window takes the chosen one
     /// Asks for a name, makes the profile as a copy of the window's (empty

@@ -250,8 +250,9 @@ public:
     void clearTemporaryRedactionPatterns();
     /// Active window-local temporary redaction patterns.
     const QStringList& temporaryRedactionPatterns() const;
-    /// Opens Afterglow Privacy settings in Facet (or falls back to config.json).
-    void openPrivacySettings();
+    /// Opens a page of the Afterglow settings in Facet, or the first one with an empty @p page. Without Facet it opens
+    /// the config file.
+    void openSettings(const QString& page = {});
     /// Current redaction state of this window for control clients.
     QVariantMap redactionState() const;
     /// Whether compact pane header bars show for @p splits (the current tab when null).

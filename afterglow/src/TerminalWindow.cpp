@@ -496,7 +496,9 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     });
     connect(m_controller, &ChromeController::temporaryRedactionPatternsCleared, this,
             &TerminalWindow::clearTemporaryRedactionPatterns);
-    connect(m_controller, &ChromeController::privacySettingsRequested, this, &TerminalWindow::openPrivacySettings);
+    connect(m_controller, &ChromeController::privacySettingsRequested, this, [this] {
+        openSettings(QStringLiteral("privacy"));
+    });
     // The overview lays its cards out above the badges.
     connect(m_controller, &ChromeController::badgeStripChanged, this, &TerminalWindow::scheduleRender);
     connect(m_controller, &ChromeController::chromeTokensChanged, this, &TerminalWindow::scheduleRender);
@@ -693,6 +695,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
                                              Action::FontReset,
                                              Action::ManagePackages,
                                              Action::NewWindowWithProfile,
+                                             Action::OpenSettings,
                                              Action::OpenProfileFile,
                                              Action::SwitchProfile,
                                              Action::NewProfile,
@@ -5417,6 +5420,7 @@ bool TerminalWindow::handleShortcut(QKeyEvent* e)
     static constexpr std::array onceWhileHeld{Action::NewTab,
                                               Action::NewWindow,
                                               Action::NewWindowWithProfile,
+                                              Action::OpenSettings,
                                               Action::OpenProfileFile,
                                               Action::SwitchProfile,
                                               Action::NewProfile,
@@ -6056,6 +6060,9 @@ bool TerminalWindow::performAction(Action action)
             return true;
         }
         QDesktopServices::openUrl(QUrl::fromLocalFile(m_baseSettings.path()));
+        return true;
+    case Action::OpenSettings:
+        openSettings();
         return true;
     case Action::OpenProfileFile: {
         if (!m_profileSettings)
