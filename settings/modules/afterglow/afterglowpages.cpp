@@ -14,6 +14,7 @@
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 
+#include <QDesktopServices>
 #include <QDir>
 #include <QGuiApplication>
 #include <QSet>
@@ -600,8 +601,17 @@ QStringList AfterglowPageController::profiles() const
 
 QStringList AfterglowPageController::readProfiles()
 {
-    return SettingRules::profileNames(PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME))
-                                      + QStringLiteral("/profiles"));
+    return SettingRules::profileNames(profilesFolder());
+}
+
+QString AfterglowPageController::profilesFolder()
+{
+    return PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME)) + QStringLiteral("/profiles");
+}
+
+bool AfterglowPageController::openProfiles() const
+{
+    return QDir().mkpath(profilesFolder()) && QDesktopServices::openUrl(QUrl::fromLocalFile(profilesFolder()));
 }
 
 QString AfterglowPageController::localPath(const QUrl& url) const

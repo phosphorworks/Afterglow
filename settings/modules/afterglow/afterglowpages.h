@@ -54,6 +54,8 @@ class AfterglowPageController : public PhosphorControl::ConfigPageController
     Q_PROPERTY(bool themeHasColors READ themeHasColors NOTIFY themeHasColorsChanged)
     /// The names of the profiles beside the config file.
     Q_PROPERTY(QStringList profiles READ profiles NOTIFY profilesChanged)
+    /// The folder with their files.
+    Q_PROPERTY(QString profilesFolder READ profilesFolder CONSTANT)
 
 public:
     AfterglowPageController(const QString& id, AfterglowSettings& settings,
@@ -71,6 +73,10 @@ public:
     [[nodiscard]] Q_INVOKABLE bool takes(const QString& anchor, const QVariant& value) const;
 
     [[nodiscard]] QStringList profiles() const;
+    [[nodiscard]] static QString profilesFolder();
+    /// Shows the folder of the profiles in the file manager, and makes the folder when there is none. Returns whether
+    /// it could.
+    [[nodiscard]] Q_INVOKABLE bool openProfiles() const;
     /// The path of the file or folder @p url of a dialog. Empty when it is not on this computer.
     [[nodiscard]] Q_INVOKABLE QString localPath(const QUrl& url) const;
     /// The folder where a dialog for @p path starts: the one at @p path, or the home folder when there is none.

@@ -18,6 +18,7 @@
 
 #include <QAccessible>
 #include <QColor>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -1637,7 +1638,7 @@ TEST_F(AfterglowPagesTest, TheProfilesAreTheFilesBesideTheConfigFile)
     QQuickItem* const list = control(row("windowProfile"), "QQuickComboBox");
     EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("gone")));
     QStringList texts;
-    for (const QVariant& option : row("windowProfile")->property("options").toList()) {
+    for (const QVariant& option : list->property("options").toList()) {
         texts << option.toMap().value(QStringLiteral("text")).toString();
     }
     EXPECT_EQ(texts, QStringList({QStringLiteral("None"), QStringLiteral("demo"), QStringLiteral("work")}));
@@ -1650,7 +1651,58 @@ TEST_F(AfterglowPagesTest, TheProfilesAreTheFilesBesideTheConfigFile)
     // The user makes a profile, and comes back to the settings app.
     ASSERT_TRUE(QFile(profiles.filePath(QStringLiteral("new.json"))).open(QIODevice::WriteOnly));
     Q_EMIT qGuiApp->applicationStateChanged(Qt::ApplicationActive);
-    EXPECT_EQ(row("windowProfile")->property("options").toList().size(), 4);
+    EXPECT_EQ(list->property("options").toList().size(), 4);
+}
+
+/// Takes the folders that a page opens, in place of the file manager.
+class FolderOpener : public QObject
+{
+    Q_OBJECT
+
+public:
+    FolderOpener()
+    {
+        QDesktopServices::setUrlHandler(QStringLiteral("file"), this, "open");
+    }
+    ~FolderOpener() override
+    {
+        QDesktopServices::unsetUrlHandler(QStringLiteral("file"));
+    }
+    QList<QUrl> opened;
+
+public Q_SLOTS:
+    void open(const QUrl& url)
+    {
+        opened << url;
+    }
+};
+
+TEST_F(AfterglowPagesTest, TheFolderOfTheProfilesOpens)
+{
+    const Afterglow::Test::Saved home("XDG_CONFIG_HOME", m_dir.path().toUtf8());
+    const QString folder =
+        PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME)) + QStringLiteral("/profiles");
+    ASSERT_TRUE(folder.startsWith(m_dir.path()));
+    FolderOpener opener;
+    openWindow();
+    QQuickItem* const message = object("profilesMessage");
+    ASSERT_TRUE(message);
+    // The page makes the folder, because the user wants to put the first file in it.
+    click(object("editProfiles"));
+    EXPECT_TRUE(QFileInfo(folder).isDir());
+    EXPECT_EQ(opener.opened, QList<QUrl>{QUrl::fromLocalFile(folder)});
+    EXPECT_FALSE(message->isVisible());
+    EXPECT_FALSE(m_controller->isDirty());
+
+    // Something that is no folder is in the way.
+    ASSERT_TRUE(QDir(folder).removeRecursively());
+    ASSERT_TRUE(QFile(folder).open(QIODevice::WriteOnly));
+    click(object("editProfiles"));
+    EXPECT_EQ(opener.opened.size(), 1);
+    EXPECT_TRUE(message->isVisible());
+    ASSERT_TRUE(QFile::remove(folder));
+    click(object("editProfiles"));
+    EXPECT_FALSE(message->isVisible());
 }
 
 TEST_F(AfterglowPagesTest, EachMouseSettingHasItsRow)
@@ -2454,3 +2506,5 @@ int main(int argc, char** argv)
     ::testing::UnitTest::GetInstance()->listeners().Append(new Afterglow::ControlModule::EndTestOnFailure);
     return RUN_ALL_TESTS();
 }
+
+#include "test_afterglow_pages.moc"
