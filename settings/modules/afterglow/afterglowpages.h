@@ -8,6 +8,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -44,6 +45,8 @@ class AfterglowPageController : public PhosphorControl::ConfigPageController
     /// Whether the terminal has the colors of a theme in place of the ones of the user. A theme without a file, for
     /// example one that is gone, has none.
     Q_PROPERTY(bool themeHasColors READ themeHasColors NOTIFY themeHasColorsChanged)
+    /// The names of the profiles beside the config file.
+    Q_PROPERTY(QStringList profiles READ profiles NOTIFY profilesChanged)
 
 public:
     AfterglowPageController(const QString& id, AfterglowSettings& settings,
@@ -52,6 +55,17 @@ public:
     [[nodiscard]] QStringList customized() const;
     [[nodiscard]] bool themeHasColors() const;
 
+    /// Gives the setting at @p anchor the color of the user, also when it is the default one.
+    Q_INVOKABLE void setColor(const QString& anchor, const QString& color);
+    /// The color @p text of a setting as "#rrggbb". Empty when Afterglow does not read it as a color.
+    [[nodiscard]] Q_INVOKABLE QString hexColor(const QString& text) const;
+
+    [[nodiscard]] QStringList profiles() const;
+    /// The path of the folder @p folder of a dialog. Empty when it is not on this computer.
+    [[nodiscard]] Q_INVOKABLE QString folderPath(const QUrl& folder) const;
+    /// The folder where a dialog for @p path starts: the one at @p path, or the home folder when there is none.
+    [[nodiscard]] Q_INVOKABLE QUrl folderUrl(const QString& path) const;
+
     void apply() override;
     /// Leaves each setting of isKeptOnReset() as it is.
     void resetToDefaults() override;
@@ -59,6 +73,7 @@ public:
 Q_SIGNALS:
     void customizedChanged();
     void themeHasColorsChanged();
+    void profilesChanged();
 
 protected:
     [[nodiscard]] AfterglowSettings& settings() const;
@@ -68,11 +83,13 @@ private:
     [[nodiscard]] QString theme() const;
     [[nodiscard]] bool readThemeHasColors() const;
     void updateTheme();
+    [[nodiscard]] static QStringList readProfiles();
 
     AfterglowSettings& m_settings;
     QStringList m_customized;
     QString m_theme;
     bool m_themeHasColors = false;
+    QStringList m_profiles;
 };
 
 /// The page of the fonts.
@@ -108,15 +125,12 @@ public:
     using AfterglowPageController::AfterglowPageController;
 
     [[nodiscard]] QStringList palette() const;
-    /// Gives the setting at @p anchor the color of the user, also when it is the default one.
-    Q_INVOKABLE void setColor(const QString& anchor, const QString& color);
-    /// The same for one color of the palette. The other entries stay as they are.
+    /// Gives one color of the palette the color of the user, also when it is the default one. The other entries stay as
+    /// they are.
     Q_INVOKABLE void setPaletteColor(int index, const QString& color);
 
     /// The installed themes, each { value, text }. The first one has no value and follows the desktop.
     [[nodiscard]] Q_INVOKABLE QVariantList themes() const;
-    /// The color @p text of a setting as "#rrggbb". Empty when Afterglow does not read it as a color.
-    [[nodiscard]] Q_INVOKABLE QString hexColor(const QString& text) const;
 };
 
 } // namespace Afterglow::ControlModule

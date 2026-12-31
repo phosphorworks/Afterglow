@@ -3,7 +3,6 @@
 
 import QtQuick
 import Phosphor.Design
-import Phosphor.Style as Style
 
 // The theme of the terminal, and the colors that the user has in its place.
 AfterglowPage {
@@ -59,21 +58,10 @@ AfterglowPage {
                 offText: qsTr("Off")
             }
 
-            PageRow {
-                id: bold
-
+            SwitchRow {
                 page: root
                 anchor: "colorsBoldIsBright"
                 text: qsTr("Bright colors for bold text")
-
-                Style.Switch {
-                    checked: bold.value
-                    Accessible.name: bold.label
-                    onToggled: {
-                        bold.write(checked);
-                        checked = Qt.binding(() => bold.value);
-                    }
-                }
             }
 
             MoreRows {
@@ -83,21 +71,12 @@ AfterglowPage {
                 anchor: "customColors"
                 text: qsTr("Custom colors")
 
-                trailing: Text {
-                    text: root.controller.themeHasColors ? qsTr("This theme has its own colors") : ""
-                    textFormat: Text.PlainText
-                    color: Theme.muted
-                    font.family: Metrics.fontUi
-                    font.pixelSize: Metrics.textLabel
-                    font.weight: Metrics.weightBody
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: text
-                    Accessible.ignored: text === ""
+                trailing: ThemeNote {
+                    page: root
                 }
 
                 Column {
                     width: parent.width
-                    // Each color of a theme replaces the one here, which stays in the file.
                     enabled: !root.controller.themeHasColors
 
                     ColorRow {

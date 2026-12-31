@@ -8,13 +8,16 @@
 #include "afterglowsettings.h"
 #include "configschema.h"
 
+#include "SavedEnvironment.h"
 #include "config/SettingRules.h"
 
 #include <PhosphorConfig/JsonBackend.h>
 #include <PhosphorControl/ApplicationController.h>
+#include <PhosphorPaths/SuiteDirectories.h>
 
 #include <QAccessible>
 #include <QColor>
+#include <QDir>
 #include <QFile>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -155,6 +158,8 @@ protected:
         const PageData& page = *std::ranges::find(afterglowPages(), QString::fromLatin1(id), &PageData::id);
         if (page.id == QLatin1String("colors")) {
             m_controller = std::make_unique<ColorsPageController>(page.id, *m_settings, page.entries);
+        } else if (page.id == QLatin1String("window")) {
+            m_controller = std::make_unique<AfterglowPageController>(page.id, *m_settings, page.entries);
         } else {
             m_controller = std::make_unique<FontPageController>(page.id, *m_settings, page.entries);
         }
@@ -191,6 +196,11 @@ protected:
     {
         open("colors", "ColorsPage.qml", config);
         expand({"customColors"}, "colorsPalette");
+    }
+    void openWindow(const QByteArray& config = "{}")
+    {
+        open("window", "WindowPage.qml", config);
+        expand({"colorsAndPopups"}, "colorsPopupDim");
     }
     /// Opens @p groups, the last one of which has the row @p last.
     void expand(std::initializer_list<const char*> groups, const char* last)
@@ -466,6 +476,32 @@ TEST_F(AfterglowPagesTest, TheSizeStepIsAWholeNumberAfterAnAction)
     EXPECT_EQ(value("fontSizeStep"), QVariant(12.0));
     m_controller->discard();
     EXPECT_EQ(box->property("displayText"), QVariant(QStringLiteral("0.5")));
+}
+
+// The count of the box is 1 for each of these numbers.
+TEST_F(AfterglowPagesTest, ANumberBoxShowsANewFraction)
+{
+    openFont(R"({"Font": {"sizeStep": 1.5}})");
+    QQuickItem* const box = control(row("fontSizeStep"), "QQuickSpinBox");
+    ASSERT_TRUE(QMetaObject::invokeMethod(row("fontSizeStep"), "reset"));
+    EXPECT_EQ(box->property("displayText"), QVariant(QStringLiteral("1")));
+    m_controller->discard();
+    EXPECT_EQ(box->property("displayText"), QVariant(QStringLiteral("1.5")));
+    click(box);
+    type("1");
+    press(Qt::Key_Return);
+    EXPECT_EQ(value("fontSizeStep"), QVariant(1.0));
+    m_controller->discard();
+    EXPECT_EQ(box->property("displayText"), QVariant(QStringLiteral("1.5")));
+    press(Qt::Key_Up);
+    EXPECT_EQ(value("fontSizeStep"), QVariant(2.0));
+    m_controller->discard();
+    press(Qt::Key_Down);
+    EXPECT_EQ(value("fontSizeStep"), QVariant(1.0));
+    m_controller->discard();
+    type("0");
+    press(Qt::Key_Return);
+    EXPECT_EQ(value("fontSizeStep"), QVariant(1.0));
 }
 
 TEST_F(AfterglowPagesTest, AFontListWritesTheFamily)
@@ -1238,6 +1274,291 @@ TEST_F(AfterglowPagesTest, MinimumContrastIsOffAtItsLowestPlace)
 }
 
 } // namespace
+TEST_F(AfterglowPagesTest, EachWindowSettingHasItsRow)
+{
+    openWindow();
+    const QVariantMap anchors = m_page->property("_searchAnchors").toMap();
+    for (const QString& anchor : m_controller->anchors()) {
+        EXPECT_TRUE(anchors.contains(anchor)) << qPrintable(anchor);
+    }
+    EXPECT_FALSE(row("windowBlur")->isEnabled());
+    EXPECT_FALSE(row("windowRestoreScrollback")->isEnabled());
+    EXPECT_FALSE(m_controller->isDirty());
+}
+
+// A value that the page has no step for stays as it is, also after a change of a different row and Apply.
+TEST_F(AfterglowPagesTest, TheWindowPageShowsTheRealValues)
+{
+    openWindow(R"({"Window": {"backgroundOpacity": 0.873, "scrollbarHideDelay": 1234, "focusFrameWidth": 0,
+        "tabBar": "never", "initialColumns": 137, "restoreAfterLogout": true, "restoreScrollback": 12345},
+        "Colors": {"unfocusedDim": 0.255, "popupDim": 0, "focusFrame": "#ABC"}})");
+    const auto slider = [this](const char* anchor) {
+        return readout(control(row(anchor), "QQuickSlider"));
+    };
+    EXPECT_EQ(slider("windowBackgroundOpacity"), QStringLiteral("87.3"));
+    EXPECT_TRUE(slider("windowScrollbarHideDelay").startsWith(QStringLiteral("1.234")));
+    EXPECT_EQ(slider("windowFocusFrameWidth"), QStringLiteral("Off"));
+    EXPECT_EQ(slider("colorsUnfocusedDim"), QStringLiteral("25.5"));
+    EXPECT_EQ(slider("colorsPopupDim"), QStringLiteral("Off"));
+    EXPECT_EQ(object("columns")->property("displayText"), QVariant(QStringLiteral("137")));
+    EXPECT_EQ(control(row("windowRestoreScrollback"), "QQuickSpinBox")->property("value"), QVariant(12345));
+    EXPECT_EQ(colorButton(row("colorsFocusFrame"))->property("_value"), QVariant(QStringLiteral("#AABBCC")));
+    EXPECT_TRUE(row("windowBlur")->isEnabled());
+    EXPECT_FALSE(m_controller->isDirty());
+
+    QJsonObject window = saved("Window");
+    const QJsonObject colors = saved("Colors");
+    click(control(row("windowBlur"), "QQuickSwitch"));
+    m_controller->apply();
+    window.insert(QLatin1String("blur"), true);
+    EXPECT_EQ(saved("Window"), window);
+    EXPECT_EQ(saved("Colors"), colors);
+}
+
+// The lowest place is the automatic dimming, and the next one is no dimming.
+TEST_F(AfterglowPagesTest, TheDimmingHasTwoWords)
+{
+    openWindow();
+    QQuickItem* const slider = control(row("colorsUnfocusedDim"), "QQuickSlider");
+    EXPECT_EQ(readout(slider), QStringLiteral("Automatic"));
+    press(slider, Qt::Key_Right);
+    EXPECT_EQ(value("colorsUnfocusedDim"), QVariant(0.0));
+    EXPECT_EQ(readout(slider), QStringLiteral("Off"));
+    press(slider, Qt::Key_Right);
+    EXPECT_EQ(value("colorsUnfocusedDim"), QVariant(0.01));
+    press(slider, Qt::Key_Left);
+    press(slider, Qt::Key_Left);
+    EXPECT_EQ(value("colorsUnfocusedDim"), QVariant(-1.0));
+    EXPECT_FALSE(row("colorsUnfocusedDim")->property("modified").toBool());
+}
+
+TEST_F(AfterglowPagesTest, TheHideDelayIsInSeconds)
+{
+    openWindow();
+    press(control(row("windowScrollbarHideDelay"), "QQuickSlider"), Qt::Key_Right);
+    EXPECT_EQ(value("windowScrollbarHideDelay").toInt(), 1300);
+}
+
+TEST_F(AfterglowPagesTest, TheSizeOfAWindowHasTwoNumbersAndOneReset)
+{
+    openWindow();
+    QQuickItem* const size = row("windowStartMode")->parentItem()->childItems().at(1);
+    press(object("columns"), Qt::Key_Up);
+    EXPECT_EQ(value("windowInitialColumns").toInt(), 101);
+    click(object("rows"));
+    type("40");
+    press(Qt::Key_Return);
+    EXPECT_EQ(value("windowInitialRows").toInt(), 40);
+    EXPECT_TRUE(size->property("modified").toBool());
+    click(named(size, "Reset Size"));
+    EXPECT_EQ(value("windowInitialColumns").toInt(), 100);
+    EXPECT_EQ(value("windowInitialRows").toInt(), 30);
+    EXPECT_FALSE(size->property("modified").toBool());
+}
+
+TEST_F(AfterglowPagesTest, ALargeNumberGoesToTheNextStep)
+{
+    openWindow(R"({"Window": {"restoreAfterLogout": true, "restoreScrollback": 12345}})");
+    QQuickItem* const box = control(row("windowRestoreScrollback"), "QQuickSpinBox");
+    press(box, Qt::Key_Up);
+    EXPECT_EQ(value("windowRestoreScrollback").toInt(), 13000);
+    press(box, Qt::Key_Down);
+    press(box, Qt::Key_Down);
+    EXPECT_EQ(value("windowRestoreScrollback").toInt(), 11000);
+    m_controller->discard();
+    press(box, Qt::Key_Down);
+    EXPECT_EQ(value("windowRestoreScrollback").toInt(), 12000);
+    // The locale puts a separator into a large number, and the user can type it too.
+    click(box);
+    type("1,000,000");
+    press(Qt::Key_Return);
+    EXPECT_EQ(value("windowRestoreScrollback").toInt(), 1000000);
+    type("2000000");
+    press(Qt::Key_Return);
+    EXPECT_EQ(value("windowRestoreScrollback").toInt(), 1000000);
+}
+
+// A text that changes nothing leaves no trace for the next step. Without Return, a step starts at the number of the
+// file.
+TEST_F(AfterglowPagesTest, AStepAfterATypedNumberGoesToTheNextStep)
+{
+    openWindow(R"({"Window": {"restoreAfterLogout": true, "restoreScrollback": 12345}})");
+    QQuickItem* const box = control(row("windowRestoreScrollback"), "QQuickSpinBox");
+    for (const char* const text : {"12345", "1.5", "1,5"}) {
+        click(box);
+        type(text);
+        press(Qt::Key_Return);
+        EXPECT_FALSE(m_controller->isDirty()) << text;
+        press(Qt::Key_Up);
+        EXPECT_EQ(value("windowRestoreScrollback").toInt(), 13000) << text;
+        m_controller->discard();
+    }
+    type("20000");
+    press(Qt::Key_Up);
+    EXPECT_EQ(value("windowRestoreScrollback").toInt(), 13000);
+
+    QQuickItem* const columns = object("columns");
+    for (const int step : {99, 98}) {
+        press(columns, Qt::Key_Down);
+        EXPECT_EQ(value("windowInitialColumns").toInt(), step);
+    }
+    click(columns);
+    type("99");
+    press(Qt::Key_Return);
+    press(Qt::Key_Up);
+    EXPECT_EQ(value("windowInitialColumns").toInt(), 100);
+}
+
+// These locales separate digits with a narrow space and a curved apostrophe, which a keyboard does not have.
+TEST_F(AfterglowPagesTest, ANumberHasThePlainSeparatorsOfAKeyboard)
+{
+    openWindow(R"({"Window": {"restoreAfterLogout": true}})");
+    QQuickItem* const box = control(row("windowRestoreScrollback"), "QQuickSpinBox");
+    for (const auto& [locale, text] :
+         {std::pair("fr_FR", "20 000"), std::pair("de_CH", "20'000"), std::pair("ar_EG", "20000")}) {
+        ASSERT_TRUE(box->setProperty("locale", QLocale(QLatin1String(locale))));
+        click(box);
+        EXPECT_TRUE(box->property("contentItem").value<QQuickItem*>()->property("acceptableInput").toBool()) << locale;
+        type(text);
+        press(Qt::Key_Return);
+        EXPECT_EQ(value("windowRestoreScrollback").toInt(), 20000) << locale;
+        // One more digit goes to the end of the text that the box itself wrote.
+        m_controller->discard();
+        press(Qt::Key_End);
+        press(Qt::Key_Backspace);
+        press(Qt::Key_5);
+        press(Qt::Key_Return);
+        EXPECT_EQ(value("windowRestoreScrollback").toInt(), 10005) << locale;
+        m_controller->discard();
+    }
+}
+
+// The dialog of the desktop gives the folder. Here a test ends it.
+TEST_F(AfterglowPagesTest, TheStartingFolderComesFromADialog)
+{
+    const QString gone = m_dir.filePath(QStringLiteral("gone"));
+    const QString made = m_dir.filePath(QString::fromUtf8("100 % ä#?"));
+    ASSERT_TRUE(QDir().mkpath(made));
+    openWindow(R"({"Window": {"workingDirectory": ")" + gone.toUtf8() + R"("}})");
+    QQuickItem* const list = control(row("windowWorkingDirectory"), "QQuickComboBox");
+    EXPECT_EQ(list->property("displayText"), QVariant(gone));
+
+    const auto dialog = [this, list](const char* result, const QUrl& folder) {
+        EXPECT_TRUE(QMetaObject::invokeMethod(list, "picked", Q_ARG(QVariant, QVariant::fromValue(nullptr))));
+        QObject* const opened = m_page->findChild<QObject*>(QStringLiteral("folderDialog"));
+        ASSERT_TRUE(opened);
+        EXPECT_TRUE(opened->property("visible").toBool());
+        opened->setProperty("selectedFolder", folder);
+        EXPECT_TRUE(QMetaObject::invokeMethod(opened, result));
+        EXPECT_FALSE(opened->property("visible").toBool());
+    };
+    dialog("reject", QUrl::fromLocalFile(made));
+    EXPECT_FALSE(m_controller->isDirty());
+    EXPECT_EQ(list->property("displayText"), QVariant(gone));
+
+    dialog("accept", QUrl::fromLocalFile(made));
+    EXPECT_EQ(value("windowWorkingDirectory"), QVariant(made));
+    EXPECT_EQ(list->property("displayText"), QVariant(made));
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(list, "picked", Q_ARG(QVariant, QStringLiteral("home"))));
+    EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("Home")));
+    ASSERT_TRUE(QMetaObject::invokeMethod(row("windowWorkingDirectory"), "reset"));
+    EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("Same as current pane")));
+
+    EXPECT_EQ(m_controller->folderUrl(made), QUrl::fromLocalFile(made));
+    EXPECT_EQ(m_controller->folderUrl(QStringLiteral("~/")), QUrl::fromLocalFile(QDir::homePath() + u'/'));
+    EXPECT_EQ(m_controller->folderUrl(gone), QUrl::fromLocalFile(QDir::homePath()));
+    EXPECT_EQ(m_controller->folderPath(QUrl(QStringLiteral("smb://host/share"))), QString());
+}
+
+// A key on a closed list picks an option at once. Here it must not open the dialog or replace the path of the user.
+TEST_F(AfterglowPagesTest, AKeyOpensTheListOfTheStartingFolder)
+{
+    openWindow(R"({"Window": {"workingDirectory": "/srv/work"}})");
+    QQuickItem* const list = control(row("windowWorkingDirectory"), "QQuickComboBox");
+    auto* const popup = list->property("popup").value<QObject*>();
+    ASSERT_TRUE(popup);
+    for (const Qt::Key key : {Qt::Key_Down, Qt::Key_Up, Qt::Key_Home, Qt::Key_End, Qt::Key_S}) {
+        press(list, key);
+        EXPECT_TRUE(popup->property("visible").toBool()) << key;
+        EXPECT_FALSE(m_controller->isDirty()) << key;
+        ASSERT_TRUE(QMetaObject::invokeMethod(popup, "close"));
+        ASSERT_TRUE(QTest::qWaitFor([popup] {
+            return !popup->property("visible").toBool();
+        }));
+    }
+    EXPECT_FALSE(m_page->findChild<QObject*>(QStringLiteral("folderDialog")));
+    // The open list has no highlighted entry, so Return picks none.
+    press(list, Qt::Key_Down);
+    press(Qt::Key_Return);
+    EXPECT_FALSE(m_controller->isDirty());
+    EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("/srv/work")));
+}
+
+TEST_F(AfterglowPagesTest, ALongPathLeavesTheNameOfTheRowInView)
+{
+    openWindow(QByteArray(R"({"Window": {"workingDirectory": "/)") + QByteArray(200, 'w') + R"("}})");
+    QQuickItem* const folder = row("windowWorkingDirectory");
+    QQuickItem* const list = control(folder, "QQuickComboBox");
+    EXPECT_LE(list->width(), folder->width() * 0.6);
+    QQuickItem* const reset = named(folder, "Reset Starting folder");
+    ASSERT_TRUE(reset);
+    EXPECT_GT(reset->mapToItem(folder, QPointF()).x(), 0);
+}
+
+// A theme always gives the divider and the popup border. The frame of the active pane is the one of the user.
+TEST_F(AfterglowPagesTest, AThemeDisablesTheColorsThatItGives)
+{
+    openWindow(R"({"Colors": {"theme": "nord", "divider": "#ABC", "focusFrame": "#DEF"}})");
+    const char* const note = "This theme has its own colors";
+    for (const char* const anchor : {"colorsDivider", "colorsPopupBorder"}) {
+        EXPECT_FALSE(row(anchor)->isEnabled()) << anchor;
+        EXPECT_TRUE(named(row(anchor), note)) << anchor;
+    }
+    EXPECT_TRUE(row("colorsFocusFrame")->isEnabled());
+    EXPECT_FALSE(named(row("colorsFocusFrame"), note));
+    EXPECT_EQ(colorButton(row("colorsDivider"))->property("_value"), QVariant(QStringLiteral("#AABBCC")));
+    click(colorButton(row("colorsDivider")));
+    EXPECT_FALSE(colorButton(row("colorsDivider"))->property("open").toBool());
+    click(named(row("colorsDivider"), "Reset Pane divider"));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    m_settings->setValue(QStringLiteral("Colors"), QStringLiteral("theme"), QStringLiteral("no-such-theme"));
+    EXPECT_TRUE(row("colorsDivider")->isEnabled());
+    EXPECT_FALSE(named(row("colorsDivider"), note));
+    EXPECT_TRUE(row("colorsPopupBorder")->isEnabled());
+}
+
+TEST_F(AfterglowPagesTest, TheProfilesAreTheFilesBesideTheConfigFile)
+{
+    const Afterglow::Test::Saved home("XDG_CONFIG_HOME", m_dir.path().toUtf8());
+    const QDir profiles(PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME))
+                        + QStringLiteral("/profiles"));
+    ASSERT_TRUE(profiles.path().startsWith(m_dir.path()));
+    ASSERT_TRUE(profiles.mkpath(QStringLiteral(".")));
+    for (const char* const name : {"work.json", "demo.json", "no name.json", "notes.txt"}) {
+        ASSERT_TRUE(QFile(profiles.filePath(QLatin1String(name))).open(QIODevice::WriteOnly));
+    }
+    openWindow(R"({"Window": {"profile": "gone"}})");
+    QQuickItem* const list = control(row("windowProfile"), "QQuickComboBox");
+    EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("gone")));
+    QStringList texts;
+    for (const QVariant& option : row("windowProfile")->property("options").toList()) {
+        texts << option.toMap().value(QStringLiteral("text")).toString();
+    }
+    EXPECT_EQ(texts, QStringList({QStringLiteral("None"), QStringLiteral("demo"), QStringLiteral("work")}));
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(list, "picked", Q_ARG(QVariant, QStringLiteral("work"))));
+    EXPECT_EQ(value("windowProfile"), QVariant(QStringLiteral("work")));
+    ASSERT_TRUE(QMetaObject::invokeMethod(row("windowProfile"), "reset"));
+    EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("None")));
+
+    // The user makes a profile, and comes back to the settings app.
+    ASSERT_TRUE(QFile(profiles.filePath(QStringLiteral("new.json"))).open(QIODevice::WriteOnly));
+    Q_EMIT qGuiApp->applicationStateChanged(Qt::ApplicationActive);
+    EXPECT_EQ(row("windowProfile")->property("options").toList().size(), 4);
+}
+
 } // namespace Afterglow::ControlModule
 
 int main(int argc, char** argv)
@@ -1250,6 +1571,8 @@ int main(int argc, char** argv)
     qputenv("QT_QPA_PLATFORM", "offscreen");
     qputenv("QSG_RHI_BACKEND", "software");
     QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
+    // No test opens a dialog of the desktop.
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QGuiApplication app(argc, argv);
     ::testing::InitGoogleTest(&argc, argv);
     ::testing::UnitTest::GetInstance()->listeners().Append(new Afterglow::ControlModule::EndTestOnFailure);

@@ -11,6 +11,7 @@
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 
+#include <QDir>
 #include <QGuiApplication>
 #include <QSet>
 #include <QStyleHints>
@@ -92,12 +93,13 @@ struct Section
                   "palette", "searchMatch", "searchCurrentMatch", "searchMatchText"}}}}}),
         page("window",
              {{"window", {{"Window", {"backgroundOpacity", "blur", "decorations", "padding", "balancePadding"}}}},
-              {"tabs", {{"Window", {"tabBar", "tabBarHeight", "scrollbar", "scrollbarWidth", "scrollbarHideDelay"}}}},
+              {"tabs", {{"Window", {"tabBar", "tabBarHeight"}}}},
               {"panes",
                {{"Window", {"paneTitles", "focusFrameWidth"}},
                 {"Colors", {"focusFrame", "divider", "unfocusedDim"}},
                 {"Window", {"popupCorners"}},
                 {"Colors", {"popupBorder", "popupDim"}}}},
+              {"scrollbar", {{"Window", {"scrollbar", "scrollbarWidth", "scrollbarHideDelay"}}}},
               {"newWindows",
                {{"Window",
                  {"startMode", "initialColumns", "initialRows", "workingDirectory", "profile", "restoreAfterLogout",
@@ -198,6 +200,7 @@ AfterglowPageController::AfterglowPageController(const QString& id, AfterglowSet
     , m_customized(readCustomized())
     , m_theme(theme())
     , m_themeHasColors(readThemeHasColors())
+    , m_profiles(readProfiles())
 {
     // A reset can change this and not the value, so changed() does not tell it.
     connect(&settings, &AfterglowSettings::valueChanged, this, [this] {
@@ -213,8 +216,14 @@ AfterglowPageController::AfterglowPageController(const QString& id, AfterglowSet
     if (auto* const app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
         connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,
                 &AfterglowPageController::updateTheme);
-        // The user can add or remove the file of a theme in a different window.
-        connect(app, &QGuiApplication::applicationStateChanged, this, &AfterglowPageController::updateTheme);
+        // The user can add or remove the file of a theme or of a profile in a different window.
+        connect(app, &QGuiApplication::applicationStateChanged, this, [this] {
+            updateTheme();
+            if (const QStringList now = readProfiles(); now != m_profiles) {
+                m_profiles = now;
+                Q_EMIT profilesChanged();
+            }
+        });
     }
 }
 
@@ -337,7 +346,7 @@ QStringList FontPageController::drawableFonts(bool isForText) const
     return families;
 }
 
-void ColorsPageController::setColor(const QString& anchor, const QString& color)
+void AfterglowPageController::setColor(const QString& anchor, const QString& color)
 {
     const qsizetype index = anchors().indexOf(anchor);
     if (index < 0) {
@@ -391,7 +400,29 @@ QVariantList ColorsPageController::themes() const
     return themes;
 }
 
-QString ColorsPageController::hexColor(const QString& text) const
+QStringList AfterglowPageController::profiles() const
+{
+    return m_profiles;
+}
+
+QStringList AfterglowPageController::readProfiles()
+{
+    return SettingRules::profileNames(PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME))
+                                      + QStringLiteral("/profiles"));
+}
+
+QString AfterglowPageController::folderPath(const QUrl& folder) const
+{
+    return folder.isLocalFile() ? QDir::cleanPath(folder.toLocalFile()) : QString();
+}
+
+QUrl AfterglowPageController::folderUrl(const QString& path) const
+{
+    const QString folder = path.startsWith(QLatin1String("~/")) ? QDir::homePath() + path.mid(1) : path;
+    return QUrl::fromLocalFile(QDir::isAbsolutePath(folder) && QDir(folder).exists() ? folder : QDir::homePath());
+}
+
+QString AfterglowPageController::hexColor(const QString& text) const
 {
     return SettingRules::hexColor(text.trimmed());
 }

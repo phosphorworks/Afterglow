@@ -64,7 +64,9 @@ target_link_libraries(afterglow_settings_pages_tests
 )
 target_compile_definitions(afterglow_settings_pages_tests PRIVATE
     AFTERGLOW_TEST_FONTS="${PROJECT_SOURCE_DIR}/afterglow/tests/data"
+    AFTERGLOW_APP_DIRECTORY_NAME="${AFTERGLOW_APP_DIRECTORY_NAME}"
 )
+target_include_directories(afterglow_settings_pages_tests PRIVATE "${PROJECT_SOURCE_DIR}/afterglow/tests")
 phosphor_gtest_discover_tests(afterglow_settings_pages_tests
     PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"

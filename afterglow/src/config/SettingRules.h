@@ -5,6 +5,7 @@
 
 #include <QJsonValue>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <Qt>
 
@@ -93,5 +94,8 @@ struct FontFeature
 [[nodiscard]] QString wrongGroupReason(const QString& group);
 /// @p reason for a switch that fails closed.
 [[nodiscard]] QString switchedOff(const QString& reason);
+
+/// The names of the profile files in @p directory, sorted. A file whose name is no valid profile name is not one.
+[[nodiscard]] QStringList profileNames(const QString& directory);
 
 } // namespace Afterglow::SettingRules
