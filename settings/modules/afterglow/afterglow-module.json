@@ -2,7 +2,7 @@
     "Id": "afterglow",
     "ApiVersion": 1,
     "Name": "Afterglow",
-    "Icon": "org.phosphor_works.Afterglow",
+    "Icon": "terminal",
     "AppDirectory": "afterglow",
     "ReleaseNotes": "phosphor-works/afterglow/whatsnew.json",
     "IssuesUrl": "https://github.com/phosphorworks/Afterglow/issues",
@@ -10,70 +10,70 @@
         {
             "Id": "font",
             "Name": "Font",
-            "Icon": "preferences-desktop-font",
+            "Icon": "text",
             "Keywords": ["font", "text", "size", "ligatures", "terminal"],
             "Anchors": ["font", "fontFamily", "fontSize", "fontFeatures", "fontShape", "fontWeight", "fontBoldWeight", "fontWidth", "fontItalicSlant", "otherFonts", "fontBoldFamily", "fontItalicFamily", "fontBoldItalicFamily", "fontSymbolMap", "fontFallbackFamilies", "fontRendering", "fontCellHeight", "fontCellWidth", "fontAntialiasing", "fontHinting", "fontGamma", "fontSizeStep"]
         },
         {
             "Id": "colors",
             "Name": "Colors",
-            "Icon": "preferences-desktop-color",
+            "Icon": "drop",
             "Keywords": ["color", "theme", "dark", "light", "palette", "terminal"],
             "Anchors": ["colors", "colorsTheme", "windowColorScheme", "colorsMinimumContrast", "colorsBoldIsBright", "customColors", "colorsForeground", "colorsBackground", "colorsCursor", "colorsCursorText", "colorsSelectionBackground", "colorsSelectionForeground", "colorsSearchMatch", "colorsSearchCurrentMatch", "colorsSearchMatchText", "colorsPalette"]
         },
         {
             "Id": "window",
             "Name": "Window",
-            "Icon": "preferences-system-windows",
+            "Icon": "window",
             "Keywords": ["window", "tabs", "panes", "scrollbar", "transparent", "terminal"],
             "Anchors": ["window", "windowBackgroundOpacity", "windowBlur", "windowDecorations", "windowPadding", "windowBalancePadding", "tabs", "panes", "windowTabBar", "windowTabBarHeight", "windowPaneTitles", "windowFocusFrameWidth", "colorsUnfocusedDim", "colorsAndPopups", "colorsFocusFrame", "colorsDivider", "windowPopupCorners", "colorsPopupBorder", "colorsPopupDim", "scrollbar", "windowScrollbar", "windowScrollbarWidth", "windowScrollbarHideDelay", "newWindows", "windowStartMode", "windowInitialColumns", "windowInitialRows", "windowWorkingDirectory", "windowProfile", "windowRestoreAfterLogout", "windowRestoreScrollback"]
         },
         {
             "Id": "behavior",
             "Name": "Behavior",
-            "Icon": "preferences-system",
+            "Icon": "tune",
             "Keywords": ["behavior", "shell", "cursor", "scroll", "bell", "environment", "terminal"],
             "Anchors": ["shell", "terminalScrollback", "terminalShellIntegration", "terminalSshIntegration", "terminalSshTerminfo", "terminalTerm", "terminalPager", "cursorAndText", "terminalCursorShape", "terminalCursorBlink", "blinkSpeed", "terminalCursorBlinkInterval", "terminalTextBlinkInterval", "terminalBidi", "terminalAmbiguousWide", "scrollCopyClose", "terminalScrollOnInput", "terminalScrollOnOutput", "terminalCopyOnSelect", "terminalConfirmClose", "terminalConfirmUnsafePaste", "terminalSilenceSeconds", "bell", "terminalBell", "terminalBellSound", "flashAndSound", "colorsVisualBell", "colorsVisualBellIntensity", "terminalBellSoundInterval", "terminalEnv"]
         },
         {
             "Id": "mouse",
             "Name": "Mouse and links",
-            "Icon": "input-mouse",
+            "Icon": "mouse",
             "Keywords": ["mouse", "pointer", "touchpad", "scroll", "links", "click", "terminal"],
             "Anchors": ["mouse", "mouseRightClick", "mouseMiddleClick", "mouseClickMovesCursor", "mouseDragSelection", "terminalHideMouseWhileTyping", "mouseCommandOutputClick", "terminalWordSeparators", "scroll", "terminalScrollLines", "mouseTouchScrollMultiplier", "mouseMomentumScroll", "links", "linksDetectUrls", "linksDetectPaths", "linksModifier", "linksOpenWith", "linksOpenFilesWith", "linksSearchUrl", "linksSchemes", "linkHints", "hintsAlphabet", "hintsPatterns"]
         },
         {
             "Id": "permissions",
             "Name": "Permissions",
-            "Icon": "security-high",
+            "Icon": "shield",
             "Keywords": ["permissions", "clipboard", "download", "upload", "images", "scripts", "security", "terminal"],
             "Anchors": ["programs", "terminalClipboardRead", "terminalClipboardWrite", "terminalDownloads", "terminalDownloadDirectory", "terminalUploads", "terminalSshRemoteCommands", "terminalAllowScreenReadback", "images", "mediaEnabled", "mediaSshForward", "terminalGraphicsFileTransfer", "notifications", "notificationsEnabled", "notificationsFilters", "control", "controlEnabled", "controlAllowReadText", "controlAllowRemoteReadText", "controlAllowAdopt", "scripts", "scriptsEnabled", "scriptsPackages", "scriptsAllowReadText", "scriptsAllowAgentSessions", "scriptsPackageIndexes"]
         },
         {
             "Id": "privacy",
             "Name": "Privacy",
-            "Icon": "view-private",
+            "Icon": "eyeOff",
             "Keywords": ["privacy", "redaction", "redact", "screen share", "mask", "blur", "block", "secret", "token", "pattern", "regex", "pcre2", "preset"],
             "Anchors": ["enabled", "mode", "maskChar", "presets", "redactTitles", "redactChrome", "patterns"]
         },
         {
             "Id": "effects",
             "Name": "Effects",
-            "Icon": "preferences-desktop-effects",
+            "Icon": "play",
             "Keywords": ["effects", "shaders", "animation", "motion", "transition", "terminal"],
             "Anchors": ["shaders", "shadersPane", "shadersText", "shadersBackground", "shadersCursor", "shadersWindow", "shadersParams", "transitions", "shadersTabTransition", "shadersPaneEffects", "shadersOverview", "shadersOverlayTransition", "motion", "cursorMotion", "animationCursor", "scrollMotion", "animationScroll", "paneMotion", "animationSplits", "paneEffectMotion", "animationPaneEffectDuration", "animationContextDuration"]
         },
         {
             "Id": "sessions",
             "Name": "Sessions",
-            "Icon": "dialog-layers",
+            "Icon": "layers",
             "Keywords": ["sessions", "mux", "agent", "badge", "detach", "terminal"],
             "Anchors": ["sessions", "muxOnClose", "muxSessionInTitle", "agentBadge", "muxAgentLabel", "muxAgentColor"]
         },
         {
             "Id": "quick-terminal",
             "Name": "Quick terminal",
-            "Icon": "utilities-terminal",
+            "Icon": "terminal",
             "Keywords": ["quick", "drop-down", "slide", "terminal"],
             "Anchors": ["quickTerminal", "quickTerminalPosition", "quickTerminalHeight", "quickTerminalProfile", "quickTerminalAnimate"]
         }

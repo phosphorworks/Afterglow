@@ -64,6 +64,7 @@ target_link_libraries(afterglow_settings_pages_tests
 )
 target_compile_definitions(afterglow_settings_pages_tests PRIVATE
     AFTERGLOW_TEST_FONTS="${PROJECT_SOURCE_DIR}/afterglow/tests/data"
+    AFTERGLOW_MODULE_METADATA="${PROJECT_SOURCE_DIR}/settings/modules/afterglow/afterglow-module.json"
     AFTERGLOW_APP_DIRECTORY_NAME="${AFTERGLOW_APP_DIRECTORY_NAME}"
 )
 target_include_directories(afterglow_settings_pages_tests PRIVATE "${PROJECT_SOURCE_DIR}/afterglow/tests")
