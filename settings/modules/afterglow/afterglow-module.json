@@ -40,14 +40,14 @@
             "Name": "Mouse and links",
             "Icon": "input-mouse",
             "Keywords": ["mouse", "pointer", "touchpad", "scroll", "links", "click", "terminal"],
-            "Anchors": ["mouse", "mouseRightClick", "mouseMiddleClick", "mouseClickMovesCursor", "mouseDragSelection", "terminalHideMouseWhileTyping", "mouseCommandOutputClick", "terminalWordSeparators", "scroll", "terminalScrollLines", "mouseTouchScrollMultiplier", "mouseMomentumScroll", "links", "linksDetectUrls", "linksDetectPaths", "linksModifier", "linksOpenWith", "linksOpenFilesWith", "linksSearchUrl", "linksSchemes", "linkHints", "hintsAlphabet"]
+            "Anchors": ["mouse", "mouseRightClick", "mouseMiddleClick", "mouseClickMovesCursor", "mouseDragSelection", "terminalHideMouseWhileTyping", "mouseCommandOutputClick", "terminalWordSeparators", "scroll", "terminalScrollLines", "mouseTouchScrollMultiplier", "mouseMomentumScroll", "links", "linksDetectUrls", "linksDetectPaths", "linksModifier", "linksOpenWith", "linksOpenFilesWith", "linksSearchUrl", "linksSchemes", "linkHints", "hintsAlphabet", "hintsPatterns"]
         },
         {
             "Id": "permissions",
             "Name": "Permissions",
             "Icon": "security-high",
             "Keywords": ["permissions", "clipboard", "download", "upload", "images", "scripts", "security", "terminal"],
-            "Anchors": ["programs", "terminalClipboardRead", "terminalClipboardWrite", "terminalDownloads", "terminalDownloadDirectory", "terminalUploads", "terminalSshRemoteCommands", "terminalAllowScreenReadback", "images", "mediaEnabled", "mediaSshForward", "terminalGraphicsFileTransfer", "control", "controlEnabled", "controlAllowReadText", "controlAllowRemoteReadText", "controlAllowAdopt", "scripts", "scriptsEnabled", "scriptsAllowReadText", "scriptsAllowAgentSessions"]
+            "Anchors": ["programs", "terminalClipboardRead", "terminalClipboardWrite", "terminalDownloads", "terminalDownloadDirectory", "terminalUploads", "terminalSshRemoteCommands", "terminalAllowScreenReadback", "images", "mediaEnabled", "mediaSshForward", "terminalGraphicsFileTransfer", "control", "controlEnabled", "controlAllowReadText", "controlAllowRemoteReadText", "controlAllowAdopt", "scripts", "scriptsEnabled", "scriptsAllowReadText", "scriptsAllowAgentSessions", "scriptsPackageIndexes"]
         },
         {
             "Id": "privacy",
@@ -177,6 +177,7 @@
         {"Page": "mouse", "Anchor": "linksSearchUrl", "Title": "Web search engine", "Keywords": ["duckduckgo", "startpage", "selected text"]},
         {"Page": "mouse", "Anchor": "linksSchemes", "Title": "Link types to open directly", "Keywords": ["scheme", "https", "ask"]},
         {"Page": "mouse", "Anchor": "hintsAlphabet", "Title": "Letters of link hints", "Keywords": ["keyboard", "labels"]},
+        {"Page": "mouse", "Anchor": "hintsPatterns", "Title": "Patterns of link hints", "Keywords": ["regular expression", "regex", "command"]},
         {"Page": "permissions", "Anchor": "terminalClipboardRead", "Title": "Programs can read the clipboard", "Keywords": ["osc 52", "paste", "security"]},
         {"Page": "permissions", "Anchor": "terminalClipboardWrite", "Title": "Programs can write the clipboard", "Keywords": ["osc 52", "copy", "security"]},
         {"Page": "permissions", "Anchor": "terminalDownloads", "Title": "Download files to this computer", "Keywords": ["it2dl", "ssh", "save"]},
@@ -194,6 +195,7 @@
         {"Page": "permissions", "Anchor": "scriptsEnabled", "Title": "Scripts of the terminal", "Keywords": ["luau", "packages"]},
         {"Page": "permissions", "Anchor": "scriptsAllowReadText", "Title": "Scripts can read pane text", "Keywords": ["luau", "security"]},
         {"Page": "permissions", "Anchor": "scriptsAllowAgentSessions", "Title": "Scripts can start agent sessions", "Keywords": ["luau", "mux"]},
+        {"Page": "permissions", "Anchor": "scriptsPackageIndexes", "Title": "Package sources", "Keywords": ["scripts", "index", "repository"]},
         {"Page": "effects", "Anchor": "shadersPane", "Title": "Effect of the panes", "Keywords": ["shader", "bloom", "glow"]},
         {"Page": "effects", "Anchor": "shadersText", "Title": "Effect of the text", "Keywords": ["shader", "bloom", "glow"]},
         {"Page": "effects", "Anchor": "shadersBackground", "Title": "Effect of the background", "Keywords": ["shader"]},

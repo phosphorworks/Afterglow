@@ -38,14 +38,20 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/ChoiceRow.qml
         qml/ColorRow.qml
         qml/ColorsPage.qml
+        qml/DialogList.qml
+        qml/EditRow.qml
         qml/EffectRow.qml
         qml/EffectsPage.qml
+        qml/EntriesDialog.qml
+        qml/EntryField.qml
+        qml/EntryLine.qml
         qml/FallbackFonts.qml
         qml/FieldRow.qml
         qml/FolderRow.qml
         qml/FontFeaturesRow.qml
         qml/FontPage.qml
         qml/FontRow.qml
+        qml/HintPatternsDialog.qml
         qml/InstalledFonts.qml
         qml/LigaturesRow.qml
         qml/ListMenu.qml
@@ -54,6 +60,8 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/NumberBox.qml
         qml/NumberRow.qml
         qml/OwnValueRow.qml
+        qml/PackageSourcesDialog.qml
+        qml/PageDialog.qml
         qml/PageRow.qml
         qml/PageSection.qml
         qml/PaletteRow.qml

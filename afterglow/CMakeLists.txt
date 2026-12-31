@@ -182,6 +182,8 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
 pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
 pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
+# Global: the control module links it through afterglow_setting_rules.
+pkg_check_modules(PCRE2 REQUIRED IMPORTED_TARGET GLOBAL libpcre2-32)
 
 # The settings file and the rules for its values, which the control module (settings/) shares with the application. So
 # neither links the renderer, the terminal core or the scripts. The module needs the first one for a save. The second one
@@ -197,7 +199,7 @@ add_library(afterglow_setting_rules STATIC
 # RedactionRules.h needs only Qt6::Core.
 target_include_directories(afterglow_setting_rules PUBLIC src PRIVATE "${PROJECT_SOURCE_DIR}/libs/afterglow-render/include")
 target_link_libraries(afterglow_setting_rules PUBLIC PhosphorConfig::PhosphorConfig Qt6::Core
-    PRIVATE afterglow_proto_color PhosphorAnimation::PhosphorAnimation PkgConfig::HARFBUZZ Qt6::Gui)
+    PRIVATE afterglow_proto_color PhosphorAnimation::PhosphorAnimation PkgConfig::HARFBUZZ PkgConfig::PCRE2 Qt6::Gui)
 add_library(afterglow_theme_files STATIC src/config/ThemeFiles.cpp src/config/ThemeFiles.h)
 target_include_directories(afterglow_theme_files PUBLIC src)
 target_compile_definitions(afterglow_theme_files PRIVATE AFTERGLOW_BUILD_DIR="${CMAKE_BINARY_DIR}"

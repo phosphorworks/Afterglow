@@ -295,7 +295,21 @@ AfterglowPage {
                     group: more.text
                     errorText: qsTr("Use two or more letters, each one time")
                 }
+
+                EditRow {
+                    page: root
+                    anchor: "hintsPatterns"
+                    text: qsTr("Patterns")
+                    group: more.text
+                    onEdit: patterns.edit(value)
+                }
             }
         }
+    }
+
+    HintPatternsDialog {
+        id: patterns
+
+        page: root
     }
 }

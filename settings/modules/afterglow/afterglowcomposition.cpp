@@ -90,8 +90,8 @@ AfterglowComposition::AfterglowComposition(PhosphorControl::ModuleContext& conte
                 "MousePage.qml");
         } else if (page.id == QLatin1String("permissions")) {
             add(page.id,
-                new AfterglowPageController(context.pageId(page.id), *settings, shownEntries(page, context.moduleIds()),
-                                            this),
+                new PermissionsPageController(context.pageId(page.id), *settings,
+                                              shownEntries(page, context.moduleIds()), this),
                 "PermissionsPage.qml");
         } else if (page.id == QLatin1String("effects")) {
             add(page.id,
