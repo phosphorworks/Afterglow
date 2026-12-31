@@ -479,7 +479,9 @@ int enable(const Args& args, Packages& packages)
 int disable(const Args& args, Packages& packages)
 {
     const PackageEntry* entry = packages.find(args.id);
-    if (entry && !entry->on) {
+    // One that waits for an approval is not off: Afterglow asks at each
+    // start until an entry turns it off.
+    if (entry && !entry->on && entry->unapproved.isEmpty()) {
         print(args.profile.isEmpty() ? QStringLiteral("%1 is off.").arg(args.id)
                                      : QStringLiteral("%1 is off in profile %2.").arg(args.id, args.profile));
         return 0;
@@ -608,21 +610,29 @@ int unfork(const Args& args, Packages& packages)
     const fs::file_status status = fs::symlink_status(native(target), error);
     if (status.type() == fs::file_type::not_found)
         return fail(args.command, QStringLiteral("%1 has no copy in %2").arg(args.id, packages.scriptsDirectory()));
-    // Only a copy that has a package of the library to go back to: anything
-    // else would be the only copy of the user's own package.
-    const PackageEntry* entry = packages.find(args.id);
-    bool library = false;
-    if (entry) {
-        library = entry->origin != PackageEntry::Origin::Scripts;
-        for (const PackageEntry& copy : entry->overrides)
-            library = library || copy.origin != PackageEntry::Origin::Scripts;
-    }
-    if (!library)
-        return fail(args.command,
-                    QStringLiteral("no bundled or installed package has the ID %1, so %2 is the only copy. "
-                                   "Remove it yourself to delete it")
-                        .arg(args.id, target));
     const bool link = status.type() == fs::file_type::symlink;
+    // Only a copy that has a package of the library to go back to: anything
+    // else would be the only copy of the user's own package. With links, the
+    // package of the library can be this copy: the scripts directory can
+    // lead to the library, and the library can lead to this copy.
+    const auto placeOf = [](const QString& directory) {
+        return QFileInfo(directory).canonicalFilePath() + QLatin1Char('/');
+    };
+    const QString scripts = placeOf(packages.scriptsDirectory());
+    const QString removed = placeOf(target);
+    const auto isOther = [&](const PackageEntry& copy) {
+        return copy.origin != PackageEntry::Origin::Scripts && copy.error.isEmpty()
+            && placeOf(QFileInfo(copy.directory).path()) != scripts
+            && (link || !placeOf(copy.directory).startsWith(removed));
+    };
+    const PackageEntry* entry = packages.find(args.id);
+    const bool library = entry && (isOther(*entry) || std::ranges::any_of(entry->overrides, isOther));
+    if (!library)
+        return fail(
+            args.command,
+            QStringLiteral("no other bundled or installed package with the ID %1 loads, so %2 is the only copy. "
+                           "Remove it yourself to delete it")
+                .arg(args.id, target));
     if (!args.yes) {
         if (!::isatty(STDIN_FILENO))
             return fail(args.command,

@@ -427,6 +427,50 @@ TEST_F(PkgCommandTest, ForkCopiesAPackageToChangeItAndUnforkGoesBack)
     EXPECT_TRUE(QFileInfo::exists(m_bundled + QStringLiteral("/fleet/package.json")));
 }
 
+// The scripts directory can be a link to the package library. The package there is no copy of another one, so unfork
+// would delete the only one.
+TEST_F(PkgCommandTest, UnforkKeepsThePackageOfALinkedScriptsDirectory)
+{
+    ASSERT_NO_FATAL_FAILURE(package(m_installed, QStringLiteral("tool")));
+    ASSERT_TRUE(QDir().mkpath(QFileInfo(m_scripts).path()));
+    ASSERT_TRUE(QFile::link(m_installed, m_scripts));
+    const Result r = pkg({QStringLiteral("unfork"), QStringLiteral("tool"), QStringLiteral("--yes")});
+    EXPECT_EQ(r.status, 1);
+    EXPECT_TRUE(r.err.contains(QLatin1String("is the only copy"))) << r.err.toStdString();
+    EXPECT_TRUE(QFileInfo::exists(m_installed + QStringLiteral("/tool/package.json")));
+}
+
+// The package of the library is no other copy when it is a link to this one, or when it does not load.
+TEST_F(PkgCommandTest, UnforkKeepsTheOnlyCopyThatLoads)
+{
+    const QStringList command{QStringLiteral("unfork"), QStringLiteral("tool"), QStringLiteral("--yes")};
+    ASSERT_NO_FATAL_FAILURE(package(m_scripts, QStringLiteral("tool")));
+    ASSERT_TRUE(QDir().mkpath(m_installed));
+    ASSERT_TRUE(QFile::link(m_scripts + QStringLiteral("/tool"), m_installed + QStringLiteral("/tool")));
+    Result r = pkg(command);
+    EXPECT_EQ(r.status, 1);
+    EXPECT_TRUE(r.err.contains(QLatin1String("is the only copy"))) << r.err.toStdString();
+    EXPECT_TRUE(QFileInfo::exists(m_scripts + QStringLiteral("/tool/package.json")));
+    ASSERT_TRUE(QFile::remove(m_installed + QStringLiteral("/tool")));
+    ASSERT_NO_FATAL_FAILURE(put(m_installed + QStringLiteral("/tool/package.json"), "{oops"));
+    r = pkg(command);
+    EXPECT_EQ(r.status, 1);
+    EXPECT_TRUE(r.err.contains(QLatin1String("is the only copy"))) << r.err.toStdString();
+    EXPECT_TRUE(QFileInfo::exists(m_scripts + QStringLiteral("/tool/package.json")));
+}
+
+// A package that waits for the approval of its permissions is not off yet: disable writes the entry.
+TEST_F(PkgCommandTest, DisableTurnsOffAPackageThatWaits)
+{
+    ASSERT_NO_FATAL_FAILURE(package(m_bundled, QStringLiteral("fleet"), QStringLiteral("1.0.0"), FleetFields));
+    ASSERT_TRUE(QDir().mkpath(m_scripts));
+    ASSERT_TRUE(QFile::link(m_bundled + QStringLiteral("/fleet"), m_scripts + QStringLiteral("/fleet")));
+    EXPECT_EQ(row(pkg({QStringLiteral("list")}).out, QStringLiteral("fleet")).value(1),
+              QStringLiteral("needs-approval"));
+    ASSERT_EQ(pkg({QStringLiteral("disable"), QStringLiteral("fleet")}).status, 0);
+    EXPECT_EQ(row(pkg({QStringLiteral("list")}).out, QStringLiteral("fleet")).value(1), QStringLiteral("off"));
+}
+
 // A bundled or installed package with no permissions field has no
 // permissions. Its copy in the scripts directory, where no field means full
 // trust, gets an empty field, so it keeps that grant. A field that the

@@ -356,6 +356,67 @@ TEST(PackageCatalog, ALibraryPackageWaitsForTheApprovalOfEachPermission)
     EXPECT_TRUE(mine.unapproved.isEmpty());
 }
 
+// A link counts by where it leads, as in ScriptHost: it never gives a package of the library its permissions, and it
+// does not hide that a package of a scripts directory is on by itself.
+TEST(PackageCatalog, ALinkKeepsTheRulesOfTheLibrary)
+{
+    QTemporaryDir root;
+    ASSERT_TRUE(root.isValid());
+    const QString bundled = root.filePath(QStringLiteral("system/packages"));
+    const QString scripts = root.filePath(QStringLiteral("config/scripts"));
+    const QString target = bundled + QStringLiteral("/fleet");
+    PUT(target + QStringLiteral("/init.luau"), "return {}");
+    PUT(target + QStringLiteral("/package.json"),
+        manifest(
+            {{QStringLiteral("id"), QStringLiteral("fleet")},
+             {QStringLiteral("permissions"), QJsonObject{{QStringLiteral("process"), QStringLiteral("Runs git")}}}}));
+    ASSERT_TRUE(QDir().mkpath(scripts));
+    ASSERT_TRUE(QFile::link(target, scripts + QStringLiteral("/fleet")));
+    const auto scan = [&](const QString& directory, const QHash<QString, bool>& states,
+                          const QHash<QString, QStringList>& approved, const QString& id) {
+        for (const PackageEntry& e : scanPackages({directory}, {bundled}, QString(), states, approved, profileIn(root)))
+            if (e.id == id)
+                return e;
+        return PackageEntry{};
+    };
+    const QString fleetId = QStringLiteral("fleet");
+    const QHash<QString, QStringList> approved{{fleetId, {QStringLiteral("process")}}};
+    // A link in a scripts directory to a package of the library: on by itself, and it waits for the approval.
+    PackageEntry fleet = scan(scripts, {}, {}, fleetId);
+    EXPECT_EQ(fleet.origin, PackageEntry::Origin::Scripts);
+    EXPECT_FALSE(fleet.on);
+    EXPECT_EQ(fleet.unapproved, QStringList{QStringLiteral("process")});
+    EXPECT_TRUE(scan(scripts, {}, approved, fleetId).on);
+    // A scripts directory that is a link to the library: its packages are off by themselves, and no copy is there
+    // twice.
+    const QString linked = root.filePath(QStringLiteral("linked"));
+    ASSERT_TRUE(QFile::link(bundled, linked));
+    fleet = scan(linked, {}, approved, fleetId);
+    EXPECT_EQ(fleet.origin, PackageEntry::Origin::Bundled);
+    EXPECT_FALSE(fleet.on);
+    EXPECT_TRUE(fleet.unapproved.isEmpty());
+    EXPECT_TRUE(fleet.overrides.isEmpty());
+    EXPECT_FALSE(scan(linked, {{fleetId, true}}, {}, fleetId).on);
+    EXPECT_TRUE(scan(linked, {{fleetId, true}}, approved, fleetId).on);
+    // That copy is off, so it does not hold the ID: the copy of a scripts directory below it loads. When the entry
+    // turns the package on, the higher copy loads.
+    const QString plain = root.filePath(QStringLiteral("plain"));
+    ASSERT_NO_FATAL_FAILURE(package(plain, fleetId, QStringLiteral("9.0.0")));
+    const auto both = [&](const QHash<QString, bool>& states) {
+        return scanPackages({plain, linked}, {bundled}, QString(), states, approved, profileIn(root)).value(0);
+    };
+    EXPECT_TRUE(both({}).on);
+    EXPECT_EQ(both({}).package.version, QStringLiteral("9.0.0"));
+    EXPECT_EQ(both({}).overrides.size(), 1);
+    EXPECT_EQ(both({{fleetId, true}}).origin, PackageEntry::Origin::Bundled);
+    EXPECT_FALSE(both({{fleetId, false}}).on);
+    // The library holds packages only, so a single file there is no script.
+    PUT(bundled + QStringLiteral("/loose.luau"), "return {}");
+    const QHash<QString, bool> loose{{QStringLiteral("loose"), true}};
+    EXPECT_EQ(missingPackages({}, {linked}, {bundled}, loose), QStringList{QStringLiteral("loose")});
+    EXPECT_TRUE(missingPackages({}, {bundled}, {}, loose).isEmpty());
+}
+
 TEST(PackageCatalog, TellsAboutEachNewBundledPackageOnce)
 {
     QTemporaryDir root;
