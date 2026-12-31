@@ -317,7 +317,7 @@ See [performance measurements](docs/PERFORMANCE.md) for workloads, conditions an
 ### Desktop integration
 
 - The Font page of Afterglow in Facet, with the fonts, the text size, ligatures, font features, symbol fonts, fallback fonts and the font rendering.
-- The Colors page of Afterglow in Facet, with the theme, dark mode, the minimum contrast, your own colors and the 16-color palette. While a theme gives the colors, the rows of your own colors are disabled, and the colors stay in the file.
+- The Colors page of Afterglow in Facet, with the theme, dark mode, the minimum contrast, your own colors and the 16-color palette. While a theme gives the colors, the rows of your own colors are disabled, and the colors stay in the file. The three colors of the search stay usable, because few themes have them.
 - The Window page of Afterglow in Facet, with the background, the padding, the tabs and panes, the scrollbar, and how new windows open.
 - The page Behavior of Afterglow in Facet, with the scrollback, the integration of the shell and of SSH, the cursor, the scroll, the copy, the bell and the environment variables.
 - The page Mouse and links of Afterglow in Facet, with the mouse buttons, the scroll, the links and the letters of link hints. "Hide pointer while typing" shows only next to PlasmaZones, because the input settings of Phosphor have it for each program.
