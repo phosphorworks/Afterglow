@@ -2675,42 +2675,198 @@ TEST_F(AfterglowPagesTest, EachListHasTheEffectsOfItsPlace)
     });
 }
 
-// A script package that is on brings its effects, by the same rules as in the terminal: one of a scripts directory is
-// on by itself, and one of the library needs its switch and the approval of its permissions. The page turns none on.
-TEST_F(AfterglowPagesTest, ThePackagesThatAreOnBringTheirEffects)
+/// Folders of its own for the script packages of the user, below @p dir
+class PackageFolders
 {
-    const Afterglow::Test::Saved configHome("XDG_CONFIG_HOME", m_dir.path().toUtf8());
-    const QString data = m_dir.filePath(QStringLiteral("data"));
-    const Afterglow::Test::Saved dataHome("XDG_DATA_HOME", data.toUtf8());
-    const Afterglow::Test::Saved dataDirs("XDG_DATA_DIRS", m_dir.filePath(QStringLiteral("none")).toUtf8());
-    const QString app = QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME);
-    const QString scripts = PhosphorPaths::appConfigDirFor(app) + QStringLiteral("/scripts/");
-    const QString library =
-        data + QLatin1Char('/') + PhosphorPaths::appDataSubdirFor(app) + QStringLiteral("/packages/");
-    ASSERT_TRUE(scripts.startsWith(m_dir.path()));
-    const auto put = [](const QString& path, const QString& text) {
-        ASSERT_TRUE(QDir().mkpath(QFileInfo(path).path()));
-        QFile file(path);
-        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
-        ASSERT_EQ(file.write(text.toUtf8()), text.toUtf8().size());
-    };
-    const auto add = [&put](const QString& directory, const QString& id, const QString& name, const QString& more) {
-        const QString package = directory + id;
+public:
+    explicit PackageFolders(const QTemporaryDir& dir)
+        : m_configHome("XDG_CONFIG_HOME", dir.path().toUtf8())
+        , m_dataHome("XDG_DATA_HOME", dir.filePath(QStringLiteral("data")).toUtf8())
+        , m_dataDirs("XDG_DATA_DIRS", dir.filePath(QStringLiteral("none")).toUtf8())
+        , scripts(PhosphorPaths::appConfigDirFor(App) + QStringLiteral("/scripts/"))
+        , library(dir.filePath(QStringLiteral("data/")) + PhosphorPaths::appDataSubdirFor(App)
+                  + QStringLiteral("/packages/"))
+    {
+        EXPECT_TRUE(scripts.startsWith(dir.path()));
+    }
+    /// A package with the effect @p effect. @p permissions are the members of its JSON object.
+    void add(const QString& directory, const char* id, const char* effect, const char* permissions = nullptr,
+             const char* name = nullptr) const
+    {
+        const QString package = directory + QLatin1String(id);
+        const QString more =
+            (permissions ? QStringLiteral(R"(, "permissions": {%1})").arg(QLatin1String(permissions)) : QString())
+            + (name ? QStringLiteral(R"(, "name": "%1")").arg(QLatin1String(name)) : QString());
         put(package + QStringLiteral("/package.json"),
             QStringLiteral(R"({"id": "%1", "version": "1.0.0", "api_version": 1, "entry": "main",
                 "modules": {"main": "init.luau"}, "shaders": {"path": "shaders"}%2})")
-                .arg(id, more));
+                .arg(QLatin1String(id), more));
         put(package + QStringLiteral("/init.luau"), QStringLiteral("return {}"));
         put(package + QStringLiteral("/shaders/wall/metadata.json"),
             QStringLiteral(
                 R"({"id": "%1.wall", "name": "%2", "fragmentShader": "effect.frag", "places": ["overview"]})")
-                .arg(id, name));
+                .arg(QLatin1String(id), QLatin1String(effect)));
         put(package + QStringLiteral("/shaders/wall/effect.frag"), QStringLiteral("// an effect"));
+    }
+
+private:
+    static void put(const QString& path, const QString& text)
+    {
+        ASSERT_TRUE(QDir().mkpath(QFileInfo(path).path()));
+        QFile file(path);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_EQ(file.write(text.toUtf8()), text.toUtf8().size());
+    }
+
+    inline static const QString App = QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME);
+    const Afterglow::Test::Saved m_configHome;
+    const Afterglow::Test::Saved m_dataHome;
+    const Afterglow::Test::Saved m_dataDirs;
+
+public:
+    const QString scripts;
+    const QString library;
+};
+
+TEST_F(AfterglowPagesTest, APackageThatAsksForPermissionsTurnsOnAfterAQuestion)
+{
+    const PackageFolders packages(m_dir);
+    const char* const reads = R"("terminal.read": "Finds <b>agents</b>")";
+    packages.add(packages.library, "fleet", "Fleet wall", reads, "Agent Fleet");
+    packages.add(packages.library, "plain", "Plain wall");
+    packages.add(packages.scripts, "mine", "My wall");
+    openPermissions(R"({"Scripts": {"packages": {"fleet": {"note": 1}, "gone": {"enabled": true}}}})");
+    const auto toggle = [this](const char* name) {
+        QQuickItem* const line = shown(name);
+        return line ? control(line, "QQuickSwitch") : nullptr;
     };
-    add(scripts, QStringLiteral("mine"), QStringLiteral("My wall"), QString());
-    add(library, QStringLiteral("plain"), QStringLiteral("Plain wall"), QString());
-    add(library, QStringLiteral("reader"), QStringLiteral("Reader wall"),
-        QStringLiteral(R"(, "permissions": {"terminal.read": "Reads the text"})"));
+    const auto entries = [this] {
+        return saved("Scripts").value(QLatin1String("packages")).toObject();
+    };
+    const auto object = [](const char* json) {
+        return QJsonDocument::fromJson(json).object();
+    };
+    ASSERT_TRUE(toggle("package_fleet"));
+    EXPECT_EQ(shown("package_fleet")->property("text"), QVariant(QStringLiteral("Agent Fleet")));
+    // A package of a scripts directory is on by itself.
+    EXPECT_TRUE(toggle("package_mine")->property("checked").toBool());
+    EXPECT_FALSE(toggle("package_plain")->property("checked").toBool());
+    EXPECT_FALSE(toggle("package_fleet")->property("checked").toBool());
+    EXPECT_FALSE(shown("package_gone"));
+
+    // The question has the safe answer on Return, on Escape and on "Cancel", and the switch stays off.
+    for (const Qt::Key key : {Qt::Key_Return, Qt::Key_Escape}) {
+        click(toggle("package_fleet"));
+        ASSERT_TRUE(shown("packagePermissions"));
+        ASSERT_TRUE(named(m_window->contentItem(), "Turn on Agent Fleet?"));
+        press(key);
+        EXPECT_FALSE(shown("packagePermissions"));
+        EXPECT_FALSE(toggle("package_fleet")->property("checked").toBool());
+        EXPECT_FALSE(m_controller->isDirty());
+    }
+    click(toggle("package_fleet"));
+    QQuickItem* const root = m_window->contentItem();
+    EXPECT_TRUE(named(root, "The package asks for these permissions."));
+    EXPECT_TRUE(named(root, "Reads the text of panes and the commands that you run"));
+    // A text of the package is no markup.
+    ASSERT_TRUE(named(root, "Finds <b>agents</b>"));
+    EXPECT_EQ(named(root, "Finds <b>agents</b>")->property("textFormat").toInt(), int(Qt::PlainText));
+    EXPECT_FALSE(named(root, "New"));
+    click(shown("accept"));
+    EXPECT_TRUE(toggle("package_fleet")->property("checked").toBool());
+    m_controller->apply();
+    EXPECT_EQ(entries(), object(R"({"fleet": {"note": 1, "enabled": true, "permissions": ["terminal.read"]},
+        "gone": {"enabled": true}})"));
+
+    // No permissions, no question. Off needs none, too.
+    click(toggle("package_plain"));
+    EXPECT_FALSE(shown("packagePermissions"));
+    click(toggle("package_mine"));
+    click(toggle("package_fleet"));
+    EXPECT_FALSE(shown("packagePermissions"));
+    m_controller->apply();
+    EXPECT_EQ(entries(), object(R"({"fleet": {"note": 1, "enabled": false, "permissions": ["terminal.read"]},
+        "gone": {"enabled": true}, "mine": {"enabled": false}, "plain": {"enabled": true}})"));
+    warnings().removeIf([this](const QString& text) {
+        return text.contains(m_dir.path());
+    });
+}
+
+TEST_F(AfterglowPagesTest, AnUpdateOfAPackageAsksAgain)
+{
+    const PackageFolders packages(m_dir);
+    packages.add(packages.library, "status", "Status wall",
+                 R"("process": "Runs git", "open_url": "Opens a commit", "terminal.read": "Finds commits")");
+    openPermissions(R"({"Scripts": {"packages": {"status": {"enabled": true, "permissions": ["process"]}}}})");
+    // The terminal does not load the package before the user approves the rest.
+    QQuickItem* const toggle = control(shown("package_status"), "QQuickSwitch");
+    ASSERT_TRUE(toggle);
+    EXPECT_FALSE(toggle->property("checked").toBool());
+    const QJsonObject before = saved("Scripts");
+    click(toggle);
+    ASSERT_TRUE(shown("packagePermissions"));
+    click(shown("reject"));
+    EXPECT_FALSE(shown("packagePermissions"));
+    EXPECT_FALSE(toggle->property("checked").toBool());
+    EXPECT_FALSE(m_controller->isDirty());
+    m_controller->apply();
+    EXPECT_EQ(saved("Scripts"), before);
+    click(toggle);
+    QQuickItem* const root = m_window->contentItem();
+    EXPECT_TRUE(named(root, "The new version asks for 2 more permissions."));
+    EXPECT_TRUE(named(root, "This package can run any program as you."));
+    EXPECT_TRUE(named(root, "This package can send what you type and see to another place."));
+    for (const auto& [name, isNew] :
+         {std::pair{"permission_process", false}, {"permission_open_url", true}, {"permission_terminal.read", true}}) {
+        ASSERT_TRUE(shown(name)) << name;
+        EXPECT_EQ(bool(named(shown(name), "New")), isNew) << name;
+    }
+
+    // The package gets one more while the question is open. The user approves only what the question shows.
+    packages.add(
+        packages.library, "status", "Status wall",
+        R"("process": "Runs git", "open_url": "Opens a commit", "terminal.read": "Finds commits", "mux": "x")");
+    click(shown("accept"));
+    m_controller->apply();
+    EXPECT_EQ(saved("Scripts").value(QLatin1String("packages")).toObject(),
+              QJsonDocument::fromJson(R"({"status": {"enabled": true,
+                  "permissions": ["terminal.read", "process", "open_url"]}})")
+                  .object());
+    EXPECT_FALSE(toggle->property("checked").toBool());
+    warnings().removeIf([this](const QString& text) {
+        return text.contains(m_dir.path());
+    });
+}
+
+// A script package that is on brings its effects, by the same rules as in the terminal: one of a scripts directory is
+// on by itself, and one of the library needs its switch and the approval of its permissions. The page turns none on.
+TEST_F(AfterglowPagesTest, AnUpdateWithOnlyOtherPermissionsMarksEachOfThem)
+{
+    const PackageFolders packages(m_dir);
+    packages.add(packages.library, "status", "Status wall", R"("open_url": "Opens a commit")");
+    openPermissions(R"({"Scripts": {"packages": {"status": {"enabled": true, "permissions": ["process"]}}}})");
+    click(control(shown("package_status"), "QQuickSwitch"));
+    EXPECT_TRUE(named(m_window->contentItem(), "The new version asks for one more permission."));
+    // A screen reader reads all of the question before the answer.
+    QQuickItem* const card = findItem(m_window->contentItem(), [](const QQuickItem* item) {
+        return item->isVisible() && item->property("title").toString().startsWith(QLatin1String("Turn on"));
+    });
+    ASSERT_TRUE(card);
+    EXPECT_TRUE(description(card).contains(QLatin1String("clipboard, new. Opens a commit")))
+        << qPrintable(description(card));
+    ASSERT_TRUE(shown("permission_open_url"));
+    EXPECT_TRUE(named(shown("permission_open_url"), "New"));
+    warnings().removeIf([this](const QString& text) {
+        return text.contains(m_dir.path());
+    });
+}
+
+TEST_F(AfterglowPagesTest, ThePackagesThatAreOnBringTheirEffects)
+{
+    const PackageFolders packages(m_dir);
+    packages.add(packages.scripts, "mine", "My wall");
+    packages.add(packages.library, "plain", "Plain wall");
+    packages.add(packages.library, "reader", "Reader wall", R"("terminal.read": "Reads the text")");
     open("effects", "EffectsPage.qml", R"({"Shaders": {"overview": "plain.wall"}})");
     const auto effects = [this] {
         QStringList refs;

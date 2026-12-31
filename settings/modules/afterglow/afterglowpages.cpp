@@ -10,6 +10,7 @@
 #include "config/ThemeFiles.h"
 #include "scripting/PackageCatalog.h"
 #include "scripting/PackageDirs.h"
+#include "scripting/ScriptPermissions.h"
 #include "shaders/PackFiles.h"
 
 #include <PhosphorConfig/Schema.h>
@@ -212,10 +213,9 @@ QList<ConfigEntry> shownEntries(const PageData& page, const QStringList& modules
 {
     // The settings that have no row on their page yet.
     QStringList hidden{
-        QStringLiteral("terminalShell"), QStringLiteral("mouseCommandOutputModifier"),
-        QStringLiteral("scriptsPackages"), QStringLiteral("scriptsConfig"), QStringLiteral("quickTerminalShortcut"),
-        QStringLiteral("quickTerminalScreen"), QStringLiteral("quickTerminalCurve"),
-        QStringLiteral("quickTerminalDuration"), QStringLiteral("shadersParams"),
+        QStringLiteral("terminalShell"), QStringLiteral("mouseCommandOutputModifier"), QStringLiteral("scriptsConfig"),
+        QStringLiteral("quickTerminalShortcut"), QStringLiteral("quickTerminalScreen"),
+        QStringLiteral("quickTerminalCurve"), QStringLiteral("quickTerminalDuration"), QStringLiteral("shadersParams"),
         // The page Shaders of the settings app turns the sound of all effects on or off.
         QStringLiteral("audioEnabled"), QStringLiteral("animationCursorCurve"), QStringLiteral("animationScrollCurve"),
         QStringLiteral("animationSplitCurve"), QStringLiteral("animationTabCurve"),
@@ -518,6 +518,117 @@ int MousePageController::maxCommandWords()
     return int(SettingRules::MaxCommandArguments);
 }
 
+/// The script packages of this computer, with the states and the approvals of @p settings
+[[nodiscard]] static QList<PackageEntry> packageEntries(const AfterglowSettings& settings)
+{
+    QHash<QString, bool> states;
+    QHash<QString, QStringList> approved;
+    const QVariantMap entries = settings.value(kScripts, kPackages).toMap();
+    for (const auto& [id, entry] : entries.asKeyValueRange()) {
+        const SettingRules::PackageEntryRule rule = SettingRules::packageEntryRule(entry.toMap());
+        if (rule.enabled) {
+            states.insert(id, *rule.enabled);
+        }
+        if (rule.approved) {
+            approved.insert(id, *rule.approved);
+        }
+    }
+    const PackageDirs dirs = packageDirs(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME));
+    return scanPackages(dirs.scripts, dirs.library, dirs.folders.links, states, approved, packageProfile(dirs.folders));
+}
+
+PermissionsPageController::PermissionsPageController(const QString& id, AfterglowSettings& settings,
+                                                     const QList<ConfigEntry>& entries, QObject* parent)
+    : AfterglowPageController(id, settings, entries, parent)
+{
+    if (auto* const app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+        // The user can add or remove a package in a terminal.
+        connect(app, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive) {
+                updatePackages();
+            }
+        });
+    }
+    connect(&settings, &AfterglowSettings::valueChanged, this, [this](const QString& group, const QString& key) {
+        if (group == kScripts && key == kPackages) {
+            updatePackages();
+        }
+    });
+}
+
+void PermissionsPageController::updatePackages()
+{
+    // Nothing shows the list yet.
+    if (!m_packages) {
+        return;
+    }
+    if (const QVariantList now = readPackages(); now != *m_packages) {
+        m_packages = now;
+        Q_EMIT packagesChanged();
+    }
+}
+
+QVariantList PermissionsPageController::packages()
+{
+    if (!m_packages) {
+        m_packages = readPackages();
+    }
+    return *m_packages;
+}
+
+QVariantList PermissionsPageController::readPackages() const
+{
+    QList<PackageEntry> found = packageEntries(settings());
+    found.removeIf([](const PackageEntry& entry) {
+        return !entry.error.isEmpty();
+    });
+    QHash<QString, int> names;
+    for (const PackageEntry& entry : std::as_const(found)) {
+        ++names[entry.package.name];
+    }
+    const QVariantMap entries = settings().value(kScripts, kPackages).toMap();
+    QVariantList packages;
+    for (const PackageEntry& entry : std::as_const(found)) {
+        const QStringList approved =
+            SettingRules::packageEntryRule(entries.value(entry.id).toMap()).approved.value_or(QStringList());
+        const QStringList missing = unapprovedPermissions(entry.package, approved);
+        const bool isUpdate = !approved.isEmpty();
+        QVariantList permissions;
+        for (const QString& name : packagePermissionNames()) {
+            if (entry.package.permissions.contains(name)) {
+                permissions.append(QVariantMap{{QStringLiteral("name"), name},
+                                               {QStringLiteral("text"), permissionSummary(name)},
+                                               {QStringLiteral("reason"), entry.package.permissions.value(name)},
+                                               {QStringLiteral("isNew"), isUpdate && missing.contains(name)}});
+            }
+        }
+        // Two packages can have one name, and then the ID tells them apart.
+        const QString& name = entry.package.name;
+        packages.append(
+            QVariantMap{{QStringLiteral("id"), entry.id},
+                        {QStringLiteral("name"),
+                         name.isEmpty()              ? entry.id
+                             : names.value(name) > 1 ? QStringLiteral("%1 (%2)").arg(name, entry.id)
+                                                     : name},
+                        {QStringLiteral("on"), entry.on},
+                        {QStringLiteral("permissions"), permissions},
+                        {QStringLiteral("warnings"), permissionWarnings(entry.package.permissions.keys())}});
+    }
+    return packages;
+}
+
+void PermissionsPageController::setPackage(const QString& id, bool on, const QStringList& approved)
+{
+    QVariantMap entries = settings().value(kScripts, kPackages).toMap();
+    QVariantMap entry = entries.value(id).toMap();
+    entry.insert(kEnabled, on);
+    if (!approved.isEmpty()) {
+        entry.insert(QStringLiteral("permissions"), QVariantList(approved.cbegin(), approved.cend()));
+    }
+    entries.insert(id, entry);
+    settings().setValue(kScripts, kPackages, entries);
+}
+
 QString PermissionsPageController::notificationRuleMistake(const QString& text) const
 {
     QString mistake;
@@ -584,22 +695,8 @@ static QMap<QString, QString> packageShaders(const AfterglowSettings& settings)
     if (!settings.value(kScripts, kEnabled).toBool()) {
         return {};
     }
-    QHash<QString, bool> states;
-    QHash<QString, QStringList> approved;
-    const QVariantMap entries = settings.value(kScripts, kPackages).toMap();
-    for (const auto& [id, entry] : entries.asKeyValueRange()) {
-        const SettingRules::PackageEntryRule rule = SettingRules::packageEntryRule(entry.toMap());
-        if (rule.enabled) {
-            states.insert(id, *rule.enabled);
-        }
-        if (rule.approved) {
-            approved.insert(id, *rule.approved);
-        }
-    }
-    const PackageDirs dirs = packageDirs(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME));
     QMap<QString, QString> shaders;
-    for (const PackageEntry& entry :
-         scanPackages(dirs.scripts, dirs.library, dirs.folders.links, states, approved, packageProfile(dirs.folders))) {
+    for (const PackageEntry& entry : packageEntries(settings)) {
         if (entry.on && !entry.package.shaderDirectory.isEmpty()) {
             shaders.insert(entry.id, entry.package.shaderDirectory);
         }

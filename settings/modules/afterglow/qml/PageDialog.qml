@@ -15,6 +15,8 @@ T.Popup {
     property alias acceptText: card.acceptText
     property alias acceptEnabled: card.acceptEnabled
     property alias defaultAnswer: card.defaultAnswer
+    // What a screen reader reads after `text`, when the content is a part of the question.
+    property string details
     default property alias content: card.content
     property int cardWidth: 440
     // The most height that a list in the card can have, so that the buttons stay in the window.
@@ -47,6 +49,7 @@ T.Popup {
         id: card
 
         width: root.width
+        Accessible.description: [text, root.details].filter(part => part !== "").join(" ")
         rejectText: qsTr("Cancel")
         onAccepted: {
             root.accepted();

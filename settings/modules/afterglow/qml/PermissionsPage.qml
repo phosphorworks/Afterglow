@@ -168,6 +168,10 @@ AfterglowPage {
         SettingGroup {
             width: parent.width
 
+            PackageRows {
+                page: root
+            }
+
             SwitchRow {
                 page: root
                 anchor: "scriptsAllowReadText"

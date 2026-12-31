@@ -321,7 +321,7 @@ See [performance measurements](docs/PERFORMANCE.md) for workloads, conditions an
 - The Window page of Afterglow in Facet, with the background, the padding, the tabs and panes, the scrollbar, and how new windows open.
 - The page Behavior of Afterglow in Facet, with the scrollback, the integration of the shell and of SSH, the cursor, the scroll, the copy, the bell and the environment variables.
 - The page Mouse and links of Afterglow in Facet, with the mouse buttons, the scroll, the links, and the letters and the patterns of link hints. "Hide pointer while typing" shows only next to PlasmaZones, because the input settings of Phosphor have it for each program.
-- The page Permissions of Afterglow in Facet, with what programs, other computers and scripts can do: the clipboard, downloads and uploads, images, notifications, the control of Afterglow, and the sources of script packages.
+- The page Permissions of Afterglow in Facet, with what programs, other computers and scripts can do: the clipboard, downloads and uploads, images, notifications, the control of Afterglow, and the script packages with their sources. A package that asks for permissions turns on only after you allow them. An update that asks for more permissions asks again.
 - The page Sessions of Afterglow in Facet, with what happens when the window of a session closes, and the badge of an agent session.
 - **Open Settings** (`open_settings`) in the command palette opens the pages of Afterglow in Facet. Without Facet, it opens the configuration file.
 - The page Effects of Afterglow in Facet, with the effect of each part of the terminal, the effect of each transition, the animations and the durations of the pane effects. The lists also have the effects of the script packages that are on.

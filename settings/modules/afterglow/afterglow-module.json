@@ -47,7 +47,7 @@
             "Name": "Permissions",
             "Icon": "security-high",
             "Keywords": ["permissions", "clipboard", "download", "upload", "images", "scripts", "security", "terminal"],
-            "Anchors": ["programs", "terminalClipboardRead", "terminalClipboardWrite", "terminalDownloads", "terminalDownloadDirectory", "terminalUploads", "terminalSshRemoteCommands", "terminalAllowScreenReadback", "images", "mediaEnabled", "mediaSshForward", "terminalGraphicsFileTransfer", "notifications", "notificationsEnabled", "notificationsFilters", "control", "controlEnabled", "controlAllowReadText", "controlAllowRemoteReadText", "controlAllowAdopt", "scripts", "scriptsEnabled", "scriptsAllowReadText", "scriptsAllowAgentSessions", "scriptsPackageIndexes"]
+            "Anchors": ["programs", "terminalClipboardRead", "terminalClipboardWrite", "terminalDownloads", "terminalDownloadDirectory", "terminalUploads", "terminalSshRemoteCommands", "terminalAllowScreenReadback", "images", "mediaEnabled", "mediaSshForward", "terminalGraphicsFileTransfer", "notifications", "notificationsEnabled", "notificationsFilters", "control", "controlEnabled", "controlAllowReadText", "controlAllowRemoteReadText", "controlAllowAdopt", "scripts", "scriptsEnabled", "scriptsPackages", "scriptsAllowReadText", "scriptsAllowAgentSessions", "scriptsPackageIndexes"]
         },
         {
             "Id": "privacy",
@@ -197,6 +197,7 @@
         {"Page": "permissions", "Anchor": "scriptsEnabled", "Title": "Scripts of the terminal", "Keywords": ["luau", "packages"]},
         {"Page": "permissions", "Anchor": "scriptsAllowReadText", "Title": "Scripts can read pane text", "Keywords": ["luau", "security"]},
         {"Page": "permissions", "Anchor": "scriptsAllowAgentSessions", "Title": "Scripts can start agent sessions", "Keywords": ["luau", "mux"]},
+        {"Page": "permissions", "Anchor": "scriptsPackages", "Title": "Script packages", "Keywords": ["scripts", "plugins", "extensions", "permissions"]},
         {"Page": "permissions", "Anchor": "scriptsPackageIndexes", "Title": "Package sources", "Keywords": ["scripts", "index", "repository"]},
         {"Page": "effects", "Anchor": "shadersPane", "Title": "Effect of the panes", "Keywords": ["shader", "bloom", "glow"]},
         {"Page": "effects", "Anchor": "shadersText", "Title": "Effect of the text", "Keywords": ["shader", "bloom", "glow"]},
