@@ -165,8 +165,8 @@ target_compile_definitions(afterglow_pack_files PRIVATE AFTERGLOW_BUILD_DIR="${C
     AFTERGLOW_SHADER_TREE="${AFTERGLOW_SHADER_TREE}"
     AFTERGLOW_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/data/shaders"
     AFTERGLOW_INSTALLED_SHADER_DIR="${CMAKE_INSTALL_FULL_DATADIR}/${AFTERGLOW_SHADER_SUBDIR}")
-target_link_libraries(afterglow_pack_files PUBLIC Qt6::Core PRIVATE PhosphorPaths::PhosphorPaths
-    PhosphorShaders::PhosphorShaders)
+target_link_libraries(afterglow_pack_files PUBLIC PhosphorShaders::PhosphorShaders Qt6::Core
+    PRIVATE PhosphorPaths::PhosphorPaths Qt6::Gui)
 set_target_properties(afterglow_pack_files PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Shader pack loading, shared with the developer render tool.

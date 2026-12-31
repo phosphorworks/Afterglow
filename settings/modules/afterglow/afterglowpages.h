@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "shaders/PackFiles.h"
+
 #include <PhosphorControl/ConfigPageController.h>
 
 #include <QList>
@@ -234,11 +236,19 @@ public:
                           const QList<PhosphorControl::ConfigEntry>& entries, QObject* parent = nullptr);
 
     [[nodiscard]] QVariantList effects();
+    /// The effects in use that have parameters, in the order of the page, each { ref, name, places, rows }. A row is
+    /// { ref, effect, id, text, type, unit, from, to, decimals, standard, value, isSet }, with the reference and the
+    /// name of its effect. `value` is what the terminal uses, and `isSet` tells whether the file has an entry. An image
+    /// has no row.
+    [[nodiscard]] Q_INVOKABLE QVariantList effectParameters() const;
+    /// Writes @p changes to Shaders.params, each { ref, id, value }. One without a value takes the entry out.
+    Q_INVOKABLE void setEffectParameters(const QVariantList& changes);
 
 Q_SIGNALS:
     void effectsChanged();
 
 private:
+    [[nodiscard]] QList<Packs::Pack> readPacks() const;
     [[nodiscard]] QVariantList readEffects() const;
     void updateEffects();
 

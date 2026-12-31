@@ -41,6 +41,7 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/ColorsPage.qml
         qml/DialogList.qml
         qml/EditRow.qml
+        qml/EffectParametersDialog.qml
         qml/EffectRow.qml
         qml/EffectsPage.qml
         qml/EntriesDialog.qml
@@ -60,6 +61,7 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/MousePage.qml
         qml/NumberBox.qml
         qml/NumberRow.qml
+        qml/NumberSlider.qml
         qml/OwnValueRow.qml
         qml/PackageQuestion.qml
         qml/PackageRows.qml

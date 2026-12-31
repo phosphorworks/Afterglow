@@ -783,34 +783,6 @@ QByteArray signature(const QStringList& paths)
 
 using ShaderInfo = PhosphorShaders::ShaderRegistry::ShaderInfo;
 
-/// Why @p v cannot be a value of @p p, or empty. Phosphor checks only the
-/// range, after a conversion that accepts strings, rounds a fraction for an
-/// int and passes NaN, so the type and finiteness come first, for every
-/// source of values alike.
-QString valueTypeProblem(const PhosphorShaders::ShaderRegistry::ParameterInfo& p, const QVariant& v)
-{
-    const auto type = v.metaType().id();
-    if (p.type == QLatin1String("float") || p.type == QLatin1String("int")) {
-        const double n = v.toDouble();
-        if ((type != QMetaType::Double && type != QMetaType::Int && type != QMetaType::LongLong) || !std::isfinite(n)
-            || std::abs(n) > std::numeric_limits<float>::max()
-            || (p.type == QLatin1String("int")
-                && (n != std::floor(n) || n < std::numeric_limits<int>::min() || n > std::numeric_limits<int>::max())))
-            return QStringLiteral("Parameter %1 needs a finite %2").arg(p.id, p.type);
-    } else if (p.type == QLatin1String("bool")) {
-        if (type != QMetaType::Bool)
-            return QStringLiteral("Parameter %1 needs a boolean").arg(p.id);
-    } else if (p.type == QLatin1String("color")) {
-        if (type != QMetaType::QString || !QColor(v.toString()).isValid())
-            return QStringLiteral("Parameter %1 needs a color string").arg(p.id);
-    } else if (p.type == QLatin1String("image") || p.type == QLatin1String("texture")) {
-        if (type != QMetaType::QString)
-            return QStringLiteral("Image parameter needs a path string");
-    } else
-        return QStringLiteral("Unsupported parameter type: %1").arg(p.type);
-    return {};
-}
-
 } // namespace
 
 /// The registry keys packs by a UUID derived from their id; configs name them
@@ -820,18 +792,12 @@ QString valueTypeProblem(const PhosphorShaders::ShaderRegistry::ParameterInfo& p
 struct ShaderLibrary::PackIndex
 {
     QList<ShaderInfo> packs; ///< lowest priority first
-    QHash<QString, qsizetype> byRef; ///< directory name, UUID or "<package>.<pack>"
-    QHash<QString, qsizetype> byName; ///< case-folded display name
+    Packs::PackNames names;
 
     ShaderInfo find(const QString& ref) const
     {
-        auto it = byRef.constFind(ref);
-        if (it == byRef.constEnd()) {
-            it = byName.constFind(ref.toCaseFolded());
-            if (it == byName.constEnd())
-                return {};
-        }
-        return packs.at(*it);
+        const auto i = names.find(ref);
+        return i ? packs.at(*i) : ShaderInfo{};
     }
 };
 
@@ -917,12 +883,10 @@ void ShaderLibrary::reindex()
         const qsizetype i = index->packs.size();
         index->packs << info;
         if (!packaged.isEmpty()) {
-            index->byRef.insert(packaged, i);
+            index->names.addPackaged(i, packaged);
             continue;
         }
-        index->byRef.insert(QDir(info.packDir).dirName(), i);
-        index->byRef.insert(info.id, i);
-        index->byName.insert(info.name.toCaseFolded(), i);
+        index->names.add(i, QDir(info.packDir).dirName(), info.id, info.name);
     }
     m_index = std::move(index);
 }
@@ -1158,7 +1122,7 @@ QString ShaderLibrary::validateParameters(const QString& ref, const QVariantMap&
         });
         if (p == info.parameters.end())
             return QStringLiteral("Unknown shader parameter: %1").arg(it.key());
-        if (const QString problem = valueTypeProblem(*p, it.value()); !problem.isEmpty())
+        if (const QString problem = Packs::valueTypeProblem(*p, it.value()); !problem.isEmpty())
             return problem;
         const bool image = p->type == QLatin1String("image") || p->type == QLatin1String("texture");
         if (p->slot < 0
@@ -1430,7 +1394,7 @@ AfterglowRender::ShaderProgramPtr ShaderLibrary::configure(const QString& key, c
         if (p.type == QLatin1String("image") || p.type == QLatin1String("texture") || !overrides.contains(p.id))
             continue;
         const QVariant v = overrides.value(p.id);
-        if (valueTypeProblem(p, v).isEmpty() && m_registry->validateParams(info.id, QVariantMap{{p.id, v}}))
+        if (Packs::valueTypeProblem(p, v).isEmpty() && m_registry->validateParams(info.id, QVariantMap{{p.id, v}}))
             continue;
         rejected.insert(p.id);
         notes << QStringLiteral("Shaders.params.%1.%2: the pack does not accept this value, so it uses its default")

@@ -2466,6 +2466,19 @@ TEST_F(AfterglowPagesTest, TheKeyboardStaysInTheListWhenALineGoes)
     EXPECT_TRUE(shown("addFirstEntry")->hasActiveFocus());
 }
 
+TEST_F(AfterglowPagesTest, ADialogWithoutAChangeLeavesAWrongValue)
+{
+    openMouse(R"({"Hints": {"patterns": 5}})");
+    click(named(row("hintsPatterns"), "Edit"));
+    click(shown("accept"));
+    EXPECT_FALSE(m_controller->isDirty());
+    m_window.reset();
+    open("effects", "EffectsPage.qml", R"({"Shaders": {"pane": ["bloom"], "params": 5}})");
+    click(named(row("shadersParams"), "Edit"));
+    click(shown("accept"));
+    EXPECT_FALSE(m_controller->isDirty());
+}
+
 TEST_F(AfterglowPagesTest, ADialogChangesThePackageSources)
 {
     openPermissions();
@@ -2581,7 +2594,7 @@ TEST_F(AfterglowPagesTest, TheEffectsPageShowsTheRealValues)
     // A setting without a row stays after a reset.
     m_controller->resetToDefaults();
     m_controller->apply();
-    EXPECT_EQ(saved("Shaders"), (QJsonObject{{QStringLiteral("params"), shaders.value(QLatin1String("params"))}}));
+    EXPECT_EQ(saved("Shaders"), QJsonObject());
     animation.remove(QLatin1String("paneEffectDuration"));
     EXPECT_EQ(animation.size(), 8);
     EXPECT_EQ(saved("Animation"), animation);
@@ -2644,8 +2657,10 @@ TEST_F(AfterglowPagesTest, EachListHasTheEffectsOfItsPlace)
         + QByteArray(1024 * 1024, 'x') + R"("})";
     add("phosphor-panes", large.constData());
     // The second pack with a name shows its folder.
-    add("one", R"({"id": "one", "fragmentShader": "effect.frag", "name": "Same", "places": ["cursor"]})");
-    add("two", R"({"id": "two", "fragmentShader": "effect.frag", "name": "Same", "places": ["cursor"]})");
+    add("one", R"({"id": "one", "fragmentShader": "effect.frag", "name": "Same", "places": ["cursor"], "parameters":
+        [{"id": "shift", "name": "Shift", "type": "int", "default": 0, "min": -9, "max": 9}]})");
+    add("two", R"({"id": "two", "fragmentShader": "effect.frag", "name": "Same", "places": ["cursor"], "parameters":
+        [{"id": "shift", "name": "Shift", "type": "int", "default": 0, "min": -9, "max": 9}]})");
     open("effects", "EffectsPage.qml", R"({"Shaders": {"pane": ["no-place"]}})");
     const auto texts = [this](const char* anchor) {
         QStringList texts;
@@ -2663,6 +2678,19 @@ TEST_F(AfterglowPagesTest, EachListHasTheEffectsOfItsPlace)
     EXPECT_EQ(texts("shadersOverlayTransition"), QStringLiteral("None|Overlay fade"));
     EXPECT_EQ(control(row("shadersPane"), "QQuickComboBox")->property("displayText"),
               QVariant(QStringLiteral("No Place")));
+    // The dialog has the same names as the lists. A pack can have whole numbers below 0.
+    m_settings->setValue(QStringLiteral("Shaders"), QStringLiteral("cursor"), words("one two"));
+    click(named(row("shadersParams"), "Edit"));
+    EXPECT_EQ(shown("effect_one")->property("text"), QVariant(QStringLiteral("Same")));
+    EXPECT_EQ(shown("effect_two")->property("text"), QVariant(QStringLiteral("two")));
+    QQuickItem* const shift = control(shown("one.shift"), "QQuickSpinBox");
+    ASSERT_TRUE(shift);
+    shift->property("contentItem").value<QQuickItem*>()->forceActiveFocus(Qt::TabFocusReason);
+    type("-5");
+    press(Qt::Key_Return);
+    EXPECT_EQ(shift->property("displayText"), QVariant(QStringLiteral("-5")));
+    press(Qt::Key_Escape);
+    m_settings->discard({{QStringLiteral("Shaders"), QStringLiteral("cursor")}});
 
     // The user adds a pack, and comes back to the settings app.
     add("rain", R"({"id": "rain", "fragmentShader": "effect.frag", "name": "Rain", "places": ["background"]})");
@@ -2673,6 +2701,98 @@ TEST_F(AfterglowPagesTest, EachListHasTheEffectsOfItsPlace)
     warnings().removeIf([this](const QString& text) {
         return text.contains(m_dir.path()) || text.startsWith(QLatin1String("  (root): Required property"));
     });
+}
+
+TEST_F(AfterglowPagesTest, ADialogChangesTheParametersOfTheEffects)
+{
+    // The pack has no parameter "old", and it takes no text for a number. The terminal uses the default then.
+    const QByteArray params = R"({"bloom": {"old": 1, "radius": "x", "strength": 0.333}, "gone": {"a": 1}})";
+    open("effects", "EffectsPage.qml",
+         R"({"Shaders": {"pane": ["bloom", "missing"], "window": ["bloom"], "params": )" + params + "}}");
+    const QVariant original = value("shadersParams");
+    ASSERT_TRUE(row("shadersParams"));
+    QQuickItem* const edit = named(row("shadersParams"), "Edit");
+    ASSERT_TRUE(edit);
+    click(edit);
+    // One part for each effect with parameters, in the order of the page. "Overlay fade" has none.
+    ASSERT_TRUE(shown("effect_bloom"));
+    EXPECT_TRUE(named(shown("effect_bloom"), "Panes, Window"));
+    EXPECT_TRUE(named(shown("effect_phosphor-tabs"), "Tab transition"));
+    EXPECT_TRUE(named(shown("effect_phosphor-panes"), "Pane transition"));
+    EXPECT_TRUE(shown("effect_phosphor-overview"));
+    EXPECT_FALSE(shown("effect_overlay-fade"));
+    EXPECT_FALSE(shown("effect_missing"));
+    const auto slider = [this](const char* name) {
+        return control(shown(name), "QQuickSlider");
+    };
+    ASSERT_TRUE(shown("bloom.radius"));
+    EXPECT_EQ(readout(slider("bloom.radius")), QStringLiteral("6.0"));
+    EXPECT_EQ(readout(slider("bloom.strength")), QStringLiteral("0.333"));
+    EXPECT_EQ(slider("bloom.strength")->property("to"), QVariant(2.0));
+    // "Save" without a change writes nothing.
+    click(shown("accept"));
+    EXPECT_FALSE(shown("effect_bloom"));
+    EXPECT_FALSE(m_controller->isDirty());
+    EXPECT_EQ(value("shadersParams"), original);
+
+    click(edit);
+    press(slider("bloom.strength"), Qt::Key_Right);
+    EXPECT_EQ(readout(slider("bloom.strength")), QStringLiteral("0.34"));
+    EXPECT_FALSE(m_controller->isDirty());
+    press(Qt::Key_Escape);
+    EXPECT_FALSE(shown("effect_bloom"));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    click(edit);
+    EXPECT_EQ(readout(slider("bloom.strength")), QStringLiteral("0.333"));
+    press(slider("bloom.strength"), Qt::Key_Right);
+    shown("effect_bloom")->setProperty("expanded", false);
+    shown("effect_phosphor-tabs")->setProperty("expanded", true);
+    ASSERT_TRUE(QTest::qWaitFor([&] {
+        return shown("phosphor-tabs.style") && !shown("bloom.radius");
+    }));
+    QTest::qWait(300);
+    press(control(shown("phosphor-tabs.style"), "QQuickSpinBox"), Qt::Key_Up);
+    press(control(shown("phosphor-tabs.followTheme"), "QQuickSwitch"), Qt::Key_Space);
+    QQuickItem* const color = colorButton(shown("phosphor-tabs.stop0"));
+    EXPECT_EQ(color->property("color").value<QColor>(), QColor(0x22, 0xd3, 0xee));
+    color->setProperty("color", QColor(0x34, 0xd3, 0x99));
+    ASSERT_TRUE(QMetaObject::invokeMethod(color, "edited"));
+    // Back to the default is no value of the user.
+    press(control(shown("phosphor-tabs.followTheme"), "QQuickSwitch"), Qt::Key_Space);
+    click(shown("accept"));
+    m_controller->apply();
+    const QByteArray json = R"({"bloom": {"old": 1, "radius": "x", "strength": 0.34}, "gone": {"a": 1},
+        "phosphor-tabs": {"style": 1, "stop0": "#34d399"}})";
+    EXPECT_EQ(saved("Shaders").value(QLatin1String("params")).toObject(), QJsonDocument::fromJson(json).object());
+
+    // The reset of an effect takes its values out of the file. What the pack does not have stays.
+    click(edit);
+    click(shown("reset_bloom"));
+    EXPECT_FALSE(shown("reset_bloom"));
+    // The button is gone, so the keyboard goes on at the next control.
+    ASSERT_TRUE(m_window->activeFocusItem());
+    EXPECT_TRUE(m_window->activeFocusItem()->isVisible());
+    EXPECT_NE(m_window->activeFocusItem()->objectName(), QStringLiteral("reset_bloom"));
+    EXPECT_EQ(readout(slider("bloom.strength")), QStringLiteral("0.35"));
+    click(shown("accept"));
+    m_controller->apply();
+    EXPECT_EQ(saved("Shaders").value(QLatin1String("params")).toObject().value(QLatin1String("bloom")).toObject(),
+              (QJsonObject{{QStringLiteral("old"), 1}}));
+}
+
+TEST_F(AfterglowPagesTest, EffectsWithoutParametersHaveAnEmptyDialog)
+{
+    open(
+        "effects", "EffectsPage.qml",
+        R"({"Shaders": {"tabTransition": "", "paneEffects": "", "overview": "", "params": {"bloom": {"radius": 7}}}})");
+    ASSERT_TRUE(row("shadersParams"));
+    click(named(row("shadersParams"), "Edit"));
+    EXPECT_TRUE(named(m_window->contentItem(), "The effects in use have no parameters"));
+    EXPECT_FALSE(shown("reject"));
+    click(named(m_window->contentItem(), "Close"));
+    EXPECT_FALSE(named(m_window->contentItem(), "The effects in use have no parameters"));
+    EXPECT_FALSE(m_controller->isDirty());
 }
 
 /// Folders of its own for the script packages of the user, below @p dir
@@ -2859,6 +2979,43 @@ TEST_F(AfterglowPagesTest, AnUpdateWithOnlyOtherPermissionsMarksEachOfThem)
     warnings().removeIf([this](const QString& text) {
         return text.contains(m_dir.path());
     });
+}
+
+TEST_F(AfterglowPagesTest, TheDialogFindsAnEffectAsTheTerminalDoes)
+{
+    // The terminal takes a pack of a package only as "tool.wall". So "BLOOM" is the pack of Afterglow, also with a
+    // package that gives its pack the same name.
+    const PackageFolders packages(m_dir);
+    packages.add(packages.library, "aaa", "Bloom");
+    const QList<Packs::Pack> packs = Packs::available(Packs::searchDirs(m_dir.path()));
+    const auto depths = std::ranges::find(packs, QStringLiteral("phosphor-depths"), &Packs::Pack::ref);
+    ASSERT_NE(depths, packs.cend());
+    ASSERT_FALSE(depths->id.isEmpty());
+    ASSERT_NE(depths->id, depths->ref);
+    open("effects", "EffectsPage.qml",
+         R"({"Scripts": {"packages": {"aaa": {"enabled": true}}}, "Shaders": {"pane": ["BLOOM"], "text": [" bloom "],
+            "background": [")"
+             + depths->id.toUtf8() + R"("], "params": {"BLOOM": {"strength": 0.5}, "bloom": {"strength": 0.7}}}})");
+    click(named(row("shadersParams"), "Edit"));
+    ASSERT_TRUE(shown("BLOOM.strength"));
+    EXPECT_EQ(readout(control(shown("BLOOM.strength"), "QQuickSlider")), QStringLiteral("0.50"));
+    EXPECT_TRUE(shown("effect_bloom"));
+    EXPECT_TRUE(shown(QByteArray("effect_" + depths->id.toUtf8()).constData()));
+    warnings().removeIf([this](const QString& text) {
+        return text.contains(m_dir.path());
+    });
+}
+
+TEST_F(AfterglowPagesTest, ASliderOfAnEffectKeepsTheLimitOfItsPack)
+{
+    open("effects", "EffectsPage.qml", R"({"Shaders": {"tabTransition": "", "paneEffects": ""}})");
+    click(named(row("shadersParams"), "Edit"));
+    ASSERT_TRUE(shown("phosphor-overview.margin"));
+    QQuickItem* const slider = control(shown("phosphor-overview.margin"), "QQuickSlider");
+    EXPECT_EQ(slider->property("to"), QVariant(0.3));
+    press(slider, Qt::Key_Right);
+    EXPECT_EQ(readout(slider), QStringLiteral("0.071"));
+    EXPECT_EQ(slider->property("to"), QVariant(0.3));
 }
 
 TEST_F(AfterglowPagesTest, ThePackagesThatAreOnBringTheirEffects)

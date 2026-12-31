@@ -61,7 +61,7 @@
             "Name": "Effects",
             "Icon": "preferences-desktop-effects",
             "Keywords": ["effects", "shaders", "animation", "motion", "transition", "terminal"],
-            "Anchors": ["shaders", "shadersPane", "shadersText", "shadersBackground", "shadersCursor", "shadersWindow", "transitions", "shadersTabTransition", "shadersPaneEffects", "shadersOverview", "shadersOverlayTransition", "motion", "cursorMotion", "animationCursor", "scrollMotion", "animationScroll", "paneMotion", "animationSplits", "paneEffectMotion", "animationPaneEffectDuration", "animationContextDuration"]
+            "Anchors": ["shaders", "shadersPane", "shadersText", "shadersBackground", "shadersCursor", "shadersWindow", "shadersParams", "transitions", "shadersTabTransition", "shadersPaneEffects", "shadersOverview", "shadersOverlayTransition", "motion", "cursorMotion", "animationCursor", "scrollMotion", "animationScroll", "paneMotion", "animationSplits", "paneEffectMotion", "animationPaneEffectDuration", "animationContextDuration"]
         },
         {
             "Id": "sessions",
@@ -204,6 +204,7 @@
         {"Page": "effects", "Anchor": "shadersBackground", "Title": "Effect of the background", "Keywords": ["shader"]},
         {"Page": "effects", "Anchor": "shadersCursor", "Title": "Effect of the cursor", "Keywords": ["shader", "trail"]},
         {"Page": "effects", "Anchor": "shadersWindow", "Title": "Effect of the window", "Keywords": ["shader", "bloom", "glow"]},
+        {"Page": "effects", "Anchor": "shadersParams", "Title": "Effect parameters", "Keywords": ["shader", "strength", "options"]},
         {"Page": "effects", "Anchor": "shadersTabTransition", "Title": "Transition of tabs", "Keywords": ["shader", "slide", "fade"]},
         {"Page": "effects", "Anchor": "shadersPaneEffects", "Title": "Transition of panes", "Keywords": ["shader", "open", "close"]},
         {"Page": "effects", "Anchor": "shadersOverview", "Title": "Transition of the overview", "Keywords": ["shader", "panes"]},
