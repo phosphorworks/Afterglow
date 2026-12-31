@@ -280,9 +280,20 @@ AfterglowPage {
             }
 
             ProfileRow {
+                id: profile
+
                 page: root
                 anchor: "windowProfile"
                 text: qsTr("Profile")
+                canEdit: true
+            }
+
+            InlineMessage {
+                objectName: "profilesMessage"
+                width: parent.width
+                visible: profile.hasFailed
+                kind: "error"
+                text: qsTr("Could not open the folder with the profiles: %1").arg(root.controller.profilesFolder)
             }
 
             SwitchRow {
