@@ -194,6 +194,8 @@ target_link_libraries(afterglow_settings_file PUBLIC Qt6::Core)
 add_library(afterglow_setting_rules STATIC
     src/config/ModifierRemap.cpp
     src/config/ModifierRemap.h
+    src/config/NotificationFilter.cpp
+    src/config/NotificationFilter.h
     src/config/SettingRules.cpp
     src/config/SettingRules.h)
 # RedactionRules.h needs only Qt6::Core.
@@ -220,8 +222,6 @@ qt_add_library(afterglow_config STATIC
     src/config/Keybinds.h
     src/config/KeyModes.cpp
     src/config/KeyModes.h
-    src/config/NotificationFilter.cpp
-    src/config/NotificationFilter.h
     src/config/ProfileFiles.cpp
     src/config/ProfileFiles.h
     src/config/Settings.cpp

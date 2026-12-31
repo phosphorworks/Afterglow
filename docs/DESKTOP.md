@@ -279,6 +279,7 @@ When the window goes before you answer, the next window that shows the session a
 `Notifications.filters` is a list of rules, as `filter_notification` in Kitty.
 Afterglow does not show a notification of a program that a rule matches.
 An empty list, the default, shows every notification.
+The page Permissions of Afterglow in Facet shows the rules, and names a mistake in a new one.
 
 ```json
 {"Notifications": {"filters": ["app:\"[ng]?vim\" and not body:\"(?i)update\""]}}

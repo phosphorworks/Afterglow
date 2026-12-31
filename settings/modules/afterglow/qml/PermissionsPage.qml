@@ -121,6 +121,17 @@ AfterglowPage {
 
     SwitchSection {
         page: root
+        anchorIds: ["notifications", "notificationsEnabled"]
+        anchor: "notificationsEnabled"
+        text: qsTr("Program notifications")
+
+        BlockedNotifications {
+            page: root
+        }
+    }
+
+    SwitchSection {
+        page: root
         anchorIds: ["control", "controlEnabled"]
         anchor: "controlEnabled"
         text: qsTr("Control by other programs")

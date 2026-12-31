@@ -2352,6 +2352,79 @@ TEST_F(AfterglowPagesTest, AWrongPatternInTheFileMustBeCorrectedBeforeTheListCha
     EXPECT_FALSE(m_controller->isDirty());
 }
 
+TEST_F(AfterglowPagesTest, TheFieldForARuleFitsInANarrowWindow)
+{
+    openPermissions();
+    click(shown("notificationRuleAdd"));
+    EXPECT_EQ(shown("notificationRuleField")->width(), 320);
+    m_window->resize(420, 720);
+    m_page->setSize(m_window->size());
+    settle();
+    QQuickItem* const last = row("notificationsFilters");
+    const double left = shown("notificationRuleField")->mapToItem(last, QPointF()).x();
+    QQuickItem* const label = control(last, "QQuickText");
+    ASSERT_TRUE(label);
+    ASSERT_EQ(label->property("text"), last->property("text"));
+    EXPECT_LE(last->width(), 420);
+    EXPECT_GT(label->width(), 60);
+    EXPECT_LE(label->x() + label->width(), left);
+}
+
+TEST_F(AfterglowPagesTest, TheRulesOfBlockedNotificationsAreRows)
+{
+    // The second entry is no rule, and the terminal leaves it out. It stays until the user removes it.
+    openPermissions(R"({"Notifications": {"filters": ["title:\"Build finished\" and app:make", 3, "app:vim"]}})");
+    ASSERT_TRUE(row("notificationsFilters"));
+    ASSERT_TRUE(shown("notificationRule0"));
+    EXPECT_EQ(shown("notificationRule0")->property("text"),
+              QVariant(QStringLiteral("title:\"Build finished\" and app:make")));
+    EXPECT_EQ(shown("notificationRule1")->property("text"), QVariant(QStringLiteral("3")));
+    EXPECT_FALSE(shown("notificationRule3"));
+
+    EXPECT_FALSE(shown("notificationRuleField"));
+    click(shown("notificationRuleAdd"));
+    QQuickItem* const field = shown("notificationRuleField");
+    ASSERT_TRUE(field);
+    EXPECT_TRUE(field->hasActiveFocus());
+    type("text:finished");
+    press(Qt::Key_Return);
+    EXPECT_EQ(field->property("errorText"),
+              QVariant(QStringLiteral("\"text\" is not a field. Use title, body, app or type")));
+    EXPECT_TRUE(field->hasActiveFocus());
+    type("(app:x");
+    EXPECT_EQ(field->property("errorText"), QVariant(QString()));
+    click(shown("notificationRuleAdd"));
+    EXPECT_EQ(field->property("errorText"), QVariant(QStringLiteral("A parenthesis is not closed")));
+    type("app:vim");
+    press(Qt::Key_Return);
+    EXPECT_EQ(field->property("errorText"), QVariant(QStringLiteral("The rule is in the list")));
+    EXPECT_FALSE(m_controller->isDirty());
+    press(Qt::Key_Escape);
+    EXPECT_FALSE(shown("notificationRuleField"));
+    EXPECT_TRUE(shown("notificationRuleAdd")->hasActiveFocus());
+    EXPECT_FALSE(m_controller->isDirty());
+
+    click(shown("notificationRuleAdd"));
+    type("body:done");
+    press(Qt::Key_Return);
+    EXPECT_FALSE(shown("notificationRuleField"));
+    ASSERT_TRUE(shown("notificationRule3"));
+    click(shown("notificationRuleRemove0"));
+    EXPECT_EQ(shown("notificationRule0")->property("text"), QVariant(QStringLiteral("3")));
+    // The keyboard does not leave the list with the row.
+    EXPECT_TRUE(shown("notificationRuleAdd")->hasActiveFocus());
+    m_controller->apply();
+    const QJsonArray expected{3, QStringLiteral("app:vim"), QStringLiteral("body:done")};
+    EXPECT_EQ(saved("Notifications").value(QLatin1String("filters")).toArray(), expected);
+
+    QQuickItem* const all = control(row("notificationsEnabled"), "QQuickSwitch");
+    ASSERT_TRUE(all);
+    click(all);
+    EXPECT_FALSE(row("notificationsFilters")->isEnabled());
+    m_controller->apply();
+    EXPECT_EQ(saved("Notifications").value(QLatin1String("enabled")), QJsonValue(false));
+}
+
 TEST_F(AfterglowPagesTest, ADialogKeepsTheEntriesThatTheUserDoesNotChange)
 {
     // The terminal takes none of the first five. A list of the letters of the command would run the program "x".
