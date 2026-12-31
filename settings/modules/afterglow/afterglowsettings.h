@@ -42,6 +42,8 @@ public:
 
     [[nodiscard]] const PhosphorConfig::KeyDef* keyDef(const QString& group, const QString& key) const override;
     [[nodiscard]] QVariant value(const QString& group, const QString& key) const override;
+    /// Whether the file can hold @p value for the setting.
+    [[nodiscard]] bool takes(const QString& group, const QString& key, const QVariant& value) const;
     /// A value that the file cannot hold changes nothing.
     void setValue(const QString& group, const QString& key, const QVariant& value) override;
     [[nodiscard]] bool isModified(const QString& group, const QString& key) const override;

@@ -40,7 +40,7 @@
             "Name": "Mouse and links",
             "Icon": "input-mouse",
             "Keywords": ["mouse", "pointer", "touchpad", "scroll", "links", "click", "terminal"],
-            "Anchors": ["mouse", "mouseRightClick", "mouseMiddleClick", "mouseClickMovesCursor", "mouseDragSelection", "terminalHideMouseWhileTyping", "mouseCommandOutputClick", "terminalWordSeparators", "scroll", "terminalScrollLines", "mouseTouchScrollMultiplier", "mouseMomentumScroll", "links", "linksDetectUrls", "linksDetectPaths", "linksModifier", "linkHints", "hintsAlphabet"]
+            "Anchors": ["mouse", "mouseRightClick", "mouseMiddleClick", "mouseClickMovesCursor", "mouseDragSelection", "terminalHideMouseWhileTyping", "mouseCommandOutputClick", "terminalWordSeparators", "scroll", "terminalScrollLines", "mouseTouchScrollMultiplier", "mouseMomentumScroll", "links", "linksDetectUrls", "linksDetectPaths", "linksModifier", "linksOpenWith", "linksOpenFilesWith", "linksSearchUrl", "linksSchemes", "linkHints", "hintsAlphabet"]
         },
         {
             "Id": "permissions",
@@ -172,6 +172,10 @@
         {"Page": "mouse", "Anchor": "linksDetectUrls", "Title": "Detect web addresses", "Keywords": ["url", "links"]},
         {"Page": "mouse", "Anchor": "linksDetectPaths", "Title": "Detect file paths", "Keywords": ["files", "links"]},
         {"Page": "mouse", "Anchor": "linksModifier", "Title": "Key to open links", "Keywords": ["modifier", "ctrl"]},
+        {"Page": "mouse", "Anchor": "linksOpenWith", "Title": "Open links in", "Keywords": ["browser", "firefox", "command", "url"]},
+        {"Page": "mouse", "Anchor": "linksOpenFilesWith", "Title": "Open files in", "Keywords": ["editor", "kate", "command", "path"]},
+        {"Page": "mouse", "Anchor": "linksSearchUrl", "Title": "Web search engine", "Keywords": ["duckduckgo", "startpage", "selected text"]},
+        {"Page": "mouse", "Anchor": "linksSchemes", "Title": "Link types to open directly", "Keywords": ["scheme", "https", "ask"]},
         {"Page": "mouse", "Anchor": "hintsAlphabet", "Title": "Letters of link hints", "Keywords": ["keyboard", "labels"]},
         {"Page": "permissions", "Anchor": "terminalClipboardRead", "Title": "Programs can read the clipboard", "Keywords": ["osc 52", "paste", "security"]},
         {"Page": "permissions", "Anchor": "terminalClipboardWrite", "Title": "Programs can write the clipboard", "Keywords": ["osc 52", "copy", "security"]},

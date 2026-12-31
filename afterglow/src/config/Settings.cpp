@@ -3182,15 +3182,8 @@ Settings SettingsStore::read()
     s.links.modifier = readEnum(st, LinksGroup, QStringLiteral("modifier"), ModifierChoices, s.links.modifier);
     s.links.schemes.clear();
     for (const QString& value : strings(LinksGroup, QStringLiteral("schemes"))) {
-        // "https:" and "HTTPS" name the same scheme as "https".
-        QString scheme = value.toLower();
-        if (scheme.endsWith(QLatin1Char(':'))) {
-            scheme.chop(1);
-        }
-        // What QUrl::scheme() can return (RFC 3986): another entry would
-        // never match a link, which would then ask each time.
-        static const QRegularExpression SchemeSyntax(QStringLiteral("^[a-z][a-z0-9+.-]*$"));
-        if (!SchemeSyntax.match(scheme).hasMatch()) {
+        const QString scheme = linkType(value);
+        if (scheme.isEmpty()) {
             problem(QStringLiteral("Links.schemes has %1, which is not a URL scheme. Ignoring it").arg(value));
             continue;
         }

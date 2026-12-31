@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <initializer_list>
 #include <memory>
+#include <utility>
 
 namespace Afterglow::ControlModule {
 
@@ -209,9 +210,8 @@ QList<ConfigEntry> shownEntries(const PageData& page, const QStringList& modules
 {
     // The settings that have no row on their page yet.
     QStringList hidden{
-        QStringLiteral("terminalShell"), QStringLiteral("mouseCommandOutputModifier"), QStringLiteral("linksOpenWith"),
-        QStringLiteral("linksOpenFilesWith"), QStringLiteral("linksSearchUrl"), QStringLiteral("linksSchemes"),
-        QStringLiteral("hintsPatterns"), QStringLiteral("notificationsEnabled"), QStringLiteral("notificationsFilters"),
+        QStringLiteral("terminalShell"), QStringLiteral("mouseCommandOutputModifier"), QStringLiteral("hintsPatterns"),
+        QStringLiteral("notificationsEnabled"), QStringLiteral("notificationsFilters"),
         QStringLiteral("scriptsPackages"), QStringLiteral("scriptsConfig"), QStringLiteral("scriptsPackageIndexes"),
         QStringLiteral("quickTerminalShortcut"), QStringLiteral("quickTerminalScreen"),
         QStringLiteral("quickTerminalCurve"), QStringLiteral("quickTerminalDuration"), QStringLiteral("shadersParams"),
@@ -452,6 +452,56 @@ bool BehaviorPageController::isOwnVariable(const QString& name) const
     return !SettingRules::ownedVariable(name).isEmpty();
 }
 
+QString MousePageController::commandText(const QStringList& command) const
+{
+    QStringList words;
+    for (QString word : command) {
+        const bool isPlain = !word.isEmpty() && std::ranges::none_of(word, [](QChar c) {
+            return c.isSpace() || c == QLatin1Char('"');
+        });
+        // Three quotes are one quote of the word, as in QProcess::splitCommand.
+        words.append(isPlain ? word
+                             : QLatin1Char('"') + word.replace(QLatin1Char('"'), QLatin1String("\"\"\""))
+                             + QLatin1Char('"'));
+    }
+    return words.join(QLatin1Char(' '));
+}
+
+QStringList MousePageController::commandWords(const QString& text) const
+{
+    // As QProcess::splitCommand, which leaves out a word without letters: emacsclient -a "" {file}.
+    QStringList words;
+    std::optional<QString> word;
+    bool isQuoted = false;
+    for (qsizetype i = 0; i < text.size();) {
+        qsizetype quotes = 0;
+        while (i + quotes < text.size() && text.at(i + quotes) == QLatin1Char('"')) {
+            ++quotes;
+        }
+        if (quotes > 0) {
+            word = word.value_or(QString()) + QString(quotes / 3, QLatin1Char('"'));
+            isQuoted = isQuoted != (quotes % 3 == 1);
+            i += quotes;
+            continue;
+        }
+        if (isQuoted || !text.at(i).isSpace()) {
+            word = word.value_or(QString()) + text.at(i);
+        } else if (word) {
+            words.append(*std::exchange(word, std::nullopt));
+        }
+        ++i;
+    }
+    if (word) {
+        words.append(*word);
+    }
+    return words;
+}
+
+QString MousePageController::linkType(const QString& text) const
+{
+    return SettingRules::linkType(text);
+}
+
 EffectsPageController::EffectsPageController(const QString& id, AfterglowSettings& settings,
                                              const QList<ConfigEntry>& entries, QObject* parent)
     : AfterglowPageController(id, settings, entries, parent)
@@ -535,6 +585,12 @@ QVariantList EffectsPageController::readEffects() const
         names.insert(pack.name);
     }
     return effects;
+}
+
+bool AfterglowPageController::takes(const QString& anchor, const QVariant& value) const
+{
+    const qsizetype index = anchors().indexOf(anchor);
+    return index >= 0 && m_settings.takes(keys().at(index).first, keys().at(index).second, value);
 }
 
 QStringList AfterglowPageController::profiles() const

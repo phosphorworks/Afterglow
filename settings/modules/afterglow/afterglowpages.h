@@ -67,6 +67,9 @@ public:
     /// The color @p text of a setting as "#rrggbb". Empty when Afterglow does not read it as a color.
     [[nodiscard]] Q_INVOKABLE QString hexColor(const QString& text) const;
 
+    /// Whether the setting at @p anchor can have @p value.
+    [[nodiscard]] Q_INVOKABLE bool takes(const QString& anchor, const QVariant& value) const;
+
     [[nodiscard]] QStringList profiles() const;
     /// The path of the file or folder @p url of a dialog. Empty when it is not on this computer.
     [[nodiscard]] Q_INVOKABLE QString localPath(const QUrl& url) const;
@@ -154,6 +157,21 @@ public:
     [[nodiscard]] Q_INVOKABLE bool isVariableName(const QString& name) const;
     /// Whether Afterglow sets the variable @p name itself, so that Terminal.env cannot.
     [[nodiscard]] Q_INVOKABLE bool isOwnVariable(const QString& name) const;
+};
+
+/// The page of the mouse and the links.
+class MousePageController final : public AfterglowPageController
+{
+    Q_OBJECT
+
+public:
+    using AfterglowPageController::AfterglowPageController;
+
+    /// The program and the arguments @p command as one text, and those of a text. Quotes keep spaces in one word.
+    [[nodiscard]] Q_INVOKABLE QString commandText(const QStringList& command) const;
+    [[nodiscard]] Q_INVOKABLE QStringList commandWords(const QString& text) const;
+    /// The type of a link that Afterglow reads @p text as: "https" for "HTTPS:". Empty when it is none.
+    [[nodiscard]] Q_INVOKABLE QString linkType(const QString& text) const;
 };
 
 /// The page of the effects.

@@ -3,6 +3,7 @@
 
 import QtQuick
 import Phosphor.Design
+import Phosphor.Settings
 
 // The mouse and the touchpad in the terminal, and its links.
 AfterglowPage {
@@ -199,6 +200,85 @@ AfterglowPage {
                         "text": qsTr("None")
                     }
                 ]
+            }
+
+            OwnValueRow {
+                page: root
+                anchor: "linksOpenWith"
+                text: qsTr("Open links in")
+                options: [
+                    {
+                        "value": "",
+                        "text": qsTr("Follow desktop")
+                    },
+                    {
+                        "value": "firefox",
+                        "text": qsTr("Firefox")
+                    }
+                ]
+                ownText: qsTr("Command…")
+                problem: text => root.controller.commandWords(text)[0]?.trim() ? "" : qsTr("Enter a command")
+            }
+
+            OwnValueRow {
+                page: root
+                anchor: "linksOpenFilesWith"
+                text: qsTr("Open files in")
+                options: [
+                    {
+                        "value": "",
+                        "text": qsTr("Follow desktop")
+                    },
+                    {
+                        "value": "kate --line {line} {file}",
+                        "text": qsTr("Kate")
+                    }
+                ]
+                ownText: qsTr("Command…")
+                shown: root.controller.commandText(value)
+                valueOf: text => root.controller.commandWords(text)
+                // Afterglow adds the address of a link to a command, but not the path of a file.
+                problem: text => !text.includes("{file}") ? qsTr("Add {file} for the path of the file") : !root.controller.takes(anchor, root.controller.commandWords(text)) ? qsTr("Enter a program with 31 arguments or fewer") : ""
+            }
+
+            OwnValueRow {
+                page: root
+                anchor: "linksSearchUrl"
+                text: qsTr("Web search engine")
+                options: [
+                    {
+                        "value": "https://duckduckgo.com/?q=%s",
+                        "text": qsTr("DuckDuckGo")
+                    },
+                    {
+                        "value": "https://www.startpage.com/do/search?query=%s",
+                        "text": qsTr("Startpage")
+                    }
+                ]
+                ownText: qsTr("Custom address…")
+                // An empty address in the file takes the search out of the menu.
+                problem: text => text.trim() !== "" && root.controller.takes(anchor, text) ? "" : qsTr("Use an address with %s for the text")
+            }
+
+            PageRow {
+                id: schemes
+
+                page: root
+                anchor: "linksSchemes"
+                text: qsTr("Link types to open directly")
+
+                ChipList {
+                    label: schemes.label
+                    values: schemes.value
+                    // The default types fit on one line. The reset button of a changed list needs some of that room.
+                    maximumWidth: schemes.width * (schemes.modified ? 0.6 : 0.69)
+                    problem: text => {
+                        const type = root.controller.linkType(text);
+                        const isKnown = Array.from(values).some(value => root.controller.linkType(String(value)) === type);
+                        return type === "" ? qsTr("Use a type such as https") : isKnown ? qsTr("%1 is in the list").arg(type) : "";
+                    }
+                    onEdited: values => schemes.write(values)
+                }
             }
 
             MoreRows {

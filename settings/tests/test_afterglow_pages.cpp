@@ -163,6 +163,8 @@ protected:
             m_controller = std::make_unique<ColorsPageController>(page.id, *m_settings, page.entries);
         } else if (page.id == QLatin1String("effects")) {
             m_controller = std::make_unique<EffectsPageController>(page.id, *m_settings, shownEntries(page, m_modules));
+        } else if (page.id == QLatin1String("mouse")) {
+            m_controller = std::make_unique<MousePageController>(page.id, *m_settings, shownEntries(page, m_modules));
         } else if (page.id == QLatin1String("behavior")) {
             m_controller =
                 std::make_unique<BehaviorPageController>(page.id, *m_settings, shownEntries(page, m_modules));
@@ -1695,13 +1697,157 @@ TEST_F(AfterglowPagesTest, ASettingWithoutARowStaysAfterAReset)
 {
     m_modules = {QStringLiteral("afterglow"), QStringLiteral("phosphor")};
     openMouse(R"({"Terminal": {"hideMouseWhileTyping": true, "scrollLines": 7},
-        "Links": {"openWith": "browser", "detectPaths": false}})");
+        "Links": {"openWith": "browser", "detectPaths": false}, "Hints": {"patterns": [{"pattern": "x+"}]}})");
     EXPECT_FALSE(row("terminalHideMouseWhileTyping"));
     m_controller->resetToDefaults();
     m_controller->apply();
     EXPECT_FALSE(saved("Terminal").contains(QLatin1String("scrollLines")));
     EXPECT_EQ(saved("Terminal").value(QLatin1String("hideMouseWhileTyping")), QJsonValue(true));
-    EXPECT_EQ(saved("Links"), (QJsonObject{{QStringLiteral("openWith"), QStringLiteral("browser")}}));
+    EXPECT_EQ(saved("Links"), QJsonObject());
+    EXPECT_EQ(saved("Hints").value(QLatin1String("patterns")).toArray().size(), 1);
+}
+
+TEST_F(AfterglowPagesTest, TheLinksOpenInAProgramOrWithACommandOfTheUser)
+{
+    openMouse(R"({"Links": {"openWith": "firefox --new-tab", "detectPaths": false,
+        "openFilesWith": ["my edit", "-l", "a \"b\"", "", "{file}"], "searchUrl": ""}})");
+    const auto option = [this](const char* anchor) {
+        return control(row(anchor), "QQuickComboBox");
+    };
+    const auto field = [this](const char* anchor) {
+        return findItem(row(anchor), [](const QQuickItem* item) {
+            return item->objectName() == QLatin1String("ownValueField");
+        });
+    };
+    const auto text = [&field](const char* anchor) {
+        return field(anchor)->property("text").toString();
+    };
+    for (const char* const anchor : {"linksOpenWith", "linksOpenFilesWith", "linksSearchUrl"}) {
+        EXPECT_TRUE(field(anchor)->isVisible()) << anchor;
+    }
+    EXPECT_EQ(text("linksOpenWith"), QStringLiteral("firefox --new-tab"));
+    EXPECT_EQ(text("linksOpenFilesWith"), QStringLiteral(R"("my edit" -l "a """b"""" "" {file})"));
+    EXPECT_EQ(text("linksSearchUrl"), QString());
+    EXPECT_FALSE(m_controller->isDirty());
+
+    QJsonObject expected = saved("Links");
+    const auto apply = [&] {
+        m_controller->apply();
+        EXPECT_EQ(saved("Links"), expected) << QJsonDocument(saved("Links")).toJson().constData();
+    };
+    click(control(row("linksDetectPaths"), "QQuickSwitch"));
+    expected.remove(QLatin1String("detectPaths"));
+    apply();
+
+    // The entries of the list, with their values.
+    const auto pick = [&option](const char* anchor, int index) {
+        ASSERT_TRUE(QMetaObject::invokeMethod(option(anchor), "activated", Q_ARG(int, index)));
+    };
+    pick("linksOpenWith", 1);
+    expected.insert(QLatin1String("openWith"), QStringLiteral("firefox"));
+    pick("linksOpenFilesWith", 1);
+    expected.insert(QLatin1String("openFilesWith"),
+                    QJsonArray{QStringLiteral("kate"), QStringLiteral("--line"), QStringLiteral("{line}"),
+                               QStringLiteral("{file}")});
+    pick("linksSearchUrl", 1);
+    expected.insert(QLatin1String("searchUrl"), QStringLiteral("https://www.startpage.com/do/search?query=%s"));
+    apply();
+    EXPECT_EQ(option("linksOpenFilesWith")->property("displayText"), QVariant(QStringLiteral("Kate")));
+    EXPECT_FALSE(field("linksOpenFilesWith")->isVisible());
+
+    // A command for files needs the place of the path. The setting stays until it is there.
+    const auto reason = [&field](const char* anchor) {
+        return field(anchor)->property("errorText").toString();
+    };
+    pick("linksOpenFilesWith", 2);
+    type("code");
+    EXPECT_EQ(reason("linksOpenFilesWith"), QStringLiteral("Add {file} for the path of the file"));
+    apply();
+    type("code -g \"{file}:{line}\"");
+    EXPECT_EQ(reason("linksOpenFilesWith"), QString());
+    expected.insert(QLatin1String("openFilesWith"),
+                    QJsonArray{QStringLiteral("code"), QStringLiteral("-g"), QStringLiteral("{file}:{line}")});
+    apply();
+    type(("{file}" + QByteArray(" x").repeated(32)).constData());
+    EXPECT_EQ(reason("linksOpenFilesWith"), QStringLiteral("Enter a program with 31 arguments or fewer"));
+    // Each correct text goes into the setting while the user types, so it has the last one.
+    QJsonArray longest{QStringLiteral("{file}")};
+    while (longest.size() < 32) {
+        longest.append(QStringLiteral("x"));
+    }
+    expected.insert(QLatin1String("openFilesWith"), longest);
+    pick("linksOpenWith", 2);
+    for (const char* const nothing : {" ", "\"", "\"\""}) {
+        type(nothing);
+        EXPECT_EQ(reason("linksOpenWith"), QStringLiteral("Enter a command")) << nothing;
+    }
+    pick("linksSearchUrl", 2);
+    type(" ");
+    EXPECT_EQ(reason("linksSearchUrl"), QStringLiteral("Use an address with %s for the text"));
+    type("example.org/%s");
+    EXPECT_EQ(reason("linksSearchUrl"), QStringLiteral("Use an address with %s for the text"));
+    apply();
+    type("https://example.org/%s");
+    expected.insert(QLatin1String("searchUrl"), QStringLiteral("https://example.org/%s"));
+    apply();
+
+    // Follow desktop is the default, so the file has no value then.
+    pick("linksOpenWith", 0);
+    pick("linksOpenFilesWith", 0);
+    pick("linksSearchUrl", 0);
+    m_controller->apply();
+    EXPECT_EQ(saved("Links"), QJsonObject());
+}
+
+TEST_F(AfterglowPagesTest, ACommandIsTheSameInItsListAndInItsText)
+{
+    openMouse();
+    auto& mouse = dynamic_cast<MousePageController&>(*m_controller);
+    const QStringList words{QString(),
+                            QStringLiteral(" "),
+                            QStringLiteral("a"),
+                            QStringLiteral("\""),
+                            QStringLiteral("\"\" a"),
+                            QStringLiteral("a\"\"\"b \"")};
+    for (const QString& first : words) {
+        for (const QString& second : words) {
+            const QStringList command{first, second};
+            EXPECT_EQ(mouse.commandWords(mouse.commandText(command)), command)
+                << qPrintable(mouse.commandText(command));
+        }
+    }
+    EXPECT_EQ(mouse.commandWords(QStringLiteral("  emacsclient  -a \"\"\t{file} ")),
+              (QStringList{QStringLiteral("emacsclient"), QStringLiteral("-a"), QString(), QStringLiteral("{file}")}));
+    EXPECT_EQ(mouse.commandWords(QStringLiteral(" ")), QStringList());
+}
+
+TEST_F(AfterglowPagesTest, TheLinkTypesAreAList)
+{
+    openMouse();
+    const auto top = [](QQuickItem* item) {
+        return item->mapToScene(QPointF(0, item->height() / 2)).y();
+    };
+    EXPECT_EQ(top(object("chipAdd")), top(object("chipRemove_http")));
+    m_window.reset();
+
+    openMouse(R"({"Links": {"schemes": ["HTTPS:", 7, "gemini"]}})");
+    QQuickItem* const list = row("linksSchemes");
+    EXPECT_TRUE(named(list, "HTTPS:"));
+    EXPECT_TRUE(named(list, "gemini"));
+    EXPECT_FALSE(m_controller->isDirty());
+    click(object("chipAdd"));
+    type("no type");
+    press(Qt::Key_Return);
+    EXPECT_EQ(object("chipField")->property("errorText"), QVariant(QStringLiteral("Use a type such as https")));
+    type("https");
+    press(Qt::Key_Return);
+    EXPECT_EQ(object("chipField")->property("errorText"), QVariant(QStringLiteral("https is in the list")));
+    type("ssh");
+    press(Qt::Key_Return);
+    click(object("chipRemove_gemini"));
+    m_controller->apply();
+    EXPECT_EQ(saved("Links").value(QLatin1String("schemes")),
+              QJsonValue(QJsonArray{QStringLiteral("HTTPS:"), 7, QStringLiteral("ssh")}));
 }
 
 // The user types a new set of letters. It has fewer than two letters for a moment.

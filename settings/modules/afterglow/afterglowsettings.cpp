@@ -121,6 +121,12 @@ AfterglowSettings::Shown AfterglowSettings::shown(const Key& key) const
     return {value(group, name), isModified(group, name), isCustomized(group, name)};
 }
 
+bool AfterglowSettings::takes(const QString& group, const QString& key, const QVariant& value) const
+{
+    const KeyDef* const def = keyDef(group, key);
+    return def && valueFor(group, *def, value).isValid();
+}
+
 bool AfterglowSettings::stage(const Key& key, const QVariant& value)
 {
     const KeyDef* const def = keyDef(key.first, key.second);

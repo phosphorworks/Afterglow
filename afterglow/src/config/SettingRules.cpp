@@ -16,6 +16,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QKeySequence>
+#include <QRegularExpression>
 #include <QStringList>
 #include <QUrl>
 
@@ -403,6 +404,18 @@ QString switchedOff(const QString& reason)
 bool isShellIntegrationOff(const QString& words)
 {
     return words.simplified().split(QLatin1Char(' ')).contains(QLatin1String("disabled"), Qt::CaseInsensitive);
+}
+
+QString linkType(const QString& text)
+{
+    // "https:" and "HTTPS" name the same scheme as "https".
+    QString scheme = text.toLower();
+    if (scheme.endsWith(QLatin1Char(':')))
+        scheme.chop(1);
+    // What QUrl::scheme() can return (RFC 3986): another entry would never match a link, which would then ask each
+    // time.
+    static const QRegularExpression Syntax(QStringLiteral("^[a-z][a-z0-9+.-]*$"));
+    return Syntax.match(scheme).hasMatch() ? scheme : QString();
 }
 
 bool isVariableName(const QString& name)
