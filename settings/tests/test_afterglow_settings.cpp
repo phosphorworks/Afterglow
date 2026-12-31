@@ -573,6 +573,24 @@ TEST_F(AfterglowSettingsTest, AChangeOfOneEntryKeepsTheChangesOfOthersToTheRest)
     EXPECT_FALSE(settings.isModified(kScripts, packages));
 }
 
+TEST_F(AfterglowSettingsTest, AnEntryThatTheUserAddsOrRemovesIsTheOneOfTheUser)
+{
+    const QString shaders = QStringLiteral("Shaders");
+    const QString params = QStringLiteral("params");
+    write(R"({"Shaders": {"params": {"gone": {"strength": 0.5}, "plain": {"size": 1}}}})");
+    AfterglowSettings& settings = open();
+    QVariantMap entries = settings.value(shaders, params).toMap();
+    entries.insert(QStringLiteral("new"), QVariantMap{{QStringLiteral("strength"), 0.5}});
+    entries.remove(QStringLiteral("gone"));
+    entries.remove(QStringLiteral("plain"));
+    settings.setValue(shaders, params, entries);
+    write(R"({"Shaders": {"params": {"gone": {"strength": 0.5, "radius": 3}, "plain": {"size": 2},
+        "new": {"strength": 0.1, "radius": 3}}}})");
+    ASSERT_TRUE(settings.commit());
+    const QByteArray expected = R"({"new": {"strength": 0.5}})";
+    EXPECT_EQ(inFile(shaders, params).toObject(), QJsonDocument::fromJson(expected).object());
+}
+
 TEST_F(AfterglowSettingsTest, AFaultyFileGivesOneNoticeAndNoSaveTouchesIt)
 {
     const QByteArray faulty = "{\"Font\": {\"weight\": 500}\n\"Terminal\": {}}";

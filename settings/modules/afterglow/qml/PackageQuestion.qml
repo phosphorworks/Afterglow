@@ -32,7 +32,7 @@ PageDialog {
     title: qsTr("Turn on %1?").arg(entry.name)
     text: _newCount === 0 ? qsTr("The package asks for these permissions.") : _newCount === 1 ? qsTr("The new version asks for one more permission.") : qsTr("The new version asks for %1 more permissions.").arg(_newCount)
     acceptText: qsTr("Allow")
-    details: entry.permissions.map(permission => _spoken(permission)).concat(entry.warnings).join(" ")
+    details: entry.permissions.map(permission => _spoken(permission)).concat(entry.warnings).join("\n")
 
     // A long list scrolls, so the warnings stay in view.
     DialogList {

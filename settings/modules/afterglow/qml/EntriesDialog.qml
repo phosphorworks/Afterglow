@@ -34,16 +34,18 @@ PageDialog {
             "shown": parts
         }, parts);
     }
-    // The entry of the file for a line, with only the parts that the user changed. `mainPart` is the part that an entry
-    // without parts gives, and `valueOf` the value of a part for the file.
+    // The entry of the file for a line. One that the user did not change stays as it is. Else each part that it has gets
+    // the value of the dialog, because the terminal does not take a part of a wrong type. `mainPart` is the part that an
+    // entry without parts gives, and `valueOf` the value of a part for the file.
     function written(entry: var, mainPart: string, valueOf: var): var {
-        const changed = Object.keys(entry.shown).filter(part => entry[part] !== entry.shown[part]);
-        if (changed.length === 0)
+        const isChanged = part => entry[part] !== entry.shown[part];
+        const names = Object.keys(entry.shown);
+        if (!names.some(isChanged))
             return entry.own;
         const parts = entry.own && typeof entry.own === "object" ? Object.assign({}, entry.own) : {
             [mainPart]: entry.own
         };
-        changed.forEach(part => parts[part] = valueOf(part));
+        names.filter(part => isChanged(part) || parts[part] !== undefined).forEach(part => parts[part] = valueOf(part));
         return parts;
     }
 

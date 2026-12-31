@@ -63,6 +63,7 @@ Item {
 
         // A new line of the list can have the keyboard before the list has its height.
         onContentHeightChanged: root._showFocus()
+        onHeightChanged: root._showFocus()
 
         T.ScrollBar.vertical: Style.ScrollBar {
             parent: root
