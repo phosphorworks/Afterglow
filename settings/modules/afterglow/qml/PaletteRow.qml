@@ -17,9 +17,6 @@ Column {
 
     width: parent ? parent.width : 0
 
-    // A row has no line above it as the first item of its parent.
-    Item {}
-
     PageRow {
         id: header
 
@@ -27,6 +24,7 @@ Column {
         anchor: "colorsPalette"
         group: root.group
         text: qsTr("16-color palette")
+        lineAbove: root.y > 0
 
         Style.Button {
             objectName: "changePalette"

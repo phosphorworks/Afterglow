@@ -51,15 +51,13 @@ Item {
 
         width: parent.width
 
-        // A row has no line above it as the first item of its parent.
-        Item {}
-
         PageRow {
             id: header
 
             page: root.page
             anchor: "fontFallbackFamilies"
             text: qsTr("Fallback fonts")
+            lineAbove: root.y > 0
 
             Style.Button {
                 id: add

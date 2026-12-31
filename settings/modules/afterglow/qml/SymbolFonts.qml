@@ -113,15 +113,13 @@ Item {
 
         width: parent.width
 
-        // A row has no line above it as the first item of its parent.
-        Item {}
-
         PageRow {
             id: header
 
             page: root.page
             anchor: "fontSymbolMap"
             text: qsTr("Symbol fonts")
+            lineAbove: root.y > 0
 
             Style.Button {
                 id: add
@@ -158,11 +156,9 @@ Item {
                 objectName: "symbols-" + index
                 width: column.width
 
-                // A row has no line above it as the first item of its parent.
-                Item {}
-
                 SettingRow {
                     text: row.family
+                    lineAbove: row.y > 0
 
                     Row {
                         spacing: Metrics.space8
