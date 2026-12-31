@@ -35,7 +35,13 @@ AfterglowPage {
             }
 
             LigaturesRow {
+                id: ligatures
+
                 page: root
+            }
+
+            FontFeaturesRow {
+                ligatures: ligatures
             }
 
             MoreRows {

@@ -174,6 +174,7 @@ target_link_libraries(afterglow_shaders PUBLIC afterglow_paths Afterglow::Render
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
 pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
+pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
 
 # The settings file and the rules for its values, which the control module (settings/) shares with the application. So
 # neither links the renderer, the terminal core or the scripts. The module needs the first one for a save. The second one
@@ -189,7 +190,7 @@ add_library(afterglow_setting_rules STATIC
 # RedactionRules.h needs only Qt6::Core.
 target_include_directories(afterglow_setting_rules PUBLIC src PRIVATE "${PROJECT_SOURCE_DIR}/libs/afterglow-render/include")
 target_link_libraries(afterglow_setting_rules PUBLIC PhosphorConfig::PhosphorConfig Qt6::Core
-    PRIVATE afterglow_proto_color PhosphorAnimation::PhosphorAnimation Qt6::Gui)
+    PRIVATE afterglow_proto_color PhosphorAnimation::PhosphorAnimation PkgConfig::HARFBUZZ Qt6::Gui)
 set_target_properties(afterglow_settings_file afterglow_setting_rules PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Settings, keybinds, key modes, the modifier remap, themes, the compositor's

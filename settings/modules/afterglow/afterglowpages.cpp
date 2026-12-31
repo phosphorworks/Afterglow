@@ -195,6 +195,15 @@ QString FontPageController::characterRanges(const QString& text) const
     return parts.join(QLatin1Char(','));
 }
 
+QVariantMap FontPageController::fontFeature(const QString& code) const
+{
+    const auto feature = SettingRules::fontFeature(code);
+    return feature ? QVariantMap{{QStringLiteral("name"), feature->name},
+                                 {QStringLiteral("isOn"), feature->isOn},
+                                 {QStringLiteral("isForAllText"), feature->isForAllText}}
+                   : QVariantMap();
+}
+
 QStringList FontPageController::drawableFonts(bool isForText) const
 {
     const std::unique_ptr<FcConfig, decltype(&FcConfigDestroy)> config(FcConfigReference(nullptr), &FcConfigDestroy);

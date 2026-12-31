@@ -316,7 +316,7 @@ See [performance measurements](docs/PERFORMANCE.md) for workloads, conditions an
 
 ### Desktop integration
 
-- The Font page of Afterglow in Facet, with the fonts, the text size, ligatures, symbol fonts, fallback fonts and the font rendering.
+- The Font page of Afterglow in Facet, with the fonts, the text size, ligatures, font features, symbol fonts, fallback fonts and the font rendering.
 - With `Window.restoreAfterLogout`, the windows of a logout, restart or shutdown open again at the next start: their tabs, splits and directories, the text of each pane, and the mux sessions that they showed. A new shell starts under the text of a pane, with none of the modes, colors and labels of the old program.
 - Each pane, also a pane of a mux session, runs its program in a systemd scope of its own. When a program fills the memory, systemd-oomd ends that pane, not every window or session. `Terminal.paneMemoryMax` limits the memory of one pane.
 - Terminal text, cursor, selection and geometry for screen readers through Qt and AT-SPI. The tab bar, the search field, the command palette and the prompts give screen readers their place on the screen.

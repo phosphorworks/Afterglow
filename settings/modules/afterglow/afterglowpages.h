@@ -8,6 +8,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 
 namespace Afterglow::ControlModule {
 
@@ -64,6 +65,10 @@ public:
 
     /// The characters of @p text, a key of Font.symbolMap, in one spelling. Empty when Afterglow does not read it.
     [[nodiscard]] Q_INVOKABLE QString characterRanges(const QString& text) const;
+
+    /// What @p code, an entry of Font.features, says: `name`, `isOn` and `isForAllText`. Empty when Afterglow does not
+    /// read it.
+    [[nodiscard]] Q_INVOKABLE QVariantMap fontFeature(const QString& code) const;
 
     /// The installed families that Afterglow can draw in each size. That is every scalable font, also a color emoji
     /// font, but no font of the settings app itself. With @p isForText only the ones with the letters A to Z, which

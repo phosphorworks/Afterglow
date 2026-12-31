@@ -2628,7 +2628,7 @@ Settings SettingsStore::read()
     f.boldItalic = {boldItalic.isEmpty() ? italicFam : boldItalic.toStdString(), boldWeight, width, slant};
     f.features.clear();
     for (const QString& feature : strings(Font, QStringLiteral("features"))) {
-        if (!AfterglowRender::FontSet::isFeature(feature.toStdString())) {
+        if (!SettingRules::fontFeature(feature)) {
             problem(QStringLiteral("Font.features: \"%1\" is not an OpenType feature in HarfBuzz syntax").arg(feature));
             continue;
         }

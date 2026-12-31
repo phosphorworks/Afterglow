@@ -36,6 +36,7 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/AfterglowPage.qml
         qml/ChoiceRow.qml
         qml/FallbackFonts.qml
+        qml/FontFeaturesRow.qml
         qml/FontPage.qml
         qml/FontRow.qml
         qml/InstalledFonts.qml

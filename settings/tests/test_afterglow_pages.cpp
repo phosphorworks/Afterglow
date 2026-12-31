@@ -280,6 +280,21 @@ protected:
         }
         QTest::mouseRelease(m_window.get(), Qt::LeftButton, Qt::NoModifier, end);
     }
+    /// The codes in the list of the font features.
+    [[nodiscard]] QStringList featureChips() const
+    {
+        QQuickItem* const list = findItem(object("fontFeatures"), [](const QQuickItem* item) {
+            return item->property("values").isValid();
+        });
+        return list ? list->property("values").toStringList() : QStringList();
+    }
+    void addFeature(const char* code) const
+    {
+        click(object("chipAdd"));
+        type(code);
+        press(Qt::Key_Return);
+        settle();
+    }
     [[nodiscard]] static QStringList words(const char* text)
     {
         return QString::fromLatin1(text).split(QLatin1Char(' '), Qt::SkipEmptyParts);
@@ -584,43 +599,172 @@ TEST_F(AfterglowPagesTest, AMenuClosesWithItsPage)
 // The switch changes only the two features of ligatures.
 TEST_F(AfterglowPagesTest, LigaturesKeepTheOtherFeatures)
 {
-    openFont(R"({"Font": {"features": ["ss01", "-calt", "cv01=2", "LIGA"]}})");
+    openFont(R"({"Font": {"features": ["ss01", "-calt", "cv01=2", "LIGA", "liga=0"]}})");
     QQuickItem* const ligatures = control(object("ligatures"), "QQuickSwitch");
     EXPECT_FALSE(ligatures->property("checked").toBool());
     EXPECT_TRUE(object("ligatures")->property("modified").toBool());
     click(ligatures);
     EXPECT_EQ(value("fontFeatures").toStringList(), words("calt liga ss01 cv01=2 LIGA"));
     click(ligatures);
-    EXPECT_EQ(value("fontFeatures").toStringList(), words("ss01 cv01=2 LIGA -calt -liga"));
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("-calt -liga ss01 cv01=2 LIGA"));
     ASSERT_TRUE(QMetaObject::invokeMethod(object("ligatures"), "reset"));
     EXPECT_TRUE(ligatures->property("checked").toBool());
     m_controller->discard();
     EXPECT_FALSE(ligatures->property("checked").toBool());
 }
 
-TEST_F(AfterglowPagesTest, EachSpellingOfALigatureFeatureCounts)
+// HarfBuzz has calt and liga on until a code turns them off. So a chip for them is there when the font uses it. The
+// switch is off when both are off. Only an edit writes.
+TEST_F(AfterglowPagesTest, FontFeaturesShowWhatTheFontDoes)
 {
-    for (const auto& [feature, isOn] : {std::pair("liga", true),
-                                        {"+liga", true},
-                                        {"liga=on", true},
-                                        {"liga 1", true},
-                                        {"-liga", false},
-                                        {"liga=0", false},
-                                        {"'liga' off", false},
-                                        {"calt=OFF", false},
-                                        {"liga[3:5]=0", true},
-                                        {"liga[3]=0", true},
-                                        {"liga[:]=0", false},
-                                        {"liga[0:]=0", false},
-                                        {"-liga[]", false},
-                                        // Afterglow does not read these two.
-                                        {"liga0", true},
-                                        {"ligaoff", true},
-                                        {"ligature", true}}) {
-        openFont(QByteArray(QByteArray(R"({"Font": {"features": [")") + feature + R"("]}})"));
-        EXPECT_EQ(control(object("ligatures"), "QQuickSwitch")->property("checked").toBool(), isOn) << feature;
+    struct Case
+    {
+        const char* codes;
+        const char* chips;
+        bool isOn;
+    };
+    for (const auto& [codes, chips, isOn] : {Case{R"("calt", "liga")", "calt liga", true},
+                                             {"", "calt liga", true},
+                                             {R"("ss01", "liga=1", "cv01=2")", "calt ss01 liga=1 cv01=2", true},
+                                             {R"("LIGA", "ss01")", "calt liga LIGA ss01", true},
+                                             {R"("liga[3:5]=0", "ligature")", "calt liga liga[3:5]=0 ligature", true},
+                                             {R"("-liga")", "calt", true},
+                                             {R"("-calt")", "liga", true},
+                                             {R"("liga=0")", "calt", true},
+                                             {R"("liga", "-liga", "-calt", "calt")", "calt", true},
+                                             {R"("-liga", "liga")", "calt liga", true},
+                                             {R"("ss01", "-calt", "-liga")", "ss01", false},
+                                             {R"("-calt", "liga=0")", "", false}}) {
+        openFont(QByteArray(R"({"Font": {"features": [)") + codes + "]}}");
+        EXPECT_EQ(featureChips(), words(chips)) << codes;
+        EXPECT_EQ(object("fontFeatures")->isVisible(), *chips != 0) << codes;
+        EXPECT_EQ(control(object("ligatures"), "QQuickSwitch")->property("checked").toBool(), isOn) << codes;
+        const QJsonValue before = saved("Font").value(QLatin1String("features"));
+        click(named(row("fontHinting"), "Full"));
+        m_controller->apply();
+        EXPECT_EQ(saved("Font").value(QLatin1String("features")), before) << codes;
         m_window.reset();
     }
+}
+
+TEST_F(AfterglowPagesTest, TheSwitchOfTheLigaturesKeepsTheOtherFontFeatures)
+{
+    openFont(R"({"Font": {"features": ["calt", "liga", "ss01"]}})");
+    QQuickItem* const ligatures = control(object("ligatures"), "QQuickSwitch");
+    QQuickItem* const features = object("fontFeatures");
+    EXPECT_TRUE(features->property("modified").toBool());
+    click(ligatures);
+    EXPECT_TRUE(features->isVisible());
+    EXPECT_EQ(featureChips(), words("ss01"));
+    click(ligatures);
+    EXPECT_EQ(featureChips(), words("calt liga ss01"));
+    click(ligatures);
+    // The last code goes, and the row with it. The keys go on at the switch.
+    press(object("chipRemove_ss01"), Qt::Key_Space);
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("-calt -liga"));
+    EXPECT_FALSE(features->isVisible());
+    EXPECT_TRUE(ligatures->property("visualFocus").toBool());
+    click(ligatures);
+    EXPECT_TRUE(features->isVisible());
+    EXPECT_FALSE(features->property("modified").toBool());
+}
+
+TEST_F(AfterglowPagesTest, AChipForLigaturesGoesAndComesBack)
+{
+    openFont();
+    QQuickItem* const ligatures = control(object("ligatures"), "QQuickSwitch");
+    QQuickItem* const features = object("fontFeatures");
+    EXPECT_FALSE(features->property("modified").toBool());
+
+    click(object("chipRemove_liga"));
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt -liga"));
+    EXPECT_EQ(featureChips(), words("calt"));
+    EXPECT_TRUE(ligatures->property("checked").toBool());
+    EXPECT_TRUE(features->property("modified").toBool());
+    addFeature("liga");
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt liga"));
+    EXPECT_FALSE(features->property("modified").toBool());
+
+    click(object("chipRemove_calt"));
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("-calt liga"));
+    EXPECT_TRUE(ligatures->property("checked").toBool());
+    settle();
+    addFeature("calt");
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt liga"));
+    EXPECT_FALSE(features->property("modified").toBool());
+    click(object("chipRemove_calt"));
+    settle();
+    // Without both, the codes are the same as after the switch, and the row goes.
+    press(object("chipRemove_liga"), Qt::Key_Space);
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("-calt -liga"));
+    EXPECT_FALSE(ligatures->property("checked").toBool());
+    EXPECT_FALSE(features->isVisible());
+    EXPECT_TRUE(ligatures->property("visualFocus").toBool());
+    click(ligatures);
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt liga"));
+}
+
+TEST_F(AfterglowPagesTest, AnAddedFontFeatureReplacesItsOpposite)
+{
+    openFont(R"({"Font": {"features": ["-liga"]}})");
+    addFeature("stylistic");
+    EXPECT_EQ(object("chipField")->property("errorText").toString(),
+              QStringLiteral("Use a code such as ss01 or cv01=2"));
+    EXPECT_FALSE(m_controller->isDirty());
+    click(object("chipCancel"));
+    settle();
+    addFeature("cv01=2");
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt -liga cv01=2"));
+    addFeature("liga=1");
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt liga=1 cv01=2"));
+    addFeature("liga");
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt liga cv01=2"));
+    // An off code is the same as the removal of the chip.
+    addFeature("liga=0");
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt -liga cv01=2"));
+    EXPECT_EQ(featureChips(), words("calt cv01=2"));
+    addFeature("-liga");
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt -liga cv01=2"));
+    addFeature("-calt");
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("-calt -liga cv01=2"));
+    EXPECT_FALSE(control(object("ligatures"), "QQuickSwitch")->property("checked").toBool());
+    addFeature("calt");
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt -liga cv01=2"));
+    EXPECT_TRUE(control(object("ligatures"), "QQuickSwitch")->property("checked").toBool());
+}
+
+// HarfBuzz takes the codes in their order. So a code for all of the text comes before one for a part of it.
+TEST_F(AfterglowPagesTest, AFontFeatureForAPartOfTheTextKeepsItsEffect)
+{
+    openFont(R"({"Font": {"features": ["-liga", "liga[0:2]"]}})");
+    addFeature("ss01");
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt -liga liga[0:2] ss01"));
+    addFeature("liga");
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt liga liga[0:2] ss01"));
+}
+
+TEST_F(AfterglowPagesTest, AnOffCodeForTheLastChipHidesTheFontFeatures)
+{
+    openFont(R"({"Font": {"features": ["-liga"]}})");
+    addFeature("calt=0");
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("-calt -liga"));
+    EXPECT_FALSE(object("fontFeatures")->isVisible());
+    EXPECT_TRUE(control(object("ligatures"), "QQuickSwitch")->property("visualFocus").toBool());
+}
+
+TEST_F(AfterglowPagesTest, AResetOfTheFontFeaturesKeepsTheSwitch)
+{
+    openFont(R"({"Font": {"features": ["ss01", "-liga"]}})");
+    QQuickItem* const features = object("fontFeatures");
+    ASSERT_TRUE(QMetaObject::invokeMethod(features, "reset"));
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt liga"));
+    EXPECT_FALSE(features->property("modified").toBool());
+    m_window.reset();
+
+    openFont(R"({"Font": {"features": ["ss01", "-calt", "-liga"]}})");
+    ASSERT_TRUE(QMetaObject::invokeMethod(object("fontFeatures"), "reset"));
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("-calt -liga"));
+    EXPECT_FALSE(object("fontFeatures")->isVisible());
 }
 
 TEST_F(AfterglowPagesTest, FallbackFontsMoveAndGo)
