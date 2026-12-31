@@ -52,6 +52,8 @@ Item {
     property bool dragCut: false
     // Set for the frame a move lands in, so tabs take their new places at once.
     property bool settling: false
+    // Where the strip scrolls to. contentX can still be on its way there.
+    property real scrollTarget: 0
     // What revealCurrent last saw, so a title change alone does not scroll.
     property int revealedTab: -1
     property int revealedCount: -1
@@ -123,12 +125,24 @@ Item {
         return Math.max(0, Math.min(bar.count, Math.round(localX / bar.tabStep)));
     }
 
+    // The nearest place that the strip can scroll to. Without tabs that is the start, and the first tabs do not slide in.
+    function scrollLimited(x: real): real {
+        return strip.width > 0 ? Math.max(0, Math.min(x, strip.contentWidth - strip.width)) : 0;
+    }
+
+    function scrollTo(x: real) {
+        scrollTarget = scrollLimited(x);
+        strip.contentX = scrollTarget;
+    }
+
+    function limitScroll() {
+        scrollTo(scrollTarget);
+    }
+
     function revealCurrent() {
         const left = controller.currentTab * tabStep;
-        if (left < strip.contentX)
-            strip.contentX = left;
-        else if (left + tabWidth > strip.contentX + strip.width)
-            strip.contentX = left + tabWidth - strip.width;
+        const x = scrollLimited(scrollTarget);
+        scrollTo(Math.min(left, Math.max(left + tabWidth - strip.width, x)));
     }
 
     // Scroll to the current tab when it or the number of tabs changes. Titles
@@ -146,12 +160,12 @@ Item {
         }
         // Show Tab Menu: the menu of the tab, below it, once it is in view.
         function onTabMenuKeyRequested(index: int) {
-            bar.revealCurrent();
-            const item = tabs.itemAt(index);
-            if (!item)
+            if (index < 0 || index >= bar.count)
                 return;
-            const p = item.mapToItem(bar, 0, item.height);
-            bar.controller.tabMenu(index, Math.max(0, p.x), bar.height);
+            bar.revealCurrent();
+            // The strip and the tabs can still move, and the menu opens where the tab stops.
+            const x = stripArea.x + bar.stripX + index * bar.tabStep - bar.scrollTarget;
+            bar.controller.tabMenu(index, Math.max(0, x), bar.height);
         }
         // A key or a script moved a tab: the press now holds another tab's
         // place, so the drag stops until the next press.
@@ -245,6 +259,8 @@ Item {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 Accessible.role: Accessible.PageTabList
+                // The badge of the agent and the chips take and give room without a new width of the bar.
+                onWidthChanged: Qt.callLater(bar.limitScroll)
 
                 Behavior on contentX {
                     enabled: bar.dragFrom < 0 && !Motion.reduced
@@ -254,8 +270,7 @@ Item {
                 WheelHandler {
                     onWheel: event => {
                         const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x;
-                        const max = Math.max(0, strip.contentWidth - strip.width);
-                        strip.contentX = Math.max(0, Math.min(max, strip.contentX - delta));
+                        bar.scrollTo(bar.scrollLimited(bar.scrollTarget) - delta);
                     }
                 }
 
