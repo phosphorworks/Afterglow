@@ -4,6 +4,7 @@
 #include "afterglowcomposition.h"
 
 #include "afterglowmodulelogging.h"
+#include "afterglowpages.h"
 #include "afterglowsettings.h"
 #include "configschema.h"
 #include "privacypagecontroller.h"
@@ -17,6 +18,7 @@
 #include <QDir>
 #include <QUrl>
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -39,15 +41,9 @@ QString configPath()
 
 } // namespace
 
-QString AfterglowComposition::privacyPageId()
-{
-    return QStringLiteral("privacy");
-}
-
 AfterglowComposition::AfterglowComposition(PhosphorControl::ModuleContext& context, QObject* parent)
     : QObject(parent)
     , m_app(context.application())
-    , m_privacyScopedId(context.pageId(privacyPageId()))
 {
     PhosphorConfig::IBackend* backend = context.configBackend(configPath(), [](const QString& path) {
         return std::make_unique<PhosphorConfig::JsonBackend>(path);
@@ -66,17 +62,29 @@ AfterglowComposition::AfterglowComposition(PhosphorControl::ModuleContext& conte
         return;
     }
     auto* settings = new AfterglowSettings(*json, *std::move(schema), this);
-    m_privacy = new PrivacyPageController(m_privacyScopedId, *settings, this);
-
     context.registerNotice(settings->notice());
-    context.registerPage(privacyPageId(), m_privacy, qmlSource("PrivacyPage.qml"));
+
+    const auto add = [&](const QString& id, PhosphorControl::PageController* page, const char* file) {
+        m_pages.insert(page->id(), page);
+        context.registerPage(id, page, qmlSource(file));
+    };
+    for (const PageData& page : afterglowPages()) {
+        if (page.id == QLatin1String("font")) {
+            add(page.id, new FontPageController(context.pageId(page.id), *settings, page.entries, this),
+                "FontPage.qml");
+        }
+    }
+    const QString privacy = QStringLiteral("privacy");
+    add(privacy, new PrivacyPageController(context.pageId(privacy), *settings, this), "PrivacyPage.qml");
 }
 
 AfterglowComposition::~AfterglowComposition() = default;
 
 bool AfterglowComposition::isBound() const
 {
-    return m_app && m_privacy != nullptr && m_app->registry()->controller(m_privacyScopedId) == m_privacy;
+    return m_app && !m_pages.isEmpty() && std::ranges::all_of(m_pages.asKeyValueRange(), [this](const auto& page) {
+               return m_app->registry()->controller(page.first) == page.second;
+           });
 }
 
 void AfterglowComposition::detachFrom(QObject* application)

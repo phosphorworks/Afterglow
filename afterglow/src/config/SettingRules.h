@@ -9,6 +9,8 @@
 #include <Qt>
 
 #include <optional>
+#include <utility>
+#include <vector>
 
 namespace PhosphorConfig {
 struct KeyDef;
@@ -53,6 +55,10 @@ struct NumberRange
 /// Hint labels without spaces, in lower case: two or more letters, each one
 /// time. Empty when @p value is not such a set.
 [[nodiscard]] QString hintLetters(const QString& value);
+
+/// The characters of @p text, which is a key of Font.symbolMap: "U+E000-U+F8FF,U+2500" as ranges with both of their
+/// ends. Nothing when a part is wrong.
+[[nodiscard]] std::optional<std::vector<std::pair<char32_t, char32_t>>> codepointRanges(const QString& text);
 
 /// Whether PhosphorConfig reads @p raw as true or false. Anything else silently becomes the default.
 [[nodiscard]] bool isBoolValue(const QJsonValue& raw);

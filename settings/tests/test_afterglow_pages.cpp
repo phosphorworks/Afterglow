@@ -1,0 +1,747 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The QML pages of the control module, with the mouse and the keys of the user, over a config.json in a folder of the
+// test.
+
+#include "afterglowpages.h"
+#include "afterglowsettings.h"
+#include "configschema.h"
+
+#include <PhosphorConfig/JsonBackend.h>
+#include <PhosphorControl/ApplicationController.h>
+
+#include <QAccessible>
+#include <QFile>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQmlPropertyMap>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QScopeGuard>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QtQml/QQmlExtensionPlugin>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <utility>
+
+Q_IMPORT_QML_PLUGIN(Phosphor_DesignPlugin)
+Q_IMPORT_QML_PLUGIN(Phosphor_StylePlugin)
+Q_IMPORT_QML_PLUGIN(Phosphor_SettingsPlugin)
+Q_IMPORT_QML_PLUGIN(org_phosphor_controlPlugin)
+Q_IMPORT_QML_PLUGIN(org_phosphor_afterglow_controlmodulePlugin)
+
+namespace Afterglow::ControlModule {
+namespace {
+
+/// The warnings of a test. Each page shows without one.
+QStringList& warnings()
+{
+    static QStringList list;
+    return list;
+}
+
+void takeMessage(QtMsgType type, const QMessageLogContext&, const QString& text)
+{
+    if (type != QtDebugMsg && type != QtInfoMsg) {
+        warnings().append(text);
+    }
+    fprintf(stderr, "%s\n", qPrintable(text));
+}
+
+template<typename Predicate>
+[[nodiscard]] QQuickItem* findItem(QQuickItem* root, const Predicate& matches)
+{
+    if (!root || matches(root)) {
+        return root;
+    }
+    for (QQuickItem* const child : root->childItems()) {
+        if (QQuickItem* const found = findItem(child, matches)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+class AfterglowPagesTest : public ::testing::Test
+{
+protected:
+    QTemporaryDir m_dir;
+    std::unique_ptr<PhosphorConfig::JsonBackend> m_file;
+    std::unique_ptr<AfterglowSettings> m_settings;
+    std::unique_ptr<AfterglowPageController> m_controller;
+    PhosphorControl::ApplicationController m_app;
+    std::unique_ptr<QQmlEngine> m_engine;
+    std::unique_ptr<QQuickWindow> m_window;
+    QQuickItem* m_page = nullptr;
+
+    void SetUp() override
+    {
+        warnings().clear();
+        qInstallMessageHandler(takeMessage);
+        ASSERT_TRUE(m_dir.isValid());
+    }
+    void TearDown() override
+    {
+        m_window.reset();
+        m_engine.reset();
+        m_controller.reset();
+        m_settings.reset();
+        m_file.reset();
+        qInstallMessageHandler(nullptr);
+        EXPECT_TRUE(warnings().isEmpty()) << qPrintable(warnings().join(QLatin1Char('\n')));
+    }
+
+    [[nodiscard]] QString path() const
+    {
+        return m_dir.filePath(QStringLiteral("config.json"));
+    }
+    [[nodiscard]] QJsonObject saved(const char* group) const
+    {
+        QFile file(path());
+        EXPECT_TRUE(file.open(QIODevice::ReadOnly));
+        return QJsonDocument::fromJson(file.readAll()).object().value(QLatin1String(group)).toObject();
+    }
+
+    /// Opens a page over a config file with the text @p config.
+    void open(const char* id, const char* qmlFile, const QByteArray& config = "{}")
+    {
+        QFile file(path());
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        ASSERT_EQ(file.write(config), config.size());
+        file.close();
+        m_file = std::make_unique<PhosphorConfig::JsonBackend>(path());
+        m_settings = std::make_unique<AfterglowSettings>(*m_file, readConfigSchema(builtInConfigSchemaPath()).value());
+        const PageData& page = *std::ranges::find(afterglowPages(), QString::fromLatin1(id), &PageData::id);
+        m_controller = std::make_unique<FontPageController>(page.id, *m_settings, page.entries);
+
+        m_engine = std::make_unique<QQmlEngine>();
+        QQmlComponent component(
+            m_engine.get(),
+            QUrl(QStringLiteral("qrc:/qt/qml/org/phosphor/afterglow/controlmodule/qml/") + QLatin1String(qmlFile)));
+        QObject* const object = component.createWithInitialProperties(
+            {{QStringLiteral("controller"), QVariant::fromValue(m_controller.get())},
+             {QStringLiteral("settingsApp"), QVariant::fromValue(&m_app)}});
+        ASSERT_TRUE(object) << qPrintable(component.errorString());
+        m_page = qobject_cast<QQuickItem*>(object);
+        ASSERT_TRUE(m_page);
+        m_window = std::make_unique<QQuickWindow>();
+        // The page has no part below the window, so each click arrives.
+        m_window->resize(800, 2400);
+        m_page->setParent(m_window.get());
+        m_page->setParentItem(m_window->contentItem());
+        m_page->setSize(m_window->size());
+        m_window->show();
+        ASSERT_TRUE(QTest::qWaitForWindowExposed(m_window.get()));
+        m_window->requestActivate();
+        ASSERT_TRUE(QTest::qWaitForWindowActive(m_window.get()));
+        settle();
+    }
+    void openFont(const QByteArray& config = "{}")
+    {
+        open("font", "FontPage.qml", config);
+        for (const char* const group : {"fontShape", "otherFonts"}) {
+            row(group)->setProperty("expanded", true);
+        }
+        // The rows open with a motion.
+        qreal last = -1;
+        ASSERT_TRUE(QTest::qWaitFor([this, &last] {
+            QTest::qWait(50);
+            const qreal height = m_page->property("naturalContentHeight").toReal();
+            return row("fontFallbackFamilies")->isVisible() && std::exchange(last, height) == height;
+        }));
+        settle();
+    }
+    /// The items get their places with a frame.
+    void settle() const
+    {
+        QTest::qWait(20);
+        ASSERT_FALSE(m_window->grabWindow().isNull());
+    }
+
+    /// The row of a setting, or the rows that open with a name.
+    [[nodiscard]] QQuickItem* row(const char* anchor) const
+    {
+        return findItem(m_page, [anchor](const QQuickItem* item) {
+            return item->property("anchor").toString() == QLatin1String(anchor);
+        });
+    }
+    [[nodiscard]] QQuickItem* object(const char* name) const
+    {
+        return findItem(m_page, [name](const QQuickItem* item) {
+            return item->objectName() == QLatin1String(name);
+        });
+    }
+    /// The first control of a Qt type below @p root.
+    [[nodiscard]] static QQuickItem* control(QQuickItem* root, const char* type)
+    {
+        return findItem(root, [type](const QQuickItem* item) {
+            return item->inherits(type);
+        });
+    }
+    [[nodiscard]] static QQuickItem* named(QQuickItem* root, const char* text)
+    {
+        return findItem(root, [text](const QQuickItem* item) {
+            return item->property("text").toString() == QLatin1String(text) && item->isVisible();
+        });
+    }
+    void click(QQuickItem* item) const
+    {
+        ASSERT_TRUE(item);
+        ASSERT_GT(item->width(), 0);
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, Qt::NoModifier,
+                          item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+    }
+    void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) const
+    {
+        QTest::keyClick(m_window.get(), key, modifiers);
+    }
+    void press(QQuickItem* item, Qt::Key key) const
+    {
+        item->forceActiveFocus(Qt::TabFocusReason);
+        press(key);
+    }
+    void type(const char* text) const
+    {
+        press(Qt::Key_A, Qt::ControlModifier);
+        for (const char* key = text; *key; ++key) {
+            QTest::keyClick(m_window.get(), *key);
+        }
+    }
+    [[nodiscard]] QVariant value(const char* anchor) const
+    {
+        return m_controller->values()->value(QLatin1String(anchor));
+    }
+    /// The text that a slider shows. The unit is not in it.
+    [[nodiscard]] static QString readout(QQuickItem* slider)
+    {
+        QVariant text;
+        QMetaObject::invokeMethod(slider, "_text", Q_RETURN_ARG(QVariant, text),
+                                  Q_ARG(QVariant, slider->property("value")));
+        return text.toString();
+    }
+    /// What a screen reader says of an item after its name.
+    [[nodiscard]] static QString description(QQuickItem* item)
+    {
+        QAccessibleInterface* const accessible = QAccessible::queryAccessibleInterface(item);
+        return accessible ? accessible->text(QAccessible::Description) : QString();
+    }
+    /// Moves the pressed pointer in steps from the handle of a slider to @p to, from 0 to 1 of the track, and past it.
+    void drag(QQuickItem* slider, double to) const
+    {
+        const auto place = [slider](double position) {
+            const double width = slider->property("availableWidth").toDouble();
+            return slider->mapToScene(QPointF(position * width, slider->height() / 2)).toPoint();
+        };
+        const QPoint start = place(slider->property("visualPosition").toDouble()) + QPoint(3, 0);
+        const QPoint end = place(to);
+        QTest::mousePress(m_window.get(), Qt::LeftButton, Qt::NoModifier, start);
+        for (int i = 1; i <= 20; ++i) {
+            QTest::mouseMove(m_window.get(), start + (end - start) * i / 20);
+            settle();
+        }
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, Qt::NoModifier, end);
+    }
+    [[nodiscard]] static QStringList words(const char* text)
+    {
+        return QString::fromLatin1(text).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    }
+};
+
+// Each setting of the page data has its row, and the search finds it.
+TEST_F(AfterglowPagesTest, EachFontSettingHasItsRow)
+{
+    open("font", "FontPage.qml");
+    const QVariantMap anchors = m_page->property("_searchAnchors").toMap();
+    for (const QString& anchor : m_controller->anchors()) {
+        EXPECT_TRUE(anchors.contains(anchor)) << qPrintable(anchor);
+    }
+    EXPECT_FALSE(m_controller->isDirty());
+    // The search opens the rows that few users need.
+    EXPECT_FALSE(row("fontGamma")->property("modified").toBool());
+    EXPECT_FALSE(row("fontWeight")->isVisible());
+    ASSERT_TRUE(QMetaObject::invokeMethod(m_page, "revealAnchor", Q_ARG(QVariant, QStringLiteral("fontWeight"))));
+    EXPECT_TRUE(QTest::qWaitFor([this] {
+        return row("fontWeight")->isVisible();
+    }));
+}
+
+// A number that is not on a step stays as it is, also after a change of a different row and Apply.
+TEST_F(AfterglowPagesTest, TheFontPageShowsTheRealValues)
+{
+    openFont(R"({"Font": {"family": "No Such Font", "size": 10.75, "weight": 437, "width": 112.5, "italicSlant": -11.5,
+        "cellHeight": 1.15, "cellWidth": 1.123, "sizeStep": 0.5, "features": ["ss01", "liga=1"],
+        "fallbackFamilies": ["Two", "One"], "symbolMap": {"nonsense": 5, "U+E000": "Icons"}}})");
+    const auto slider = [this](const char* anchor) {
+        return control(row(anchor), "QQuickSlider");
+    };
+    EXPECT_EQ(readout(slider("fontSize")), QStringLiteral("10.75"));
+    EXPECT_EQ(readout(slider("fontWeight")), QStringLiteral("437"));
+    EXPECT_EQ(readout(slider("fontWidth")), QStringLiteral("112.5"));
+    EXPECT_TRUE(readout(slider("fontItalicSlant")).startsWith(QStringLiteral("-11.5")));
+    EXPECT_EQ(readout(slider("fontCellHeight")), QStringLiteral("115"));
+    EXPECT_EQ(readout(slider("fontCellWidth")), QStringLiteral("112.3"));
+    EXPECT_EQ(control(row("fontSizeStep"), "QQuickSpinBox")->property("displayText"), QVariant(QStringLiteral("0.5")));
+    EXPECT_EQ(control(row("fontFamily"), "QQuickComboBox")->property("displayText"),
+              QVariant(QStringLiteral("No Such Font (not installed)")));
+    EXPECT_TRUE(control(object("ligatures"), "QQuickSwitch")->property("checked").toBool());
+    EXPECT_FALSE(m_controller->isDirty());
+
+    const QJsonObject before = saved("Font");
+    click(named(row("fontHinting"), "Full"));
+    EXPECT_EQ(value("fontHinting"), QVariant(QStringLiteral("full")));
+    m_controller->apply();
+    QJsonObject after = saved("Font");
+    EXPECT_EQ(after.take(QLatin1String("hinting")), QJsonValue(QStringLiteral("full")));
+    EXPECT_EQ(after, before);
+}
+
+// An action goes to the next step in its direction, and writes no error of a calculation.
+TEST_F(AfterglowPagesTest, ASliderWritesItsSteps)
+{
+    openFont(R"({"Font": {"cellHeight": 1.123, "weight": 437, "size": 4}})");
+    QQuickItem* const height = control(row("fontCellHeight"), "QQuickSlider");
+    press(height, Qt::Key_Right);
+    EXPECT_EQ(value("fontCellHeight"), QVariant(1.15));
+    EXPECT_EQ(readout(height), QStringLiteral("115"));
+    press(height, Qt::Key_Left);
+    press(height, Qt::Key_Left);
+    EXPECT_EQ(value("fontCellHeight"), QVariant(1.05));
+    QQuickItem* const weight = control(row("fontWeight"), "QQuickSlider");
+    press(weight, Qt::Key_Left);
+    EXPECT_EQ(value("fontWeight"), QVariant(400));
+    // The slider follows the value again after the user moved it.
+    m_controller->discard();
+    EXPECT_EQ(weight->property("value"), QVariant(437.0));
+    EXPECT_EQ(readout(height), QStringLiteral("112.3"));
+
+    // The lowest place is the size of the desktop, which is 0 in the file.
+    QQuickItem* const size = control(row("fontSize"), "QQuickSlider");
+    press(size, Qt::Key_Left);
+    EXPECT_EQ(value("fontSize"), QVariant(0.0));
+    EXPECT_EQ(readout(size), QStringLiteral("Follow desktop"));
+    EXPECT_EQ(description(size), QStringLiteral("Follow desktop"));
+    EXPECT_FALSE(row("fontSize")->property("modified").toBool());
+    press(size, Qt::Key_Right);
+    EXPECT_EQ(value("fontSize"), QVariant(4.0));
+    EXPECT_EQ(description(size), QString());
+
+    // A click on the track goes to a step too.
+    click(control(row("fontGamma"), "QQuickSlider"));
+    const double gamma = value("fontGamma").toDouble() * 20;
+    EXPECT_NE(gamma, 20);
+    EXPECT_NEAR(gamma, std::round(gamma), 1e-9);
+}
+
+// The word for the lowest place is wide, and the track stays in its place all the same.
+TEST_F(AfterglowPagesTest, ADragMovesNoTrack)
+{
+    openFont();
+    QQuickItem* const size = control(row("fontSize"), "QQuickSlider");
+    const auto track = [size] {
+        return size->mapToScene(QPointF()).x() + size->property("availableWidth").toDouble();
+    };
+    const double before = track();
+    EXPECT_EQ(value("fontSize"), QVariant(0.0));
+    drag(size, 0.5);
+    EXPECT_NEAR(value("fontSize").toDouble(), 49, 3);
+    EXPECT_EQ(track(), before);
+    drag(size, 0);
+    EXPECT_EQ(value("fontSize"), QVariant(0.0));
+    EXPECT_EQ(track(), before);
+}
+
+TEST_F(AfterglowPagesTest, TheSizeStepIsAWholeNumberAfterAnAction)
+{
+    openFont(R"({"Font": {"sizeStep": 0.5}})");
+    QQuickItem* const box = control(row("fontSizeStep"), "QQuickSpinBox");
+    // A screen reader reads the count of the box.
+    EXPECT_EQ(box->property("to"), QVariant(12));
+    press(box, Qt::Key_Up);
+    EXPECT_EQ(value("fontSizeStep"), QVariant(1.0));
+    press(box, Qt::Key_Down);
+    EXPECT_EQ(value("fontSizeStep"), QVariant(1.0));
+    click(box);
+    type("9");
+    press(Qt::Key_Return);
+    EXPECT_EQ(value("fontSizeStep"), QVariant(9.0));
+    type("300");
+    press(Qt::Key_Return);
+    EXPECT_EQ(value("fontSizeStep"), QVariant(12.0));
+    m_controller->discard();
+    EXPECT_EQ(box->property("displayText"), QVariant(QStringLiteral("0.5")));
+}
+
+TEST_F(AfterglowPagesTest, AFontListWritesTheFamily)
+{
+    openFont();
+    QQuickItem* const list = control(row("fontFamily"), "QQuickComboBox");
+    EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("Follow desktop")));
+    ASSERT_GT(list->property("count").toInt(), 1);
+    press(list, Qt::Key_Down);
+    const QString family = value("fontFamily").toString();
+    EXPECT_FALSE(family.isEmpty());
+    EXPECT_EQ(list->property("displayText"), QVariant(family));
+    EXPECT_EQ(description(list), family);
+    EXPECT_EQ(control(row("fontBoldFamily"), "QQuickComboBox")->property("displayText"),
+              QVariant(QStringLiteral("Same as text")));
+    ASSERT_TRUE(QMetaObject::invokeMethod(row("fontFamily"), "reset"));
+    EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("Follow desktop")));
+    EXPECT_FALSE(m_controller->isDirty());
+}
+
+TEST_F(AfterglowPagesTest, AFractionGoesToTheNextWholeNumber)
+{
+    const auto afterAction = [this](const auto& act) {
+        openFont(R"({"Font": {"sizeStep": 2.5}})");
+        QQuickItem* const box = control(row("fontSizeStep"), "QQuickSpinBox");
+        EXPECT_EQ(box->property("displayText"), QVariant(QStringLiteral("2.5")));
+        box->forceActiveFocus(Qt::TabFocusReason);
+        act();
+        const double after = value("fontSizeStep").toDouble();
+        m_window.reset();
+        return after;
+    };
+    EXPECT_EQ(afterAction([this] {
+                  press(Qt::Key_Return);
+              }),
+              2.5);
+    EXPECT_EQ(afterAction([this] {
+                  press(Qt::Key_Down);
+              }),
+              2);
+    EXPECT_EQ(afterAction([this] {
+                  press(Qt::Key_Up);
+              }),
+              3);
+    for (const auto& [text, number] : {std::pair("1", 1.0), {"2", 2.0}}) {
+        EXPECT_EQ(afterAction([this, text] {
+                      type(text);
+                      press(Qt::Key_Return);
+                  }),
+                  number);
+    }
+}
+
+// Two foundries can have a font with one name. Fontconfig does not know the names that Qt gives them.
+TEST_F(AfterglowPagesTest, AFontHasNoFoundryInItsName)
+{
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQml
+        import "qrc:/qt/qml/org/phosphor/afterglow/controlmodule/qml/Fonts.js" as Fonts
+        QtObject {
+            property var names: Fonts.withoutFoundries(["", "Nimbus [UKWN]", "Nimbus [URW ]", "Mono", "[x]"].map(name => ({
+                "value": name, "text": name || "Same as text"
+            }))).map(option => option.value + "=" + option.text)
+        })",
+                      QUrl());
+    const std::unique_ptr<QObject> object(component.create());
+    ASSERT_TRUE(object) << qPrintable(component.errorString());
+    EXPECT_EQ(object->property("names").toStringList(),
+              QStringList({QStringLiteral("=Same as text"), QStringLiteral("Nimbus=Nimbus"),
+                           QStringLiteral("Mono=Mono"), QStringLiteral("[x]=[x]")}));
+}
+
+// A font that Afterglow cannot draw text with is in no list, but a font of the file keeps its place.
+TEST_F(AfterglowPagesTest, TheListsHaveOnlyFontsThatCanShowSomething)
+{
+    const QString pixel = QStringLiteral("Test Pixels");
+    const QString icons = QStringLiteral("Phosphor Test Icons");
+    const QString text = QStringLiteral("Phosphor Test Sans");
+    // Facet registers fonts of its own, and the terminal does not have them.
+    const QString own = QStringLiteral("Phosphor Only Sans");
+    QFile file(QStringLiteral(AFTERGLOW_TEST_FONTS "/PhosphorTestSans-Medium.ttf"));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    const auto utf16 = [](QByteArrayView word) {
+        QByteArray wide;
+        for (const char letter : word) {
+            wide.append('\0').append(letter);
+        }
+        return wide;
+    };
+    const QByteArray data = file.readAll()
+                                .replace("Phosphor Test", "Phosphor Only")
+                                .replace(utf16("Phosphor Test"), utf16("Phosphor Only"));
+    const int id = QFontDatabase::addApplicationFontFromData(data);
+    const auto remove = qScopeGuard([id] {
+        QFontDatabase::removeApplicationFont(id);
+    });
+    for (const QString& family : {pixel, icons, text, own}) {
+        ASSERT_TRUE(QFontDatabase::hasFamily(family)) << qPrintable(family);
+    }
+
+    openFont(R"({"Font": {"boldFamily": "Test Pixels", "italicFamily": "Phosphor Test Icons",
+        "fallbackFamilies": ["Test Pixels"]}})");
+    const auto choices = [this](const char* anchor) {
+        QStringList values;
+        for (const QVariant& option : control(row(anchor), "QQuickComboBox")->property("options").toList()) {
+            values.append(option.toMap().value(QStringLiteral("value")).toString());
+        }
+        return values;
+    };
+    EXPECT_TRUE(choices("fontFamily").contains(text));
+    EXPECT_FALSE(choices("fontFamily").contains(pixel));
+    EXPECT_FALSE(choices("fontFamily").contains(icons));
+    EXPECT_FALSE(choices("fontFamily").contains(own));
+    EXPECT_EQ(choices("fontFamily").first(), QString());
+    EXPECT_TRUE(choices("fontBoldFamily").contains(pixel));
+    EXPECT_FALSE(choices("fontBoldFamily").contains(icons));
+    EXPECT_TRUE(choices("fontItalicFamily").contains(icons));
+    EXPECT_EQ(control(row("fontBoldFamily"), "QQuickComboBox")->property("displayText"), QVariant(pixel));
+    EXPECT_TRUE(named(object("fallback-0"), "Test Pixels"));
+
+    // The other lists are for the characters that the font of the text does not have.
+    for (const auto& [button, menu] :
+         {std::pair("addFallbackFont", "fallbackMenu"), std::pair("addSymbolFont", "symbolMenu")}) {
+        settle();
+        click(object(button));
+        QStringList offered;
+        for (const QVariant& entry : object(menu)->property("items").toList()) {
+            offered.append(entry.toMap().value(QStringLiteral("id")).toString());
+        }
+        EXPECT_TRUE(offered.contains(text)) << menu;
+        EXPECT_TRUE(offered.contains(icons)) << menu;
+        EXPECT_FALSE(offered.contains(pixel)) << menu;
+        EXPECT_FALSE(offered.contains(own)) << menu;
+        press(Qt::Key_Escape);
+    }
+    EXPECT_FALSE(m_controller->isDirty());
+}
+
+// A press in a different row closes the menu, and the button has the focus again after the user was in another window.
+TEST_F(AfterglowPagesTest, AMenuClosesWithItsPage)
+{
+    openFont();
+    QQuickItem* const menu = object("fallbackMenu");
+    click(object("addFallbackFont"));
+    ASSERT_TRUE(menu->property("shown").toBool());
+    // The page gets higher for the menu, with an animation.
+    ASSERT_TRUE(QTest::qWaitFor([this, menu] {
+        return row("fontHinting")->mapToItem(menu, QPointF()).y() >= menu->height();
+    }));
+    settle();
+    click(named(row("fontHinting"), "Full"));
+    EXPECT_EQ(value("fontHinting"), QVariant(QStringLiteral("full")));
+    EXPECT_FALSE(menu->property("shown").toBool());
+
+    settle();
+    ASSERT_TRUE(QTest::qWaitFor([menu] {
+        return !menu->isVisible();
+    }));
+    settle();
+    click(object("addFallbackFont"));
+    ASSERT_TRUE(menu->property("shown").toBool());
+    QWindow other;
+    other.show();
+    other.requestActivate();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(&other));
+    EXPECT_FALSE(menu->property("shown").toBool());
+    m_window->requestActivate();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(m_window.get()));
+    EXPECT_TRUE(object("addFallbackFont")->hasActiveFocus());
+}
+
+// The switch changes only the two features of ligatures.
+TEST_F(AfterglowPagesTest, LigaturesKeepTheOtherFeatures)
+{
+    openFont(R"({"Font": {"features": ["ss01", "-calt", "cv01=2", "LIGA"]}})");
+    QQuickItem* const ligatures = control(object("ligatures"), "QQuickSwitch");
+    EXPECT_FALSE(ligatures->property("checked").toBool());
+    EXPECT_TRUE(object("ligatures")->property("modified").toBool());
+    click(ligatures);
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("calt liga ss01 cv01=2 LIGA"));
+    click(ligatures);
+    EXPECT_EQ(value("fontFeatures").toStringList(), words("ss01 cv01=2 LIGA -calt -liga"));
+    ASSERT_TRUE(QMetaObject::invokeMethod(object("ligatures"), "reset"));
+    EXPECT_TRUE(ligatures->property("checked").toBool());
+    m_controller->discard();
+    EXPECT_FALSE(ligatures->property("checked").toBool());
+}
+
+TEST_F(AfterglowPagesTest, EachSpellingOfALigatureFeatureCounts)
+{
+    for (const auto& [feature, isOn] : {std::pair("liga", true),
+                                        {"+liga", true},
+                                        {"liga=on", true},
+                                        {"liga 1", true},
+                                        {"-liga", false},
+                                        {"liga=0", false},
+                                        {"'liga' off", false},
+                                        {"calt=OFF", false},
+                                        {"liga[3:5]=0", true},
+                                        {"liga[3]=0", true},
+                                        {"liga[:]=0", false},
+                                        {"liga[0:]=0", false},
+                                        {"-liga[]", false},
+                                        // Afterglow does not read these two.
+                                        {"liga0", true},
+                                        {"ligaoff", true},
+                                        {"ligature", true}}) {
+        openFont(QByteArray(QByteArray(R"({"Font": {"features": [")") + feature + R"("]}})"));
+        EXPECT_EQ(control(object("ligatures"), "QQuickSwitch")->property("checked").toBool(), isOn) << feature;
+        m_window.reset();
+    }
+}
+
+TEST_F(AfterglowPagesTest, FallbackFontsMoveAndGo)
+{
+    openFont(R"({"Font": {"fallbackFamilies": ["One", "Two", "One"]}})");
+    const auto grip = [this](const char* name) {
+        return findItem(object(name), [](const QQuickItem* item) {
+            return item->property("iconName").toString() == QLatin1String("grip");
+        });
+    };
+    const auto families = [this] {
+        return value("fontFallbackFamilies").toStringList();
+    };
+    grip("fallback-0")->forceActiveFocus(Qt::TabFocusReason);
+    press(Qt::Key_Down, Qt::AltModifier);
+    EXPECT_EQ(families(), words("Two One One"));
+    // The font that moved keeps the focus.
+    EXPECT_TRUE(QTest::qWaitFor([&] {
+        return grip("fallback-1")->hasActiveFocus();
+    }));
+    settle();
+    click(named(object("fallback-2"), "Remove"));
+    EXPECT_EQ(families(), words("Two One"));
+    EXPECT_TRUE(QTest::qWaitFor([&] {
+        return object("fallback-1") && named(object("fallback-1"), "Remove")->hasActiveFocus();
+    }));
+
+    settle();
+    click(object("addFallbackFont"));
+    ASSERT_TRUE(object("fallbackMenu")->property("shown").toBool());
+    const QString first =
+        object("fallbackMenu")->property("items").toList().first().toMap().value(QStringLiteral("id")).toString();
+    press(Qt::Key_Return);
+    EXPECT_EQ(families(), words("Two One") << first);
+    EXPECT_TRUE(QTest::qWaitFor([this] {
+        return object("addFallbackFont")->hasActiveFocus();
+    }));
+    // A font that the list has is not in the menu again.
+    click(object("addFallbackFont"));
+    for (const QVariant& entry : object("fallbackMenu")->property("items").toList()) {
+        EXPECT_NE(entry.toMap().value(QStringLiteral("id")).toString(), first);
+    }
+}
+
+// The file gets the characters only when they are correct, and an entry that Afterglow does not read stays.
+TEST_F(AfterglowPagesTest, ASymbolFontGetsItsCharacters)
+{
+    openFont(R"({"Font": {"symbolMap": {"U+E000-U+E0FF": "Icons", "nonsense": 5}}})");
+    const auto field = [this](const char* name) {
+        return control(object(name), "QQuickTextField");
+    };
+    const QVariantMap before = value("fontSymbolMap").toMap();
+    EXPECT_FALSE(object("symbols-2"));
+    // The page says what is wrong with the entry of the file.
+    EXPECT_FALSE(field("symbols-1")->property("errorText").toString().isEmpty());
+
+    click(object("addSymbolFont"));
+    const QString family =
+        object("symbolMenu")->property("items").toList().first().toMap().value(QStringLiteral("id")).toString();
+    press(Qt::Key_Return);
+    ASSERT_TRUE(QTest::qWaitFor([&] {
+        return object("symbols-2") && field("symbols-2")->hasActiveFocus();
+    }));
+    EXPECT_FALSE(m_controller->isDirty());
+    type("U+F0");
+    QVariantMap added = before;
+    added.insert(QStringLiteral("U+F0"), family);
+    EXPECT_EQ(value("fontSymbolMap").toMap(), added);
+    // Characters that are not complete have no part of them in the setting.
+    type("U+F0-");
+    EXPECT_EQ(value("fontSymbolMap").toMap(), before);
+    // The same characters in a different spelling have a font already. A new row then has none.
+    type("e000-u+e0ff");
+    EXPECT_EQ(value("fontSymbolMap").toMap(), before);
+    EXPECT_FALSE(m_controller->isDirty());
+    EXPECT_EQ(field("symbols-2")->property("errorText"), QVariant(QString()));
+    object("addSymbolFont")->forceActiveFocus(Qt::TabFocusReason);
+    EXPECT_EQ(field("symbols-2")->property("errorText"),
+              QVariant(QStringLiteral("These characters have a font already")));
+    // The message is below the field, and not over the next row.
+    settle();
+    EXPECT_GT(object("symbols-2")->height(), object("symbols-0")->height() + 20);
+
+    // The other font gets new characters, and its row stays in its place.
+    field("symbols-0")->forceActiveFocus(Qt::TabFocusReason);
+    type("E100");
+    EXPECT_EQ(value("fontSymbolMap").toMap().value(QStringLiteral("E100")), QVariant(QStringLiteral("Icons")));
+    EXPECT_FALSE(value("fontSymbolMap").toMap().contains(QStringLiteral("U+E000-U+E0FF")));
+    EXPECT_TRUE(field("symbols-0")->hasActiveFocus());
+    // The characters from before the change stay when the new ones are wrong.
+    type("E200-");
+    EXPECT_EQ(value("fontSymbolMap").toMap(), before);
+    type("E200");
+    EXPECT_NE(value("fontSymbolMap").toMap(), before);
+
+    m_controller->discard();
+    EXPECT_EQ(value("fontSymbolMap").toMap(), before);
+    EXPECT_FALSE(object("symbols-2"));
+    settle();
+    click(named(object("symbols-0"), "Remove"));
+    EXPECT_EQ(value("fontSymbolMap").toMap(), QVariantMap({{QStringLiteral("nonsense"), 5}}));
+}
+
+/// Installs fonts for this program: the two test fonts, and one whose characters are pictures of 8 by 8 pixels. The
+/// fonts of the computer stay. Fontconfig reads this before the first font.
+[[nodiscard]] bool installFonts(const QTemporaryDir& folder)
+{
+    QByteArray pixels =
+        "STARTFONT 2.1\nFONT -test-Test Pixels-Medium-R-Normal--8-80-75-75-C-80-ISO10646-1\n"
+        "SIZE 8 75 75\nFONTBOUNDINGBOX 8 8 0 0\nSTARTPROPERTIES 3\nFAMILY_NAME \"Test Pixels\"\n"
+        "FONT_ASCENT 8\nFONT_DESCENT 0\nENDPROPERTIES\nCHARS 94\n";
+    for (int code = '!'; code <= '~'; ++code) {
+        const QByteArray number = QByteArray::number(code);
+        pixels += "STARTCHAR c" + number + "\nENCODING " + number
+            + "\nSWIDTH 960 0\nDWIDTH 8 0\nBBX 8 8 0 0\nBITMAP\nFF\n81\n81\n81\n81\n81\n81\nFF\nENDCHAR\n";
+    }
+    pixels += "ENDFONT\n";
+    const QString config = qEnvironmentVariable("FONTCONFIG_FILE", QStringLiteral("/etc/fonts/fonts.conf"));
+    // Many computers refuse fonts without outlines, so this one is accepted by name.
+    const QString text = QStringLiteral(
+                             "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n"
+                             "<fontconfig><include ignore_missing=\"yes\">%1</include><dir>%2</dir><dir>%3</dir>"
+                             "<cachedir>%2/cache</cachedir><selectfont><acceptfont><pattern><patelt name=\"family\">"
+                             "<string>Test Pixels</string></patelt></pattern></acceptfont></selectfont></fontconfig>\n")
+                             .arg(config.toHtmlEscaped(), folder.path().toHtmlEscaped(),
+                                  QStringLiteral(AFTERGLOW_TEST_FONTS).toHtmlEscaped());
+    const auto write = [&folder](const char* name, const QByteArray& bytes) {
+        QFile file(folder.filePath(QLatin1String(name)));
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    };
+    return write("pixels.bdf", pixels) && write("fonts.conf", text.toUtf8())
+        && qputenv("FONTCONFIG_FILE", QFile::encodeName(folder.filePath(QStringLiteral("fonts.conf"))));
+}
+
+} // namespace
+} // namespace Afterglow::ControlModule
+
+int main(int argc, char** argv)
+{
+    const QTemporaryDir fonts;
+    if (!fonts.isValid() || !Afterglow::ControlModule::installFonts(fonts)) {
+        std::fputs("The fonts of the test are not installed\n", stderr);
+        return 1;
+    }
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    qputenv("QSG_RHI_BACKEND", "software");
+    QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
+    QGuiApplication app(argc, argv);
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}

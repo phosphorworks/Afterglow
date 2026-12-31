@@ -201,34 +201,6 @@ const Choice<QuickTerminalSettings::Position> QuickPositionChoices[] = {
     {"top", QuickTerminalSettings::Position::Top},
     {"bottom", QuickTerminalSettings::Position::Bottom}};
 
-/// "U+E000-U+F8FF,U+2500" as inclusive ranges; nullopt if any part is malformed.
-std::optional<std::vector<std::pair<char32_t, char32_t>>> parseCodepointRanges(const QString& spec)
-{
-    std::vector<std::pair<char32_t, char32_t>> out;
-    auto codepoint = [](QString s) -> std::optional<char32_t> {
-        s = s.trimmed();
-        if (s.startsWith(QLatin1String("U+"), Qt::CaseInsensitive)) {
-            s = s.mid(2);
-        }
-        bool ok = false;
-        const uint v = s.toUInt(&ok, 16);
-        return ok && v < 0x110000 ? std::optional<char32_t>(char32_t(v)) : std::nullopt;
-    };
-    for (const QString& part : spec.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QStringList ends = part.split(QLatin1Char('-'));
-        const auto first = codepoint(ends.value(0));
-        const auto last = ends.size() == 2 ? codepoint(ends[1]) : first;
-        if (!first || !last || ends.size() > 2 || *last < *first) {
-            return std::nullopt;
-        }
-        out.emplace_back(*first, *last);
-    }
-    if (out.empty()) {
-        return std::nullopt;
-    }
-    return out;
-}
-
 QVariant clampInt(const QVariant& v, int lo, int hi)
 {
     return std::clamp(v.toInt(), lo, hi);
@@ -2673,7 +2645,7 @@ Settings SettingsStore::read()
             continue;
         }
         const QString symbolFamily = it.value().toString().trimmed();
-        const auto ranges = parseCodepointRanges(it.key());
+        const auto ranges = codepointRanges(it.key());
         if (!ranges || symbolFamily.isEmpty()) {
             problem(QStringLiteral("Font.symbolMap: ignoring %1. Use U+XXXX or U+XXXX-U+YYYY ranges and a family")
                         .arg(it.key()));

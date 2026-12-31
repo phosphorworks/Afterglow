@@ -4,17 +4,17 @@
 #pragma once
 
 #include <QObject>
+#include <QHash>
 #include <QPointer>
 #include <QString>
 
 namespace PhosphorControl {
 class ApplicationController;
 class ModuleContext;
+class PageController;
 }
 
 namespace Afterglow::ControlModule {
-
-class PrivacyPageController;
 
 /// Owns the settings and the page controllers registered by the `afterglow`
 /// Facet control module for one host ApplicationController.
@@ -26,14 +26,13 @@ public:
     explicit AfterglowComposition(PhosphorControl::ModuleContext& context, QObject* parent = nullptr);
     ~AfterglowComposition() override;
 
-    [[nodiscard]] static QString privacyPageId();
     [[nodiscard]] bool isBound() const;
     void detachFrom(QObject* application);
 
 private:
     QPointer<PhosphorControl::ApplicationController> m_app;
-    QString m_privacyScopedId;
-    PrivacyPageController* m_privacy = nullptr;
+    /// The pages by the IDs that they have in the settings app.
+    QHash<QString, PhosphorControl::PageController*> m_pages;
 };
 
 } // namespace Afterglow::ControlModule

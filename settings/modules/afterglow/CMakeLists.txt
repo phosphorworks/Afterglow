@@ -18,6 +18,10 @@ if(DEFINED PhosphorControl_STATIC_QML_IMPORT_PATH)
     list(APPEND _afterglow_control_qml_import_paths "${PhosphorControl_STATIC_QML_IMPORT_PATH}")
 endif()
 
+# The autogen folders do not exist yet when the resource libraries of the QML
+# module compile.
+set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
+
 add_library(afterglow_control_module_qml STATIC)
 target_link_libraries(afterglow_control_module_qml PUBLIC Qt6::Core Qt6::Qml)
 qt_policy(SET QTP0001 NEW)
@@ -29,12 +33,38 @@ qt_add_qml_module(afterglow_control_module_qml
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/org/phosphor/afterglow/controlmodule
     QML_FILES
+        qml/AfterglowPage.qml
+        qml/ChoiceRow.qml
+        qml/FallbackFonts.qml
+        qml/FontPage.qml
+        qml/FontRow.qml
+        qml/InstalledFonts.qml
+        qml/LigaturesRow.qml
+        qml/ListMenu.qml
+        qml/MoreRows.qml
+        qml/NumberRow.qml
+        qml/PageRow.qml
+        qml/PageSection.qml
         qml/PrivacyPage.qml
+        qml/SliderRow.qml
+        qml/SortGrip.qml
+        qml/SymbolFonts.qml
+        qml/ValueList.qml
+        qml/ValueListRow.qml
+        qml/Fonts.js
+        qml/Steps.js
 )
-if(TARGET PhosphorDesignQmlplugin)
-    add_dependencies(afterglow_control_module_qml PhosphorDesignQmlplugin)
-endif()
+# The modules that the pages import. The settings app loads them, so the plugin
+# must not link them.
+foreach(_module PhosphorControlQml PhosphorDesignQml PhosphorSettingsQml PhosphorStyleQml)
+    if(TARGET ${_module})
+        add_dependencies(afterglow_control_module_qml ${_module})
+    endif()
+endforeach()
 target_include_directories(afterglow_control_module_qml PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 
 add_library(afterglow_control_module_core STATIC
     afterglowcomposition.cpp
@@ -66,6 +96,7 @@ target_link_libraries(afterglow_control_module_core
     PRIVATE
         afterglow_setting_rules
         afterglow_settings_file
+        PkgConfig::FONTCONFIG
 )
 # The types, the ranges and the defaults of config.json, as this build of
 # Afterglow writes them. The module holds them, so they cannot be missing or

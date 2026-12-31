@@ -38,6 +38,38 @@ set_property(TEST PrivacyPageQmlTest.FusionStyle APPEND PROPERTY ENVIRONMENT
     "QT_QUICK_CONTROLS_STYLE=Fusion"
 )
 
+# The other pages, with the QML modules that the settings app gives them.
+find_package(Qt6 ${AFTERGLOW_QT_MIN} REQUIRED COMPONENTS Test)
+qt_add_executable(afterglow_settings_pages_tests
+    test_afterglow_pages.cpp
+)
+target_link_libraries(afterglow_settings_pages_tests
+    PRIVATE
+        afterglow_control_module_core
+        afterglow_control_module_qml
+        afterglow_control_module_qmlplugin
+        PhosphorControl::PhosphorControlQml
+        PhosphorControlQmlplugin
+        PhosphorDesign::PhosphorDesignQml
+        PhosphorDesignQmlplugin
+        PhosphorSettings::PhosphorSettingsQml
+        PhosphorSettingsQmlplugin
+        PhosphorStyle::PhosphorStyleQml
+        PhosphorStyleQmlplugin
+        Qt6::Quick
+        Qt6::QuickControls2
+        Qt6::Test
+        GTest::gtest
+)
+target_compile_definitions(afterglow_settings_pages_tests PRIVATE
+    AFTERGLOW_TEST_FONTS="${PROJECT_SOURCE_DIR}/afterglow/tests/data"
+)
+phosphor_gtest_discover_tests(afterglow_settings_pages_tests
+    PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 60
+)
+
 qt_add_executable(afterglow_settings_module_testhost
     test_afterglow_module_testhost.cpp
 )
@@ -60,7 +92,6 @@ phosphor_gtest_discover_tests(afterglow_settings_module_testhost
 )
 
 # The settings of all pages. afterglow_config is the reader of Afterglow, which the module itself must not link.
-find_package(Qt6 ${AFTERGLOW_QT_MIN} REQUIRED COMPONENTS Test)
 qt_add_executable(afterglow_settings_values_tests
     test_afterglow_settings.cpp
 )
