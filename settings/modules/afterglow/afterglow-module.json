@@ -8,6 +8,13 @@
     "IssuesUrl": "https://github.com/phosphorworks/Afterglow/issues",
     "Pages": [
         {
+            "Id": "font",
+            "Name": "Font",
+            "Icon": "preferences-desktop-font",
+            "Keywords": ["font", "text", "size", "ligatures", "terminal"],
+            "Anchors": ["font", "fontFamily", "fontSize", "fontFeatures", "fontShape", "fontWeight", "fontBoldWeight", "fontWidth", "fontItalicSlant", "otherFonts", "fontBoldFamily", "fontItalicFamily", "fontBoldItalicFamily", "fontSymbolMap", "fontFallbackFamilies", "fontRendering", "fontCellHeight", "fontCellWidth", "fontAntialiasing", "fontHinting", "fontGamma", "fontSizeStep"]
+        },
+        {
             "Id": "privacy",
             "Name": "Privacy",
             "Icon": "view-private",
@@ -16,6 +23,24 @@
         }
     ],
     "Search": [
+        {"Page": "font", "Anchor": "fontFamily", "Title": "Font of the terminal", "Keywords": ["family", "monospace", "typeface"]},
+        {"Page": "font", "Anchor": "fontSize", "Title": "Text size of the terminal", "Keywords": ["font", "points", "bigger", "smaller"]},
+        {"Page": "font", "Anchor": "fontFeatures", "Title": "Ligatures", "Keywords": ["font", "features", "calt", "liga"]},
+        {"Page": "font", "Anchor": "fontWeight", "Title": "Text weight", "Keywords": ["font", "bold", "light", "thin"]},
+        {"Page": "font", "Anchor": "fontBoldWeight", "Title": "Bold text weight", "Keywords": ["font", "bold", "heavy"]},
+        {"Page": "font", "Anchor": "fontWidth", "Title": "Letter width", "Keywords": ["font", "narrow", "condensed", "wide"]},
+        {"Page": "font", "Anchor": "fontItalicSlant", "Title": "Italic slant", "Keywords": ["font", "oblique", "angle"]},
+        {"Page": "font", "Anchor": "fontBoldFamily", "Title": "Font of bold text", "Keywords": ["family"]},
+        {"Page": "font", "Anchor": "fontItalicFamily", "Title": "Font of italic text", "Keywords": ["family"]},
+        {"Page": "font", "Anchor": "fontBoldItalicFamily", "Title": "Font of bold italic text", "Keywords": ["family"]},
+        {"Page": "font", "Anchor": "fontSymbolMap", "Title": "Symbol fonts", "Keywords": ["icons", "nerd font", "characters", "range"]},
+        {"Page": "font", "Anchor": "fontFallbackFamilies", "Title": "Fallback fonts", "Keywords": ["missing", "characters", "emoji"]},
+        {"Page": "font", "Anchor": "fontCellHeight", "Title": "Cell height", "Keywords": ["line", "spacing", "rows"]},
+        {"Page": "font", "Anchor": "fontCellWidth", "Title": "Cell width", "Keywords": ["letter", "spacing", "columns"]},
+        {"Page": "font", "Anchor": "fontAntialiasing", "Title": "Font smoothing", "Keywords": ["antialiasing", "subpixel", "rgb", "grayscale"]},
+        {"Page": "font", "Anchor": "fontHinting", "Title": "Hinting", "Keywords": ["font", "sharp", "pixel"]},
+        {"Page": "font", "Anchor": "fontGamma", "Title": "Text gamma", "Keywords": ["contrast", "font", "thin"]},
+        {"Page": "font", "Anchor": "fontSizeStep", "Title": "Text size step", "Keywords": ["zoom", "bigger", "smaller"]},
         {"Page": "privacy", "Anchor": "enabled", "Title": "Start windows with redaction", "Keywords": ["privacy", "redaction", "startup", "screen share"]},
         {"Page": "privacy", "Anchor": "mode", "Title": "Redaction style", "Keywords": ["block", "blur", "mask", "redaction", "style"]},
         {"Page": "privacy", "Anchor": "maskChar", "Title": "Mask character", "Keywords": ["mask", "character", "bullet", "redaction"]},

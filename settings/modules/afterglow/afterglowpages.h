@@ -34,7 +34,7 @@ struct PageData
 [[nodiscard]] QString anchorOf(const QString& group, const QString& key);
 
 /// A page of Afterglow. It binds `values`, and asks meta() for the ranges and the choices.
-class AfterglowPageController final : public PhosphorControl::ConfigPageController
+class AfterglowPageController : public PhosphorControl::ConfigPageController
 {
     Q_OBJECT
     /// The anchors of the settings that do not have their default, for the reset button of a row.
@@ -52,6 +52,23 @@ public:
 
 private:
     AfterglowSettings& m_settings;
+};
+
+/// The page of the fonts.
+class FontPageController final : public AfterglowPageController
+{
+    Q_OBJECT
+
+public:
+    using AfterglowPageController::AfterglowPageController;
+
+    /// The characters of @p text, a key of Font.symbolMap, in one spelling. Empty when Afterglow does not read it.
+    [[nodiscard]] Q_INVOKABLE QString characterRanges(const QString& text) const;
+
+    /// The installed families that Afterglow can draw in each size. That is every scalable font, also a color emoji
+    /// font, but no font of the settings app itself. With @p isForText only the ones with the letters A to Z, which
+    /// symbol and emoji fonts do not have.
+    [[nodiscard]] Q_INVOKABLE QStringList drawableFonts(bool isForText) const;
 };
 
 } // namespace Afterglow::ControlModule

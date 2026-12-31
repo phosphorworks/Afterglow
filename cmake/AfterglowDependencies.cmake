@@ -66,8 +66,9 @@ set(AFTERGLOW_DEP_phosphor-libs_SHA256 "975cca92460fa2e1f878462e120cc17bee301e32
 
 # The phosphor-components commit (LGPL-2.1-or-later,
 # phosphorworks/phosphor-components): Phosphor.Design and Phosphor.Style, the
-# tokens, components and Qt Quick Controls style of the suite. Afterglow adds
-# only those two Qt-only libraries and not Phosphor.Components (Kirigami).
+# tokens, components and Qt Quick Controls style of the suite, and
+# Phosphor.Settings, the parts of a settings page for the control module.
+# Afterglow does not add Phosphor.Components (Kirigami).
 set(AFTERGLOW_DEP_phosphor-components_VERSION "8cd8c283eac678a661d2a32984a76699ff5a009b")
 set(AFTERGLOW_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/8cd8c283eac678a661d2a32984a76699ff5a009b.tar.gz")
 set(AFTERGLOW_DEP_phosphor-components_FILE "phosphor-components-8cd8c283eac678a661d2a32984a76699ff5a009b.tar.gz")
@@ -422,13 +423,14 @@ endmacro()
 
 # afterglow_add_phosphor_components()
 #
-# Adds Phosphor.Design and Phosphor.Style from the pinned phosphor-components
-# tree as static QML modules. A build that holds those targets already (the
-# workspace superbuild) keeps the ones it has. libs/phosphor-components
-# (Kirigami) is not added, so Afterglow takes no Kirigami dependency.
+# Adds Phosphor.Design, Phosphor.Style and Phosphor.Settings from the pinned
+# phosphor-components tree as static QML modules. A build that holds those
+# targets already (the workspace superbuild) keeps the ones it has.
+# libs/phosphor-components (Kirigami) is not added, so Afterglow takes no
+# Kirigami dependency.
 macro(afterglow_add_phosphor_components)
-    if(TARGET PhosphorDesignQml AND TARGET PhosphorStyleQml)
-        message(STATUS "Afterglow: phosphor-components (Design, Style) is already in this build")
+    if(TARGET PhosphorDesignQml AND TARGET PhosphorStyleQml AND TARGET PhosphorSettingsQml)
+        message(STATUS "Afterglow: phosphor-components (Design, Style, Settings) is already in this build")
     else()
         afterglow_fetch_dependency(phosphor-components)
         set(PHOSPHOR_COMPONENTS_QML_INSTALL OFF)
@@ -436,11 +438,15 @@ macro(afterglow_add_phosphor_components)
                          "${CMAKE_BINARY_DIR}/_deps/phosphor-design-build" EXCLUDE_FROM_ALL)
         add_subdirectory("${phosphor-components_SOURCE_DIR}/libs/phosphor-style"
                          "${CMAKE_BINARY_DIR}/_deps/phosphor-style-build" EXCLUDE_FROM_ALL)
+        add_subdirectory("${phosphor-components_SOURCE_DIR}/libs/phosphor-settings"
+                         "${CMAKE_BINARY_DIR}/_deps/phosphor-settings-build" EXCLUDE_FROM_ALL)
     endif()
-    if(NOT TARGET PhosphorDesign::PhosphorDesignQml OR NOT TARGET PhosphorStyle::PhosphorStyleQml)
-        message(FATAL_ERROR
-            "phosphor-components defines no PhosphorDesign::PhosphorDesignQml or PhosphorStyle::PhosphorStyleQml")
-    endif()
+    foreach(_afterglow_module Design Style Settings)
+        if(NOT TARGET Phosphor${_afterglow_module}::Phosphor${_afterglow_module}Qml)
+            message(FATAL_ERROR
+                "phosphor-components defines no Phosphor${_afterglow_module}::Phosphor${_afterglow_module}Qml")
+        endif()
+    endforeach()
 endmacro()
 
 # afterglow_third_party_target(<target>...)

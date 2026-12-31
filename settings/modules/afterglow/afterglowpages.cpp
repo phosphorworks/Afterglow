@@ -5,9 +5,14 @@
 
 #include "afterglowsettings.h"
 
+#include "config/SettingRules.h"
+
 #include <PhosphorConfig/Schema.h>
 
+#include <fontconfig/fontconfig.h>
+
 #include <initializer_list>
+#include <memory>
 
 namespace Afterglow::ControlModule {
 
@@ -179,6 +184,48 @@ void AfterglowPageController::apply()
 {
     const auto saved = m_settings.save();
     Q_EMIT applyResult(saved.has_value(), saved ? QString() : saved.error());
+}
+
+QString FontPageController::characterRanges(const QString& text) const
+{
+    QStringList parts;
+    for (const auto& [first, last] : SettingRules::codepointRanges(text).value_or({})) {
+        parts.append(QStringLiteral("%1-%2").arg(uint(first), 0, 16).arg(uint(last), 0, 16));
+    }
+    return parts.join(QLatin1Char(','));
+}
+
+QStringList FontPageController::drawableFonts(bool isForText) const
+{
+    const std::unique_ptr<FcConfig, decltype(&FcConfigDestroy)> config(FcConfigReference(nullptr), &FcConfigDestroy);
+    // The terminal has only these. The settings app adds fonts of its own, which are in a different set.
+    FcFontSet* installed = config ? FcConfigGetFonts(config.get(), FcSetSystem) : nullptr;
+    if (!installed) {
+        return {};
+    }
+    const std::unique_ptr<FcPattern, decltype(&FcPatternDestroy)> wanted(FcPatternCreate(), &FcPatternDestroy);
+    FcPatternAddBool(wanted.get(), FC_SCALABLE, FcTrue);
+    if (isForText) {
+        const std::unique_ptr<FcCharSet, decltype(&FcCharSetDestroy)> letters(FcCharSetCreate(), &FcCharSetDestroy);
+        for (char letter = 'A'; letter <= 'Z'; ++letter) {
+            FcCharSetAddChar(letters.get(), FcChar32(letter));
+            FcCharSetAddChar(letters.get(), FcChar32(letter - 'A' + 'a'));
+        }
+        FcPatternAddCharSet(wanted.get(), FC_CHARSET, letters.get());
+    }
+    const std::unique_ptr<FcObjectSet, decltype(&FcObjectSetDestroy)> names(FcObjectSetBuild(FC_FAMILY, nullptr),
+                                                                            &FcObjectSetDestroy);
+    const std::unique_ptr<FcFontSet, decltype(&FcFontSetDestroy)> fonts(
+        FcFontSetList(config.get(), &installed, 1, wanted.get(), names.get()), &FcFontSetDestroy);
+    QStringList families;
+    for (int i = 0; fonts && i < fonts->nfont; ++i) {
+        FcChar8* family = nullptr;
+        // A font can have its name in more than one language.
+        for (int n = 0; FcPatternGetString(fonts->fonts[i], FC_FAMILY, n, &family) == FcResultMatch; ++n) {
+            families.append(QString::fromUtf8(reinterpret_cast<const char*>(family)));
+        }
+    }
+    return families;
 }
 
 } // namespace Afterglow::ControlModule

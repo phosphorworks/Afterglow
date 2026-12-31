@@ -299,6 +299,33 @@ QString wrongValueReason(const QString& group, const KeyDef& def, const QJsonVal
     return {};
 }
 
+std::optional<std::vector<std::pair<char32_t, char32_t>>> codepointRanges(const QString& spec)
+{
+    std::vector<std::pair<char32_t, char32_t>> out;
+    auto codepoint = [](QString s) -> std::optional<char32_t> {
+        s = s.trimmed();
+        if (s.startsWith(QLatin1String("U+"), Qt::CaseInsensitive)) {
+            s = s.mid(2);
+        }
+        bool ok = false;
+        const uint v = s.toUInt(&ok, 16);
+        return ok && v < 0x110000 ? std::optional<char32_t>(char32_t(v)) : std::nullopt;
+    };
+    for (const QString& part : spec.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList ends = part.split(QLatin1Char('-'));
+        const auto first = codepoint(ends.value(0));
+        const auto last = ends.size() == 2 ? codepoint(ends[1]) : first;
+        if (!first || !last || ends.size() > 2 || *last < *first) {
+            return std::nullopt;
+        }
+        out.emplace_back(*first, *last);
+    }
+    if (out.empty()) {
+        return std::nullopt;
+    }
+    return out;
+}
+
 QString wrongMaskReason()
 {
     return QStringLiteral("Privacy.maskChar must be one visible character");
