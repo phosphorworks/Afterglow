@@ -37,6 +37,8 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/ChoiceRow.qml
         qml/ColorRow.qml
         qml/ColorsPage.qml
+        qml/EffectRow.qml
+        qml/EffectsPage.qml
         qml/FallbackFonts.qml
         qml/FieldRow.qml
         qml/FolderPicker.qml
@@ -114,6 +116,7 @@ target_link_libraries(afterglow_control_module_core
         PhosphorPaths::PhosphorPaths
         Qt6::Core
     PRIVATE
+        afterglow_pack_files
         afterglow_setting_rules
         afterglow_settings_file
         afterglow_theme_files

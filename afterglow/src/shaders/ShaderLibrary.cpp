@@ -3,9 +3,8 @@
 
 #include "ShaderLibrary.h"
 
-#include "app/BuildTree.h"
-#include "config/AppPaths.h"
 #include "scripting/ScriptNames.h"
+#include "shaders/PackFiles.h"
 #include "shaders/PackPlaces.h"
 #include <AfterglowRender/GraphProgram.h>
 
@@ -30,7 +29,6 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
-#include <QStandardPaths>
 #include <QUuid>
 
 #include <algorithm>
@@ -755,20 +753,6 @@ bool isFileReference(const QString& ref)
         || ref.endsWith(QLatin1String(".frag"));
 }
 
-QString bundledDirectory()
-{
-#if defined(AFTERGLOW_INSTALLED_SHADER_DIR)
-    // A build-tree binary reads the checkout; an installed one its own prefix,
-    // which need not be in XDG_DATA_DIRS.
-    return runningFromBuildTree() ? QStringLiteral(AFTERGLOW_SOURCE_SHADER_DIR)
-                                  : QStringLiteral(AFTERGLOW_INSTALLED_SHADER_DIR);
-#elif defined(AFTERGLOW_SOURCE_SHADER_DIR)
-    return QStringLiteral(AFTERGLOW_SOURCE_SHADER_DIR);
-#else
-    return {};
-#endif
-}
-
 QString cacheKey(const QString& ref, const QVariantMap& overrides)
 {
     return ref + QLatin1Char('\x1f')
@@ -886,28 +870,8 @@ ShaderLibrary::ShaderLibrary(const QString& configDirectory, QObject* parent)
     , m_presets(std::make_unique<PhosphorShaders::ShaderPresetStore>())
     , m_curves(std::make_unique<PhosphorAnimation::CurveRegistry>())
 {
-    // Lowest priority first: bundled, then system, then the user's own packs.
-    // A build-tree binary puts the checkout above the system packs, so that
-    // an installed copy does not shadow the packs that it is testing.
-    QStringList dirs;
-    const QString bundled = bundledDirectory();
-    const bool checkout = runningFromBuildTree();
-    if (!checkout && !bundled.isEmpty()) {
-        dirs << bundled;
-    }
-    const QStringList system = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, shaderDataSubdir(),
-                                                         QStandardPaths::LocateDirectory);
-    for (auto it = system.crbegin(); it != system.crend(); ++it) {
-        dirs << *it;
-    }
-    if (checkout && !bundled.isEmpty()) {
-        dirs.removeAll(bundled);
-        dirs << bundled;
-    }
     QDir().mkpath(m_userDirectory);
-    dirs << m_userDirectory;
-    dirs.removeDuplicates();
-    for (const QString& d : dirs) {
+    for (const QString& d : Packs::searchDirs(configDirectory)) {
         if (QDir(d).exists())
             m_baseDirectories << d;
     }

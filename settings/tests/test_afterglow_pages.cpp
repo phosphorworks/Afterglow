@@ -10,6 +10,7 @@
 
 #include "SavedEnvironment.h"
 #include "config/SettingRules.h"
+#include "shaders/PackFiles.h"
 
 #include <PhosphorConfig/JsonBackend.h>
 #include <PhosphorControl/ApplicationController.h>
@@ -19,6 +20,7 @@
 #include <QColor>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -159,6 +161,8 @@ protected:
         const PageData& page = *std::ranges::find(afterglowPages(), QString::fromLatin1(id), &PageData::id);
         if (page.id == QLatin1String("colors")) {
             m_controller = std::make_unique<ColorsPageController>(page.id, *m_settings, page.entries);
+        } else if (page.id == QLatin1String("effects")) {
+            m_controller = std::make_unique<EffectsPageController>(page.id, *m_settings, shownEntries(page, m_modules));
         } else if (page.id != QLatin1String("font")) {
             m_controller =
                 std::make_unique<AfterglowPageController>(page.id, *m_settings, shownEntries(page, m_modules));
@@ -1824,6 +1828,152 @@ TEST_F(AfterglowPagesTest, TheQuickTerminalPageShowsTheRealValues)
                            {QStringLiteral("shortcut"), QStringLiteral("Meta+F9")},
                            {QStringLiteral("curve"), QStringLiteral("0.1,0.2,0.3,0.4")},
                            {QStringLiteral("duration"), 333}}));
+}
+
+TEST_F(AfterglowPagesTest, TheEffectsPageShowsTheRealValues)
+{
+    // Not the packs of the developer.
+    const Afterglow::Test::Saved configHome("XDG_CONFIG_HOME", m_dir.path().toUtf8());
+    const Afterglow::Test::Saved dataHome("XDG_DATA_HOME", m_dir.filePath(QStringLiteral("data")).toUtf8());
+    const Afterglow::Test::Saved dataDirs("XDG_DATA_DIRS", m_dir.filePath(QStringLiteral("none")).toUtf8());
+    open("effects", "EffectsPage.qml",
+         R"({"Shaders": {"pane": ["bloom", "gone.pack"], "cursor": ["cursor-trail"], "overview": "own",
+                         "params": {"bloom": {"radius": 9}}},
+             "Animation": {"cursorCurve": "0.1,0.2,0.3,0.4", "scrollCurve": "0.1,0.2,0.3,0.5", "splitCurve": "0.1,0.2,0.3,0.6", "tabCurve": "0.1,0.2,0.3,0.7",
+                           "overviewCurve": "0.1,0.2,0.3,0.8", "overlayCurve": "0.1,0.2,0.3,0.9", "bellCurve": "0.1,0.2,0.4,0.4", "overlayDuration": 333,
+                           "paneEffectDuration": 421},
+             "Audio": {"enabled": false}})");
+    const QVariantMap anchors = m_page->property("_searchAnchors").toMap();
+    for (const QString& anchor : m_controller->anchors()) {
+        EXPECT_TRUE(anchors.contains(anchor)) << qPrintable(anchor);
+    }
+    const auto shown = [this](const char* anchor) {
+        return control(row(anchor), "QQuickComboBox")->property("displayText").toString();
+    };
+    EXPECT_EQ(shown("shadersPane"), QStringLiteral("Bloom, gone.pack"));
+    EXPECT_EQ(shown("shadersCursor"), QStringLiteral("Cursor trail"));
+    EXPECT_EQ(shown("shadersText"), QStringLiteral("None"));
+    EXPECT_EQ(shown("shadersOverview"), QStringLiteral("own"));
+    EXPECT_EQ(shown("shadersTabTransition"), QStringLiteral("Phosphor tabs"));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    // A change of another row leaves each value as it is, and a list becomes one effect only with a pick.
+    QJsonObject shaders = saved("Shaders");
+    QJsonObject animation = saved("Animation");
+    const auto pick = [this](const char* anchor, const char* effect) {
+        ASSERT_TRUE(QMetaObject::invokeMethod(control(row(anchor), "QQuickComboBox"), "picked",
+                                              Q_ARG(QVariant, QString::fromLatin1(effect))));
+    };
+    pick("shadersText", "bloom");
+    pick("shadersTabTransition", "");
+    m_controller->apply();
+    shaders.insert(QLatin1String("text"), QJsonArray{QStringLiteral("bloom")});
+    shaders.insert(QLatin1String("tabTransition"), QString());
+    EXPECT_EQ(saved("Shaders"), shaders);
+    EXPECT_EQ(saved("Animation"), animation);
+    EXPECT_EQ(shown("shadersTabTransition"), QStringLiteral("None"));
+    pick("shadersPane", "bloom");
+    pick("shadersCursor", "");
+    m_controller->apply();
+    shaders.insert(QLatin1String("pane"), QJsonArray{QStringLiteral("bloom")});
+    shaders.remove(QLatin1String("cursor"));
+    EXPECT_EQ(saved("Shaders"), shaders);
+
+    // A setting without a row stays after a reset.
+    m_controller->resetToDefaults();
+    m_controller->apply();
+    EXPECT_EQ(saved("Shaders"), (QJsonObject{{QStringLiteral("params"), shaders.value(QLatin1String("params"))}}));
+    animation.remove(QLatin1String("paneEffectDuration"));
+    EXPECT_EQ(animation.size(), 8);
+    EXPECT_EQ(saved("Animation"), animation);
+    EXPECT_EQ(saved("Audio"), (QJsonObject{{QStringLiteral("enabled"), false}}));
+}
+
+// The terminal and the module look in the same folders. The packs of the user win, and in a build tree the packs of
+// the checkout win over the installed ones.
+TEST_F(AfterglowPagesTest, TheFoldersOfThePacksAreInTheirOrder)
+{
+    const Afterglow::Test::Saved home("XDG_DATA_HOME", m_dir.path().toUtf8());
+    const QString installed = m_dir.filePath(PhosphorPaths::commonDataSubdir(QStringLiteral("shaders/terminal")));
+    ASSERT_TRUE(QDir().mkpath(installed));
+    const QString config = m_dir.filePath(QStringLiteral("config"));
+    const QStringList dirs = Packs::searchDirs(config);
+    ASSERT_GE(dirs.size(), 3);
+    EXPECT_EQ(dirs.last(), config + QStringLiteral("/shaders"));
+    const QString checkout = dirs.at(dirs.size() - 2);
+    EXPECT_TRUE(checkout.endsWith(QStringLiteral("/data/shaders"))) << qPrintable(checkout);
+    EXPECT_TRUE(QFileInfo::exists(checkout + QStringLiteral("/bloom/metadata.json")));
+    EXPECT_EQ(dirs.at(dirs.size() - 3), installed);
+}
+
+// Each list has only the packs that name its place. A pack of the user replaces a bundled one with the same ID.
+TEST_F(AfterglowPagesTest, EachListHasTheEffectsOfItsPlace)
+{
+    // Not the packs of the developer.
+    const Afterglow::Test::Saved configHome("XDG_CONFIG_HOME", m_dir.path().toUtf8() + '/');
+    const Afterglow::Test::Saved dataHome("XDG_DATA_HOME", m_dir.filePath(QStringLiteral("data")).toUtf8());
+    const Afterglow::Test::Saved dataDirs("XDG_DATA_DIRS", m_dir.filePath(QStringLiteral("none")).toUtf8());
+    const QDir packs(PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME))
+                     + QStringLiteral("/shaders"));
+    ASSERT_TRUE(packs.path().startsWith(m_dir.path()));
+    const auto add = [&packs](const char* name, const char* metadata) {
+        ASSERT_TRUE(packs.mkpath(QLatin1String(name)));
+        QFile file(packs.filePath(QLatin1String(name) + QStringLiteral("/metadata.json")));
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_GT(file.write(metadata), 0);
+        QFile shader(packs.filePath(QLatin1String(name) + QStringLiteral("/effect.frag")));
+        ASSERT_TRUE(shader.open(QIODevice::WriteOnly));
+    };
+    add("bloom", R"({"id": "bloom", "fragmentShader": "effect.frag", "name": "My Bloom", "places": ["text"]})");
+    add("no-place", R"({"id": "no-place", "fragmentShader": "effect.frag", "name": "No Place"})");
+    add("wrong", R"({"id": "wrong", "fragmentShader": "effect.frag", "name": "Wrong", "places": ["text", "door"]})");
+    // The terminal does not see the bundled pack with this ID.
+    add("my-trail",
+        R"({"id": "cursor-trail", "fragmentShader": "effect.frag", "name": "My Trail", "places": ["pane", "cursor"]})");
+    // This one has an ID of its own, and the folder of a bundled pack.
+    add("plain-panes",
+        R"({"id": "my-panes", "fragmentShader": "effect.frag", "name": "My Panes", "places": ["paneEffects"]})");
+    // The terminal skips these six, and still draws the bundled one with the same folder or ID.
+    add("overlay-fade", R"({"id": "overlay-fade", )");
+    add("phosphor-tabs", R"({"name": "No ID", "fragmentShader": "effect.frag", "places": ["tabTransition"]})");
+    add("phosphor-depths", R"({"id": "phosphor-depths", "name": "Mine", "places": ["window"],
+                               "fragmentShader": "gone.frag"})");
+    add("plain-tabs", R"({"id": "plain-tabs", "name": "No Shader", "places": ["tabTransition"]})");
+    add("shared", R"({"id": "shared", "fragmentShader": "effect.frag", "name": "Shared", "places": ["cursor"]})");
+    const QByteArray large =
+        R"({"id": "phosphor-panes", "fragmentShader": "effect.frag", "name": "Large", "places": ["paneEffects"], "description": ")"
+        + QByteArray(1024 * 1024, 'x') + R"("})";
+    add("phosphor-panes", large.constData());
+    // The second pack with a name shows its folder.
+    add("one", R"({"id": "one", "fragmentShader": "effect.frag", "name": "Same", "places": ["cursor"]})");
+    add("two", R"({"id": "two", "fragmentShader": "effect.frag", "name": "Same", "places": ["cursor"]})");
+    open("effects", "EffectsPage.qml", R"({"Shaders": {"pane": ["no-place"]}})");
+    const auto texts = [this](const char* anchor) {
+        QStringList texts;
+        for (const QVariant& option : control(row(anchor), "QQuickComboBox")->property("options").toList()) {
+            texts << option.toMap().value(QStringLiteral("text")).toString();
+        }
+        return texts.join(QLatin1Char('|'));
+    };
+    EXPECT_EQ(texts("shadersText"), QStringLiteral("None|My Bloom"));
+    EXPECT_EQ(texts("shadersPane"), QStringLiteral("None|My Trail"));
+    EXPECT_EQ(texts("shadersPaneEffects"), QStringLiteral("None|My Panes|Phosphor panes"));
+    EXPECT_EQ(texts("shadersCursor"), QStringLiteral("None|My Trail|Same|two"));
+    EXPECT_EQ(texts("shadersTabTransition"), QStringLiteral("None|Phosphor tabs|Plain tabs"));
+    EXPECT_EQ(texts("shadersWindow"), QStringLiteral("None|Phosphor depths"));
+    EXPECT_EQ(texts("shadersOverlayTransition"), QStringLiteral("None|Overlay fade"));
+    EXPECT_EQ(control(row("shadersPane"), "QQuickComboBox")->property("displayText"),
+              QVariant(QStringLiteral("No Place")));
+
+    // The user adds a pack, and comes back to the settings app.
+    add("rain", R"({"id": "rain", "fragmentShader": "effect.frag", "name": "Rain", "places": ["background"]})");
+    Q_EMIT qGuiApp->applicationStateChanged(Qt::ApplicationActive);
+    EXPECT_EQ(texts("shadersBackground"), QStringLiteral("None|Rain"));
+
+    // The registry warns about each pack that it skips. A warning of the page itself stays.
+    warnings().removeIf([this](const QString& text) {
+        return text.contains(m_dir.path()) || text.startsWith(QLatin1String("  (root): Required property"));
+    });
 }
 
 } // namespace Afterglow::ControlModule

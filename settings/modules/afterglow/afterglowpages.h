@@ -138,4 +138,26 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantList themes() const;
 };
 
+/// The page of the effects.
+class EffectsPageController final : public AfterglowPageController
+{
+    Q_OBJECT
+    /// The installed shader packs, each { value, text, places }. The packs of script packages are not in it.
+    Q_PROPERTY(QVariantList effects READ effects NOTIFY effectsChanged)
+
+public:
+    EffectsPageController(const QString& id, AfterglowSettings& settings,
+                          const QList<PhosphorControl::ConfigEntry>& entries, QObject* parent = nullptr);
+
+    [[nodiscard]] QVariantList effects() const;
+
+Q_SIGNALS:
+    void effectsChanged();
+
+private:
+    [[nodiscard]] static QVariantList readEffects();
+
+    QVariantList m_effects;
+};
+
 } // namespace Afterglow::ControlModule

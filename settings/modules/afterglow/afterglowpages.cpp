@@ -7,6 +7,7 @@
 
 #include "config/SettingRules.h"
 #include "config/ThemeFiles.h"
+#include "shaders/PackFiles.h"
 
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorPaths/SuiteDirectories.h>
@@ -196,21 +197,18 @@ const QList<PageData>& afterglowPages()
 QList<ConfigEntry> shownEntries(const PageData& page, const QStringList& modules)
 {
     // The settings that have no row on their page yet.
-    QStringList hidden{QStringLiteral("mouseCommandOutputModifier"),
-                       QStringLiteral("linksOpenWith"),
-                       QStringLiteral("linksOpenFilesWith"),
-                       QStringLiteral("linksSearchUrl"),
-                       QStringLiteral("linksSchemes"),
-                       QStringLiteral("hintsPatterns"),
-                       QStringLiteral("notificationsEnabled"),
-                       QStringLiteral("notificationsFilters"),
-                       QStringLiteral("scriptsPackages"),
-                       QStringLiteral("scriptsConfig"),
-                       QStringLiteral("scriptsPackageIndexes"),
-                       QStringLiteral("quickTerminalShortcut"),
-                       QStringLiteral("quickTerminalScreen"),
-                       QStringLiteral("quickTerminalCurve"),
-                       QStringLiteral("quickTerminalDuration")};
+    QStringList hidden{
+        QStringLiteral("mouseCommandOutputModifier"), QStringLiteral("linksOpenWith"),
+        QStringLiteral("linksOpenFilesWith"), QStringLiteral("linksSearchUrl"), QStringLiteral("linksSchemes"),
+        QStringLiteral("hintsPatterns"), QStringLiteral("notificationsEnabled"), QStringLiteral("notificationsFilters"),
+        QStringLiteral("scriptsPackages"), QStringLiteral("scriptsConfig"), QStringLiteral("scriptsPackageIndexes"),
+        QStringLiteral("quickTerminalShortcut"), QStringLiteral("quickTerminalScreen"),
+        QStringLiteral("quickTerminalCurve"), QStringLiteral("quickTerminalDuration"), QStringLiteral("shadersParams"),
+        // The page Shaders of the settings app turns the sound of all effects on or off.
+        QStringLiteral("audioEnabled"), QStringLiteral("animationCursorCurve"), QStringLiteral("animationScrollCurve"),
+        QStringLiteral("animationSplitCurve"), QStringLiteral("animationTabCurve"),
+        QStringLiteral("animationOverviewCurve"), QStringLiteral("animationOverlayCurve"),
+        QStringLiteral("animationBellCurve"), QStringLiteral("animationOverlayDuration")};
     if (!modules.contains(QLatin1String("plasmazones"))) {
         hidden.append(QStringLiteral("terminalHideMouseWhileTyping"));
     }
@@ -426,6 +424,42 @@ QVariantList ColorsPageController::themes() const
         titles.insert(title);
     }
     return themes;
+}
+
+EffectsPageController::EffectsPageController(const QString& id, AfterglowSettings& settings,
+                                             const QList<ConfigEntry>& entries, QObject* parent)
+    : AfterglowPageController(id, settings, entries, parent)
+    , m_effects(readEffects())
+{
+    if (auto* const app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+        // The user can add or remove a pack in a different window.
+        connect(app, &QGuiApplication::applicationStateChanged, this, [this] {
+            if (const QVariantList now = readEffects(); now != m_effects) {
+                m_effects = now;
+                Q_EMIT effectsChanged();
+            }
+        });
+    }
+}
+
+QVariantList EffectsPageController::effects() const
+{
+    return m_effects;
+}
+
+QVariantList EffectsPageController::readEffects()
+{
+    QVariantList effects;
+    QSet<QString> names;
+    for (const Packs::Pack& pack : Packs::available(
+             Packs::searchDirs(PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME))))) {
+        // Two packs can have one name, and then the name of its folder tells them apart.
+        effects.append(QVariantMap{{QStringLiteral("value"), pack.ref},
+                                   {QStringLiteral("text"), names.contains(pack.name) ? pack.ref : pack.name},
+                                   {QStringLiteral("places"), pack.places}});
+        names.insert(pack.name);
+    }
+    return effects;
 }
 
 QStringList AfterglowPageController::profiles() const
