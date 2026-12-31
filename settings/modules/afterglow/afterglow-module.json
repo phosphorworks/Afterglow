@@ -50,6 +50,13 @@
             "Anchors": ["sessions", "muxOnClose", "muxSessionInTitle", "agentBadge", "muxAgentLabel", "muxAgentColor"]
         },
         {
+            "Id": "quick-terminal",
+            "Name": "Quick terminal",
+            "Icon": "utilities-terminal",
+            "Keywords": ["quick", "drop-down", "slide", "terminal"],
+            "Anchors": ["quickTerminal", "quickTerminalPosition", "quickTerminalHeight", "quickTerminalProfile", "quickTerminalAnimate"]
+        },
+        {
             "Id": "privacy",
             "Name": "Privacy",
             "Icon": "view-private",
@@ -149,6 +156,10 @@
         {"Page": "sessions", "Anchor": "muxSessionInTitle", "Title": "Session name in the title", "Keywords": ["mux", "window"]},
         {"Page": "sessions", "Anchor": "muxAgentLabel", "Title": "Text of the agent session badge", "Keywords": ["label", "tab bar"]},
         {"Page": "sessions", "Anchor": "muxAgentColor", "Title": "Color of the agent session badge", "Keywords": ["label", "tab bar"]},
+        {"Page": "quick-terminal", "Anchor": "quickTerminalPosition", "Title": "Screen edge of the quick terminal", "Keywords": ["top", "bottom", "drop-down"]},
+        {"Page": "quick-terminal", "Anchor": "quickTerminalHeight", "Title": "Height of the quick terminal", "Keywords": ["size", "drop-down"]},
+        {"Page": "quick-terminal", "Anchor": "quickTerminalProfile", "Title": "Profile of the quick terminal", "Keywords": ["settings", "drop-down"]},
+        {"Page": "quick-terminal", "Anchor": "quickTerminalAnimate", "Title": "Animation of the quick terminal", "Keywords": ["slide", "motion"]},
         {"Page": "privacy", "Anchor": "enabled", "Title": "Start windows with redaction", "Keywords": ["privacy", "redaction", "startup", "screen share"]},
         {"Page": "privacy", "Anchor": "mode", "Title": "Redaction style", "Keywords": ["block", "blur", "mask", "redaction", "style"]},
         {"Page": "privacy", "Anchor": "maskChar", "Title": "Mask character", "Keywords": ["mask", "character", "bullet", "redaction"]},
