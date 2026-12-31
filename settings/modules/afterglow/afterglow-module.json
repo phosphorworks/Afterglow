@@ -43,6 +43,13 @@
             "Anchors": ["programs", "terminalClipboardRead", "terminalClipboardWrite", "terminalDownloads", "terminalDownloadDirectory", "terminalUploads", "terminalSshRemoteCommands", "terminalAllowScreenReadback", "images", "mediaEnabled", "mediaSshForward", "terminalGraphicsFileTransfer", "control", "controlEnabled", "controlAllowReadText", "controlAllowRemoteReadText", "controlAllowAdopt", "scripts", "scriptsEnabled", "scriptsAllowReadText", "scriptsAllowAgentSessions"]
         },
         {
+            "Id": "sessions",
+            "Name": "Sessions",
+            "Icon": "dialog-layers",
+            "Keywords": ["sessions", "mux", "agent", "badge", "detach", "terminal"],
+            "Anchors": ["sessions", "muxOnClose", "muxSessionInTitle", "agentBadge", "muxAgentLabel", "muxAgentColor"]
+        },
+        {
             "Id": "privacy",
             "Name": "Privacy",
             "Icon": "view-private",
@@ -138,6 +145,10 @@
         {"Page": "permissions", "Anchor": "scriptsEnabled", "Title": "Scripts of the terminal", "Keywords": ["luau", "packages"]},
         {"Page": "permissions", "Anchor": "scriptsAllowReadText", "Title": "Scripts can read pane text", "Keywords": ["luau", "security"]},
         {"Page": "permissions", "Anchor": "scriptsAllowAgentSessions", "Title": "Scripts can start agent sessions", "Keywords": ["luau", "mux"]},
+        {"Page": "sessions", "Anchor": "muxOnClose", "Title": "When the window of a session closes", "Keywords": ["mux", "detach", "end", "keep"]},
+        {"Page": "sessions", "Anchor": "muxSessionInTitle", "Title": "Session name in the title", "Keywords": ["mux", "window"]},
+        {"Page": "sessions", "Anchor": "muxAgentLabel", "Title": "Text of the agent session badge", "Keywords": ["label", "tab bar"]},
+        {"Page": "sessions", "Anchor": "muxAgentColor", "Title": "Color of the agent session badge", "Keywords": ["label", "tab bar"]},
         {"Page": "privacy", "Anchor": "enabled", "Title": "Start windows with redaction", "Keywords": ["privacy", "redaction", "startup", "screen share"]},
         {"Page": "privacy", "Anchor": "mode", "Title": "Redaction style", "Keywords": ["block", "blur", "mask", "redaction", "style"]},
         {"Page": "privacy", "Anchor": "maskChar", "Title": "Mask character", "Keywords": ["mask", "character", "bullet", "redaction"]},

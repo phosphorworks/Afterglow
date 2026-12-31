@@ -58,6 +58,7 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/PermissionsPage.qml
         qml/PrivacyPage.qml
         qml/ProfileRow.qml
+        qml/SessionsPage.qml
         qml/SliderRow.qml
         qml/SortGrip.qml
         qml/SwitchRow.qml
