@@ -549,6 +549,16 @@ TEST(ScriptPackage, ShaderPacksCarryThePackageNameAndSuggestionsNameThem)
     EXPECT_TRUE(ScriptPackage::read(file, p).contains(QStringLiteral("test.wall")));
     PUT(dir.filePath(QStringLiteral("shaders/wall/metadata.json")),
         R"({"id":"test.wall","name":"Wall","fragmentShader":"effect.frag"})");
+    // The places of a pack are Shaders keys.
+    for (const char* bad : {R"("overview")", R"(["overview","palette"])", "[1]", "null"}) {
+        PUT(dir.filePath(QStringLiteral("shaders/wall/metadata.json")),
+            QByteArray(R"({"id":"test.wall","name":"Wall","fragmentShader":"effect.frag","places":)") + bad + "}");
+        EXPECT_TRUE(ScriptPackage::read(file, p).contains(QStringLiteral("shader pack wall: places must be a list")))
+            << bad;
+    }
+    PUT(dir.filePath(QStringLiteral("shaders/wall/metadata.json")),
+        R"({"id":"test.wall","name":"Wall","fragmentShader":"effect.frag","places":["overview"]})");
+    EXPECT_TRUE(ScriptPackage::read(file, p).isEmpty());
     // A real pack directory outside the package, so only the containment rule refuses it.
     QTemporaryDir parent;
     ASSERT_TRUE(parent.isValid());

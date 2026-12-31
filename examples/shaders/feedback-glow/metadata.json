@@ -2,6 +2,7 @@
   "id": "feedback-glow",
   "name": "Feedback Glow",
   "category": "Pane",
+  "places": ["text", "pane"],
   "description": "A bounded linear-light afterimage of bright terminal pixels.",
   "author": "afterglow",
   "version": "1.0",

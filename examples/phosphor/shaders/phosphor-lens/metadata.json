@@ -2,6 +2,7 @@
     "id": "phosphor-lens",
     "name": "Phosphor Lens",
     "category": "Background",
+    "places": ["background"],
     "description": "HDR highlight bloom at three scales, anamorphic scatter, filmic highlight rolloff and fine dithering. Use immediately after Phosphor Field.",
     "author": "afterglow",
     "version": "1.0",

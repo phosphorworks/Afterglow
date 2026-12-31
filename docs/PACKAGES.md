@@ -326,6 +326,7 @@ A pack directory name has 1 to 64 letters, digits, `_` or `-`.
 The directory `shared` holds files that packs include. It is not a pack.
 The name `none` is reserved.
 A pack's `metadata.json` must declare the ID `<package>.<pack>`, such as `my-extension.wall`.
+Its [`places`](SHADER-API.md#places) name the `Shaders` keys that the pack is made for, so that a settings page can offer it.
 A symlinked pack must point inside the package, and passes the same checks.
 Configuration refers to the pack by that ID only.
 So a package that loads cannot collide with another package or replace a bundled pack.

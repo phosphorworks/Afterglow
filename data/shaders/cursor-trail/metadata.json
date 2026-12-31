@@ -2,6 +2,7 @@
     "id": "cursor-trail",
     "name": "Cursor Trail",
     "category": "Cursor",
+    "places": ["cursor", "pane"],
     "description": "When the cursor jumps, a fading streak follows it from where it was to where it is.",
     "author": "afterglow",
     "version": "1.0",

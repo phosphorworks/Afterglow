@@ -2,6 +2,7 @@
     "id": "glasshouse-ember",
     "name": "Glasshouse Ember",
     "category": "Cursor",
+    "places": ["cursor"],
     "description": "The cursor glows like the Glasshouse lamp in the cursor layer. When it jumps, sparks fly from its path, streaking and falling as Vitrail's do.",
     "author": "afterglow, after Dsaquel's Glasshouse",
     "version": "2.0",

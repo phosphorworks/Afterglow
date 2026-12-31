@@ -6,6 +6,7 @@
 #include "app/BuildTree.h"
 #include "config/AppPaths.h"
 #include "scripting/ScriptNames.h"
+#include "shaders/PackPlaces.h"
 #include <AfterglowRender/GraphProgram.h>
 
 #include <PhosphorAnimation/CurveRegistry.h>
@@ -708,7 +709,7 @@ QString loadPackGraph(PackFiles& files, const QJsonValue& value, AfterglowRender
     return {};
 }
 
-/// Afterglow's own metadata keys: the scene flags, the settle time and the graph.
+/// Afterglow's own metadata keys: the scene flags, the settle time, the places and the graph.
 QString loadPackMetadata(PackFiles& files, AfterglowRender::ShaderProgramSource& source,
                          AfterglowRender::GraphSpec& graph)
 {
@@ -743,6 +744,8 @@ QString loadPackMetadata(PackFiles& files, AfterglowRender::ShaderProgramSource&
             return QStringLiteral("overviewNavigation must be \"order\" or \"direction\"");
         source.overviewByDirection = how == QLatin1String("direction");
     }
+    if (const auto places = packPlaces(root); !places)
+        return places.error();
     return loadPackGraph(files, root.value(QStringLiteral("graph")), graph);
 }
 

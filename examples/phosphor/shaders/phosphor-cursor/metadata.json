@@ -2,6 +2,7 @@
     "id": "phosphor-cursor",
     "name": "Phosphor Cursor",
     "category": "Cursor",
+    "places": ["cursor"],
     "description": "A tapered filament follows cursor movement.",
     "author": "afterglow",
     "version": "1.0",

@@ -2,6 +2,7 @@
     "id": "scripted-overview.wall",
     "name": "Overview Wall",
     "category": "Overview",
+    "places": ["overview"],
     "description": "A pane overview in a grid on a gently curved wall. The highlighted card lifts toward you.",
     "author": "afterglow",
     "version": "1.0",

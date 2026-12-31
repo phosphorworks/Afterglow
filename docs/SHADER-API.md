@@ -8,7 +8,7 @@ Afterglow uses Phosphor ShaderRegistry metadata, source containment, include res
 Terminal shaders are a Phosphor shader family, like Phosphor's animation, pointer and surface families and Phosphor's `overlay` shader family.
 In the rest of this document, an overlay is a program that runs over a pane. See [overlay transitions](#overlay-transitions).
 Afterglow's PostChain renders them in terminal QRhi composition passes.
-Afterglow reads its own metadata keys from pack metadata: `highDynamicRange`, `settleSeconds`, `overviewNavigation` and `graph`.
+Afterglow reads its own metadata keys from pack metadata: `highDynamicRange`, `settleSeconds`, `overviewNavigation`, `places` and `graph`.
 
 ## The terminal contract
 
@@ -162,6 +162,17 @@ Afterglow has no legs, so `iLegSeed` (offset 664) is always 0.
 | `highDynamicRange` | `true` keeps values above 1 between passes. |
 | `settleSeconds` | Above 0, at most 600. The default is 2. How long a shader that reads only event ages renders after an event. A value outside the range rejects the pack. |
 | `overviewNavigation` | `order` or `direction`, for an overview pack. The default is `order`. See [panes and the overview](#panes-and-the-overview). Another value rejects the pack. |
+| `places` | A list of the `Shaders` keys that the pack is made for, such as `["pane", "window"]`. See [places](#places). |
+
+### Places
+
+`places` tells a settings page in which lists it can offer the pack.
+It is a list of `background`, `text`, `cursor`, `pane`, `window`, `overview`, `tabTransition`, `paneEffects` and `overlayTransition` keys.
+See [shader chains](SHADERS.md#shader-chains) for the input of each key.
+An empty list is the same as no `places`. Another value or another type rejects the pack.
+`places` has no effect on the rendering and does not limit the configuration. Each `Shaders` key can name each pack.
+
+### Removed keys
 
 Afterglow refuses a pack with one of the keys that described its passes before the `graph` key.
 The message names the field of `graph` that replaces it.

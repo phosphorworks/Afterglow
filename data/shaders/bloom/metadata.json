@@ -2,6 +2,7 @@
     "id": "bloom",
     "name": "Bloom",
     "category": "Glow",
+    "places": ["background", "text", "pane", "window"],
     "description": "Bright text and colors glow softly into the space around them.",
     "author": "afterglow",
     "version": "1.0",

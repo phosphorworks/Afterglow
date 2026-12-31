@@ -2,6 +2,7 @@
     "id": "phosphor-emission",
     "name": "Phosphor Emission",
     "category": "Text",
+    "places": ["text"],
     "description": "Text casts colored light and leaves a brief, decaying afterimage.",
     "author": "afterglow",
     "version": "1.0",
