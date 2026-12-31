@@ -163,6 +163,9 @@ protected:
             m_controller = std::make_unique<ColorsPageController>(page.id, *m_settings, page.entries);
         } else if (page.id == QLatin1String("effects")) {
             m_controller = std::make_unique<EffectsPageController>(page.id, *m_settings, shownEntries(page, m_modules));
+        } else if (page.id == QLatin1String("behavior")) {
+            m_controller =
+                std::make_unique<BehaviorPageController>(page.id, *m_settings, shownEntries(page, m_modules));
         } else if (page.id != QLatin1String("font")) {
             m_controller =
                 std::make_unique<AfterglowPageController>(page.id, *m_settings, shownEntries(page, m_modules));
@@ -212,6 +215,11 @@ protected:
     {
         open("mouse", "MousePage.qml", config);
         expand({"linkHints"}, "hintsAlphabet");
+    }
+    void openBehavior(const QByteArray& config = "{}")
+    {
+        open("behavior", "BehaviorPage.qml", config);
+        expand({"blinkSpeed", "flashAndSound"}, "terminalBellSoundInterval");
     }
     void openPermissions(const QByteArray& config = "{}")
     {
@@ -1532,9 +1540,9 @@ TEST_F(AfterglowPagesTest, TheStartingFolderComesFromADialog)
     EXPECT_EQ(list->property("displayText"), QVariant(QStringLiteral("Same as current pane")));
 
     EXPECT_EQ(m_controller->folderUrl(made), QUrl::fromLocalFile(made));
-    EXPECT_EQ(m_controller->folderUrl(QStringLiteral("~/")), QUrl::fromLocalFile(QDir::homePath() + u'/'));
+    EXPECT_EQ(m_controller->folderUrl(QStringLiteral("~/")), QUrl::fromLocalFile(QDir::homePath()));
     EXPECT_EQ(m_controller->folderUrl(gone), QUrl::fromLocalFile(QDir::homePath()));
-    EXPECT_EQ(m_controller->folderPath(QUrl(QStringLiteral("smb://host/share"))), QString());
+    EXPECT_EQ(m_controller->localPath(QUrl(QStringLiteral("smb://host/share"))), QString());
 }
 
 // A key on a closed list picks an option at once. Here it must not open the dialog or replace the path of the user.
@@ -1740,6 +1748,168 @@ TEST_F(AfterglowPagesTest, AWrongTextStaysInItsFieldWithTheReason)
     ASSERT_TRUE(QMetaObject::invokeMethod(row("terminalWordSeparators"), "reset"));
     EXPECT_EQ(separators->property("text"), value("terminalWordSeparators"));
     EXPECT_FALSE(separators->property("text").toString().isEmpty());
+}
+
+TEST_F(AfterglowPagesTest, EachBehaviorSettingHasItsRow)
+{
+    openBehavior();
+    const QVariantMap anchors = m_page->property("_searchAnchors").toMap();
+    for (const QString& anchor : m_controller->anchors()) {
+        EXPECT_TRUE(anchors.contains(anchor)) << qPrintable(anchor);
+    }
+    EXPECT_FALSE(m_controller->isDirty());
+}
+
+TEST_F(AfterglowPagesTest, TheBehaviorPageShowsTheRealValues)
+{
+    openBehavior(R"({"Terminal": {"shell": "/opt/my shell", "scrollback": 12345, "sshTerminfo": "fallback",
+        "term": "afterglow", "pager": "", "cursorShape": "bar", "cursorBlinkInterval": 533, "bidi": "rtl",
+        "copyOnSelect": "off", "silenceSeconds": 7, "bell": "both", "bellSound": "default",
+        "bellSoundInterval": 251}, "Colors": {"visualBell": "tomato", "visualBellIntensity": 0.185}})");
+    const auto slider = [this](const char* anchor) {
+        return readout(control(row(anchor), "QQuickSlider"));
+    };
+    const auto text = [this](const char* anchor) {
+        return control(row(anchor), "QQuickTextField")->property("text").toString();
+    };
+    const auto number = [this](const char* anchor) {
+        return control(row(anchor), "QQuickSpinBox")->property("value").toInt();
+    };
+    EXPECT_EQ(number("terminalScrollback"), 12345);
+    EXPECT_EQ(number("terminalSilenceSeconds"), 7);
+    EXPECT_EQ(text("terminalTerm"), QStringLiteral("afterglow"));
+    EXPECT_EQ(text("terminalPager"), QString());
+    EXPECT_EQ(text("terminalBellSound"), QStringLiteral("default"));
+    EXPECT_EQ(slider("terminalCursorBlinkInterval"), QStringLiteral("533"));
+    EXPECT_EQ(slider("terminalBellSoundInterval"), QStringLiteral("251"));
+    EXPECT_EQ(slider("colorsVisualBellIntensity"), QStringLiteral("18.5"));
+    EXPECT_EQ(control(row("terminalBell"), "QQuickComboBox")->property("displayText"),
+              QVariant(QStringLiteral("Mark and flash")));
+    EXPECT_EQ(colorButton(row("colorsVisualBell"))->property("color").value<QColor>(), QColor(0xff, 0x63, 0x47));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    QJsonObject expected = saved("Terminal");
+    const QJsonObject colors = saved("Colors");
+    click(named(row("terminalCursorShape"), "Underline"));
+    m_controller->apply();
+    expected.insert(QLatin1String("cursorShape"), QStringLiteral("underline"));
+    EXPECT_EQ(saved("Terminal"), expected);
+    EXPECT_EQ(saved("Colors"), colors);
+}
+
+// The program has no row yet, so a reset of the page leaves it.
+TEST_F(AfterglowPagesTest, TheProgramStaysAfterAResetOfTheBehaviorPage)
+{
+    openBehavior(R"({"Terminal": {"shell": "fish", "pager": "bat"}})");
+    m_controller->resetToDefaults();
+    m_controller->apply();
+    EXPECT_EQ(saved("Terminal"), (QJsonObject{{QStringLiteral("shell"), QStringLiteral("fish")}}));
+}
+
+// The file can turn off parts of the shell integration. The rest of it is on then.
+TEST_F(AfterglowPagesTest, TheShellIntegrationIsOffOnlyWithTheWordDisabled)
+{
+    const auto isOn = [this] {
+        return control(row("terminalShellIntegration"), "QQuickSwitch")->property("checked").toBool();
+    };
+    for (const auto& [words, on] : {std::pair{"", true},
+                                    {"enabled", true},
+                                    {"No-Title\\tno-sudo", true},
+                                    {" DISABLED ", false},
+                                    {"no-cwd disabled", false}}) {
+        openBehavior(QByteArray(R"({"Terminal": {"shellIntegration": ")") + words + R"("}})");
+        EXPECT_EQ(isOn(), on) << words;
+        EXPECT_FALSE(m_controller->isDirty());
+        m_window.reset();
+    }
+
+    openBehavior(R"({"Terminal": {"shellIntegration": "no-title no-sudo", "pager": "bat"}})");
+    click(control(row("terminalScrollOnOutput"), "QQuickSwitch"));
+    m_controller->apply();
+    EXPECT_EQ(saved("Terminal").value(QLatin1String("shellIntegration")),
+              QJsonValue(QStringLiteral("no-title no-sudo")));
+    QQuickItem* const integration = control(row("terminalShellIntegration"), "QQuickSwitch");
+    click(integration);
+    EXPECT_EQ(value("terminalShellIntegration"), QVariant(QStringLiteral("disabled")));
+    EXPECT_FALSE(isOn());
+    m_controller->discard();
+    EXPECT_EQ(value("terminalShellIntegration"), QVariant(QStringLiteral("no-title no-sudo")));
+    EXPECT_TRUE(isOn());
+    click(integration);
+    click(integration);
+    EXPECT_EQ(value("terminalShellIntegration"), QVariant(QStringLiteral("enabled")));
+}
+
+TEST_F(AfterglowPagesTest, TheBellSoundIsATextOrComesFromADialog)
+{
+    openBehavior();
+    QQuickItem* const field = control(row("terminalBellSound"), "QQuickTextField");
+    EXPECT_EQ(field->property("placeholderText"), QVariant(QStringLiteral("No sound")));
+    click(field);
+    type("~/ding.oga");
+    EXPECT_EQ(value("terminalBellSound"), QVariant(QStringLiteral("~/ding.oga")));
+    type("ding.oga");
+    EXPECT_EQ(field->property("errorText"), QVariant(QStringLiteral("Use a path that starts with / or ~/")));
+    EXPECT_EQ(value("terminalBellSound"), QVariant(QStringLiteral("~/ding.oga")));
+    type("default");
+    EXPECT_EQ(field->property("errorText"), QVariant(QString()));
+    EXPECT_EQ(value("terminalBellSound"), QVariant(QStringLiteral("default")));
+
+    const QString sound = m_dir.filePath(QStringLiteral("my bell.oga"));
+    QFile file(sound);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.close();
+    click(named(row("terminalBellSound"), "Browse"));
+    QObject* const dialog = m_page->findChild<QObject*>(QStringLiteral("fileDialog"));
+    ASSERT_TRUE(dialog);
+    EXPECT_TRUE(dialog->property("visible").toBool());
+    // The dialog of Qt takes only a file that it shows, so the test gives the answer of the desktop itself.
+    dialog->setProperty("selectedFile", QUrl::fromLocalFile(sound));
+    EXPECT_TRUE(QMetaObject::invokeMethod(dialog, "accepted"));
+    EXPECT_TRUE(QMetaObject::invokeMethod(dialog, "close"));
+    EXPECT_EQ(value("terminalBellSound").toString(), sound);
+
+    // The next dialog starts in the folder of the sound.
+    click(named(row("terminalBellSound"), "Browse"));
+    EXPECT_EQ(dialog->property("currentFolder").toUrl().toString(), QUrl::fromLocalFile(m_dir.path()).toString());
+    EXPECT_TRUE(QMetaObject::invokeMethod(dialog, "reject"));
+}
+
+TEST_F(AfterglowPagesTest, TheEnvironmentHasARowForEachVariable)
+{
+    const QByteArray wrong = R"("COUNT": 1.5, "LIST": ["a", null, {"b": true}], "NOTHING": null)";
+    openBehavior(R"({"Terminal": {"env": {"EDITOR": "nano -w", )" + wrong + R"(}, "pager": "bat"}})");
+    EXPECT_TRUE(named(m_page, "EDITOR = nano -w"));
+    EXPECT_FALSE(m_controller->isDirty());
+
+    click(object("pairAdd"));
+    const auto add = [this](const char* name, const char* text) {
+        object("pairName")->forceActiveFocus(Qt::TabFocusReason);
+        type(name);
+        object("pairValue")->forceActiveFocus(Qt::TabFocusReason);
+        type(text);
+        press(Qt::Key_Return);
+    };
+    const auto reason = [this] {
+        return object("pairName")->property("errorText").toString();
+    };
+    const QVariant before = value("terminalEnv");
+    add("A=B", "x");
+    EXPECT_EQ(reason(), QStringLiteral("Use a name without ="));
+    // The terminal type has a row of its own, and Afterglow sets the others.
+    for (const char* const name : {"TERM", "AFTERGLOW_SOCKET", "AFTERGLOW_MINE"}) {
+        add(name, "x");
+        EXPECT_EQ(reason(), QStringLiteral("Afterglow sets this variable")) << name;
+    }
+    EXPECT_EQ(value("terminalEnv"), before);
+    add("AFTERGLOW_SHELL_INTEGRATION", "0");
+    EXPECT_TRUE(named(m_page, "AFTERGLOW_SHELL_INTEGRATION = 0"));
+    click(object("pairRemove_EDITOR"));
+    m_controller->apply();
+    const QJsonObject expected =
+        QJsonDocument::fromJson("{" + wrong + R"(, "AFTERGLOW_SHELL_INTEGRATION": "0"})").object();
+    EXPECT_EQ(saved("Terminal"),
+              (QJsonObject{{QStringLiteral("env"), expected}, {QStringLiteral("pager"), QStringLiteral("bat")}}));
 }
 
 TEST_F(AfterglowPagesTest, EachPermissionHasItsRow)

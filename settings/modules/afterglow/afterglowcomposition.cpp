@@ -78,6 +78,11 @@ AfterglowComposition::AfterglowComposition(PhosphorControl::ModuleContext& conte
         } else if (page.id == QLatin1String("window")) {
             add(page.id, new AfterglowPageController(context.pageId(page.id), *settings, page.entries, this),
                 "WindowPage.qml");
+        } else if (page.id == QLatin1String("behavior")) {
+            add(page.id,
+                new BehaviorPageController(context.pageId(page.id), *settings, shownEntries(page, context.moduleIds()),
+                                           this),
+                "BehaviorPage.qml");
         } else if (page.id == QLatin1String("mouse")) {
             add(page.id,
                 new AfterglowPageController(context.pageId(page.id), *settings, shownEntries(page, context.moduleIds()),

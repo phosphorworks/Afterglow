@@ -111,15 +111,21 @@ struct Section
                  {"startMode", "initialColumns", "initialRows", "workingDirectory", "profile", "restoreAfterLogout",
                   "restoreScrollback"}}}}}),
         page("behavior",
-             {{"shell", {{"Terminal", {"shell", "shellIntegration", "sshIntegration", "sshTerminfo", "env", "term"}}}},
-              {"scrolling", {{"Terminal", {"scrollback", "scrollOnInput", "scrollOnOutput", "pager"}}}},
-              {"cursor", {{"Terminal", {"cursorShape", "cursorBlink", "cursorBlinkInterval", "textBlinkInterval"}}}},
-              {"copyAndClose", {{"Terminal", {"copyOnSelect", "confirmUnsafePaste", "confirmClose"}}}},
+             {{"shell",
+               {{"Terminal",
+                 {"shell", "scrollback", "shellIntegration", "sshIntegration", "sshTerminfo", "term", "pager"}}}},
+              {"cursorAndText",
+               {{"Terminal",
+                 {"cursorShape", "cursorBlink", "cursorBlinkInterval", "textBlinkInterval", "bidi", "ambiguousWide"}}}},
+              {"scrollCopyClose",
+               {{"Terminal",
+                 {"scrollOnInput", "scrollOnOutput", "copyOnSelect", "confirmClose", "confirmUnsafePaste",
+                  "silenceSeconds"}}}},
               {"bell",
                {{"Terminal", {"bell", "bellSound"}},
                 {"Colors", {"visualBell", "visualBellIntensity"}},
-                {"Terminal", {"bellSoundInterval", "silenceSeconds"}}}},
-              {"languages", {{"Terminal", {"bidi", "ambiguousWide"}}}}}),
+                {"Terminal", {"bellSoundInterval"}}}},
+              {"environment", {{"Terminal", {"env"}}}}}),
         page("mouse",
              {{"mouse",
                {{"Mouse",
@@ -203,7 +209,7 @@ QList<ConfigEntry> shownEntries(const PageData& page, const QStringList& modules
 {
     // The settings that have no row on their page yet.
     QStringList hidden{
-        QStringLiteral("mouseCommandOutputModifier"), QStringLiteral("linksOpenWith"),
+        QStringLiteral("terminalShell"), QStringLiteral("mouseCommandOutputModifier"), QStringLiteral("linksOpenWith"),
         QStringLiteral("linksOpenFilesWith"), QStringLiteral("linksSearchUrl"), QStringLiteral("linksSchemes"),
         QStringLiteral("hintsPatterns"), QStringLiteral("notificationsEnabled"), QStringLiteral("notificationsFilters"),
         QStringLiteral("scriptsPackages"), QStringLiteral("scriptsConfig"), QStringLiteral("scriptsPackageIndexes"),
@@ -431,6 +437,21 @@ QVariantList ColorsPageController::themes() const
     return themes;
 }
 
+bool BehaviorPageController::isShellIntegrationOff(const QString& text) const
+{
+    return SettingRules::isShellIntegrationOff(text);
+}
+
+bool BehaviorPageController::isVariableName(const QString& name) const
+{
+    return SettingRules::isVariableName(name);
+}
+
+bool BehaviorPageController::isOwnVariable(const QString& name) const
+{
+    return !SettingRules::ownedVariable(name).isEmpty();
+}
+
 EffectsPageController::EffectsPageController(const QString& id, AfterglowSettings& settings,
                                              const QList<ConfigEntry>& entries, QObject* parent)
     : AfterglowPageController(id, settings, entries, parent)
@@ -527,15 +548,16 @@ QStringList AfterglowPageController::readProfiles()
                                       + QStringLiteral("/profiles"));
 }
 
-QString AfterglowPageController::folderPath(const QUrl& folder) const
+QString AfterglowPageController::localPath(const QUrl& url) const
 {
-    return folder.isLocalFile() ? QDir::cleanPath(folder.toLocalFile()) : QString();
+    return url.isLocalFile() ? QDir::cleanPath(url.toLocalFile()) : QString();
 }
 
 QUrl AfterglowPageController::folderUrl(const QString& path) const
 {
     const QString folder = path.startsWith(QLatin1String("~/")) ? QDir::homePath() + path.mid(1) : path;
-    return QUrl::fromLocalFile(QDir::isAbsolutePath(folder) && QDir(folder).exists() ? folder : QDir::homePath());
+    return QUrl::fromLocalFile(QDir::isAbsolutePath(folder) && QDir(folder).exists() ? QDir::cleanPath(folder)
+                                                                                     : QDir::homePath());
 }
 
 QString AfterglowPageController::hexColor(const QString& text) const

@@ -5358,6 +5358,10 @@ TEST_F(ConfigTest, AWrongTextKeepsTheOneInUse)
     } cases[] = {
         {"Terminal", "downloadDirectory", R"("/tmp/got")", R"("got")",
          "Terminal.downloadDirectory \"got\" must be an absolute path, ~, or start with ~/"},
+        {"Terminal", "bellSound", R"("default")", R"("bell.oga")",
+         "Terminal.bellSound \"bell.oga\" must be an absolute path, start with ~/, or be default"},
+        {"Terminal", "bellSound", R"("/tmp/bell.oga")", R"(":bell.oga")",
+         "Terminal.bellSound \":bell.oga\" must be an absolute path, start with ~/, or be default"},
         {"Window", "workingDirectory", R"("home")", R"("src")",
          "Window.workingDirectory \"src\" must be an absolute path, ~, or start with ~/"},
         {"Window", "profile", R"("work")", R"("a b")",
@@ -5886,7 +5890,8 @@ TEST_F(ConfigTest, EverySettingReachesTheSettings)
             } else if (name == QLatin1String("Mouse.commandOutputModifier")) {
                 value = QStringLiteral("alt");
             } else if (name == QLatin1String("Window.workingDirectory")
-                       || name == QLatin1String("Terminal.downloadDirectory")) {
+                       || name == QLatin1String("Terminal.downloadDirectory")
+                       || name == QLatin1String("Terminal.bellSound")) {
                 value = QStringLiteral("~/afterglow-test");
             } else if (name == QLatin1String("Mux.updateEnvironment")) {
                 value = QJsonArray{QStringLiteral("TEST_VARIABLE")};

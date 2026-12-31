@@ -34,6 +34,7 @@ qt_add_qml_module(afterglow_control_module_qml
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/org/phosphor/afterglow/controlmodule
     QML_FILES
         qml/AfterglowPage.qml
+        qml/BehaviorPage.qml
         qml/ChoiceRow.qml
         qml/ColorRow.qml
         qml/ColorsPage.qml
@@ -41,7 +42,6 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/EffectsPage.qml
         qml/FallbackFonts.qml
         qml/FieldRow.qml
-        qml/FolderPicker.qml
         qml/FolderRow.qml
         qml/FontFeaturesRow.qml
         qml/FontPage.qml
@@ -56,6 +56,7 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/PageRow.qml
         qml/PageSection.qml
         qml/PaletteRow.qml
+        qml/PathPicker.qml
         qml/PathRow.qml
         qml/PermissionsPage.qml
         qml/PrivacyPage.qml

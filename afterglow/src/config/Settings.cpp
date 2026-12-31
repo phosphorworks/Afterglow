@@ -366,45 +366,6 @@ QString jsonType(QMetaType::Type type)
     }
 }
 
-/// The variable names that Afterglow does not take from Terminal.env or
-/// Mux.updateEnvironment, each with what to use instead: a setting gives the
-/// value, or Afterglow always sets it (ownedVariable()).
-const QHash<QString, QString>& reservedVariables()
-{
-    static const QHash<QString, QString> Names{
-        {QStringLiteral("TERM"), QStringLiteral("Use Terminal.term")},
-        {QStringLiteral("AFTERGLOW_SSH_HELPER"), QStringLiteral("Use Terminal.sshIntegration")},
-        {QStringLiteral("AFTERGLOW_SSH_TERMINFO"), QStringLiteral("Use Terminal.sshTerminfo")},
-        {QStringLiteral("AFTERGLOW_PANE_ID"), QStringLiteral("Afterglow sets it for each pane")},
-        {QStringLiteral("AFTERGLOW_SOCKET"), QStringLiteral("Afterglow sets it for each pane")},
-        {QStringLiteral("AFTERGLOW_MEDIA_SOCKET"), QStringLiteral("Afterglow sets it for each pane")},
-        {QStringLiteral("AFTERGLOW_MEDIA_TOKEN"), QStringLiteral("Afterglow sets it for each pane")},
-        {QStringLiteral("AFTERGLOW_OVERLAY"),
-         QStringLiteral("Afterglow sets it for the program of an overlay and removes it for other panes")},
-        {QStringLiteral("AFTERGLOW_SESSION"), QStringLiteral("Afterglow sets it for each pane of a mux session")},
-        {QStringLiteral("AFTERGLOW_RESULT"),
-         QStringLiteral("Afterglow sets it for an overlay that captures a file and removes it for other panes")},
-    };
-    return Names;
-}
-
-/// Why Terminal.env and Mux.updateEnvironment do not take @p name, or empty:
-/// a name of reservedVariables(), or another name of the prefix that
-/// Afterglow keeps for its own variables. Afterglow and the daemon set,
-/// read or remove those for each pane (AFTERGLOW_BASH_INJECT and the saved
-/// AFTERGLOW_ORIGINAL_ values of shell integration too), and a value from
-/// the user would fight them. AFTERGLOW_SHELL_INTEGRATION is the user's own:
-/// 0 turns shell integration off (docs/INPUT.md).
-QString ownedVariable(const QString& name)
-{
-    if (const QString reason = reservedVariables().value(name); !reason.isEmpty())
-        return reason;
-    if (name.startsWith(QLatin1String("AFTERGLOW_")) && name != QLatin1String("AFTERGLOW_SHELL_INTEGRATION")) {
-        return QStringLiteral("Afterglow keeps the names that start with AFTERGLOW_ for itself");
-    }
-    return {};
-}
-
 QVariantList stringList(const QStringList& strings)
 {
     QVariantList out;
@@ -2977,18 +2938,16 @@ Settings SettingsStore::read()
                                              QStringLiteral("no-sudo"),        QStringLiteral("no-rc"),
                                              QStringLiteral("no-complete")};
         const QString value = st.read<QString>(Terminal, QStringLiteral("shellIntegration"));
+        const bool disabled = isShellIntegrationOff(value);
         bool enabled = false;
-        bool disabled = false;
         QStringList words;
         for (const QString& word : value.toLower().simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
             if (word == QLatin1String("enabled"))
                 enabled = true;
-            else if (word == QLatin1String("disabled"))
-                disabled = true;
             else if (Switches.contains(word)) {
                 if (!words.contains(word))
                     words << word;
-            } else {
+            } else if (word != QLatin1String("disabled")) {
                 problem(QStringLiteral("Terminal.shellIntegration: \"%1\" is not a switch. Afterglow leaves it out")
                             .arg(word));
             }
@@ -3031,7 +2990,7 @@ Settings SettingsStore::read()
     for (auto it = env.cbegin(); it != env.cend(); ++it) {
         // The environment of a new pane is C strings: a NUL would cut the
         // name or the value short.
-        if (it.key().isEmpty() || it.key().contains(QLatin1Char('=')) || it.key().contains(QChar(u'\0'))) {
+        if (!isVariableName(it.key())) {
             problem(QStringLiteral("Terminal.env: \"%1\" is not a variable name").arg(it.key()));
         } else if (const QString owned = ownedVariable(it.key()); !owned.isEmpty()) {
             // It would win over the setting without a word, or lose to the
