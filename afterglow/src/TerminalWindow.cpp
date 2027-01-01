@@ -69,6 +69,7 @@
 #include <QLocale>
 #include <QPlatformSurfaceEvent>
 #include <QPointingDevice>
+#include <private/qeventpoint_p.h>
 #include <qpa/qwindowsysteminterface.h>
 #include <QRegularExpression>
 #include <QScopeGuard>
@@ -347,6 +348,7 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     setFormat(surfaceFormat);
     setTitle(QStringLiteral("afterglow"));
     m_renderer = std::make_unique<AfterglowRender::WindowRenderer>(device, this);
+    m_renderer->setCanSlide(m_quick);
     // Connect after m_renderer so WindowRenderer handles resets and recreations
     // before TerminalWindow drains lost graphs or schedules a redraw.
     connect(&m_device, &AfterglowRender::GpuDevice::deviceAboutToReset, this, &TerminalWindow::onDeviceAboutToReset);
@@ -3441,7 +3443,7 @@ bool TerminalWindow::paneDrop(QDropEvent* drop, QEvent::Type type)
         return true;
     }
     const int sourceTabIndex = from->tabOf(dragged);
-    const QPointF pos = drop->position();
+    const QPointF pos = contentPosition(*drop);
     const int barH = m_controller->tabBarHeight();
     const bool overTabBar = barH > 0 && pos.y() < barH;
     const bool dropping = type == QEvent::Drop;
@@ -3682,7 +3684,7 @@ bool TerminalWindow::tabDrop(QDropEvent* drop, QEvent::Type type)
         drop->ignore();
         return true;
     }
-    const QPointF pos = drop->position();
+    const QPointF pos = contentPosition(*drop);
     const int barH = m_controller->tabBarHeight();
     const bool overTabBar = barH > 0 && pos.y() < barH;
     const bool dropping = type == QEvent::Drop;
@@ -4227,8 +4229,6 @@ void TerminalWindow::renderNow()
             return;
         }
         setQuickOffset(slideOffset());
-        if (!sliding)
-            awaitQuickScreen();
     }
     ensureLayout();
 
@@ -4871,6 +4871,16 @@ bool TerminalWindow::scrollPane(Pane* pane, double rows, bool animate)
 
 bool TerminalWindow::event(QEvent* e)
 {
+    // The content of a quick terminal that slides is not where its surface is. An event that this process sends itself
+    // has a position in the content.
+    if (const int top = slidContentTop(); top != 0 && e->spontaneous() && e->isPointerEvent()) {
+        auto* const pointer = static_cast<QPointerEvent*>(e);
+        for (qsizetype i = 0; i < pointer->pointCount(); ++i) {
+            QEventPoint& point = pointer->point(i);
+            QMutableEventPoint::setPosition(point, point.position() - QPointF(0, top));
+            QMutableEventPoint::setScenePosition(point, point.scenePosition() - QPointF(0, top));
+        }
+    }
     // Keybinds.remapModifiers, before anything reads the event, as in kitty:
     // bindings, the link modifier, mouse selection, the chrome and programs
     // see the modifiers that the keys become. A key event is made again with
@@ -5030,7 +5040,7 @@ bool TerminalWindow::event(QEvent* e)
             return true;
         }
         // A dock is its script's: the pane under it takes no drop.
-        Pane* target = pointerTarget(paneUnder(drop->position()), drop->position());
+        Pane* target = pointerTarget(paneUnder(contentPosition(*drop)), contentPosition(*drop));
         // The program's commands that wait decide whether the pane takes the
         // drag (t=a, t=A) before the event goes to the protocol or the paste.
         if (target)
@@ -5052,10 +5062,10 @@ bool TerminalWindow::event(QEvent* e)
         }
         if (target && target->hasDragDrop() && !target->isHeld() && !m_controller->wantsKeyboard()
             && target->dragDrop()->acceptsDrops()) {
-            const QPoint pixel = cellPixel(target, drop->position());
+            const QPoint pixel = cellPixel(target, contentPosition(*drop));
             // The drop waits while the program reads it, in an event loop.
             const NestedLoop receiving(this);
-            target->dragDrop()->drop(drop, e->type() == QEvent::Drop, cellAt(target, drop->position()), pixel);
+            target->dragDrop()->drop(drop, e->type() == QEvent::Drop, cellAt(target, contentPosition(*drop)), pixel);
             return true;
         }
         // The pane's program does not get this event: it is not over the pane now.
@@ -5313,7 +5323,9 @@ void TerminalWindow::resizeEvent(QResizeEvent*)
 {
     if (m_overview.open)
         invalidateOverviewPick();
-    if (m_blurBehind)
+    if (m_quick)
+        setQuickOffset(m_quickOffset);
+    else if (m_blurBehind)
         updateBlurRegion();
     scheduleRender();
 }
@@ -7901,11 +7913,11 @@ void TerminalWindow::updateBlurRegion()
     if (!m_blurBehind && !m_blurRegionSet)
         return;
     m_blurRegionSet = m_blurBehind;
-    // The whole window: the compositor blurs what shows through every
+    // All of the content: the compositor blurs what shows through every
     // translucent pixel. BackgroundEffect keeps the region and sends it again
     // when the window gets a new surface, so this runs only on a change.
-    PhosphorWayland::BackgroundEffect::instance()->setBlurRegion(
-        this, m_blurBehind ? QRegion(QRect(QPoint(0, 0), size())) : QRegion());
+    PhosphorWayland::BackgroundEffect::instance()->setBlurRegion(this,
+                                                                 m_blurBehind ? QRegion(slidContentRect()) : QRegion());
 }
 
 // --- quick terminal --------------------------------------------------------
@@ -7937,6 +7949,28 @@ void TerminalWindow::setUpQuickTerminal()
     m_quickScreen = screen;
     const QRect avail = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 800);
     m_quickHeight = int(std::lround(avail.height() * quick.height));
+    if (compositorChooses && !shown) {
+        // A guess that is too tall goes over the inner edge to the output there, and Qt can then name that one. So the
+        // first height is right for the smallest output that has one there, and followQuickScreen() gives the others
+        // theirs. A guess that is not too tall stays, so that a show on the same output needs no second size.
+        const bool bottom = quick.position == QuickTerminalSettings::Position::Bottom;
+        const QList<QScreen*> screens = QGuiApplication::screens();
+        int least = avail.height();
+        for (const QScreen* candidate : screens) {
+            const QRect own = candidate->geometry();
+            const bool hasInnerNeighbor = std::ranges::any_of(screens, [&](const QScreen* other) {
+                const QRect there = other->geometry();
+                return there.left() <= own.right() && own.left() <= there.right()
+                    && (bottom ? there.bottom() < own.top() : there.top() > own.bottom());
+            });
+            if (hasInnerNeighbor)
+                least = std::min(least, candidate->availableGeometry().height());
+        }
+        if (m_quickHeight > least) {
+            m_quickHeight = int(std::lround(least * quick.height));
+            m_quickScreen = nullptr;
+        }
+    }
     surface->setLayer(LayerSurface::LayerTop);
     const auto edge = quick.position == QuickTerminalSettings::Position::Bottom ? LayerSurface::AnchorBottom
                                                                                 : LayerSurface::AnchorTop;
@@ -7958,13 +7992,6 @@ void TerminalWindow::setUpQuickTerminal()
             connect(screen, &QScreen::availableGeometryChanged, this, &TerminalWindow::setUpQuickTerminal);
 }
 
-void TerminalWindow::awaitQuickScreen()
-{
-    // A quick terminal on a fixed output follows none, so it draws no frames for that.
-    if (PhosphorWayland::LayerSurface::get(this)->isScreenChosenByCompositor())
-        m_quickFollowFrames = quickFollowFrames;
-}
-
 void TerminalWindow::followQuickScreen()
 {
     QScreen* const now = screen();
@@ -7972,28 +7999,45 @@ void TerminalWindow::followQuickScreen()
         || !PhosphorWayland::LayerSurface::get(this)->isScreenChosenByCompositor()) {
         return;
     }
-    // A slide goes over the output beyond the edge, when there is one, and that output is the first one that Qt
-    // names. So an output with another one on its inner side counts only after the slide, when the compositor answered
-    // the last frame of it.
-    if (m_slide.isAnimating() || m_quickFollowFrames > 0) {
-        const bool bottom = settings().quickTerminal.position == QuickTerminalSettings::Position::Bottom;
-        const QRect area = now->geometry();
-        for (const QScreen* const other : QGuiApplication::screens()) {
-            const QRect next = other->geometry();
-            const bool isInside = bottom ? next.bottom() < area.top() : next.top() > area.bottom();
-            if (isInside && next.left() <= area.right() && next.right() >= area.left())
-                return;
-        }
-    }
     m_quickScreen = now;
     setUpQuickTerminal();
 }
 
 void TerminalWindow::setQuickOffset(int offset)
 {
+    m_quickOffset = offset;
+    // A curve can go past its end: the surface itself then leaves the edge. It never goes out over the edge, because an
+    // output can be there. The compositor would count the quick terminal to that output and give the keyboard to none
+    // of the windows here when it hides.
+    const int gap = std::max(offset, 0);
     const bool bottom = settings().quickTerminal.position == QuickTerminalSettings::Position::Bottom;
-    PhosphorWayland::LayerSurface::get(this)->setMargins(bottom ? QMargins(0, 0, 0, offset)
-                                                                : QMargins(0, offset, 0, 0));
+    PhosphorWayland::LayerSurface::get(this)->setMargins(bottom ? QMargins(0, 0, 0, gap) : QMargins(0, gap, 0, 0));
+    const int top = slidContentTop();
+    m_renderer->setSlide(int(std::lround(top * devicePixelRatio())));
+    // The rest of the surface is transparent and lets the pointer through. An empty mask is the whole window.
+    setMask(top == 0 ? QRegion() : QRegion(slidContentRect()));
+    updateBlurRegion();
+}
+
+int TerminalWindow::slidContentTop() const
+{
+    if (m_quickOffset >= 0)
+        return 0;
+    const bool bottom = settings().quickTerminal.position == QuickTerminalSettings::Position::Bottom;
+    return bottom ? -m_quickOffset : m_quickOffset;
+}
+
+QRect TerminalWindow::slidContentRect() const
+{
+    // One row at least: an empty region has another meaning for the input area.
+    const int limit = std::max(height() - 1, 0);
+    return QRect(QPoint(0, 0), size())
+        .intersected(QRect(QPoint(0, std::clamp(slidContentTop(), -limit, limit)), size()));
+}
+
+QPointF TerminalWindow::contentPosition(const QDropEvent& drop) const
+{
+    return drop.position() - QPointF(0, slidContentTop());
 }
 
 void TerminalWindow::quickDialogOpened(Pane* pane, QDialog* dialog)
@@ -8050,10 +8094,7 @@ void TerminalWindow::settleQuickDialogs()
 
 int TerminalWindow::slideOffset() const
 {
-    // The compositor sends no frame callback to a surface that is on no
-    // output, and Qt then stops sending update requests: a frame drawn wholly
-    // off screen would be the last frame of the slide. One pixel row stays on
-    // screen until the slide ends, and the end of a slide out hides the window.
+    // One pixel row stays on screen until the slide ends, and the end of a slide out hides the window.
     return std::max(int(std::lround(m_slide.value() * m_quickHeight)), 1 - m_quickHeight);
 }
 
@@ -8069,12 +8110,14 @@ void TerminalWindow::toggleQuick()
     const auto spec =
         motionSpec(quick.curve, quick.duration, m_quickCurve, "QuickTerminal.curve", QuickTerminalSettings{}.curve);
     m_quickShown = !m_quickShown;
-    m_quickFollowFrames = 0;
     if (m_quickShown && !isVisible()) {
         // The output named while it showed, and that output's size.
         setUpQuickTerminal();
         setQuickOffset(animate ? -m_quickHeight : 0);
         show();
+        // A quick terminal on a fixed output follows none, so it draws no frames for that.
+        m_quickFollowFrames =
+            PhosphorWayland::LayerSurface::get(this)->isScreenChosenByCompositor() ? quickFollowFrames : 0;
     }
     // In heights of the quick terminal, which can change while it slides.
     constexpr qreal hidden = -1;
@@ -8083,7 +8126,6 @@ void TerminalWindow::toggleQuick()
         // A slide with no distance to go does not start, and no frame ends it.
         if (!m_slide.start(animate ? (m_slide.isAnimating() ? m_slide.value() : hidden) : 0.0, 0.0, spec)) {
             setQuickOffset(0);
-            awaitQuickScreen();
         }
     } else if (!animate || !m_slide.start(m_slide.isAnimating() ? m_slide.value() : 0.0, hidden, spec)) {
         // Toggled out before its slide in moved, it has no distance to go.
@@ -9775,9 +9817,10 @@ void TerminalWindow::touchMouse(const QTouchEvent* e, QEvent::Type type, const Q
     // processing, which keeps QGuiApplication::mouseButtons() for a
     // program's drag (DragDrop), moves the pointer to the finger before a
     // press, and counts double taps. Its source keeps a touch from dragging
-    // the selection (mousePressEvent).
+    // the selection (mousePressEvent). event() takes the slide of the content off the position again.
+    const QPointF inWindow = at + QPointF(0, slidContentTop());
     QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
-        this, e->timestamp(), e->pointingDevice(), at, mapToGlobal(at), held, button, type, e->modifiers(),
+        this, e->timestamp(), e->pointingDevice(), inWindow, mapToGlobal(inWindow), held, button, type, e->modifiers(),
         Qt::MouseEventSynthesizedByQt);
 }
 

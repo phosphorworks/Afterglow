@@ -2321,6 +2321,74 @@ TEST_F(Render, AWindowDockThatFadesMixesWithWhatIsUnderIt)
     }
 }
 
+TEST_F(Render, ASlideMovesTheWholeContentAndLeavesTheRestTransparent)
+{
+    // Each row has a color of its own, so a row that is at a wrong place shows.
+    std::string rows = "\x1b[?25l";
+    for (int row = 0; row < Rows; ++row)
+        rows += "\x1b[" + std::to_string(row + 1) + ";1H\x1b[48;2;" + std::to_string(40 + row * 20) + ";0;0m\x1b[K";
+    terminal->feed(rows);
+    snapshot.capture(*terminal);
+    const QSize size(Cols * cw, Rows * ch);
+    WindowRenderer::Pane pane{&snapshot, {}};
+    pane.params.rect = QRect(QPoint(0, 0), size);
+    renderer->setCanSlide(true);
+    for (const bool shaded : {false, true}) {
+        ShaderChains chains;
+        if (shaded)
+            chains.window = {ShaderProgram::passthrough()};
+        renderer->setShaderChains(chains);
+        const auto draw = [&](int slide) {
+            renderer->setSlide(slide);
+            return renderer->renderToImage(size, {pane}, {}, 0xFF000000u);
+        };
+        const QImage rest = draw(0);
+        ASSERT_FALSE(rest.isNull());
+        // Back to the same slide and to none: the texture goes and comes.
+        for (const int slide : {-ch - 3, 2 * ch + 5, 2 * ch + 5, 0, -ch - 3, -size.height()}) {
+            SCOPED_TRACE(testing::Message() << "shaded " << shaded << ", slide " << slide);
+            const QImage moved = draw(slide);
+            ASSERT_EQ(moved.size(), size);
+            int wrong = 0;
+            for (int y = 0; y < size.height(); ++y) {
+                const int from = y - slide;
+                const bool content = from >= 0 && from < size.height();
+                wrong += moved.pixel(cw / 2, y) != (content ? rest.pixel(cw / 2, from) : qRgba(0, 0, 0, 0));
+            }
+            EXPECT_EQ(wrong, 0) << "rows of pixels";
+        }
+    }
+}
+
+TEST_F(Render, AShaderDoesNotMakeAnOpaqueWindowThatCanSlideTranslucent)
+{
+    // Such a window has a swapchain with alpha, so the alpha of a shader would show what is behind the window.
+    auto source = layerShader("thin", "fragColor = vec4(0.25, 0.0, 0.0, 0.5);");
+    ASSERT_TRUE(compiledShader(source));
+    snapshot.capture(*terminal);
+    const QSize size(Cols * cw, Rows * ch);
+    WindowRenderer::Pane pane{&snapshot, {}};
+    pane.params.rect = QRect(QPoint(0, 0), size);
+    ShaderChains chains;
+    chains.window = {source->instance(QStringLiteral("thin"))};
+    renderer->setShaderChains(chains);
+    for (const auto& [canSlide, translucent, opaque] :
+         {std::tuple(false, false, false), std::tuple(true, false, true), std::tuple(true, true, false)}) {
+        SCOPED_TRACE(testing::Message() << "can slide " << canSlide << ", translucent " << translucent);
+        renderer->setCanSlide(canSlide);
+        renderer->setTranslucent(translucent);
+        const QImage image = renderer->renderToImage(size, {pane}, {}, 0xFF000000u)
+                                 .convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        ASSERT_FALSE(image.isNull());
+        // The stored bytes: QImage::pixelColor() divides the color by the alpha.
+        for (const QPoint at : {QPoint(0, 0), QPoint(size.width() - 1, size.height() - 1)}) {
+            const uchar* const pixel = image.constScanLine(at.y()) + at.x() * 4;
+            EXPECT_NEAR(pixel[0], 64, 2);
+            EXPECT_NEAR(pixel[3], opaque ? 255 : 128, 2);
+        }
+    }
+}
+
 TEST_F(Render, DocksAreDrawnOnlyInTheFrameThatSetsThem)
 {
     // The renderer keeps no dock pointer past a frame: a frame without its

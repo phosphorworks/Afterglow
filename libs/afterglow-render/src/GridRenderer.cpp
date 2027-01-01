@@ -1446,7 +1446,7 @@ bool WindowRenderer::ensureSwapChain()
         // their persistent buffers. Qt leaves it out on a surface that cannot
         // be read back; a capture then fails (render() logs it).
         QRhiSwapChain::Flags flags = QRhiSwapChain::UsedAsTransferSource;
-        if (m_translucent) {
+        if (m_translucent || m_canSlide) {
             flags |= QRhiSwapChain::SurfaceHasPreMulAlpha;
         }
         m_swapChain->setFlags(flags);
@@ -1479,6 +1479,7 @@ void WindowRenderer::releaseSwapChain()
     }
     m_swapPipelines = {};
     releaseDockFade();
+    releaseSlide();
     m_imageBindings.clear();
     m_pageBindings.clear();
     m_pendingImages.clear();
@@ -1510,6 +1511,7 @@ void WindowRenderer::releaseDeviceResources()
     m_offscreenPass.reset();
     m_offscreenTexture.reset();
     releaseDockFade();
+    releaseSlide();
     m_imageBindings.clear();
     m_pageBindings.clear();
     m_pendingImages.clear();
@@ -1538,6 +1540,18 @@ void WindowRenderer::setTranslucent(bool translucent)
     }
     m_translucent = translucent;
     // The flag only takes effect on a new swapchain.
+    if (m_swapChain) {
+        releaseSwapChain();
+    }
+}
+
+void WindowRenderer::setCanSlide(bool canSlide)
+{
+    if (canSlide == m_canSlide) {
+        return;
+    }
+    m_canSlide = canSlide;
+    // As in setTranslucent().
     if (m_swapChain) {
         releaseSwapChain();
     }
@@ -1811,6 +1825,10 @@ std::unique_ptr<QRhiGraphicsPipeline> WindowRenderer::makeGridPipeline(QRhiRende
         targetBlend.dstColor = QRhiGraphicsPipeline::OneMinusSrcColor;
         targetBlend.colorWrite = QRhiGraphicsPipeline::R | QRhiGraphicsPipeline::G | QRhiGraphicsPipeline::B;
     }
+    if (blend == GridBlend::Opaque) {
+        targetBlend.enable = false;
+        targetBlend.colorWrite = QRhiGraphicsPipeline::A;
+    }
     p->setTargetBlends({targetBlend});
     p->setTopology(QRhiGraphicsPipeline::TriangleStrip);
     auto flags = QRhiGraphicsPipeline::Flags(QRhiGraphicsPipeline::UsesScissor);
@@ -1902,6 +1920,46 @@ void WindowRenderer::releaseDockFade()
     m_dockFadeTarget.reset();
     m_dockFadePass.reset();
     m_dockFadeTexture.reset();
+}
+
+QRhiTextureRenderTarget* WindowRenderer::slideTarget(const QSize& size)
+{
+    if (m_slideTexture && m_slideTexture->pixelSize() == size)
+        return m_slideTarget.get();
+    releaseSlideTexture();
+    QRhi* rhi = m_device.rhi();
+    m_slideTexture.reset(
+        rhi->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
+    if (!m_slideTexture->create()) {
+        releaseSlideTexture();
+        throw std::runtime_error("slide texture allocation failed");
+    }
+    m_slideTarget.reset(rhi->newTextureRenderTarget({m_slideTexture.get()}));
+    if (!m_slidePass)
+        m_slidePass.reset(m_slideTarget->newCompatibleRenderPassDescriptor());
+    m_slideTarget->setRenderPassDescriptor(m_slidePass.get());
+    if (!m_slideTarget->create()) {
+        releaseSlideTexture();
+        throw std::runtime_error("slide target allocation failed");
+    }
+    ++m_slideGeneration;
+    return m_slideTarget.get();
+}
+
+void WindowRenderer::releaseSlideTexture()
+{
+    m_slideTarget.reset();
+    m_slideTexture.reset();
+}
+
+void WindowRenderer::releaseSlide()
+{
+    releaseSlideTexture();
+    m_slidePipelines = {};
+    // As for the offscreen pass: pipelines made for it must not match a new one at the same address.
+    if (m_post && m_slidePass)
+        m_post->forgetPass(m_slidePass.get());
+    m_slidePass.reset();
 }
 
 namespace {
@@ -2358,9 +2416,10 @@ WindowRenderer::FrameResult WindowRenderer::render(const std::vector<Pane>& pane
             static_cast<void>(readback.release());
     });
     if (readback) {
-        target.finalUpdates = [rhi, pending = readback.get(), &queued] {
+        target.finalUpdates = [this, rhi, pending = readback.get(), &queued] {
             QRhiResourceUpdateBatch* u = rhi->nextResourceUpdateBatch();
-            u->readBackTexture(QRhiReadbackDescription(), pending);
+            // A frame that slides has the whole content in its texture. No texture is the backbuffer.
+            u->readBackTexture(QRhiReadbackDescription(m_slideTexture.get()), pending);
             queued = true;
             return u;
         };
@@ -2551,7 +2610,7 @@ QImage WindowRenderer::renderToImage(const QSize& size, const std::vector<Pane>&
     return readbackImage(*readback, false, false);
 }
 
-void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& givenPanes, const std::vector<Pane>& docks,
+void WindowRenderer::renderTo(const Target& onto, const std::vector<Pane>& givenPanes, const std::vector<Pane>& docks,
                               const std::vector<std::pair<QRect, std::uint32_t>>& overlays, std::uint32_t clearColor,
                               QRhiTexture* overlayTexture, std::uint64_t overlaySerial)
 {
@@ -2581,11 +2640,25 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
     const std::vector<Pane>& panes = overlaid ? resolvedPanes : givenPanes;
 
     QRhi* rhi = m_device.rhi();
-    QRhiCommandBuffer* cb = target.begin();
+    QRhiCommandBuffer* cb = onto.begin();
     if (!cb) {
         return;
     }
-    RenderFrame frame(cb, target.end);
+    RenderFrame frame(cb, onto.end);
+    // A window that slides draws its content into a texture first, and the last pass draws that texture moved.
+    Target target = onto;
+    const bool slides = m_slide != 0 && !onto.isolated;
+    if (slides) {
+        QRhiRenderTarget* const content = slideTarget(onto.size);
+        target.renderTarget = [content] {
+            return content;
+        };
+        target.renderPass = m_slidePass.get();
+        target.pipelines = &m_slidePipelines;
+    } else if (!onto.isolated) {
+        // The pass and its pipelines stay for the next slide.
+        releaseSlideTexture();
+    }
     // Readbacks of pointer maps complete when a frame begins: take them in
     // every frame, also one whose chains have no map any more, so that the
     // maps stop asking for frames (animating()).
@@ -2967,6 +3040,21 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
     std::uint32_t chromeInstance = 0;
     if (overlayTexture) {
         chromeInstance = std::uint32_t(m_frame.size());
+        m_frame.push_back(
+            {0, 0, float(framePx.width()), float(framePx.height()), 0, 0, 1, 1, packRgba(255, 255, 255), 1u});
+    }
+    // A shader can write an alpha below 1, which an opaque window does not show. The swapchain of a window that can
+    // slide carries it, so a last quad makes the content opaque again.
+    std::optional<std::uint32_t> opaqueInstance;
+    if (post && m_canSlide && !m_translucent) {
+        opaqueInstance = std::uint32_t(m_frame.size());
+        m_frame.push_back({0, 0, float(framePx.width()), float(framePx.height()), 0, 0, 0, 0, packRgba(255, 255, 255),
+                           std::uint32_t(InstanceKind::Solid)});
+    }
+    // The whole content of a window that slides, as one image.
+    std::uint32_t slideInstance = 0;
+    if (slides) {
+        slideInstance = std::uint32_t(m_frame.size());
         m_frame.push_back(
             {0, 0, float(framePx.width()), float(framePx.height()), 0, 0, 1, 1, packRgba(255, 255, 255), 1u});
     }
@@ -3878,6 +3966,30 @@ void WindowRenderer::renderTo(const Target& target, const std::vector<Pane>& giv
         }
     }
     drawChrome();
+    if (opaqueInstance) {
+        if (!target.pipelines->opaque)
+            target.pipelines->opaque = makeGridPipeline(target.renderPass, GridBlend::Opaque);
+        cb->setGraphicsPipeline(target.pipelines->opaque.get());
+        cb->setViewport({0, 0, float(px.width()), float(px.height())});
+        cb->setScissor(scissor(QRect(QPoint(0, 0), px)));
+        cb->setShaderResources(m_pageBindings.front().get());
+        cb->setVertexInput(0, 1, &input);
+        cb->draw(4, 1, 0, *opaqueInstance);
+    }
+    if (slides) {
+        frame.endPass();
+        QRhiShaderResourceBindings* srb = imageBindings(m_slideTexture.get(), (1ull << 61) | m_slideGeneration);
+        if (!onto.pipelines->image)
+            onto.pipelines->image = makeImagePipeline(onto.renderPass);
+        frame.beginPass(onto.renderTarget(), Qt::transparent, {1.0f, 0}, nullptr);
+        cb->setGraphicsPipeline(onto.pipelines->image.get());
+        // A viewport counts from the bottom.
+        cb->setViewport({0, -float(m_slide), float(px.width()), float(px.height())});
+        cb->setScissor(scissor(QRect(QPoint(0, 0), px)));
+        cb->setShaderResources(srb);
+        cb->setVertexInput(0, 1, &input);
+        cb->draw(4, 1, 0, slideInstance);
+    }
     frame.endPass(target.finalUpdates ? target.finalUpdates() : nullptr);
     if (post) {
         m_post->finishFrame(cb);

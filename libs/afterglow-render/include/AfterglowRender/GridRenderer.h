@@ -404,6 +404,15 @@ public:
     /// Lets the compositor blend the window with what is behind it (the
     /// swapchain carries premultiplied alpha). Recreates the swapchain.
     void setTranslucent(bool translucent);
+    /// Lets the window slide its content (setSlide()): the swapchain carries alpha, also for an opaque window. Text
+    /// and captures stay those of an opaque window. Recreates the swapchain.
+    void setCanSlide(bool canSlide);
+    /// Draws the whole content of each next frame @p offset device pixels lower, or higher for a negative one. The rest
+    /// of the window is transparent. A capture still gets the whole content. It needs setCanSlide().
+    void setSlide(int offset) noexcept
+    {
+        m_slide = offset;
+    }
 
     /// Creates or resizes the swapchain for the window's current size.
     /// Returns false while the window has no usable surface.
@@ -801,6 +810,7 @@ private:
         std::unique_ptr<QRhiGraphicsPipeline> subpixel;
         /// image, but a mix by the blend constant's alpha: the docks that fade
         std::unique_ptr<QRhiGraphicsPipeline> crossfade;
+        std::unique_ptr<QRhiGraphicsPipeline> opaque; ///< writes only the alpha
     };
     /// Where a frame goes: the swapchain or an offscreen texture.
     struct Target
@@ -817,7 +827,7 @@ private:
         /// shader timing state.
         bool isolated = false;
     };
-    void renderTo(const Target& target, const std::vector<Pane>& panes, const std::vector<Pane>& docks,
+    void renderTo(const Target& onto, const std::vector<Pane>& panes, const std::vector<Pane>& docks,
                   const std::vector<std::pair<QRect, std::uint32_t>>& overlays, std::uint32_t clearColor,
                   QRhiTexture* overlayTexture, std::uint64_t overlaySerial);
     void initResources(FontResources& res);
@@ -825,7 +835,8 @@ private:
     enum class GridBlend {
         None,
         Premultiplied,
-        Subpixel
+        Subpixel,
+        Opaque ///< makes the alpha 1 and keeps the color
     };
     QRhiShaderResourceBindings* gridLayout();
     QRhiShaderResourceBindings* imageLayout();
@@ -902,6 +913,10 @@ private:
     /// The target of the docks that fade, made for @p size.
     QRhiTextureRenderTarget* dockFadeTarget(const QSize& size);
     void releaseDockFade();
+    /// The texture that a sliding window draws its content into.
+    QRhiTextureRenderTarget* slideTarget(const QSize& size);
+    void releaseSlideTexture();
+    void releaseSlide();
     /// Frees the PostChain when it holds no chain and no graph.
     void releaseUnusedPost();
 
@@ -925,6 +940,11 @@ private:
     std::unique_ptr<QRhiTexture> m_dockFadeTexture;
     std::unique_ptr<QRhiTextureRenderTarget> m_dockFadeTarget;
     std::unique_ptr<QRhiRenderPassDescriptor> m_dockFadePass;
+    PipelineSet m_slidePipelines;
+    std::unique_ptr<QRhiTexture> m_slideTexture;
+    std::unique_ptr<QRhiTextureRenderTarget> m_slideTarget;
+    std::unique_ptr<QRhiRenderPassDescriptor> m_slidePass;
+    std::uint64_t m_slideGeneration = 0; ///< a new one for each texture: its image binding
     std::uint64_t m_dockFadeGeneration = 0; ///< a new one for each texture: its image binding
     qreal m_devicePixelRatio = 1.0;
     std::optional<double> m_clockOverride;
@@ -994,6 +1014,8 @@ private:
     std::uint64_t m_ownFontSerial = 0;
     bool m_hasSwapChain = false;
     bool m_translucent = false;
+    bool m_canSlide = false;
+    int m_slide = 0;
 
     FrameBuilder m_builder;
     std::vector<Instance> m_frame;
