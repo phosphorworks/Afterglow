@@ -68,6 +68,7 @@ Without layer shaders, Afterglow does not allocate separate layers.
 ```
 
 **Effect parameters** on the page Effects of **Terminal** in Facet changes them for the effects in use. It has no image parameters.
+An `int` parameter shows as a list when `options` names each value from `min` to `max`, such as `"max": 1, "options": ["Slide", "Fade"]`.
 Afterglow compiles a pack one time. A change of `Shaders.params` does not compile it again.
 Afterglow keeps each compiled stage in `~/.cache/phosphor-works/afterglow/shaders`, named by a hash of its source and the Qt version.
 At the next start, a pack whose source did not change loads from there and does not compile.
@@ -272,6 +273,7 @@ Background-tab commands do not increase the visible scene's activity.
 `afterglow.shaders(pane)` returns active window effect instances in `data.shaders`.
 Each entry contains `instance`, `shader`, `layer`, `parameters` and effective `values` for the pane.
 Parameter metadata contains IDs, types, defaults, ranges, units and a `supported` flag.
+An `int` parameter whose pack names its values has the names in `options`, from `min` on, or from 0 without a `min`.
 Repeated pack instances have different instance IDs.
 
 ```lua

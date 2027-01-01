@@ -226,6 +226,18 @@ TEST_F(ShaderControlsTest, ConfiguredValuesApplyWithoutCompilingAgain)
     EXPECT_FLOAT_EQ(defaults.window[0]->params()[std::size_t(slot)], 0.15f);
 }
 
+TEST_F(ShaderControlsTest, AParameterNamesItsValues)
+{
+    QHash<QString, QVariant> options;
+    for (const QVariant& parameter : library.parameters(QStringLiteral("phosphor-tabs"))) {
+        const QVariantMap entry = parameter.toMap();
+        options.insert(entry.value(QStringLiteral("id")).toString(), entry.value(QStringLiteral("options")));
+    }
+    EXPECT_EQ(options.value(QStringLiteral("style")),
+              QVariant(QStringList{QStringLiteral("Slide"), QStringLiteral("Fade")}));
+    EXPECT_FALSE(options.value(QStringLiteral("dim"), QStringLiteral("no such parameter")).isValid());
+}
+
 TEST_F(ShaderControlsTest, RejectsInvalidBatchWithoutPartialChanges)
 {
     for (const QVariant& value :

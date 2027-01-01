@@ -1104,6 +1104,8 @@ QVariantList ShaderLibrary::parameters(const QString& ref) const
             entry.insert(QStringLiteral("min"), p.minValue);
         if (p.maxValue.isValid())
             entry.insert(QStringLiteral("max"), p.maxValue);
+        if (!p.options.isEmpty())
+            entry.insert(QStringLiteral("options"), p.options);
         result.append(entry);
     }
     return result;

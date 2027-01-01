@@ -271,6 +271,8 @@ export type ShaderTransition = { duration_ms: number, curve: string? }
 export type ShaderParameter = {
     id: string, name: string, type: string, default: (number | boolean | string),
     min: number?, max: number?, slot: number, unit: string, supported: boolean,
+    -- The names of the values of an "int", from min (0 without one) on.
+    options: { string }?,
 }
 export type ShaderInstance = {
     -- kind: "pack", or "graph" for a render graph of a script, with its ID in graph.

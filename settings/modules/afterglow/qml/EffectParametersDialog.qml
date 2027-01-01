@@ -152,7 +152,7 @@ PageDialog {
                             onReset: write(undefined)
 
                             Loader {
-                                sourceComponent: ({
+                                sourceComponent: param.modelData.options.length > 0 ? listField : ({
                                         "bool": switchField,
                                         "color": colorField,
                                         "int": wholeField
@@ -185,6 +185,22 @@ PageDialog {
                                     suffix: param.modelData.unit
                                     Accessible.name: param.accessibleName
                                     onWritten: number => param.write(number)
+                                }
+                            }
+
+                            // A whole number whose values have names.
+                            Component {
+                                id: listField
+
+                                ValueList {
+                                    options: param.modelData.options.map((name, index) => ({
+                                                "value": param.modelData.from + index,
+                                                "text": name
+                                            }))
+                                    value: param.value
+                                    maximumWidth: param.width * 0.6
+                                    Accessible.name: param.accessibleName
+                                    onPicked: picked => param.write(picked)
                                 }
                             }
 

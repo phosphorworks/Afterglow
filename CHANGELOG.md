@@ -325,6 +325,7 @@ See [performance measurements](docs/PERFORMANCE.md) for workloads, conditions an
 - The page Sessions of **Terminal** in Facet, with what happens when the window of a session closes, and the badge of an agent session.
 - **Open Settings** (`open_settings`) in the command palette opens the pages of **Terminal** in Facet. Without Facet, it opens the configuration file.
 - The page Effects of **Terminal** in Facet, with the effect of each part of the terminal, the effect of each transition, the parameters of the effects in use, the animations and the durations of the pane effects. The lists also have the effects of the script packages that are on.
+- An `int` parameter of a shader pack can have `options`, the names of its values. The page Effects shows them as a list, and scripts get them from `afterglow.shaders`. The tab effects and the example packs have them.
 - The page Quick terminal of **Terminal** in Facet, with the screen edge, the height, the profile and the animation of the quick terminal.
 - With `Window.restoreAfterLogout`, the windows of a logout, restart or shutdown open again at the next start: their tabs, splits and directories, the text of each pane, and the mux sessions that they showed. A new shell starts under the text of a pane, with none of the modes, colors and labels of the old program.
 - Each pane, also a pane of a mux session, runs its program in a systemd scope of its own. When a program fills the memory, systemd-oomd ends that pane, not every window or session. `Terminal.paneMemoryMax` limits the memory of one pane.
