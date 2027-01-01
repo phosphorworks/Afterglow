@@ -298,6 +298,9 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    // Before the application and the socket, so that it goes after them: another
+    // SIGHUP of a terminal that closes must not stop a part of the shutdown.
+    std::optional<Afterglow::QuitSignals> quitSignals;
     // Desktop Qt Quick styles can delegate their painting to the widget style.
     // QApplication initializes that style and follows the platform's palette.
     // It ends before a quit signal is raised again, as at a return.
@@ -516,13 +519,13 @@ int main(int argc, char** argv)
         // From here a termination signal closes the windows and the socket,
         // as the last window does. Before, it ends the process: a launch that
         // waits for a running instance stays easy to stop.
-        Afterglow::QuitSignals quitSignals;
+        quitSignals.emplace();
         try {
             Afterglow::XkbKeyboard::instance(); // start following the compositor's keymap
             // The chrome's Qt Quick scenes render on afterglow's Vulkan device.
             QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
             Afterglow::Application application(socket, configPath, overrides);
-            QObject::connect(&quitSignals, &Afterglow::QuitSignals::arrived, &application,
+            QObject::connect(&*quitSignals, &Afterglow::QuitSignals::arrived, &application,
                              &Afterglow::Application::quitBySignal);
             // The first window, which can open once the loop runs (a mux
             // session waits for its daemon): when it cannot, afterglow ends
@@ -550,7 +553,7 @@ int main(int argc, char** argv)
             // A signal during the start ends the loop at its first pass:
             // QuitSignals hears it there.
             code = app->exec();
-            quitSignal = quitSignals.signal();
+            quitSignal = quitSignals->signal();
         } catch (const std::exception& e) {
             return fail(QString::fromLocal8Bit(e.what()));
         }

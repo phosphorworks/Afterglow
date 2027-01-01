@@ -35,6 +35,8 @@ std::atomic<pid_t> g_owner{0};
 // before the handler is installed, and only read by it.
 struct sigaction g_previous[HandledCount];
 std::atomic<bool> g_handling[HandledCount];
+// The event loop has its signal.
+std::atomic<bool> g_arrived{false};
 bool g_active = false;
 
 std::size_t indexOf(int sig)
@@ -46,10 +48,11 @@ std::size_t indexOf(int sig)
     return HandledCount;
 }
 
-void restore()
+// Puts back what the signals did before, but for `kept`.
+void restore(int kept = 0)
 {
     for (std::size_t i = 0; i < HandledCount; ++i) {
-        if (g_handling[i].exchange(false))
+        if (Handled[i] != kept && g_handling[i].exchange(false))
             sigaction(Handled[i], &g_previous[i], nullptr);
     }
 }
@@ -65,10 +68,15 @@ void handle(int sig)
         errno = saved;
         return;
     }
-    // The next signal takes the earlier action, whatever the shutdown is doing.
-    restore();
-    const unsigned char byte = static_cast<unsigned char>(sig);
-    [[maybe_unused]] const ssize_t written = write(g_pipe[1], &byte, 1);
+    // The next SIGTERM or SIGINT takes the earlier action, whatever the shutdown
+    // is doing. A terminal that closes can send SIGHUP two times, from its shell
+    // and from the kernel, so another SIGHUP must not end the shutdown. It also
+    // must not quit an event loop that a step of the shutdown runs.
+    restore(SIGHUP);
+    if (!g_arrived.exchange(true)) {
+        const unsigned char byte = static_cast<unsigned char>(sig);
+        [[maybe_unused]] const ssize_t written = write(g_pipe[1], &byte, 1);
+    }
     errno = saved;
 }
 
@@ -84,6 +92,7 @@ QuitSignals::QuitSignals(QObject* parent)
     // A signal that came after the last instance went.
     unsigned char stale = 0;
     while (read(g_pipe[0], &stale, 1) == 1) { }
+    g_arrived = false;
     g_active = true;
     g_owner = getpid();
     m_notifier = new QSocketNotifier(g_pipe[0], QSocketNotifier::Read, this);
