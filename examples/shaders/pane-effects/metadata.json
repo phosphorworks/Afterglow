@@ -8,11 +8,11 @@
     "version": "1.0",
     "fragmentShader": "effect.frag",
     "parameters": [
-        {"id": "style", "name": "Style (0 hinge, 1 tube)", "group": "Panes", "type": "int", "default": 0, "min": 0, "max": 1},
+        {"id": "style", "name": "Style", "group": "Panes", "type": "int", "default": 0, "min": 0, "max": 1, "options": ["Hinge", "Tube"]},
         {"id": "shading", "name": "Shading", "group": "Panes", "type": "float", "default": 0.6, "min": 0.0, "max": 1.0},
         {"id": "glow", "name": "Tube glow", "group": "Panes", "type": "float", "default": 1.0, "min": 0.0, "max": 2.0},
         {"id": "portal", "name": "Portal when a pane changes host", "group": "Context", "type": "float", "default": 1.0, "min": 0.0, "max": 1.0},
-        {"id": "portalStyle", "name": "Portal style (0 ring, 1 vortex)", "group": "Context", "type": "int", "default": 1, "min": 0, "max": 1},
+        {"id": "portalStyle", "name": "Portal style", "group": "Context", "type": "int", "default": 1, "min": 0, "max": 1, "options": ["Ring", "Vortex"]},
         {"id": "swirl", "name": "Vortex swirl", "group": "Context", "type": "float", "default": 1.0, "min": 0.0, "max": 2.0},
         {"id": "frame", "name": "Frame while away from here", "group": "Context", "type": "float", "default": 0.45, "min": 0.0, "max": 1.0}
     ],

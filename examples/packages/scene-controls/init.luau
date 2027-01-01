@@ -22,6 +22,14 @@ local function format(p,value)
     if p.type=="float" and type(value)=="number" then return string.format("%.7g",value) end
     return tostring(value)
 end
+-- The name of a parameter, with the names of its values: "Style (0 Slide, 1 Fade)".
+-- A title has at most 512 characters, so a long list of names stays out.
+local function label(p)
+    local values={}
+    for i,name in ipairs(p.options or {}) do table.insert(values,format(p,(p.min or 0)+i-1).." "..name) end
+    local names=table.concat(values,", ")
+    return (#values==0 or #names>256) and p.name or p.name.." ("..names..")"
+end
 -- A field of a get or set line: a tab or a line break in a text value would
 -- break the line format, so control characters and the backslash are escaped.
 local Escapes={["\\"]="\\\\",["\t"]="\\t",["\n"]="\\n",["\r"]="\\r"}
@@ -231,7 +239,7 @@ return {
         for _,p in ipairs(flow.shader.parameters) do
             if p.supported then
                 flow.parameters[p.id]=p
-                table.insert(items,{id=p.id,title=p.name.." = "..format(p,flow.shader.values[p.id])})
+                table.insert(items,{id=p.id,title=label(p).." = "..format(p,flow.shader.values[p.id])})
             end
         end
         return afterglow.request("parameter",afterglow.select(flow.pane,"Edit parameter",items))
@@ -251,7 +259,7 @@ return {
         if not p then return finish(nil) end
         if p.type=="bool" then return edit(p,not flow.shader.values[p.id]) end
         local range=(p.min or p.max) and (" ["..(p.min and format(p,p.min) or "unbounded")..", "..(p.max and format(p,p.max) or "unbounded").."]") or ""
-        return afterglow.request("value",afterglow.prompt(flow.pane,p.name..range,format(p,flow.shader.values[p.id])))
+        return afterglow.request("value",afterglow.prompt(flow.pane,label(p)..range,format(p,flow.shader.values[p.id])))
     elseif ev.request_id=="value" then
         local p=flow.parameter
         local value,takes=parse(p,ev.data.text)

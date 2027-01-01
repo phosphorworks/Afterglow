@@ -758,14 +758,17 @@ QVariantList EffectsPageController::readEffects() const
                     {QStringLiteral("text"), parameter.name.isEmpty() ? parameter.id : parameter.name},
                     {QStringLiteral("type"), parameter.type},
                     {QStringLiteral("unit"), parameter.unit},
+                    {QStringLiteral("options"), parameter.options},
                     {QStringLiteral("standard"), parameter.defaultValue},
                     {QStringLiteral("value"), value},
                     {QStringLiteral("isSet"), own.isValid()}};
     if (isNumber) {
         // A pack can leave its limits out.
         const double standard = parameter.defaultValue.toDouble();
-        const double from =
-            parameter.minValue.isValid() ? parameter.minValue.toDouble() : std::min({0.0, standard, value.toDouble()});
+        // The names of the values count from the lower limit, or from 0 without one.
+        const double from = parameter.minValue.isValid() ? parameter.minValue.toDouble()
+            : parameter.options.isEmpty()                ? std::min({0.0, standard, value.toDouble()})
+                                                         : 0.0;
         const double to = parameter.maxValue.isValid() ? parameter.maxValue.toDouble()
                                                        : std::max({isWhole ? 100.0 : 1.0, standard, value.toDouble()});
         const double range = to - from;

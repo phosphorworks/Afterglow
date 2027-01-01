@@ -167,6 +167,8 @@ protected:
                 || effect.value(QStringLiteral("kind")) == QLatin1String("overlay")) {
                 if (effect.value(QStringLiteral("kind")) == QLatin1String("overlay"))
                     overlays.append(effect);
+                else
+                    prompts.append(effect);
                 pendingOwner = owner;
                 pendingRequest = effect.value(QStringLiteral("request_id")).toString();
                 pendingReply = std::move(complete);
@@ -353,6 +355,7 @@ protected:
     QStringList closedDialogs; ///< request ID prefixes
     QList<QPair<QString, quint64>> endedRuns; ///< the owner and handle of each run that ended
     QList<QVariantMap> overlays; ///< the overlay effects that reached the window
+    QList<QVariantMap> prompts; ///< the prompt effects, which applyHook does not get
     QSet<QString> shownSessions; ///< the mux sessions that a window shows
     QList<bool> muxWatches; ///< each call of watchMuxSessions
     ScriptHost::Callbacks callbacks; ///< what SetUp made the host with
@@ -8875,6 +8878,56 @@ TEST_F(ScriptHostTest, SceneControlsConfirmsASetWhoseWaitWasCancelled)
     EXPECT_EQ(set(QStringLiteral("strength"), QStringLiteral("3"), true), 130);
     EXPECT_EQ(set(QStringLiteral("glow"), QStringLiteral("0.7"), false), 0);
     EXPECT_EQ(lastValues(), (QVariantMap{{QStringLiteral("strength"), 1.5}, {QStringLiteral("glow"), 0.7}}));
+}
+
+TEST_F(ScriptHostTest, SceneControlsShowsTheNamesOfTheValues)
+{
+    ASSERT_NO_FATAL_FAILURE(installPackage(QStringLiteral("scene-controls")));
+    // The list has the type that ShaderLibrary::parameters() gives it.
+    const QVariantMap style{{QStringLiteral("id"), QStringLiteral("style")},
+                            {QStringLiteral("name"), QStringLiteral("Style")},
+                            {QStringLiteral("type"), QStringLiteral("int")},
+                            {QStringLiteral("min"), 1},
+                            {QStringLiteral("max"), 2},
+                            {QStringLiteral("options"), QStringList{QStringLiteral("Slide"), QStringLiteral("Fade")}},
+                            {QStringLiteral("supported"), true}};
+    // So many names do not fit in a title.
+    QVariantMap quality = style;
+    quality.insert(QStringLiteral("id"), QStringLiteral("quality"));
+    quality.insert(QStringLiteral("name"), QStringLiteral("Quality"));
+    quality.insert(QStringLiteral("max"), 60);
+    quality.insert(QStringLiteral("options"), QStringList(60, QStringLiteral("A long name")));
+    QStringList titles;
+    applyHook = [&](const QVariantMap& e) -> ScriptHost::EffectResult {
+        const auto kind = e.value(QStringLiteral("kind")).toString();
+        if (kind == QLatin1String("shaders"))
+            return {{},
+                    {{QStringLiteral("shaders"),
+                      QVariantList{
+                          QVariantMap{{QStringLiteral("instance"), QStringLiteral("i")},
+                                      {QStringLiteral("shader"), QStringLiteral("plain-tabs")},
+                                      {QStringLiteral("layer"), QStringLiteral("tab")},
+                                      {QStringLiteral("parameters"), QVariantList{style, quality}},
+                                      {QStringLiteral("values"),
+                                       QVariantMap{{QStringLiteral("style"), 1}, {QStringLiteral("quality"), 2}}}}}}},
+                    {}};
+        if (kind != QLatin1String("select"))
+            return {};
+        const auto title = e.value(QStringLiteral("title")).toString();
+        if (title == QLatin1String("Select effect"))
+            return {{}, {{QStringLiteral("id"), QStringLiteral("i")}}, {}};
+        if (title == QLatin1String("Scene controls"))
+            return {{}, {{QStringLiteral("id"), QStringLiteral("edit")}}, {}};
+        for (const QVariant& item : e.value(QStringLiteral("items")).toList())
+            titles << item.toMap().value(QStringLiteral("title")).toString();
+        return {{}, {{QStringLiteral("id"), QStringLiteral("style")}}, {}};
+    };
+    host->setEnabled(true);
+    ASSERT_TRUE(run(QStringLiteral("scene-controls.open"), 7));
+    pump(10);
+    EXPECT_EQ(titles, (QStringList{QStringLiteral("Style (1 Slide, 2 Fade) = 1"), QStringLiteral("Quality = 2")}));
+    ASSERT_EQ(prompts.size(), 1);
+    EXPECT_EQ(prompts.first().value(QStringLiteral("title")), QStringLiteral("Style (1 Slide, 2 Fade) [1, 2]"));
 }
 
 // Afterglow took the change, so the layer keeps it, also when the edited pane

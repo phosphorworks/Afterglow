@@ -2967,7 +2967,12 @@ TEST_F(AfterglowPagesTest, ADialogChangesTheParametersOfTheEffects)
         return shown("phosphor-tabs.style") && !shown("bloom.radius");
     }));
     QTest::qWait(300);
-    press(control(shown("phosphor-tabs.style"), "QQuickSpinBox"), Qt::Key_Up);
+    // The names of the pack, not its numbers.
+    QQuickItem* const style = control(shown("phosphor-tabs.style"), "QQuickComboBox");
+    ASSERT_TRUE(style);
+    EXPECT_EQ(style->property("displayText"), QVariant(QStringLiteral("Slide")));
+    press(style, Qt::Key_Down);
+    EXPECT_EQ(style->property("displayText"), QVariant(QStringLiteral("Fade")));
     press(control(shown("phosphor-tabs.followTheme"), "QQuickSwitch"), Qt::Key_Space);
     QQuickItem* const color = colorButton(shown("phosphor-tabs.stop0"));
     EXPECT_EQ(color->property("color").value<QColor>(), QColor(0x22, 0xd3, 0xee));
@@ -2994,6 +2999,48 @@ TEST_F(AfterglowPagesTest, ADialogChangesTheParametersOfTheEffects)
     m_controller->apply();
     EXPECT_EQ(saved("Shaders").value(QLatin1String("params")).toObject().value(QLatin1String("bloom")).toObject(),
               (QJsonObject{{QStringLiteral("old"), 1}}));
+}
+
+TEST_F(AfterglowPagesTest, TheNamesOfTheValuesCountFromZeroWithoutALowerLimit)
+{
+    const Afterglow::Test::Saved configHome("XDG_CONFIG_HOME", m_dir.path().toUtf8() + '/');
+    const QDir pack(PhosphorPaths::appConfigDirFor(QStringLiteral(AFTERGLOW_APP_DIRECTORY_NAME))
+                    + QStringLiteral("/shaders/rain"));
+    ASSERT_TRUE(pack.path().startsWith(m_dir.path()));
+    ASSERT_TRUE(pack.mkpath(QStringLiteral(".")));
+    QFile metadata(pack.filePath(QStringLiteral("metadata.json")));
+    ASSERT_TRUE(metadata.open(QIODevice::WriteOnly));
+    const QByteArray longName = QByteArray("A very long name of a value ").repeated(8).trimmed();
+    metadata.write(
+        R"({"id": "rain", "name": "Rain", "fragmentShader": "effect.frag", "places": ["pane"], "parameters": [
+        {"id": "style", "name": "Style", "type": "int", "default": 0, "max": 1, "options": ["Slide", ")"
+        + longName + R"("]}]})");
+    metadata.close();
+    QFile shader(pack.filePath(QStringLiteral("effect.frag")));
+    ASSERT_TRUE(shader.open(QIODevice::WriteOnly));
+    shader.close();
+
+    open("effects", "EffectsPage.qml", R"({"Shaders": {"pane": ["rain"], "params": {"rain": {"style": -1}}}})");
+    click(named(row("shadersParams"), "Edit"));
+    ASSERT_TRUE(shown("rain.style"));
+    QQuickItem* const style = control(shown("rain.style"), "QQuickComboBox");
+    ASSERT_TRUE(style);
+    // The value of the file has no name.
+    EXPECT_EQ(style->property("displayText"), QVariant(QStringLiteral("-1")));
+    ASSERT_TRUE(QMetaObject::invokeMethod(style, "picked", Q_ARG(QVariant, 1)));
+    EXPECT_EQ(style->property("displayText"), QVariant(QString::fromLatin1(longName)));
+    settle();
+    // A long name leaves space for the name of the parameter.
+    EXPECT_LE(style->width(), shown("rain.style")->width() * 0.6);
+    EXPECT_LE(style->parentItem()->width(), shown("rain.style")->width() * 0.6);
+    click(shown("accept"));
+    m_controller->apply();
+    EXPECT_EQ(saved("Shaders").value(QLatin1String("params")).toObject().value(QLatin1String("rain")).toObject(),
+              (QJsonObject{{QStringLiteral("style"), 1}}));
+    // The registry warns about the short metadata of the pack.
+    warnings().removeIf([this](const QString& text) {
+        return text.contains(m_dir.path()) || text.startsWith(QLatin1String("  (root): Required property"));
+    });
 }
 
 TEST_F(AfterglowPagesTest, TheResetOfAClosedEffectKeepsTheKeyboardAtTheEffect)
