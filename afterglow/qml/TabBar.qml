@@ -401,7 +401,7 @@ Item {
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: paneChipHolder.width / scale
-                                text: qsTr("%1 panes").arg(paneChipHolder.paneCount)
+                                text: qsTr("%n panes", "", paneChipHolder.paneCount)
                                 tone: "accent"
                                 scale: 0.86
                                 transformOrigin: Item.Left

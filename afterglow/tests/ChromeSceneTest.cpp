@@ -5,6 +5,7 @@
 // and opens each of its overlays. A load error or a QML warning fails the
 // test, so a change of Phosphor.Design cannot break the chrome unseen.
 
+#include "PluralForms.h"
 #include "chrome/ChromeController.h"
 #include "chrome/ChromeEngine.h"
 #include "chrome/TabDragImage.h"
@@ -1536,6 +1537,77 @@ TEST_F(ChromeScene, MaximizedPaneTabChipShowsOnlyWhenZoomedWithMultiplePanes)
     EXPECT_FALSE(chip1->isVisible());
     EXPECT_FALSE(chip2->isVisible());
     EXPECT_EQ(chip0->property("paneCount").toInt(), 3);
+}
+
+// Polish has a form for 2 to 4, and another one for 5.
+TEST_F(ChromeScene, EachCountHasTheFormOfItsNumber)
+{
+    const auto shows = [this](const QString& text) {
+        bool found = false;
+        visitVisible(chrome, [&](QQuickItem* item) {
+            found = found || item->property("text").toString() == text;
+        });
+        return found;
+    };
+    controller.setTabs({QStringLiteral("shell"), QStringLiteral("logs")}, 0, 36);
+    const auto show = [this](int count) {
+        controller.setTabPanes({QVariantMap{{QStringLiteral("count"), count}, {QStringLiteral("zoomed"), true}}, {}});
+        controller.setPaneHeaders({QVariantMap{{QStringLiteral("id"), 11},
+                                               {QStringLiteral("x"), 0.0},
+                                               {QStringLiteral("y"), 36.0},
+                                               {QStringLiteral("width"), 700.0},
+                                               {QStringLiteral("height"), 30.0},
+                                               {QStringLiteral("title"), QStringLiteral("build")},
+                                               {QStringLiteral("zoomed"), true},
+                                               {QStringLiteral("splitTotal"), count}}});
+        settle();
+    };
+    show(6);
+    EXPECT_TRUE(shows(QStringLiteral("6 panes")));
+    EXPECT_TRUE(shows(QStringLiteral("Maximized · 6 panes")));
+    {
+        const PluralForms forms("TabBar");
+        show(3);
+        EXPECT_TRUE(shows(QStringLiteral("few: 3 panes")));
+        show(5);
+        EXPECT_TRUE(shows(QStringLiteral("many: 5 panes")));
+    }
+    {
+        const PluralForms forms("PaneHeaderBar");
+        show(3);
+        EXPECT_TRUE(shows(QStringLiteral("few: Maximized · 3 panes")));
+        show(5);
+        EXPECT_TRUE(shows(QStringLiteral("many: Maximized · 5 panes")));
+    }
+
+    const QStringList two{QStringLiteral("a"), QStringLiteral("b")};
+    controller.setRedactionState(true, 6, 6, two);
+    controller.setRedactionBarOpen(true);
+    settle();
+    const auto* const bar = chrome->findChild<QQuickItem*>(QStringLiteral("redactionBar"));
+    ASSERT_NE(bar, nullptr);
+    const auto summary = [bar] {
+        return bar->property("_summaryText").toString();
+    };
+    EXPECT_EQ(summary(), QStringLiteral("6 presets · 6 saved · 2 temporary"));
+    {
+        const PluralForms forms("RedactionBar");
+        controller.setRedactionState(true, 3, 5, {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+        EXPECT_EQ(summary(), QStringLiteral("few: 3 presets · many: 5 saved · few: 3 temporary"));
+        chrome->setWidth(600);
+        settle();
+        EXPECT_EQ(summary(), QStringLiteral("many: 11 rules"));
+        controller.setRedactionState(true, 3, 0, {});
+        EXPECT_EQ(summary(), QStringLiteral("few: 3 rules"));
+    }
+    controller.setRedactionBarOpen(false);
+    chrome->setWidth(900);
+
+    const PluralForms forms("PasteConfirm");
+    controller.askPaste(QStringLiteral("a\nb\nc"), 3, 5);
+    ASSERT_TRUE(comes("PasteConfirm"));
+    EXPECT_TRUE(shows(QStringLiteral("few: Paste 3 lines?")));
+    EXPECT_TRUE(shows(QStringLiteral("many: The preview leaves out 5 more bytes.")));
 }
 
 TEST_F(ChromeScene, PaneZoomChipStaysWithinTabBesideContextAndCloseAtMinWidth)

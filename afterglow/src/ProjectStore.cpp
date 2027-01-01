@@ -164,7 +164,7 @@ QString ProjectStore::validate(const QJsonObject& document)
             return tr("A tab color is one of %1").arg(tabColors().join(QStringLiteral(", ")));
         const int depth = levels(tab.value(QStringLiteral("tree")));
         if (depth > 16)
-            return tr("A split tree is %1 levels deep, and a project holds at most 16 levels").arg(depth);
+            return tr("A split tree is %n levels deep, and a project holds at most 16 levels", nullptr, depth);
         QSet<QString> local;
         if (const auto error = tree(tab.value(QStringLiteral("tree")), panes, local); !error.isEmpty())
             return error;
