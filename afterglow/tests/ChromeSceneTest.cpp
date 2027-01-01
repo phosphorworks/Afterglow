@@ -1539,6 +1539,25 @@ TEST_F(ChromeScene, MaximizedPaneTabChipShowsOnlyWhenZoomedWithMultiplePanes)
     EXPECT_EQ(chip0->property("paneCount").toInt(), 3);
 }
 
+// Russian has a form for 2 to 4, and another one for 5.
+TEST_F(ChromeScene, TheProgressForScreenReadersHasTheFormOfItsNumber)
+{
+    controller.setTabs({QStringLiteral("one"), QStringLiteral("two")}, 0, 36);
+    const auto description = [this](int progress) {
+        controller.setTabStatus(
+            {QVariantMap{{QStringLiteral("state"), QStringLiteral("working")}, {QStringLiteral("progress"), progress}},
+             QVariantMap{}});
+        settle();
+        const QQuickItem* const mark = shown(QStringLiteral("StatusIndicator"));
+        return mark ? mark->property("description").toString() : QString();
+    };
+    EXPECT_EQ(description(1), QStringLiteral("Working, 1 percent"));
+    EXPECT_EQ(description(40), QStringLiteral("Working, 40 percent"));
+    const PluralForms forms("StatusIndicator");
+    EXPECT_EQ(description(3), QStringLiteral("few: Working, 3 percent"));
+    EXPECT_EQ(description(5), QStringLiteral("many: Working, 5 percent"));
+}
+
 // Polish has a form for 2 to 4, and another one for 5.
 TEST_F(ChromeScene, EachCountHasTheFormOfItsNumber)
 {

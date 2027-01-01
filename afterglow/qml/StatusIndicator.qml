@@ -29,7 +29,7 @@ Item {
     readonly property string description: {
         let words = "";
         if (state_ === "working")
-            words = progress >= 0 ? qsTr("Working, %1 percent").arg(progress) : qsTr("Working");
+            words = progress >= 0 ? qsTr("Working, %n percent", "", progress) : qsTr("Working");
         else if (state_ === "blocked")
             words = qsTr("Waiting for input");
         else if (state_ === "done")
