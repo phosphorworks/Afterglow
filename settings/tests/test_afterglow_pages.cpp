@@ -8,6 +8,7 @@
 #include "afterglowsettings.h"
 #include "configschema.h"
 
+#include "PluralForms.h"
 #include "SavedEnvironment.h"
 #include "config/SettingRules.h"
 #include "shaders/PackFiles.h"
@@ -3216,6 +3217,11 @@ TEST_F(AfterglowPagesTest, AnUpdateOfAPackageAsksAgain)
     click(toggle);
     QQuickItem* const root = m_window->contentItem();
     EXPECT_TRUE(named(root, "The new version asks for 2 more permissions."));
+    {
+        const PluralForms forms("PackageQuestion");
+        m_engine->retranslate();
+        EXPECT_TRUE(named(root, "few: The new version asks for 2 more permissions."));
+    }
     EXPECT_TRUE(named(root, "This package can run any program as you."));
     EXPECT_TRUE(named(root, "This package can send what you type and see to another place."));
     for (const auto& [name, isNew] :

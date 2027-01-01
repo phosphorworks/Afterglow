@@ -27,14 +27,14 @@ Rectangle {
     readonly property bool _compact: width < 680
     readonly property string _summaryText: {
         if (_compact)
-            return _totalRules === 1 ? qsTr("1 rule") : qsTr("%1 rules").arg(_totalRules);
+            return _totalRules === 1 ? qsTr("1 rule") : qsTr("%n rules", "", _totalRules);
         const parts = [];
         if (presetCount > 0)
-            parts.push(presetCount === 1 ? qsTr("1 preset") : qsTr("%1 presets").arg(presetCount));
+            parts.push(presetCount === 1 ? qsTr("1 preset") : qsTr("%n presets", "", presetCount));
         if (savedCount > 0)
-            parts.push(qsTr("%1 saved").arg(savedCount));
+            parts.push(qsTr("%n saved", "", savedCount));
         if (temporaryPatterns.length > 0)
-            parts.push(qsTr("%1 temporary").arg(temporaryPatterns.length));
+            parts.push(qsTr("%n temporary", "", temporaryPatterns.length));
         return parts.length > 0 ? parts.join(" · ") : qsTr("No rules");
     }
 

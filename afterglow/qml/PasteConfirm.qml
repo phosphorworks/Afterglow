@@ -30,7 +30,7 @@ Item {
 
         anchors.centerIn: parent
         width: Math.min(520, parent.width - 2 * Metrics.space16)
-        title: confirm.controller.pasteLines === 1 ? qsTr("Paste 1 line?") : qsTr("Paste %1 lines?").arg(confirm.controller.pasteLines)
+        title: confirm.controller.pasteLines === 1 ? qsTr("Paste 1 line?") : qsTr("Paste %n lines?", "", confirm.controller.pasteLines)
         text: qsTr("The program does not expect a paste, so each line runs when it arrives.")
         acceptText: qsTr("Paste")
         rejectText: qsTr("Cancel")
@@ -86,7 +86,7 @@ Item {
         InlineMessage {
             width: parent.width
             visible: confirm.controller.pasteHiddenBytes > 0
-            text: confirm.controller.pasteHiddenBytes === 1 ? qsTr("The preview leaves out 1 more byte.") : qsTr("The preview leaves out %1 more bytes.").arg(confirm.controller.pasteHiddenBytes)
+            text: confirm.controller.pasteHiddenBytes === 1 ? qsTr("The preview leaves out 1 more byte.") : qsTr("The preview leaves out %n more bytes.", "", confirm.controller.pasteHiddenBytes)
         }
     }
 }

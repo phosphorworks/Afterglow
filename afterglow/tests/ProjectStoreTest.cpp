@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "PluralForms.h"
 #include "ProjectStore.h"
 #include "SavedEnvironment.h"
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -322,6 +324,15 @@ TEST(ProjectStore, EachLimitNamesItselfInTheError)
     EXPECT_TRUE(ProjectStore::validate(project(chain(17))).contains(QStringLiteral("16 levels")));
     // The count of the window, with the limit.
     EXPECT_TRUE(ProjectStore::validate(project(chain(17))).contains(QStringLiteral("17 levels deep")));
+    {
+        // A catalog needs an application object.
+        int argc = 1;
+        char name[] = "afterglow_app_tests";
+        char* argv[] = {name, nullptr};
+        const QCoreApplication app(argc, argv);
+        const PluralForms forms("ProjectStore");
+        EXPECT_TRUE(ProjectStore::validate(project(chain(17))).startsWith(QStringLiteral("many: A split tree is 17 ")));
+    }
     // 33 panes in a tree of depth 6, so only the pane count is over.
     QJsonArray level;
     for (int i = 0; i < 33; ++i)

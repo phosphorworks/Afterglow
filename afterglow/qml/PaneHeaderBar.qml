@@ -220,7 +220,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             visible: headerMetaRow._showMax
             width: headerMetaRow._maxChipActualWidth
-            text: qsTr("Maximized · %1 panes").arg(header.splitTotal)
+            text: qsTr("Maximized · %n panes", "", header.splitTotal)
             tone: "accent"
         }
     }

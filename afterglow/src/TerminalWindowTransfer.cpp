@@ -441,8 +441,8 @@ void TerminalWindow::askFileTransfer(Pane* pane, const QString& token, bool writ
     Pane::TransferPrompt prompt;
     prompt.kind = writing ? QStringLiteral("write") : QStringLiteral("read");
     prompt.title = writing
-        ? (total == 1 ? tr("Let %1 write 1 file?").arg(who) : tr("Let %1 write %2 files?").arg(who).arg(total))
-        : (total == 1 ? tr("Let %1 read 1 path?").arg(who) : tr("Let %1 read %2 paths?").arg(who).arg(total));
+        ? (total == 1 ? tr("Let %1 write 1 file?").arg(who) : tr("Let %1 write %n files?", nullptr, total).arg(who))
+        : (total == 1 ? tr("Let %1 read 1 path?").arg(who) : tr("Let %1 read %n paths?", nullptr, total).arg(who));
     prompt.text = writing ? tr("%1 writes these files on this computer. Existing files can be replaced.").arg(who)
                           : tr("%1 reads these paths on this computer.").arg(who);
     prompt.acceptText = tr("Allow");
