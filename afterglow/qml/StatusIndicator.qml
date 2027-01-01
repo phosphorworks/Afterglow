@@ -25,19 +25,20 @@ Item {
     implicitWidth: visible ? mark.implicitWidth : 0
     implicitHeight: mark.implicitHeight
 
-    // For screen readers, which cannot see the mark.
+    // For screen readers, which cannot see the mark. The text of the window
+    // starts with the state, so the words here are only for a status without one.
     readonly property string description: {
-        let words = "";
+        if (state_ !== "" && status.text)
+            return status.text;
         if (state_ === "working")
-            words = progress >= 0 ? qsTr("Working, %n percent", "", progress) : qsTr("Working");
-        else if (state_ === "blocked")
-            words = qsTr("Waiting for input");
-        else if (state_ === "done")
-            words = qsTr("Done");
-        else if (state_ === "error")
-            words = qsTr("Failed");
-        const text = status && status.text ? status.text : "";
-        return text.length > 0 && words.length > 0 ? words + ". " + text : words;
+            return progress >= 0 ? qsTr("Working, %n percent", "", progress) : qsTr("Working");
+        if (state_ === "blocked")
+            return qsTr("Waiting for input");
+        if (state_ === "done")
+            return qsTr("Done");
+        if (state_ === "error")
+            return qsTr("Failed");
+        return "";
     }
     Accessible.role: Accessible.Indicator
     Accessible.name: description
