@@ -762,6 +762,11 @@ public:
     {
         return m_quickShown;
     }
+    /// How far the quick terminal is from its place at the screen edge: below 0 while it slides in or out.
+    int quickOffset() const
+    {
+        return m_quickOffset;
+    }
 
 Q_SIGNALS:
     /// The tab list, the current tab or a tab title changed.
@@ -1546,20 +1551,24 @@ private:
     void setUpQuickTerminal();
     /// Moves the quick terminal @p offset pixels out from its screen edge: 0
     /// shows all of it, and a negative offset puts that many pixel rows of it
-    /// off screen.
+    /// off screen. Its surface stays on the screen, and the content moves in it.
     void setQuickOffset(int offset);
+    /// How much lower than the window its content is: not 0 only while a quick terminal slides.
+    int slidContentTop() const;
+    /// The part of the window that shows its content.
+    QRect slidContentRect() const;
+    /// The position of @p drop in the content.
+    QPointF contentPosition(const QDropEvent& drop) const;
     /// The offset of the slide's frame now, with one pixel row on screen at least.
     int slideOffset() const;
     /// Takes the size of the output that the compositor chose for the quick terminal.
     void followQuickScreen();
-    /// Calls followQuickScreen() after quickFollowFrames frames, when the compositor chose the output.
-    void awaitQuickScreen();
     QMetaObject::Connection m_quickScreenWatch; ///< the quick terminal's screen changing size
-    QPointer<QScreen> m_quickScreen; ///< the output whose size the quick terminal has
-    /// The quick terminal takes the size of its output after the compositor placed it at its edge: only then the
-    /// window knows that output. The frames are the first one at the edge and two more. Each comes with an answer of
-    /// the compositor, and the answer to the first one is the second at the latest: an expose that drew during the
-    /// slide can put the answers one frame behind.
+    /// The output whose size the quick terminal has. It is null while the size is the one of a smaller output.
+    QPointer<QScreen> m_quickScreen;
+    /// Qt can name the output of a show already before it, and then tells no change. So the quick terminal looks at its
+    /// output once more after these frames of a show: the first one and two more. Each comes with an answer of the
+    /// compositor, and the answer to the first one is the second at the latest.
     static constexpr int quickFollowFrames = 3;
     int m_quickFollowFrames = 0; ///< the frames left until then
     /// Encodes @p e for @p pane (the focused pane's input pane when null) and
@@ -1853,6 +1862,7 @@ private:
     bool m_blurRegionSet = false; ///< BackgroundEffect holds a blur region for the window
     bool m_quickShown = false;
     int m_quickHeight = 0;
+    int m_quickOffset = 0; ///< setQuickOffset()
     /// The dialogs of the quick terminal's panes that are open (keepDialogOverPane),
     /// with the pane each one asks for.
     std::vector<std::pair<QPointer<QDialog>, QPointer<Pane>>> m_quickDialogs;
