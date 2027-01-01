@@ -51,6 +51,8 @@ jobs:
           test -x "result/bin/$program" || { echo "::error::the package installed no $program"; exit 1; }
         done
         test -e result/share/applications/org.phosphor_works.Afterglow.desktop || { echo "::error::the package installed no .desktop file"; exit 1; }
+        # The recipes of the packages read from it which Facet the settings pages need.
+        test -s result/share/phosphor-works/afterglow/facet-abi.txt || { echo "::error::the package installed no facet-abi.txt"; exit 1; }
         # The Phosphor libraries are a derivation of their own: the wrapper
         # points Qt at their layer-shell plugin, and afterglow loads them.
         plugins=$(grep -a -o -E '/nix/store/[a-z0-9]{32}-phosphor-libs-[0-9a-f]{40}/lib/qt-6/plugins' result/bin/afterglow | head -n 1)
