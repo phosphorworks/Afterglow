@@ -17342,9 +17342,7 @@ TEST_F(NativeWindow, AQuickTerminalToggledBackMidSlideEndsWhereItWasSent)
     // A slide starts where the last one is. Toggled out before its slide
     // in has moved, the quick terminal has no distance to go: it still
     // hides. Toggled in again while it slides out, it stays. A slide in
-    // starts at the edge, where no frame callback comes to a surface that
-    // is wholly off screen: it still moves.
-    using PhosphorWayland::LayerSurface;
+    // starts at the edge, wholly off screen: it still moves.
     const auto openQuick = [this] {
         WindowOptions options;
         options.command = {QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exec cat")};
@@ -17391,12 +17389,12 @@ TEST_F(NativeWindow, AQuickTerminalToggledBackMidSlideEndsWhereItWasSent)
         QPointer<TerminalWindow> quick = openQuick();
         ASSERT_TRUE(quick);
         quick->toggleQuick();
-        const int hidden = LayerSurface::get(quick)->margins().top();
+        const int hidden = quick->quickOffset();
         ASSERT_LT(hidden, 0);
         ASSERT_TRUE(waitFor([&] {
-            return quick && LayerSurface::get(quick)->margins().top() > hidden / 2;
+            return quick && quick->quickOffset() > hidden / 2;
         })) << "the slide in stays at "
-            << LayerSurface::get(quick)->margins().top();
+            << quick->quickOffset();
         quick->toggleQuick();
         EXPECT_TRUE(slidOut(quick)) << "the quick terminal stays shown";
         EXPECT_TRUE(gone(quick));
@@ -17407,12 +17405,12 @@ TEST_F(NativeWindow, AQuickTerminalToggledBackMidSlideEndsWhereItWasSent)
         ASSERT_TRUE(quick);
         quick->toggleQuick();
         expectIdle(quick);
-        ASSERT_EQ(LayerSurface::get(quick)->margins().top(), 0);
+        ASSERT_EQ(quick->quickOffset(), 0);
         quick->toggleQuick();
         quick->toggleQuick();
         expectIdle(quick);
         EXPECT_TRUE(quick->isVisible());
-        EXPECT_EQ(LayerSurface::get(quick)->margins().top(), 0);
+        EXPECT_EQ(quick->quickOffset(), 0);
         EXPECT_TRUE(gone(quick));
     }
     {
@@ -17423,21 +17421,21 @@ TEST_F(NativeWindow, AQuickTerminalToggledBackMidSlideEndsWhereItWasSent)
         ASSERT_TRUE(quick);
         quick->toggleQuick();
         expectIdle(quick);
-        ASSERT_EQ(LayerSurface::get(quick)->margins().top(), 0);
+        ASSERT_EQ(quick->quickOffset(), 0);
         SettingsStore file(directory.filePath(QStringLiteral("afterglow.conf")));
         ASSERT_TRUE(file.write(QStringLiteral("QuickTerminal"), QStringLiteral("duration"), 5000));
         ASSERT_TRUE(quick->runAction(quick->focusedPane(), Action::ReloadConfig));
         quick->toggleQuick();
         ASSERT_TRUE(waitFor([&] {
-            return quick && LayerSurface::get(quick)->margins().top() < -10;
+            return quick && quick->quickOffset() < -10;
         })) << "the slide out stays at "
-            << LayerSurface::get(quick)->margins().top();
+            << quick->quickOffset();
         ASSERT_TRUE(file.write(QStringLiteral("QuickTerminal"), QStringLiteral("animate"), false));
         ASSERT_TRUE(quick->runAction(quick->focusedPane(), Action::ReloadConfig));
         quick->toggleQuick();
         expectIdle(quick);
         EXPECT_TRUE(quick->isVisible());
-        EXPECT_EQ(LayerSurface::get(quick)->margins().top(), 0);
+        EXPECT_EQ(quick->quickOffset(), 0);
         EXPECT_TRUE(gone(quick));
     }
 }
@@ -17490,6 +17488,189 @@ TEST_F(NativeWindow, AHeldChordWithNothingToDoRepeatsIntoTheProgram)
     })) << screenOf(pane).toStdString();
     EXPECT_EQ(screenOf(pane).count(key), 4) << screenOf(pane).toStdString();
     EXPECT_FALSE(quick->windowStates().testFlag(Qt::WindowFullScreen));
+}
+
+TEST_F(NativeWindow, AQuickTerminalSlidesItsContentInsideItsSurface)
+{
+    using PhosphorWayland::LayerSurface;
+    SettingsStore file(directory.filePath(QStringLiteral("afterglow.conf")));
+    const auto set = [&](const QString& group, const QString& key, const QVariant& value) {
+        return file.write(group, key, value) && window->runAction(window->focusedPane(), Action::ReloadConfig);
+    };
+    const QString section = QStringLiteral("QuickTerminal");
+    ASSERT_TRUE(set(QStringLiteral("Window"), QStringLiteral("backgroundOpacity"), 0.7));
+    ASSERT_TRUE(set(QStringLiteral("Window"), QStringLiteral("blur"), true));
+    ASSERT_TRUE(set(QStringLiteral("Control"), QStringLiteral("allowReadText"), true)); // for the screenshot
+    ASSERT_TRUE(set(section, QStringLiteral("curve"), QStringLiteral("0,0,1,1")));
+    WindowOptions options;
+    options.command = {QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exec cat")};
+    options.quick = true;
+    QPointer<TerminalWindow> quick = application->newWindow(options);
+    ASSERT_TRUE(quick);
+    const LayerSurface* const surface = LayerSurface::get(quick);
+    const auto* const effect = PhosphorWayland::BackgroundEffect::instance();
+    for (const bool bottom : {false, true}) {
+        SCOPED_TRACE(bottom ? "bottom" : "top");
+        ASSERT_TRUE(
+            set(section, QStringLiteral("position"), bottom ? QStringLiteral("bottom") : QStringLiteral("top")));
+        ASSERT_TRUE(set(section, QStringLiteral("duration"), 5000));
+        quick->toggleQuick();
+        ASSERT_TRUE(waitFor([&] {
+            return quick && quick->isExposed() && quick->quickOffset() < 0
+                && quick->quickOffset() > -quick->height() * 6 / 10;
+        })) << "the slide is at "
+            << quick->quickOffset();
+        ASSERT_TRUE(quick->isExposed());
+        const auto contentTop = [&] {
+            return bottom ? -quick->quickOffset() : quick->quickOffset();
+        };
+        const QRect whole(QPoint(0, 0), quick->size());
+        const QRegion content(whole.intersected(whole.translated(0, contentTop())));
+        EXPECT_EQ(surface->margins(), QMargins());
+        EXPECT_EQ(quick->mask(), content);
+        EXPECT_EQ(effect->blurRegion(quick), content);
+
+        // The pointer is over the content that shows there.
+        Pane* const pane = quick->focusedPane();
+        ASSERT_NE(pane, nullptr);
+        QByteArray rows = "\x1b[2J\x1b[H";
+        for (int row = 0; row < pane->rows(); ++row)
+            rows += (row > 0 ? "\r\n" : "") + QByteArray("row") + QByteArray::number(100 + row);
+        pane->withTerminal([&rows](AfterglowVt::Terminal& t) {
+            t.feed(std::string_view(rows.constData(), std::size_t(rows.size())));
+        });
+        const int row = bottom ? 2 : pane->rows() - 3;
+        const auto at = [&](int column) {
+            return cellCentre(quick, pane, column, row) + QPointF(0, contentTop());
+        };
+        const auto mouse = [&](QEvent::Type type, const QPointF& point, Qt::MouseButton button, Qt::MouseButtons held) {
+            QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
+                quick, point, quick->mapToGlobal(point), held, button, type);
+        };
+        mouse(QEvent::MouseButtonPress, at(0), Qt::LeftButton, Qt::LeftButton);
+        mouse(QEvent::MouseMove, at(5), Qt::NoButton, Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease, at(5), Qt::LeftButton, Qt::NoButton);
+        EXPECT_EQ(pane->selectedText(), QStringLiteral("row%1").arg(100 + row));
+
+        // A tap becomes a click, which comes through the input processing of Qt once more. The content moves on
+        // between the two taps, so the next row is right too.
+        pane->clearSelection();
+        const QPointF finger = at(1);
+        for (int tap = 0; tap < 2; ++tap) {
+            Finger{quick}.down(finger);
+            Finger{quick}.up(finger);
+        }
+        const QString tapped = pane->selectedText();
+        EXPECT_TRUE(tapped.startsWith(QStringLiteral("row")) && std::abs(tapped.mid(3).toInt() - 100 - row) <= 1)
+            << "row " << 100 + row << ", selected: " << tapped.toStdString();
+
+        // A screenshot has the whole content, also what the slide still hides.
+        pane->clearSelection();
+        pane->withTerminal([](AfterglowVt::Terminal& t) {
+            t.feed("\x1b[?25l\x1b[48;2;220;20;20m\x1b[2J");
+        });
+        const Shot shot = captureShot(application->control(), pane, CaptureScope::Window);
+        EXPECT_LT(quick->quickOffset(), 0);
+        ASSERT_TRUE(shot.error.isEmpty()) << qPrintable(shot.error);
+        EXPECT_TRUE(reddish(pixelAt(shot.image, 0.5, 0.1)));
+        EXPECT_TRUE(reddish(pixelAt(shot.image, 0.5, 0.9)));
+
+        // At the end the whole window takes input.
+        ASSERT_TRUE(waitFor(
+            [&] {
+                return quick && quick->quickOffset() == 0;
+            },
+            8000));
+        EXPECT_TRUE(quick->mask().isEmpty());
+        EXPECT_EQ(effect->blurRegion(quick), QRegion(QRect(QPoint(0, 0), quick->size())));
+        ASSERT_TRUE(set(section, QStringLiteral("duration"), 16));
+        quick->toggleQuick();
+        ASSERT_TRUE(waitFor([&] {
+            return quick && !quick->isVisible();
+        }));
+    }
+}
+
+TEST_F(NativeWindow, AQuickTerminalWhoseCurveGoesPastItsEndLeavesItsEdge)
+{
+    // The gap at the edge is a margin: content that moves on inside the surface would lose its last rows.
+    using PhosphorWayland::LayerSurface;
+    SettingsStore file(directory.filePath(QStringLiteral("afterglow.conf")));
+    ASSERT_TRUE(file.write(QStringLiteral("QuickTerminal"), QStringLiteral("curve"), QStringLiteral("0.3,2.5,0.6,1")));
+    ASSERT_TRUE(file.write(QStringLiteral("QuickTerminal"), QStringLiteral("duration"), 2000));
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::ReloadConfig));
+    WindowOptions options;
+    options.command = {QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exec cat")};
+    options.quick = true;
+    QPointer<TerminalWindow> quick = application->newWindow(options);
+    ASSERT_TRUE(quick);
+    quick->toggleQuick();
+    ASSERT_TRUE(waitFor([&] {
+        return quick && quick->quickOffset() > 0;
+    })) << "the slide is at "
+        << quick->quickOffset();
+    EXPECT_EQ(LayerSurface::get(quick)->margins(), QMargins(0, quick->quickOffset(), 0, 0));
+    EXPECT_TRUE(quick->mask().isEmpty());
+    expectIdle(quick);
+    EXPECT_EQ(quick->quickOffset(), 0);
+    EXPECT_EQ(LayerSurface::get(quick)->margins(), QMargins());
+}
+
+TEST_F(NativeWindow, AQuickTerminalStaysOnItsScreenAndGivesTheKeyboardBack)
+{
+    // KWin counts a surface to the output that has its center. A quick terminal that hid over the output beyond its
+    // edge left the keyboard to no window here.
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    if (screens.size() < 2)
+        GTEST_SKIP() << "needs two outputs (headless_native.py --stacked)";
+    ASSERT_TRUE(waitFor([&] {
+        return window->isActive();
+    }));
+    SettingsStore file(directory.filePath(QStringLiteral("afterglow.conf")));
+    const auto set = [&](const QString& key, const QString& value) {
+        return file.write(QStringLiteral("QuickTerminal"), key, value)
+            && window->runAction(window->focusedPane(), Action::ReloadConfig);
+    };
+    WindowOptions options;
+    options.command = {QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exec cat")};
+    options.quick = true;
+    QPointer<TerminalWindow> quick = application->newWindow(options);
+    ASSERT_TRUE(quick);
+    for (const QString& position : {QStringLiteral("top"), QStringLiteral("bottom")}) {
+        ASSERT_TRUE(set(QStringLiteral("position"), position));
+        for (QScreen* const used : screens) {
+            SCOPED_TRACE(QStringLiteral("%1, %2").arg(position, used->name()).toStdString());
+            ASSERT_TRUE(set(QStringLiteral("screen"), used->name()));
+            ASSERT_NO_FATAL_FAILURE(workOn(window, used));
+            QStringList others;
+            const auto shown = [&] {
+                for (const QString& name : enteredScreens(quick)) {
+                    if (name != used->name() && !others.contains(name))
+                        others.append(name);
+                }
+                return quick && quick->isVisible();
+            };
+            quick->toggleQuick();
+            ASSERT_TRUE(waitFor([&] {
+                return shown() && quick->isExposed() && quick->isActive() && !enteredScreens(quick).isEmpty();
+            }));
+            others.clear(); // The outputs of the last show can still be there before the first frame.
+            waitFor(
+                [&] {
+                    shown();
+                    return false;
+                },
+                1000);
+            quick->toggleQuick();
+            ASSERT_TRUE(waitFor([&] {
+                return !shown();
+            }));
+            EXPECT_TRUE(others.isEmpty()) << "it also was on " << others.join(QLatin1Char(' ')).toStdString();
+            EXPECT_TRUE(waitFor([&] {
+                return window->isActive();
+            })) << "no window got the keyboard back";
+        }
+    }
 }
 
 TEST_F(NativeWindow, AQuickTerminalMovesToTheScreenNamedWhileItShowedAtItsNextShow)
@@ -17635,8 +17816,8 @@ TEST_F(NativeWindow, AQuickTerminalFollowsTheCompositorToAnotherScreen)
 
 TEST_F(NativeWindow, AQuickTerminalTakesTheHeightOfItsScreenOnce)
 {
-    // A slide goes over the output beyond the edge, and Qt then names that one. The quick terminal takes no size of
-    // it, so a show on the same screen as before changes no height.
+    // A quick terminal is never on the output beyond its edge, so a show on the same screen as before changes no
+    // height.
     const QList<QScreen*> screens = QGuiApplication::screens();
     if (screens.size() < 2 || screens.at(0)->size().height() == screens.at(1)->size().height())
         GTEST_SKIP() << "needs two outputs of different heights (headless_native.py --stacked)";
@@ -17666,19 +17847,11 @@ TEST_F(NativeWindow, AQuickTerminalTakesTheHeightOfItsScreenOnce)
             },
             5000);
     };
-    // The second curve ends fast: its last frame but one is still far over the output beyond the edge. A size that is
-    // taken too early then depends on which output the compositor names first, so it has more shows on one screen.
-    const QString spring = QStringLiteral("spring:22,1");
-    const QString fastEnd = QStringLiteral("0.8,0,1,0.2");
-    for (const auto& [position, curve] :
-         {std::pair(QStringLiteral("top"), spring), std::pair(QStringLiteral("top"), fastEnd),
-          std::pair(QStringLiteral("bottom"), spring), std::pair(QStringLiteral("bottom"), fastEnd)}) {
-        SCOPED_TRACE(QStringLiteral("%1, %2").arg(position, curve).toStdString());
+    for (const QString& position : {QStringLiteral("top"), QStringLiteral("bottom")}) {
+        SCOPED_TRACE(position.toStdString());
         ASSERT_TRUE(set(QStringLiteral("position"), position));
-        ASSERT_TRUE(set(QStringLiteral("curve"), curve));
         QScreen* last = nullptr;
-        const QList<int> shows = curve == fastEnd ? QList<int>{0, 1, 1, 1, 1, 0, 0, 0, 0} : QList<int>{0, 1, 1, 0, 0};
-        for (const int index : shows) {
+        for (const int index : {0, 1, 1, 0, 0}) {
             QScreen* const used = screens.at(index);
             SCOPED_TRACE(used->name().toStdString());
             ASSERT_NO_FATAL_FAILURE(workOn(window, used));
@@ -17722,6 +17895,50 @@ TEST_F(NativeWindow, AQuickTerminalTakesTheHeightOfItsScreenOnce)
     })) << "the height is "
         << quick->height() << " and not " << heightOn(screens.at(0));
     expectIdle(quick);
+}
+
+TEST_F(NativeWindow, AQuickTerminalAsTallAsItsScreenTakesTheHeightOfASmallerOne)
+{
+    // Before the compositor names the output, the height is a guess. One that is too tall goes over the inner side to
+    // the other output, and Qt then names that one.
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    if (screens.size() < 2 || screens.at(0)->size().height() <= screens.at(1)->size().height())
+        GTEST_SKIP() << "needs a smaller output below another one (headless_native.py --stacked)";
+    ASSERT_TRUE(waitFor([&] {
+        return window->isActive();
+    }));
+    SettingsStore file(directory.filePath(QStringLiteral("afterglow.conf")));
+    const QString section = QStringLiteral("QuickTerminal");
+    ASSERT_TRUE(file.write(section, QStringLiteral("screen"), QStringLiteral("current")));
+    ASSERT_TRUE(file.write(section, QStringLiteral("position"), QStringLiteral("bottom")));
+    ASSERT_TRUE(file.write(section, QStringLiteral("height"), 1.0));
+    ASSERT_TRUE(window->runAction(window->focusedPane(), Action::ReloadConfig));
+    WindowOptions options;
+    options.command = {QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exec cat")};
+    options.quick = true;
+    QPointer<TerminalWindow> quick = application->newWindow(options);
+    ASSERT_TRUE(quick);
+    for (const int index : {0, 1, 0, 1}) {
+        QScreen* const used = screens.at(index);
+        SCOPED_TRACE(used->name().toStdString());
+        ASSERT_NO_FATAL_FAILURE(workOn(window, used));
+        quick->toggleQuick();
+        EXPECT_TRUE(waitFor([&] {
+            return quick && quick->isExposed() && quick->height() == used->availableGeometry().height()
+                && enteredScreens(quick) == QStringList{used->name()};
+        })) << "the height is "
+            << quick->height() << ", on " << enteredScreens(quick).join(QLatin1Char(' ')).toStdString();
+        expectIdle(quick);
+        quick->toggleQuick();
+        ASSERT_TRUE(waitFor(
+            [&] {
+                return quick && !quick->isVisible();
+            },
+            5000));
+        EXPECT_TRUE(waitFor([&] {
+            return window->isActive();
+        })) << "no window got the keyboard back";
+    }
 }
 
 // The file chooser of the gtk3 platform theme, which is no Qt widget: the
