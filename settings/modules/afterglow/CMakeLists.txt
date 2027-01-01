@@ -177,6 +177,15 @@ phosphor_add_control_module_metadata(afterglow_control_module
 )
 
 phosphor_install_seam_plugin(afterglow_control_module SEAM control)
+if(PROJECT_IS_TOP_LEVEL)
+    # Facet loads the module only when both have the same ABI of the Phosphor
+    # libraries. The package recipes read the required ABI from this file.
+    phosphor_install_abi_manifest(
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/${AFTERGLOW_DATA_SUBDIR}"
+        FOR afterglow_control_module
+        FILENAME facet-abi.txt
+    )
+endif()
 
 if(COMMAND phosphor_link_firewall)
     phosphor_link_firewall(afterglow_control_module_app
