@@ -1539,6 +1539,31 @@ TEST_F(ChromeScene, MaximizedPaneTabChipShowsOnlyWhenZoomedWithMultiplePanes)
     EXPECT_EQ(chip0->property("paneCount").toInt(), 3);
 }
 
+// The text that the window gives for a status starts with the state, so the words of the mark would say it twice.
+TEST_F(ChromeScene, AScreenReaderGetsTheStateOfAProgramOnce)
+{
+    controller.setTabs({QStringLiteral("one"), QStringLiteral("two")}, 0, 36);
+    const auto description = [this](const char* state, const QString& text) {
+        controller.setTabStatus({QVariantMap{{QStringLiteral("state"), QLatin1String(state)},
+                                             {QStringLiteral("progress"), 40},
+                                             {QStringLiteral("text"), text}},
+                                 QVariantMap{}});
+        settle();
+        const QQuickItem* const mark = shown(QStringLiteral("StatusIndicator"));
+        return mark ? mark->property("description").toString() : QString();
+    };
+    for (const auto& [state, text] : {std::pair{"working", QStringLiteral("Working, 40%: Builds (cmake)")},
+                                      {"blocked", QStringLiteral("Needs permission")},
+                                      {"done", QStringLiteral("Done: 3 tests")},
+                                      {"error", QStringLiteral("Failed")}})
+        EXPECT_EQ(description(state, text), text);
+    // A status without a text still has words.
+    EXPECT_EQ(description("working", {}), QStringLiteral("Working, 40 percent"));
+    EXPECT_EQ(description("blocked", {}), QStringLiteral("Waiting for input"));
+    EXPECT_EQ(description("done", {}), QStringLiteral("Done"));
+    EXPECT_EQ(description("error", {}), QStringLiteral("Failed"));
+}
+
 // Russian has a form for 2 to 4, and another one for 5.
 TEST_F(ChromeScene, TheProgressForScreenReadersHasTheFormOfItsNumber)
 {
