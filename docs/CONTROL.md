@@ -91,7 +91,7 @@ At start, Afterglow removes the `afterglow-*.sock` sockets in `$XDG_RUNTIME_DIR`
 
 On `SIGTERM`, `SIGINT` or `SIGHUP`, Afterglow closes its windows and its socket, as after the last window.
 Then it ends with that termination signal, so that the program that started it sees the cause.
-A second termination signal ends it at once.
+After the first signal, `SIGTERM` or `SIGINT` ends it at once, and another `SIGHUP` does nothing.
 A termination signal that Afterglow got as ignored, for example `SIGHUP` under `nohup`, stays ignored.
 
 `afterglow ctl` selects the target pane in this order:

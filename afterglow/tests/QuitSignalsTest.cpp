@@ -7,6 +7,7 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QTimer>
 
 #include <csignal>
@@ -44,9 +45,65 @@ TEST(QuitSignals, ASignalQuitsTheEventLoopOnce)
         QCoreApplication::exec();
         EXPECT_FALSE(timedOut) << sig;
         EXPECT_EQ(quit.signal(), sig);
-        // A second signal would take the earlier action: a hung shutdown still ends.
+        // A second SIGTERM or SIGINT takes the earlier action, also after a SIGHUP: a hung shutdown still ends.
+        for (const int other : {SIGTERM, SIGINT})
+            EXPECT_TRUE(isDefault(other)) << sig << " then " << other;
+    }
+}
+
+TEST(QuitSignals, ASecondHangUpDoesNotStopTheExit)
+{
+    for (const int sig : {SIGTERM, SIGINT, SIGHUP}) {
+        {
+            QuitSignals quit;
+            int arrivals = 0;
+            bool isHandled = false;
+            bool isComplete = false;
+            // A step of the exit can wait in an event loop, and the signal must not cut it short.
+            QObject::connect(&quit, &QuitSignals::arrived, &quit, [&] {
+                ++arrivals;
+                isHandled = !isDefault(SIGHUP);
+                if (!isHandled)
+                    return; // the raise would end the test process
+                QEventLoop step;
+                // The shell of a closing terminal sends the first one, and the kernel sends another.
+                QTimer::singleShot(0, &step, [] {
+                    raise(SIGHUP);
+                    raise(SIGHUP);
+                });
+                QTimer::singleShot(100, &step, [&] {
+                    isComplete = true;
+                    step.quit();
+                });
+                step.exec();
+            });
+            QTimer::singleShot(0, &quit, [sig] {
+                raise(sig);
+            });
+            {
+                QObject guard;
+                QTimer::singleShot(3000, &guard, &QCoreApplication::quit);
+                QCoreApplication::exec();
+            }
+            ASSERT_EQ(quit.signal(), sig);
+            ASSERT_TRUE(isHandled) << sig;
+            EXPECT_TRUE(isComplete) << sig;
+            EXPECT_EQ(arrivals, 1) << sig;
+            // Also when the event loop has ended.
+            ASSERT_FALSE(isDefault(SIGHUP)) << sig;
+            // A child that the shutdown starts.
+            const pid_t child = fork();
+            ASSERT_GE(child, 0);
+            if (child == 0) {
+                raise(SIGHUP);
+                _exit(0);
+            }
+            int status = 0;
+            ASSERT_EQ(waitpid(child, &status, 0), child);
+            EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGHUP) << sig;
+        }
         for (const int other : {SIGTERM, SIGINT, SIGHUP})
-            EXPECT_TRUE(isDefault(other)) << other;
+            EXPECT_TRUE(isDefault(other)) << sig << " then " << other;
     }
 }
 

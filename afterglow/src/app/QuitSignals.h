@@ -12,9 +12,10 @@ namespace Afterglow {
 /// Quits the event loop on SIGTERM, SIGINT or SIGHUP, so that windows, panes
 /// and the control socket close as they do after the last window. Without it
 /// the default action ends the process with no destructors, and the control
-/// socket file stays. A second signal takes the earlier action at once, for a
-/// shutdown that hangs. A signal that the process inherited as ignored stays
-/// ignored (nohup). One instance at a time.
+/// socket file stays. After the first signal, SIGTERM and SIGINT take the
+/// earlier action at once, for a shutdown that hangs. Another SIGHUP does
+/// nothing, because a terminal that closes can send it two times. A signal that
+/// the process inherited as ignored stays ignored (nohup). One instance at a time.
 class QuitSignals : public QObject
 {
     Q_OBJECT
