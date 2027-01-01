@@ -3,6 +3,7 @@
     "ApiVersion": 1,
     "Name": "Terminal",
     "Icon": "terminal",
+    "Order": 10,
     "AppDirectory": "afterglow",
     "ReleaseNotes": "phosphor-works/afterglow/whatsnew.json",
     "IssuesUrl": "https://github.com/phosphorworks/Afterglow/issues",
