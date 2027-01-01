@@ -174,6 +174,7 @@ set_target_properties(afterglow_control_module PROPERTIES
 
 phosphor_add_control_module_metadata(afterglow_control_module
     METADATA ${CMAKE_CURRENT_SOURCE_DIR}/afterglow-module.json
+    VERSION ${PROJECT_VERSION}
 )
 
 phosphor_install_seam_plugin(afterglow_control_module SEAM control)

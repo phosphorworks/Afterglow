@@ -2,11 +2,14 @@
     "Id": "afterglow",
     "ApiVersion": 1,
     "Name": "Terminal",
+    "AppName": "Afterglow",
     "Icon": "terminal",
     "Order": 10,
     "AppDirectory": "afterglow",
     "ReleaseNotes": "phosphor-works/afterglow/whatsnew.json",
     "IssuesUrl": "https://github.com/phosphorworks/Afterglow/issues",
+    "License": "GPL-3.0-or-later",
+    "SourceUrl": "https://github.com/phosphorworks/Afterglow",
     "Pages": [
         {
             "Id": "font",
