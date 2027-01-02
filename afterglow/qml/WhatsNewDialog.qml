@@ -35,19 +35,31 @@ Item {
         onAccepted: dialog.controller.closeWhatsNew()
         onRejected: dialog.controller.closeWhatsNew()
 
-        ReleaseNotes {
+        // The card has the focus after the dialog opens, so the release notes get the keys that scroll them from it.
+        Keys.forwardTo: [notes]
+
+        Item {
             width: parent.width
-            height: failed ? Math.max(Metrics.listRowHeight, 2 * Metrics.lineBody + 2 * Metrics.space12) : Math.max(0, Math.min(420, dialog.height - 220))
-            releases: dialog.spec.releases || []
-            failed: dialog.spec.failed === true
-            onIssueActivated: number => dialog.controller.openWhatsNewIssue(number)
+            height: notes.height
+
             // Keep Return/Enter inside the search field from closing the dialog.
             // Issue links handle Return/Enter on themselves before propagation.
+            // Not in the release notes: they also get the keys of the card, where Return closes the dialog.
             Keys.onReturnPressed: event => {
                 event.accepted = true;
             }
             Keys.onEnterPressed: event => {
                 event.accepted = true;
+            }
+
+            ReleaseNotes {
+                id: notes
+
+                width: parent.width
+                height: failed ? Math.max(Metrics.listRowHeight, 2 * Metrics.lineBody + 2 * Metrics.space12) : Math.max(0, Math.min(420, dialog.height - 220))
+                releases: dialog.spec.releases || []
+                failed: dialog.spec.failed === true
+                onIssueActivated: number => dialog.controller.openWhatsNewIssue(number)
             }
         }
     }

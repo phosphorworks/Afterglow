@@ -24,6 +24,7 @@
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QVariantMap>
+#include <QtCore/qtestsupport_core.h>
 #include <QtQml/QQmlExtensionPlugin>
 #include <gtest/gtest.h>
 
@@ -376,6 +377,29 @@ TEST(WhatsNewDialogTest, RendersBundledReleasesHandlesClicksReturnAndEscape)
     sendKey(window, Qt::Key_Escape);
     EXPECT_FALSE(controller.whatsNewOpen());
     EXPECT_EQ(closedCount, 3);
+
+    // Reopen: the keys that scroll work at once, and Return closes from the card.
+    QVariantList manyReleases;
+    for (int i = 40; i > 0; --i) {
+        manyReleases.append(QVariantMap{{QStringLiteral("version"), QStringLiteral("1.%1.0").arg(i)},
+                                        {QStringLiteral("date"), QStringLiteral("2026-01-01")},
+                                        {QStringLiteral("highlights"), QStringList{QStringLiteral("New: a test")}}});
+    }
+    controller.openWhatsNew(manyReleases, false);
+    ASSERT_TRUE(controller.whatsNewOpen());
+    ASSERT_TRUE(QMetaObject::invokeMethod(dialog, "takeFocus"));
+    QCoreApplication::processEvents();
+    ASSERT_TRUE(QTest::qWaitFor([&] {
+        return releaseList->property("contentHeight").toReal() > releaseList->height();
+    }));
+    const qreal top = releaseList->property("contentY").toReal();
+    sendKey(window, Qt::Key_PageDown);
+    EXPECT_TRUE(QTest::qWaitFor([&] {
+        return releaseList->property("contentY").toReal() > top;
+    }));
+    sendKey(window, Qt::Key_Return);
+    EXPECT_FALSE(controller.whatsNewOpen());
+    EXPECT_EQ(closedCount, 4);
 
     // Issue activation from ReleaseNotes forwards the issue number to ChromeController.
     ASSERT_NE(releaseList->parentItem(), nullptr);
