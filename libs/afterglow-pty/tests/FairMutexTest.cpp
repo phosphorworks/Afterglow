@@ -84,24 +84,26 @@ TEST(FairMutex, TheOrderHoldsWhenTheCountOfTheTurnsWraps)
 
 // More threads than a pane has: a reader that feeds without a pause, a reader
 // that lets the lock go while an image decodes, and three threads that ask
-// again at once, such as the main loop and the window. A fixed number of turns
-// in all: the test ends also when one of them starves.
+// again at once, such as the main loop and the window. The system can stop a
+// thread while it does not wait for the lock, so the share of each thread says
+// nothing. But when all of them are in lock(), each one gets one of the next
+// turns. A fixed number of turns in all: the test ends also when one starves.
 TEST(FairMutex, NoThreadStarvesWhenAllLockAgainAtOnce)
 {
     constexpr std::size_t Threads = 5;
-    constexpr int All = 5000;
+    constexpr std::size_t All = 5000;
+    struct Turn
+    {
+        std::size_t thread;
+        bool allWait; ///< each other thread waited when this turn began
+    };
     FairMutex mutex;
-    std::array<int, Threads> turns{}; // guarded by mutex
-    int all = 0; // guarded by mutex
-    std::atomic<std::size_t> ready{0};
+    std::vector<Turn> turns; // guarded by mutex
+    turns.reserve(All);
     const auto run = [&](std::size_t self, std::chrono::microseconds time, bool decodes) {
-        ready.fetch_add(1);
-        while (ready.load() < Threads)
-            std::this_thread::yield();
         std::unique_lock lock(mutex);
-        while (all < All) {
-            ++all;
-            ++turns[self];
+        while (turns.size() < All) {
+            turns.push_back({self, FairMutexTestPeer::queued(mutex) == Threads});
             work(time);
             lock.unlock();
             if (decodes)
@@ -109,18 +111,29 @@ TEST(FairMutex, NoThreadStarvesWhenAllLockAgainAtOnce)
             lock.lock();
         }
     };
+    mutex.lock();
     std::vector<std::thread> threads;
     threads.emplace_back(run, 0, 100us, false);
     threads.emplace_back(run, 1, 50us, true);
     threads.emplace_back(run, 2, 20us, false);
     threads.emplace_back(run, 3, 5us, false);
     threads.emplace_back(run, 4, 0us, false);
+    // The first turn begins when all of them wait.
+    while (FairMutexTestPeer::queued(mutex) != Threads + 1)
+        std::this_thread::yield();
+    mutex.unlock();
     for (std::thread& thread : threads)
         thread.join();
-    // About 1000 each. Fewer when the system stops a thread while it does not
-    // wait for the lock.
-    for (std::size_t i = 0; i < Threads; ++i)
-        EXPECT_GE(turns[i], All / Threads / 8) << "thread " << i;
+    ASSERT_EQ(turns.size(), All);
+    EXPECT_TRUE(turns.front().allWait);
+    for (std::size_t first = 0; first + Threads <= All; ++first) {
+        if (!turns[first].allWait)
+            continue;
+        std::array<int, Threads> got{};
+        for (std::size_t i = first; i < first + Threads; ++i)
+            ++got[turns[i].thread];
+        ASSERT_EQ(got, (std::array<int, Threads>{1, 1, 1, 1, 1})) << "from turn " << first;
+    }
 }
 
 TEST(FairMutex, AConditionVariableWaitsWithIt)
