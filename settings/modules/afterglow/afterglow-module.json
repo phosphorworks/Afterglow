@@ -65,7 +65,7 @@
             "Name": "Effects",
             "Icon": "play",
             "Keywords": ["effects", "shaders", "animation", "motion", "transition", "terminal"],
-            "Anchors": ["shaders", "shadersPane", "shadersText", "shadersBackground", "shadersCursor", "shadersWindow", "shadersParams", "transitions", "shadersTabTransition", "shadersPaneEffects", "shadersOverview", "shadersOverlayTransition", "motion", "cursorMotion", "animationCursor", "scrollMotion", "animationScroll", "paneMotion", "animationSplits", "paneEffectMotion", "animationPaneEffectDuration", "animationContextDuration"]
+            "Anchors": ["shaders", "shadersPane", "shadersText", "shadersBackground", "shadersCursor", "shadersWindow", "shadersParams", "transitions", "shadersTabTransition", "shadersPaneEffects", "shadersOverview", "shadersOverlayTransition", "motion", "cursorMotion", "animationCursor", "animationCursorCurve", "animationCursorDuration", "scrollMotion", "animationScroll", "animationScrollCurve", "animationScrollDuration", "paneMotion", "animationSplits", "animationSplitCurve", "animationSplitDuration", "tabMotion", "animationTabCurve", "animationTabDuration", "overviewMotion", "animationOverviewCurve", "animationOverviewDuration", "overlayMotion", "animationOverlayCurve", "animationOverlayDuration", "bellMotion", "animationBellCurve", "animationBellDuration", "paneEffectMotion", "animationPaneEffectDuration", "animationContextDuration"]
         },
         {
             "Id": "sessions",
@@ -79,7 +79,7 @@
             "Name": "Quick terminal",
             "Icon": "terminal",
             "Keywords": ["quick", "drop-down", "slide", "terminal"],
-            "Anchors": ["quickTerminal", "quickTerminalPosition", "quickTerminalHeight", "quickTerminalScreen", "quickTerminalProfile", "quickTerminalAnimate"]
+            "Anchors": ["quickTerminal", "quickTerminalPosition", "quickTerminalHeight", "quickTerminalScreen", "quickTerminalProfile", "quickTerminalAnimate", "quickTerminalCurve", "quickTerminalDuration"]
         }
     ],
     "Search": [
@@ -218,6 +218,13 @@
         {"Page": "effects", "Anchor": "animationCursor", "Title": "Animation of the cursor", "Keywords": ["motion", "smooth"]},
         {"Page": "effects", "Anchor": "animationScroll", "Title": "Animation of the scroll", "Keywords": ["motion", "smooth"]},
         {"Page": "effects", "Anchor": "animationSplits", "Title": "Animation of panes", "Keywords": ["motion", "split"]},
+        {"Page": "effects", "Anchor": "animationCursorCurve", "Title": "Curve of the cursor", "Keywords": ["motion", "easing", "spring", "duration"]},
+        {"Page": "effects", "Anchor": "animationScrollCurve", "Title": "Curve of the scroll", "Keywords": ["motion", "easing", "spring", "duration"]},
+        {"Page": "effects", "Anchor": "animationSplitCurve", "Title": "Curve of panes", "Keywords": ["motion", "easing", "spring", "duration", "split"]},
+        {"Page": "effects", "Anchor": "animationTabCurve", "Title": "Curve of tabs", "Keywords": ["motion", "easing", "spring", "duration"]},
+        {"Page": "effects", "Anchor": "animationOverviewCurve", "Title": "Curve of the overview", "Keywords": ["motion", "easing", "spring", "duration"]},
+        {"Page": "effects", "Anchor": "animationOverlayCurve", "Title": "Curve of overlays", "Keywords": ["motion", "easing", "spring", "duration", "fade"]},
+        {"Page": "effects", "Anchor": "animationBellCurve", "Title": "Curve of the bell", "Keywords": ["motion", "easing", "spring", "duration", "flash"]},
         {"Page": "effects", "Anchor": "animationPaneEffectDuration", "Title": "Open and close duration of pane effects", "Keywords": ["motion", "time"]},
         {"Page": "effects", "Anchor": "animationContextDuration", "Title": "Host change duration of pane effects", "Keywords": ["motion", "time", "ssh"]},
         {"Page": "sessions", "Anchor": "muxOnClose", "Title": "When the window of a session closes", "Keywords": ["mux", "detach", "end", "keep"]},
@@ -229,6 +236,7 @@
         {"Page": "quick-terminal", "Anchor": "quickTerminalScreen", "Title": "Screen of the quick terminal", "Keywords": ["monitor", "output", "drop-down"]},
         {"Page": "quick-terminal", "Anchor": "quickTerminalProfile", "Title": "Profile of the quick terminal", "Keywords": ["settings", "drop-down"]},
         {"Page": "quick-terminal", "Anchor": "quickTerminalAnimate", "Title": "Animation of the quick terminal", "Keywords": ["slide", "motion"]},
+        {"Page": "quick-terminal", "Anchor": "quickTerminalCurve", "Title": "Curve of the quick terminal", "Keywords": ["slide", "motion", "easing", "spring", "duration"]},
         {"Page": "privacy", "Anchor": "enabled", "Title": "Start windows with redaction", "Keywords": ["privacy", "redaction", "startup", "screen share"]},
         {"Page": "privacy", "Anchor": "mode", "Title": "Redaction style", "Keywords": ["block", "blur", "mask", "redaction", "style"]},
         {"Page": "privacy", "Anchor": "maskChar", "Title": "Mask character", "Keywords": ["mask", "character", "bullet", "redaction"]},

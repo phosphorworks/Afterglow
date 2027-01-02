@@ -137,6 +137,26 @@ AfterglowPage {
                     group: cursor.text
                     text: qsTr("Animation")
                 }
+
+                CurveRow {
+                    id: cursorCurve
+
+                    page: root
+                    anchor: "animationCursorCurve"
+                    group: cursor.text
+                    text: qsTr("Curve")
+                    title: qsTr("Curve for the cursor")
+                    onCustomize: curves.edit(this, cursorDuration.value)
+                }
+
+                DurationRow {
+                    id: cursorDuration
+
+                    page: root
+                    anchor: "animationCursorDuration"
+                    group: cursor.text
+                    curve: cursorCurve
+                }
             }
 
             MoreRows {
@@ -152,6 +172,26 @@ AfterglowPage {
                     group: scroll.text
                     text: qsTr("Animation")
                 }
+
+                CurveRow {
+                    id: scrollCurve
+
+                    page: root
+                    anchor: "animationScrollCurve"
+                    group: scroll.text
+                    text: qsTr("Curve")
+                    title: qsTr("Curve for scrolling")
+                    onCustomize: curves.edit(this, scrollDuration.value)
+                }
+
+                DurationRow {
+                    id: scrollDuration
+
+                    page: root
+                    anchor: "animationScrollDuration"
+                    group: scroll.text
+                    curve: scrollCurve
+                }
             }
 
             MoreRows {
@@ -166,6 +206,138 @@ AfterglowPage {
                     anchor: "animationSplits"
                     group: panes.text
                     text: qsTr("Animation")
+                }
+
+                CurveRow {
+                    id: panesCurve
+
+                    page: root
+                    anchor: "animationSplitCurve"
+                    group: panes.text
+                    text: qsTr("Curve")
+                    title: qsTr("Curve for panes")
+                    onCustomize: curves.edit(this, panesDuration.value)
+                }
+
+                DurationRow {
+                    id: panesDuration
+
+                    page: root
+                    anchor: "animationSplitDuration"
+                    group: panes.text
+                    curve: panesCurve
+                }
+            }
+
+            MoreRows {
+                id: tabs
+
+                page: root
+                anchor: "tabMotion"
+                text: qsTr("Tabs")
+
+                CurveRow {
+                    id: tabsCurve
+
+                    page: root
+                    anchor: "animationTabCurve"
+                    group: tabs.text
+                    text: qsTr("Curve")
+                    title: qsTr("Curve for tabs")
+                    onCustomize: curves.edit(this, tabsDuration.value)
+                }
+
+                DurationRow {
+                    id: tabsDuration
+
+                    page: root
+                    anchor: "animationTabDuration"
+                    group: tabs.text
+                    curve: tabsCurve
+                }
+            }
+
+            MoreRows {
+                id: overview
+
+                page: root
+                anchor: "overviewMotion"
+                text: qsTr("Overview")
+
+                CurveRow {
+                    id: overviewCurve
+
+                    page: root
+                    anchor: "animationOverviewCurve"
+                    group: overview.text
+                    text: qsTr("Curve")
+                    title: qsTr("Curve for the overview")
+                    onCustomize: curves.edit(this, overviewDuration.value)
+                }
+
+                DurationRow {
+                    id: overviewDuration
+
+                    page: root
+                    anchor: "animationOverviewDuration"
+                    group: overview.text
+                    curve: overviewCurve
+                }
+            }
+
+            MoreRows {
+                id: overlays
+
+                page: root
+                anchor: "overlayMotion"
+                text: qsTr("Overlays")
+
+                CurveRow {
+                    id: overlaysCurve
+
+                    page: root
+                    anchor: "animationOverlayCurve"
+                    group: overlays.text
+                    text: qsTr("Curve")
+                    title: qsTr("Curve for overlays")
+                    onCustomize: curves.edit(this, overlaysDuration.value)
+                }
+
+                DurationRow {
+                    id: overlaysDuration
+
+                    page: root
+                    anchor: "animationOverlayDuration"
+                    group: overlays.text
+                    curve: overlaysCurve
+                }
+            }
+
+            MoreRows {
+                id: bell
+
+                page: root
+                anchor: "bellMotion"
+                text: qsTr("Bell")
+
+                CurveRow {
+                    id: bellCurve
+
+                    page: root
+                    anchor: "animationBellCurve"
+                    group: bell.text
+                    text: qsTr("Curve")
+                    title: qsTr("Curve for the bell")
+                    onCustomize: curves.edit(this, bellDuration.value)
+                }
+
+                DurationRow {
+                    id: bellDuration
+
+                    page: root
+                    anchor: "animationBellDuration"
+                    group: bell.text
+                    curve: bellCurve
                 }
             }
 
@@ -199,6 +371,12 @@ AfterglowPage {
                 }
             }
         }
+    }
+
+    CurveEditing {
+        id: curves
+
+        page: root
     }
 
     EffectParametersDialog {

@@ -39,7 +39,10 @@ qt_add_qml_module(afterglow_control_module_qml
         qml/ChoiceRow.qml
         qml/ColorRow.qml
         qml/ColorsPage.qml
+        qml/CurveEditing.qml
+        qml/CurveRow.qml
         qml/DialogList.qml
+        qml/DurationRow.qml
         qml/EditRow.qml
         qml/EffectParametersDialog.qml
         qml/EffectRow.qml
