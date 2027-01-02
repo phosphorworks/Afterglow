@@ -91,8 +91,12 @@
 #include <unistd.h>
 #include <QAccessible>
 #include "app/NotificationCenter.h"
+#include <PhosphorShortcuts/Factory.h>
+#include <PhosphorShortcuts/IBackend.h>
 #include <QDBusConnection>
 #include <QDBusArgument>
+#include <QDBusMessage>
+#include <QDBusVirtualObject>
 #include <QBuffer>
 #include <QClipboard>
 #include <QImage>
@@ -19114,6 +19118,107 @@ TEST_F(NativeWindow, ARefusedMoveToANewTabKeepsItsKeyAndSaysWhy)
     }));
     const QString refused = QStringLiteral("The pane is alone in its tab already");
     EXPECT_EQ(notices.server.bodies, (QStringList{refused, refused, QStringLiteral("last")}));
+}
+
+// The global shortcut service of Plasma. It keeps what a program asks for the quick terminal, in order: "remove", or
+// the key as text.
+class ShortcutService : public QDBusVirtualObject
+{
+    Q_OBJECT
+public:
+    QStringList requests;
+
+    bool start()
+    {
+        auto bus = QDBusConnection::sessionBus();
+        return bus.registerVirtualObject(QStringLiteral("/"), this, QDBusConnection::SubPath)
+            && bus.registerService(QStringLiteral("org.kde.kglobalaccel"));
+    }
+    ~ShortcutService() override
+    {
+        auto bus = QDBusConnection::sessionBus();
+        bus.unregisterService(QStringLiteral("org.kde.kglobalaccel"));
+        bus.unregisterObject(QStringLiteral("/"), QDBusConnection::UnregisterTree);
+    }
+    QString introspect(const QString&) const override
+    {
+        return {};
+    }
+    bool handleMessage(const QDBusMessage& message, const QDBusConnection&) override
+    {
+        // The call comes from this process, so QtDBus takes the answer from createReply() and nothing is sent.
+        const QVariantList arguments = message.arguments();
+        const QString id = QStringLiteral("toggle-quick-terminal");
+        if (message.member() != QStringLiteral("setShortcutKeys")) {
+            message.createReply();
+            if (message.member() == QStringLiteral("unregister") && arguments.value(1).toString() == id)
+                add(QStringLiteral("remove"));
+            return true;
+        }
+        QList<QKeySequence> sequences;
+        const auto keys = arguments.at(1).value<QDBusArgument>();
+        keys.beginArray();
+        while (!keys.atEnd()) {
+            QList<int> numbers;
+            keys.beginStructure();
+            keys >> numbers;
+            keys.endStructure();
+            sequences.append(QKeySequence(numbers.value(0)));
+        }
+        keys.endArray();
+        // The client keeps the keys of the answer and sends them when it registers again. It also registers their type.
+        message.createReply(QVariant::fromValue(sequences));
+        constexpr uint isDefault = 8;
+        if (arguments.at(0).toStringList().value(1) == id && !(arguments.at(2).toUInt() & isDefault))
+            add(QKeySequence::listToString(sequences, QKeySequence::PortableText));
+        return true;
+    }
+
+private:
+    // The client of KGlobalAccel registers each shortcut again when the service starts. Only a change counts here.
+    void add(const QString& request)
+    {
+        if (requests.isEmpty() || requests.last() != request)
+            requests.append(request);
+    }
+};
+
+TEST_F(NativeWindow, AShortcutServiceThatStartsLaterGetsTheShortcut)
+{
+    if (!PhosphorShortcuts::createBackend(PhosphorShortcuts::BackendHint::KGlobalAccel))
+        GTEST_SKIP() << "phosphor-shortcuts has no KGlobalAccel";
+    ShortcutService service;
+    ASSERT_TRUE(service.start());
+    EXPECT_TRUE(waitFor([&] {
+        return !service.requests.isEmpty();
+    }));
+    EXPECT_EQ(service.requests, QStringList{QStringLiteral("Meta+`")});
+}
+
+// The desktop can have a key of an earlier run. A change of the setting wins over it, also when the service was not
+// there at the time of the change.
+TEST_F(NativeWindow, AChangeBeforeTheShortcutServiceStartsWinsOverTheStoredKey)
+{
+    if (!PhosphorShortcuts::createBackend(PhosphorShortcuts::BackendHint::KGlobalAccel))
+        GTEST_SKIP() << "phosphor-shortcuts has no KGlobalAccel";
+    const QString config = QStringLiteral("late-service.json");
+    restartApplication(config, testSettings({}), catWithoutEcho());
+    if (HasFatalFailure())
+        return;
+    QFile file(directory.filePath(config));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write(R"({"QuickTerminal": {"shortcut": "F12"}})");
+    file.close();
+    ASSERT_TRUE(waitFor([&] {
+        return window->settings().quickTerminal.shortcut == QStringLiteral("F12");
+    }));
+    ShortcutService service;
+    ASSERT_TRUE(service.start());
+    EXPECT_TRUE(waitFor([&] {
+        return service.requests.contains(QStringLiteral("F12"));
+    }));
+    EXPECT_EQ(service.requests,
+              (QStringList{QStringLiteral("Meta+`"), QStringLiteral("remove"), QStringLiteral("F12")}));
 }
 
 TEST_F(NativeWindow, TerminalEventsReachTheGuiThreadInTheOrderTheyHappened)

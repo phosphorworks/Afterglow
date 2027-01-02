@@ -694,18 +694,35 @@ bool Application::eventFilter(QObject* watched, QEvent* event)
 
 void Application::bindShortcuts()
 {
+    const QString shortcut = m_settings.settings().quickTerminal.shortcut;
+    if (!m_startShortcut)
+        m_startShortcut = shortcut;
     if (!m_quickShortcut) {
+        const bool isWaiting = m_shortcutServices;
+        if (!isWaiting) {
+            // The services that createBackend() looks for. They can start after Afterglow. The watch comes first, so
+            // that a service that starts at this moment is not missed.
+            m_shortcutServices =
+                new QDBusServiceWatcher(QStringLiteral("org.kde.kglobalaccel"), QDBusConnection::sessionBus(),
+                                        QDBusServiceWatcher::WatchForRegistration, this);
+            m_shortcutServices->addWatchedService(QStringLiteral("org.freedesktop.portal.Desktop"));
+            connect(m_shortcutServices, &QDBusServiceWatcher::serviceRegistered, this, &Application::bindShortcuts);
+        }
         auto backend = PhosphorShortcuts::createBackend(PhosphorShortcuts::BackendHint::Auto, nullptr);
         if (!backend) {
-            qCWarning(lcApp) << "no global shortcut backend; use `afterglow --quick-terminal` instead";
+            if (!isWaiting)
+                qCWarning(lcApp) << "no global shortcut backend; use `afterglow --quick-terminal` instead";
             return;
         }
+        std::exchange(m_shortcutServices, nullptr)->deleteLater();
         m_quickShortcut = std::make_unique<QuickShortcut>(std::move(backend), [this] {
             if (const QString error = toggleQuickTerminal(); !error.isEmpty())
                 qCWarning(lcApp).noquote() << error;
         });
+        // First the value of the start: a change since then wins over the key that the desktop stored.
+        m_quickShortcut->apply(*m_startShortcut);
     }
-    m_quickShortcut->apply(m_settings.settings().quickTerminal.shortcut);
+    m_quickShortcut->apply(shortcut);
 }
 
 void Application::updateScriptProfiles()

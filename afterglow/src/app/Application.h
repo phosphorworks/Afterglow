@@ -26,6 +26,7 @@
 #include <PhosphorIpc/IpcCallContext.h>
 
 #include <QJsonObject>
+#include <QDBusServiceWatcher>
 #include <QObject>
 #include <QPointer>
 #include <QHash>
@@ -34,6 +35,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 
 namespace Afterglow {
@@ -178,6 +180,7 @@ private:
         QList<Joined> joined;
     };
 
+    /// Gives the global shortcut of the quick terminal to the desktop. Without a service for it, this waits for one.
     void bindShortcuts();
     void quitWhenNoWindowsRemain();
     /// Gives the script host the profile of each window, and the script
@@ -239,6 +242,8 @@ private:
 
     QPointer<TerminalWindow> m_quick;
     std::unique_ptr<QuickShortcut> m_quickShortcut;
+    std::optional<QString> m_startShortcut; ///< QuickTerminal.shortcut at the first bindShortcuts()
+    QDBusServiceWatcher* m_shortcutServices = nullptr; ///< while no service for global shortcuts runs
     LaunchApi m_launch;
     /// The launches whose session attaches wait, by their numbers.
     QHash<quint64, SessionLaunch> m_sessionLaunches;
