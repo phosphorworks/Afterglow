@@ -69,6 +69,8 @@ qt_add_library(afterglow_app STATIC
     src/app/Application.cpp
     src/app/InstanceSocket.cpp
     src/app/InstanceSocket.h
+    src/app/QuickShortcut.cpp
+    src/app/QuickShortcut.h
     src/app/QuitSignals.cpp
     src/app/QuitSignals.h
     src/app/RestoreStore.cpp

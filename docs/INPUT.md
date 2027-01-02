@@ -723,6 +723,11 @@ Its global shortcut shows and hides it. `afterglow --quick-terminal` does the sa
 | `QuickTerminal.screen` | empty | Output name, such as `DP-1`. With `current`, the compositor chooses the screen, which usually is the one that you use. Empty uses the primary screen. |
 | `QuickTerminal.animate` | `true` | Slides the window in and out |
 
+A change to `QuickTerminal.shortcut` applies at once while Afterglow runs.
+On Plasma, you can also set the shortcut in the System Settings. Afterglow keeps that key when it starts.
+On a desktop that gives global shortcuts through the portal, the desktop chooses the key and can ask you first.
+There, an empty setting takes the key away only when Afterglow starts again.
+
 The quick terminal takes the keyboard when it opens, but not from the lock screen. A click on another window gives the keyboard to that window.
 A quick terminal that shows stays on its output.
 A change to `QuickTerminal.screen` applies after the quick terminal hides and shows again.
