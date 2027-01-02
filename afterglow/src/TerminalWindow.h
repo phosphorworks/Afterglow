@@ -1561,16 +1561,28 @@ private:
     QPointF contentPosition(const QDropEvent& drop) const;
     /// The offset of the slide's frame now, with one pixel row on screen at least.
     int slideOffset() const;
+    /// The compositor showed the quick terminal: claims the keyboard if it gave none, and follows the output.
+    void settleQuickTerminal();
+    /// Gives up the claim to the keyboard, or the time to make one.
+    void endQuickClaim();
     /// Takes the size of the output that the compositor chose for the quick terminal.
     void followQuickScreen();
     QMetaObject::Connection m_quickScreenWatch; ///< the quick terminal's screen changing size
     /// The output whose size the quick terminal has. It is null while the size is the one of a smaller output.
     QPointer<QScreen> m_quickScreen;
-    /// Qt can name the output of a show already before it, and then tells no change. So the quick terminal looks at its
-    /// output once more after these frames of a show: the first one and two more. Each comes with an answer of the
-    /// compositor, and the answer to the first one is the second at the latest.
-    static constexpr int quickFollowFrames = 3;
-    int m_quickFollowFrames = 0; ///< the frames left until then
+    /// The compositor took the quick terminal after these frames of a show: the first one and two more. Each comes with
+    /// an answer of the compositor, and the answer to the first one is the second at the latest. A compositor that
+    /// gives the keyboard to a surface that opens gave it by then. Qt can name the output of a show already before it,
+    /// and then tells no change, so the quick terminal looks at its output once more.
+    static constexpr int quickSettleFrames = 3;
+    int m_quickSettleFrames = 0; ///< the frames left until then
+    /// Runs while the quick terminal waits for the keyboard: first until it may claim it, then while it claims it. A
+    /// surface that no one sees gets no frames, so the time and not a frame is the limit.
+    QTimer m_quickClaim;
+    /// The quick terminal claims no keyboard later than this after it opened: the user can be in another window.
+    static constexpr std::chrono::milliseconds quickClaimWait{1000};
+    /// The lock screen or a surface of a higher layer can keep the keyboard. The claim then ends without it.
+    static constexpr std::chrono::milliseconds quickClaimLimit{250};
     /// Encodes @p e for @p pane (the focused pane's input pane when null) and
     /// sends it. A release takes @p pressedAs, the terminal's name of the key
     /// at its press.
