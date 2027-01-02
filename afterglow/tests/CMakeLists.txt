@@ -49,6 +49,13 @@ set_tests_properties(afterglow_session_end PROPERTIES TIMEOUT 60)
 # Its command is dbus-run-session with a bus of its own, not the target.
 phosphor_apply_command_test_isolation(afterglow_session_end)
 
+qt_add_executable(afterglow_quick_shortcut_tests QuickShortcutTest.cpp
+    ../src/app/QuickShortcut.cpp ../src/app/QuickShortcut.h)
+target_include_directories(afterglow_quick_shortcut_tests PRIVATE ../src)
+target_link_libraries(afterglow_quick_shortcut_tests PRIVATE Qt6::Gui PhosphorShortcuts::PhosphorShortcuts GTest::gtest_main)
+set_target_properties(afterglow_quick_shortcut_tests PROPERTIES AUTOMOC OFF)
+phosphor_gtest_discover_tests(afterglow_quick_shortcut_tests)
+
 # TestIsolationTest.cpp: the test mode of ScriptHostTest.cpp's main() writes to
 # the HOME of the test, never to the user's real ~/.qttest.
 qt_add_executable(afterglow_scripting_tests ScriptHostTest.cpp ScriptStateTest.cpp TestIsolationTest.cpp)

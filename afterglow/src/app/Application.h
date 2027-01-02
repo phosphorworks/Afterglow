@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "QuickShortcut.h"
 #include "SessionLock.h"
 #include "RestoreStore.h"
 #include "SessionEnd.h"
@@ -34,11 +35,6 @@
 #include <functional>
 #include <memory>
 #include <utility>
-
-namespace PhosphorShortcuts {
-class IBackend;
-class Registry;
-} // namespace PhosphorShortcuts
 
 namespace Afterglow {
 
@@ -242,9 +238,7 @@ private:
     Services m_services;
 
     QPointer<TerminalWindow> m_quick;
-    std::unique_ptr<PhosphorShortcuts::IBackend> m_shortcutBackend;
-    std::unique_ptr<PhosphorShortcuts::Registry> m_shortcuts;
-    QString m_boundQuickShortcut;
+    std::unique_ptr<QuickShortcut> m_quickShortcut;
     LaunchApi m_launch;
     /// The launches whose session attaches wait, by their numbers.
     QHash<quint64, SessionLaunch> m_sessionLaunches;

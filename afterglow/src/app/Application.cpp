@@ -24,7 +24,6 @@
 
 #include <PhosphorShortcuts/Factory.h>
 #include <PhosphorShortcuts/IBackend.h>
-#include <PhosphorShortcuts/Registry.h>
 
 #include <QDBusConnection>
 #include <QDateTime>
@@ -34,7 +33,6 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QGuiApplication>
-#include <QKeySequence>
 #include <QLoggingCategory>
 #include <QtQml/QQmlExtensionPlugin>
 
@@ -117,7 +115,6 @@ struct LaunchMailbox
 };
 
 namespace {
-const QString QuickShortcutId = QStringLiteral("toggle-quick-terminal");
 
 /// What the attach of a session's window needs, read on the GUI thread,
 /// which changes the environment that muxSockets() reads (an activation
@@ -697,29 +694,18 @@ bool Application::eventFilter(QObject* watched, QEvent* event)
 
 void Application::bindShortcuts()
 {
-    if (!m_shortcutBackend) {
-        m_shortcutBackend = PhosphorShortcuts::createBackend(PhosphorShortcuts::BackendHint::Auto, this);
-        if (!m_shortcutBackend) {
+    if (!m_quickShortcut) {
+        auto backend = PhosphorShortcuts::createBackend(PhosphorShortcuts::BackendHint::Auto, nullptr);
+        if (!backend) {
             qCWarning(lcApp) << "no global shortcut backend; use `afterglow --quick-terminal` instead";
             return;
         }
-        m_shortcuts = std::make_unique<PhosphorShortcuts::Registry>(m_shortcutBackend.get(), this);
+        m_quickShortcut = std::make_unique<QuickShortcut>(std::move(backend), [this] {
+            if (const QString error = toggleQuickTerminal(); !error.isEmpty())
+                qCWarning(lcApp).noquote() << error;
+        });
     }
-    const QString seq = m_settings.settings().quickTerminal.shortcut;
-    if (seq == m_boundQuickShortcut) {
-        return;
-    }
-    if (seq.isEmpty()) {
-        m_shortcuts->unbind(QuickShortcutId);
-    } else {
-        m_shortcuts->bind(QuickShortcutId, QKeySequence::fromString(seq, QKeySequence::PortableText),
-                          QStringLiteral("Toggle the quick terminal"), [this] {
-                              if (const QString error = toggleQuickTerminal(); !error.isEmpty())
-                                  qCWarning(lcApp).noquote() << error;
-                          });
-    }
-    m_shortcuts->flush();
-    m_boundQuickShortcut = seq;
+    m_quickShortcut->apply(m_settings.settings().quickTerminal.shortcut);
 }
 
 void Application::updateScriptProfiles()
