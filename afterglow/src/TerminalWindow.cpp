@@ -530,6 +530,8 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
     });
     m_quickClaim.setSingleShot(true);
     connect(&m_quickClaim, &QTimer::timeout, this, &TerminalWindow::endQuickClaim);
+    m_quickHide.setSingleShot(true);
+    connect(&m_quickHide, &QTimer::timeout, this, &TerminalWindow::finishQuickHide);
     m_transferCardTimer.setSingleShot(true);
     connect(&m_transferCardTimer, &QTimer::timeout, this, &TerminalWindow::clearTransferCard);
     connect(m_controller, &ChromeController::transferPromptAnswered, this, [this](quint64 id, int choice) {
@@ -4226,8 +4228,7 @@ void TerminalWindow::renderNow()
         m_slide.advance();
         sliding = m_slide.isAnimating();
         if (!sliding && !m_quickShown) {
-            hide();
-            abortCaptures(QStringLiteral("the window is not on screen"));
+            hideQuick();
             return;
         }
         setQuickOffset(slideOffset());
@@ -4873,6 +4874,13 @@ bool TerminalWindow::scrollPane(Pane* pane, double rows, bool animate)
 
 bool TerminalWindow::event(QEvent* e)
 {
+    if (const QEvent::Type type = e->type(); type == QEvent::KeyPress || type == QEvent::KeyRelease
+        || type == QEvent::MouseButtonPress || type == QEvent::MouseButtonRelease) {
+        m_quickInput.start();
+        // Queued: the event still goes to the pane.
+        if (m_quickHide.isActive())
+            m_quickHide.start(0);
+    }
     // The content of a quick terminal that slides is not where its surface is. An event that this process sends itself
     // has a position in the content.
     if (const int top = slidContentTop(); top != 0 && e->spontaneous() && e->isPointerEvent()) {
@@ -5229,6 +5237,10 @@ bool TerminalWindow::event(QEvent* e)
                })) {
             QDrag::cancel();
         }
+        // A shell can end long after the last input, and a global shortcut can come between them.
+        if (m_quickInput.hasExpired(quickInputLimit.count()))
+            m_quickInput.invalidate();
+        returnQuickKeyboard();
         const bool handled = QWindow::event(e);
         // The scripts still run: a drag on a dock ends, and the item under
         // the pointer is left.
@@ -5357,6 +5369,11 @@ void TerminalWindow::focusOutEvent(QFocusEvent*)
     cancelKeyMode();
     m_controller->closeContextMenu();
     m_windowFocused = false;
+    // Another window took the keyboard while the quick terminal shows: that is the choice of the user.
+    if (m_quickShown)
+        m_quickReturn = nullptr;
+    if (m_quickHide.isActive())
+        m_quickHide.start(0);
     m_blinkTimer.stop();
     m_blinkOn = true;
     // The link modifier's release may go to another window.
@@ -8021,6 +8038,50 @@ void TerminalWindow::endQuickClaim()
         PhosphorWayland::LayerSurface::KeyboardInteractivityOnDemand);
 }
 
+TerminalWindow* TerminalWindow::quickReturnWindow() const
+{
+    // KWin looks for the next window only on the output of a layer surface that goes, and the window in use can be on
+    // another one. The quick terminal still has the keyboard here, so the request takes it from no other window. A
+    // dialog of a pane takes the keyboard itself.
+    TerminalWindow* const window = m_quickReturn;
+    const bool wanted = isActive() && m_quickDialogs.empty() && window && window->screen() != screen()
+        && window->isExposed() && !(window->windowStates() & Qt::WindowMinimized);
+    return wanted ? window : nullptr;
+}
+
+void TerminalWindow::returnQuickKeyboard()
+{
+    // KWin refuses a request whose last input is older than the last key press, and a global shortcut is one that only
+    // KWin sees. A refused request marks the window in the taskbar, so there is none without an input since then.
+    TerminalWindow* const window = quickReturnWindow();
+    m_quickReturn = nullptr;
+    if (window && m_quickInput.isValid())
+        window->requestActivate();
+}
+
+void TerminalWindow::hideQuick()
+{
+    // The release of the modifier keys of a global shortcut is the first input that comes here after it.
+    if (!m_quickInput.isValid() && quickReturnWindow() && QGuiApplication::queryKeyboardModifiers() != Qt::NoModifier) {
+        if (!m_quickHide.isActive()) {
+            m_quickHide.start(quickHideLimit);
+            // Only the surface waits. The user sees no content of it.
+            setQuickOffset(-m_quickHeight);
+            scheduleRender();
+        }
+        return;
+    }
+    finishQuickHide();
+}
+
+void TerminalWindow::finishQuickHide()
+{
+    m_quickHide.stop();
+    returnQuickKeyboard();
+    hide();
+    abortCaptures(QStringLiteral("the window is not on screen"));
+}
+
 void TerminalWindow::followQuickScreen()
 {
     QScreen* const now = screen();
@@ -8145,9 +8206,14 @@ void TerminalWindow::toggleQuick()
         setUpQuickTerminal();
     }
     endQuickClaim();
+    m_quickHide.stop();
+    m_quickInput.invalidate();
     // Just after a hide, Qt can still name it as the active window.
     if (m_quickShown && (opens || !isActive()))
         m_quickClaim.start(quickClaimWait);
+    // Toggled back while it slides out, it still has the keyboard and the window of this show.
+    if (QWindow* const inUse = QGuiApplication::focusWindow(); m_quickShown && inUse != this)
+        m_quickReturn = qobject_cast<TerminalWindow*>(inUse);
     m_quickSettleFrames = m_quickShown ? quickSettleFrames : 0;
     if (opens) {
         setQuickOffset(animate ? -m_quickHeight : 0);
@@ -8165,8 +8231,7 @@ void TerminalWindow::toggleQuick()
         // Toggled out before its slide in moved, it has no distance to go.
         // A hidden quick terminal has no slide: the next one starts at its edge.
         m_slide.cancel();
-        hide();
-        abortCaptures(QStringLiteral("the window is not on screen"));
+        hideQuick();
         return;
     }
     scheduleRender();

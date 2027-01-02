@@ -17811,6 +17811,224 @@ TEST_F(NativeWindow, AQuickTerminalClaimsTheKeyboardThatItDidNotGet)
     }
 }
 
+TEST_F(NativeWindow, AQuickTerminalOnAnotherScreenGivesTheKeyboardBack)
+{
+    // When a layer surface goes, KWin looks for the next window on its output only.
+    using PhosphorWayland::LayerSurface;
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    if (screens.size() < 2)
+        GTEST_SKIP() << "needs two outputs (headless_native.py --outputs 2)";
+    ASSERT_TRUE(waitFor([&] {
+        return window->isActive();
+    }));
+    SettingsStore file(directory.filePath(QStringLiteral("afterglow.conf")));
+    const auto set = [&](const QString& key, const QString& value) {
+        return file.write(QStringLiteral("QuickTerminal"), key, value)
+            && window->runAction(window->focusedPane(), Action::ReloadConfig);
+    };
+    ASSERT_TRUE(set(QStringLiteral("screen"), screens.at(0)->name()));
+    WindowOptions options;
+    options.command = {QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exec cat")};
+    options.quick = true;
+    QPointer<TerminalWindow> quick = application->newWindow(options);
+    ASSERT_TRUE(quick);
+    const auto open = [&] {
+        quick->toggleQuick();
+        ASSERT_TRUE(waitFor([&] {
+            return quick->isExposed() && quick->isActive();
+        }));
+        drain(300);
+        ASSERT_TRUE(quick->isActive());
+    };
+    // The release of the key that closed it. KWin refuses a request with no input after a global shortcut.
+    const auto release = [&] {
+        QKeyEvent event(QEvent::KeyRelease, Qt::Key_Meta, Qt::NoModifier);
+        QCoreApplication::sendEvent(quick, &event);
+    };
+    const auto close = [&] {
+        quick->toggleQuick();
+        release();
+        ASSERT_TRUE(waitFor([&] {
+            return quick && !quick->isVisible();
+        }));
+    };
+    // The keyboard does not come to the window, also not late.
+    const auto staysAway = [&] {
+        return !waitFor(
+            [&] {
+                return window->isActive();
+            },
+            1000);
+    };
+    for (int show = 0; show < 2; ++show) {
+        ASSERT_NO_FATAL_FAILURE(workOn(window, screens.at(1)));
+        ASSERT_NO_FATAL_FAILURE(open());
+        ASSERT_NO_FATAL_FAILURE(close());
+        EXPECT_TRUE(waitFor([&] {
+            return window->isActive();
+        })) << "no window got the keyboard back";
+    }
+
+    // Toggled back in while it slides out, it keeps the keyboard, and the window gets it at the next close.
+    ASSERT_NO_FATAL_FAILURE(open());
+    quick->toggleQuick();
+    drain(60);
+    ASSERT_TRUE(quick->isVisible());
+    quick->toggleQuick();
+    drain(600);
+    EXPECT_TRUE(quick->isVisible());
+    EXPECT_TRUE(quick->isActive());
+    ASSERT_NO_FATAL_FAILURE(close());
+    EXPECT_TRUE(waitFor([&] {
+        return window->isActive();
+    })) << "no window got the keyboard back after the toggle out and in";
+
+    // A window of another program had the keyboard. This one stands for it: it is no window of a terminal.
+    {
+        QRasterWindow other;
+        other.setScreen(screens.at(1));
+        other.resize(300, 200);
+        other.show();
+        other.requestActivate();
+        ASSERT_TRUE(waitFor([&] {
+            return other.isActive();
+        }));
+        ASSERT_NO_FATAL_FAILURE(open());
+        ASSERT_NO_FATAL_FAILURE(close());
+        EXPECT_TRUE(staysAway()) << "the keyboard of another program went to this window";
+
+        // Another window took the keyboard while the quick terminal showed, and the user came back from it.
+        ASSERT_NO_FATAL_FAILURE(workOn(window, screens.at(1)));
+        ASSERT_NO_FATAL_FAILURE(open());
+        other.requestActivate();
+        ASSERT_TRUE(waitFor([&] {
+            return other.isActive();
+        }));
+        // As a click on it: KWin gives the keyboard to a surface that takes it again.
+        LayerSurface* const surface = LayerSurface::get(quick);
+        surface->setKeyboardInteractivity(LayerSurface::KeyboardInteractivityNone);
+        drain(200);
+        surface->setKeyboardInteractivity(LayerSurface::KeyboardInteractivityOnDemand);
+        ASSERT_TRUE(waitFor([&] {
+            return quick->isActive();
+        }));
+        ASSERT_NO_FATAL_FAILURE(close());
+        EXPECT_TRUE(staysAway()) << "the window got the keyboard back after another window had it";
+
+        // The quick terminal closes while another window has the keyboard.
+        ASSERT_NO_FATAL_FAILURE(workOn(window, screens.at(1)));
+        ASSERT_NO_FATAL_FAILURE(open());
+        other.requestActivate();
+        ASSERT_TRUE(waitFor([&] {
+            return other.isActive();
+        }));
+        ASSERT_NO_FATAL_FAILURE(close());
+        EXPECT_TRUE(staysAway());
+        EXPECT_TRUE(other.isActive()) << "the quick terminal took the keyboard from another window";
+    }
+
+    // A hidden window stays hidden.
+    ASSERT_NO_FATAL_FAILURE(workOn(window, screens.at(1)));
+    ASSERT_NO_FATAL_FAILURE(open());
+    window->hide();
+    ASSERT_NO_FATAL_FAILURE(close());
+    EXPECT_TRUE(staysAway());
+    EXPECT_FALSE(window->isVisible());
+    // A minimized one stays minimized.
+    ASSERT_NO_FATAL_FAILURE(workOn(window, screens.at(1)));
+    ASSERT_NO_FATAL_FAILURE(open());
+    window->showMinimized();
+    drain(300);
+    ASSERT_NO_FATAL_FAILURE(close());
+    EXPECT_TRUE(staysAway()) << "the minimized window got the keyboard";
+
+    // A window that closed is gone.
+    ASSERT_NO_FATAL_FAILURE(workOn(window, screens.at(1)));
+    WindowOptions second;
+    second.command = options.command;
+    QPointer<TerminalWindow> gone = application->newWindow(second);
+    ASSERT_TRUE(gone);
+    ASSERT_NO_FATAL_FAILURE(workOn(gone, screens.at(1)));
+    ASSERT_NO_FATAL_FAILURE(open());
+    ASSERT_TRUE(gone->focusedPane()->sendInput("\x04")); // its cat ends, and the window with it
+    ASSERT_TRUE(waitFor([&] {
+        return !gone;
+    }));
+    ASSERT_NO_FATAL_FAILURE(close());
+
+    // With no key since the toggle, KWin can refuse the request and mark the window, so there is none.
+    for (const QString& animate : {QStringLiteral("false"), QStringLiteral("true")}) {
+        SCOPED_TRACE("animate = " + animate.toStdString());
+        ASSERT_TRUE(set(QStringLiteral("animate"), animate));
+        ASSERT_NO_FATAL_FAILURE(workOn(window, screens.at(1)));
+        ASSERT_NO_FATAL_FAILURE(open());
+        quick->toggleQuick();
+        ASSERT_TRUE(waitFor([&] {
+            return !quick->isVisible();
+        }));
+        EXPECT_TRUE(staysAway()) << "it asked for the window with no input";
+    }
+
+    // With a desktop window on the output of the quick terminal, as in Plasma, KWin gives the keyboard to that one.
+    {
+        QRasterWindow desktop;
+        desktop.setScreen(screens.at(0));
+        LayerSurface* const surface = LayerSurface::get(&desktop);
+        surface->setScreen(screens.at(0));
+        surface->setLayer(LayerSurface::LayerBackground);
+        surface->setScope(QStringLiteral("desktop"));
+        surface->setAnchors(LayerSurface::Anchors(LayerSurface::AnchorTop | LayerSurface::AnchorBottom
+                                                  | LayerSurface::AnchorLeft | LayerSurface::AnchorRight));
+        surface->setKeyboardInteractivity(LayerSurface::KeyboardInteractivityOnDemand);
+        desktop.show();
+        ASSERT_TRUE(waitFor([&] {
+            return desktop.isExposed();
+        }));
+        ASSERT_NO_FATAL_FAILURE(workOn(window, screens.at(1)));
+        ASSERT_NO_FATAL_FAILURE(open());
+        ASSERT_NO_FATAL_FAILURE(close());
+        EXPECT_TRUE(waitFor([&] {
+            return window->isActive();
+        })) << "the desktop has the keyboard: "
+            << desktop.isActive();
+        drain(300);
+        EXPECT_TRUE(window->isActive());
+    }
+
+    // It closes for good, as when its shell ends, also while it slides out.
+    for (const bool slidesOut : {false, true}) {
+        SCOPED_TRACE(slidesOut ? "while it slides out" : "while it shows");
+        if (!quick)
+            quick = application->newWindow(options);
+        ASSERT_TRUE(quick);
+        ASSERT_NO_FATAL_FAILURE(workOn(window, screens.at(1)));
+        ASSERT_NO_FATAL_FAILURE(open());
+        if (slidesOut)
+            quick->toggleQuick();
+        release();
+        ASSERT_TRUE(quick->focusedPane()->sendInput("\x04"));
+        ASSERT_TRUE(waitFor([&] {
+            return !quick;
+        }));
+        EXPECT_TRUE(waitFor([&] {
+            return window->isActive();
+        })) << "no window got the keyboard back";
+    }
+
+    // Its shell ends long after the last key. A global shortcut can have come since, so there is no request.
+    quick = application->newWindow(options);
+    ASSERT_TRUE(quick);
+    ASSERT_NO_FATAL_FAILURE(workOn(window, screens.at(1)));
+    ASSERT_NO_FATAL_FAILURE(open());
+    release();
+    drain(1200);
+    ASSERT_TRUE(quick->focusedPane()->sendInput("\x04"));
+    ASSERT_TRUE(waitFor([&] {
+        return !quick;
+    }));
+    EXPECT_TRUE(staysAway()) << "it asked for the window with an old input";
+}
+
 TEST_F(NativeWindow, AQuickTerminalMovesToTheScreenNamedWhileItShowedAtItsNextShow)
 {
     // A shown layer surface keeps its output: a QuickTerminal.screen set

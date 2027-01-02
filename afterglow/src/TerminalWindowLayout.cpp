@@ -169,6 +169,7 @@ void TerminalWindow::finishTransfer(quint32 previousTab, int previousIndex)
         m_currentTab = 0;
         m_focused = nullptr;
         m_closeConfirmed = true;
+        m_quickReturn = nullptr; // the window that took the tab gets the keyboard
         close();
         return;
     }
