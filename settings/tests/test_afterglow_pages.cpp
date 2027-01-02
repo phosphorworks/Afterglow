@@ -293,7 +293,7 @@ protected:
     [[nodiscard]] static QQuickItem* named(QQuickItem* root, const char* text)
     {
         return findItem(root, [text](const QQuickItem* item) {
-            return item->property("text").toString() == QLatin1String(text) && item->isVisible();
+            return item->property("text").toString() == QString::fromUtf8(text) && item->isVisible();
         });
     }
     void click(QQuickItem* item) const
@@ -2770,13 +2770,86 @@ TEST_F(AfterglowPagesTest, TheQuickTerminalPageShowsTheRealValues)
     expected.insert(QLatin1String("animate"), false);
     EXPECT_EQ(saved("QuickTerminal"), expected);
 
-    // These three have no row yet.
+    press(control(row("quickTerminalDuration"), "QQuickSlider"), Qt::Key_Right);
+    click(named(row("quickTerminalCurve"), "Customize\u2026"));
+    ASSERT_TRUE(QTest::qWaitFor([&] {
+        return shown("curveDialogCard") != nullptr;
+    }));
+    EXPECT_TRUE(named(shown("curveDialogCard"), "Curve for the quick terminal"));
+    // The first preset is the linear curve. The steps of the duration start at 16.
+    ASSERT_TRUE(QMetaObject::invokeMethod(shown("easingPresets"), "picked", Q_ARG(int, 0)));
+    click(shown("accept"));
+    ASSERT_TRUE(QTest::qWaitFor([&] {
+        return !shown("curveDialogCard");
+    }));
+    m_controller->apply();
+    expected.insert(QLatin1String("curve"), QStringLiteral("0.00,0.00,1.00,1.00"));
+    expected.insert(QLatin1String("duration"), 336);
+    EXPECT_EQ(saved("QuickTerminal"), expected);
+
+    // This one has no row yet.
     m_controller->resetToDefaults();
     m_controller->apply();
-    EXPECT_EQ(saved("QuickTerminal"),
-              (QJsonObject{{QStringLiteral("shortcut"), QStringLiteral("Meta+F9")},
-                           {QStringLiteral("curve"), QStringLiteral("0.1,0.2,0.3,0.4")},
-                           {QStringLiteral("duration"), 333}}));
+    EXPECT_EQ(saved("QuickTerminal"), (QJsonObject{{QStringLiteral("shortcut"), QStringLiteral("Meta+F9")}}));
+}
+
+// The dialog starts with the curve of its row and writes only to that row. A spring has no duration.
+TEST_F(AfterglowPagesTest, ADialogChangesTheCurveOfAMotion)
+{
+    const Afterglow::Test::Saved configHome("XDG_CONFIG_HOME", m_dir.path().toUtf8());
+    open("effects", "EffectsPage.qml",
+         R"({"Animation": {"cursorCurve": "0.1,0.2,0.3,0.4", "cursorDuration": 333, "tabCurve": "spring:8,1"}})");
+    expand({"cursorMotion", "tabMotion", "bellMotion", "overlayMotion"}, "animationOverlayCurve");
+    const auto name = [this](const char* anchor) {
+        QQuickItem* const text = findItem(row(anchor), [](const QQuickItem* item) {
+            return item->objectName() == QLatin1String("curveName");
+        });
+        return text->property("text").toString();
+    };
+    EXPECT_EQ(name("animationCursorCurve"), QStringLiteral("Custom"));
+    EXPECT_EQ(name("animationTabCurve"), QStringLiteral("Smooth"));
+    EXPECT_TRUE(row("animationCursorDuration")->isVisible());
+    EXPECT_EQ(readout(control(row("animationCursorDuration"), "QQuickSlider")), QStringLiteral("333"));
+    EXPECT_TRUE(row("animationOverlayDuration")->isVisible());
+    EXPECT_FALSE(row("animationTabDuration")->isVisible());
+    EXPECT_FALSE(row("animationBellDuration")->isVisible());
+
+    const auto customize = [this](const char* anchor) {
+        click(named(row(anchor), "Customize\u2026"));
+        ASSERT_TRUE(QTest::qWaitFor([&] {
+            return shown("curveDialogCard") != nullptr;
+        }));
+        settle();
+    };
+    const auto isClosed = [this] {
+        return QTest::qWaitFor([&] {
+            return !shown("curveDialogCard");
+        });
+    };
+    // "Apply" without a change writes nothing, and the page has the row for the duration.
+    customize("animationCursorCurve");
+    EXPECT_TRUE(named(shown("curveDialogCard"), "Curve for the cursor"));
+    EXPECT_FALSE(shown("curveDuration"));
+    click(shown("accept"));
+    EXPECT_TRUE(isClosed());
+    EXPECT_FALSE(m_controller->isDirty());
+
+    customize("animationTabCurve");
+    EXPECT_TRUE(named(shown("curveDialogCard"), "Curve for tabs"));
+    ASSERT_TRUE(QMetaObject::invokeMethod(shown("springPresets"), "picked", Q_ARG(int, 2)));
+    click(shown("accept"));
+    EXPECT_TRUE(isClosed());
+    EXPECT_EQ(name("animationTabCurve"), QStringLiteral("Bouncy"));
+    m_controller->apply();
+    EXPECT_EQ(saved("Animation"),
+              (QJsonObject{{QStringLiteral("cursorCurve"), QStringLiteral("0.1,0.2,0.3,0.4")},
+                           {QStringLiteral("cursorDuration"), 333},
+                           {QStringLiteral("tabCurve"), QStringLiteral("spring:10,0.5")}}));
+
+    // The reset gives the spring of the default, and the row of the duration goes.
+    ASSERT_TRUE(QMetaObject::invokeMethod(row("animationCursorCurve"), "reset"));
+    EXPECT_FALSE(row("animationCursorDuration")->isVisible());
+    EXPECT_EQ(value("animationCursorDuration"), QVariant(333));
 }
 
 TEST_F(AfterglowPagesTest, TheEffectsPageShowsTheRealValues)
@@ -2808,7 +2881,7 @@ TEST_F(AfterglowPagesTest, TheEffectsPageShowsTheRealValues)
 
     // A change of another row leaves each value as it is, and a list becomes one effect only with a pick.
     QJsonObject shaders = saved("Shaders");
-    QJsonObject animation = saved("Animation");
+    const QJsonObject animation = saved("Animation");
     const auto pick = [this](const char* anchor, const char* effect) {
         ASSERT_TRUE(QMetaObject::invokeMethod(control(row(anchor), "QQuickComboBox"), "picked",
                                               Q_ARG(QVariant, QString::fromLatin1(effect))));
@@ -2832,9 +2905,7 @@ TEST_F(AfterglowPagesTest, TheEffectsPageShowsTheRealValues)
     m_controller->resetToDefaults();
     m_controller->apply();
     EXPECT_EQ(saved("Shaders"), QJsonObject());
-    animation.remove(QLatin1String("paneEffectDuration"));
-    EXPECT_EQ(animation.size(), 8);
-    EXPECT_EQ(saved("Animation"), animation);
+    EXPECT_EQ(saved("Animation"), QJsonObject());
     EXPECT_EQ(saved("Audio"), (QJsonObject{{QStringLiteral("enabled"), false}}));
 }
 

@@ -75,6 +75,30 @@ AfterglowPage {
                 anchor: "quickTerminalAnimate"
                 text: qsTr("Animation")
             }
+
+            CurveRow {
+                id: slideCurve
+
+                page: root
+                anchor: "quickTerminalCurve"
+                text: qsTr("Curve")
+                title: qsTr("Curve for the quick terminal")
+                onCustomize: curves.edit(this, slideDuration.value)
+            }
+
+            DurationRow {
+                id: slideDuration
+
+                page: root
+                anchor: "quickTerminalDuration"
+                curve: slideCurve
+            }
         }
+    }
+
+    CurveEditing {
+        id: curves
+
+        page: root
     }
 }
