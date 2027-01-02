@@ -17673,6 +17673,144 @@ TEST_F(NativeWindow, AQuickTerminalStaysOnItsScreenAndGivesTheKeyboardBack)
     }
 }
 
+TEST_F(NativeWindow, AQuickTerminalClaimsTheKeyboardThatItDidNotGet)
+{
+    // Some compositors give the keyboard to a surface "on demand" only after a click. KWin gives it to each surface
+    // that takes the keyboard, so the test makes one of it that gives none: a surface that opens with "none".
+    using PhosphorWayland::LayerSurface;
+    ASSERT_TRUE(waitFor([&] {
+        return window->isActive();
+    }));
+    // The quick terminal comes to the primary output, and KWin gives the keyboard back only to a window there.
+    ASSERT_NO_FATAL_FAILURE(workOn(window, QGuiApplication::primaryScreen()));
+    WindowOptions options;
+    options.command = {QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exec cat")};
+    options.quick = true;
+    QPointer<TerminalWindow> quick = application->newWindow(options);
+    ASSERT_TRUE(quick);
+    LayerSurface* const surface = LayerSurface::get(quick);
+    bool givesAtOpen = true;
+    bool givesAtClaim = true;
+    bool closesAtClaim = false;
+    int claims = 0;
+    std::uint64_t framesBefore = 0;
+    const auto open = [&] {
+        claims = 0;
+        framesBefore = quick->submittedFrames();
+        quick->toggleQuick();
+    };
+    QObject::connect(quick, &QWindow::visibleChanged, quick, [&](bool visible) {
+        if (visible && !givesAtOpen)
+            surface->setKeyboardInteractivity(LayerSurface::KeyboardInteractivityNone);
+    });
+    QObject::connect(surface, &LayerSurface::keyboardInteractivityChanged, quick, [&] {
+        if (surface->keyboardInteractivity() != LayerSurface::KeyboardInteractivityExclusive)
+            return;
+        ++claims;
+        EXPECT_GE(quick->submittedFrames(), framesBefore + 3) << "the claim came too early";
+        if (!givesAtClaim)
+            surface->setKeyboardInteractivity(LayerSurface::KeyboardInteractivityNone);
+        if (closesAtClaim)
+            QMetaObject::invokeMethod(quick, &TerminalWindow::toggleQuick, Qt::QueuedConnection);
+    });
+    const auto isOnDemand = [&] {
+        return surface->keyboardInteractivity() == LayerSurface::KeyboardInteractivityOnDemand;
+    };
+    const auto close = [&] {
+        quick->toggleQuick();
+        EXPECT_TRUE(isOnDemand());
+        EXPECT_TRUE(waitFor([&] {
+            return quick && !quick->isVisible();
+        }));
+        EXPECT_TRUE(waitFor([&] {
+            return window->isActive();
+        })) << "no window got the keyboard back";
+    };
+    for (const bool animate : {true, false}) {
+        SCOPED_TRACE(animate ? "with the slide" : "with no slide");
+        SettingsStore file(directory.filePath(QStringLiteral("afterglow.conf")));
+        ASSERT_TRUE(file.write(QStringLiteral("QuickTerminal"), QStringLiteral("animate"),
+                               animate ? QStringLiteral("true") : QStringLiteral("false")));
+        ASSERT_TRUE(window->runAction(window->focusedPane(), Action::ReloadConfig));
+
+        // A compositor that gives it the keyboard when it opens never sees a claim.
+        givesAtOpen = givesAtClaim = true;
+        open();
+        EXPECT_TRUE(isOnDemand());
+        ASSERT_TRUE(waitFor([&] {
+            return quick && quick->isActive();
+        }));
+        drain(500);
+        EXPECT_EQ(claims, 0);
+        EXPECT_TRUE(isOnDemand());
+        close();
+
+        // One that does not gives it at the claim, and the claim ends with that.
+        givesAtOpen = false;
+        open();
+        ASSERT_TRUE(waitFor([&] {
+            return quick && quick->isActive() && isOnDemand();
+        })) << "claims: "
+            << claims;
+        EXPECT_EQ(claims, 1);
+        drain(500);
+        EXPECT_TRUE(quick->isActive());
+        // Another window can take the keyboard while it shows, and the quick terminal does not claim it again.
+        window->requestActivate();
+        EXPECT_TRUE(waitFor([&] {
+            return window->isActive();
+        }));
+        drain(500);
+        EXPECT_TRUE(window->isActive());
+        EXPECT_TRUE(quick->isVisible());
+        EXPECT_EQ(claims, 1);
+        close();
+
+        // It closes and opens again before Qt took the keyboard away.
+        if (!animate) {
+            open();
+            ASSERT_TRUE(waitFor([&] {
+                return quick && quick->isActive() && isOnDemand();
+            }));
+            quick->toggleQuick();
+            EXPECT_TRUE(quick->isActive()) << "the case needs the old state";
+            open();
+            EXPECT_TRUE(waitFor([&] {
+                return claims == 1 && quick->isActive() && isOnDemand();
+            })) << "claims: "
+                << claims;
+            close();
+        }
+
+        // A claim that gets no keyboard ends too.
+        givesAtClaim = false;
+        open();
+        ASSERT_TRUE(waitFor([&] {
+            return claims == 1;
+        }));
+        EXPECT_TRUE(waitFor(isOnDemand, 2000)) << "it keeps its claim";
+        close();
+
+        // It closes while it claims the keyboard.
+        givesAtClaim = closesAtClaim = true;
+        open();
+        ASSERT_TRUE(waitFor([&] {
+            return claims == 1 && !quick->isVisible();
+        }));
+        EXPECT_TRUE(isOnDemand());
+        EXPECT_TRUE(waitFor([&] {
+            return window->isActive();
+        })) << "no window got the keyboard back";
+        closesAtClaim = false;
+
+        // It closes before the compositor showed it.
+        open();
+        close();
+        drain(500);
+        EXPECT_EQ(claims, 0);
+    }
+}
+
 TEST_F(NativeWindow, AQuickTerminalMovesToTheScreenNamedWhileItShowedAtItsNextShow)
 {
     // A shown layer surface keeps its output: a QuickTerminal.screen set

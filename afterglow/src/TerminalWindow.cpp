@@ -528,6 +528,8 @@ TerminalWindow::TerminalWindow(Services& services, const WindowOptions& options)
         if (m_controller->paletteOpen())
             updatePaletteActions();
     });
+    m_quickClaim.setSingleShot(true);
+    connect(&m_quickClaim, &QTimer::timeout, this, &TerminalWindow::endQuickClaim);
     m_transferCardTimer.setSingleShot(true);
     connect(&m_transferCardTimer, &QTimer::timeout, this, &TerminalWindow::clearTransferCard);
     connect(m_controller, &ChromeController::transferPromptAnswered, this, [this](quint64 id, int choice) {
@@ -4447,7 +4449,7 @@ void TerminalWindow::renderNow()
     prepareCaptures(tempRedacted);
     const FrameResult frame = m_renderer->render(panes, shading, clear, chrome, m_chrome->serial());
     const bool frameFailed = frame == FrameResult::Failed || frame == FrameResult::DeviceLost;
-    if (m_quickFollowFrames > 0 && !frameFailed)
+    if (m_quickSettleFrames > 0 && !frameFailed)
         scheduleRender();
     if (frame == FrameResult::Retry)
         scheduleRender();
@@ -4922,8 +4924,8 @@ bool TerminalWindow::event(QEvent* e)
         renderNow();
         // Only a frame of an update request counts: an expose draws one before the compositor answered the last one.
         // A new size needs a new swap chain, so the follow does not run in this frame.
-        if (m_quickFollowFrames > 0 && submittedFrames() != submitted && --m_quickFollowFrames == 0)
-            QMetaObject::invokeMethod(this, &TerminalWindow::followQuickScreen, Qt::QueuedConnection);
+        if (m_quickSettleFrames > 0 && submittedFrames() != submitted && --m_quickSettleFrames == 0)
+            QMetaObject::invokeMethod(this, &TerminalWindow::settleQuickTerminal, Qt::QueuedConnection);
         return true;
     }
     case QEvent::InputMethodQuery: {
@@ -5332,6 +5334,9 @@ void TerminalWindow::resizeEvent(QResizeEvent*)
 
 void TerminalWindow::focusInEvent(QFocusEvent*)
 {
+    // The compositor leaves it the keyboard, and a click on another window takes it.
+    if (m_quickClaim.isActive())
+        endQuickClaim();
     if (m_focused && !m_controller->wantsKeyboard()) {
         QAccessibleEvent event(m_focused, QAccessible::Focus);
         QAccessible::updateAccessibility(&event);
@@ -7975,7 +7980,8 @@ void TerminalWindow::setUpQuickTerminal()
     const auto edge = quick.position == QuickTerminalSettings::Position::Bottom ? LayerSurface::AnchorBottom
                                                                                 : LayerSurface::AnchorTop;
     surface->setAnchors(LayerSurface::Anchors(edge | LayerSurface::AnchorLeft | LayerSurface::AnchorRight));
-    surface->setKeyboardInteractivity(LayerSurface::KeyboardInteractivityOnDemand);
+    if (!shown)
+        surface->setKeyboardInteractivity(LayerSurface::KeyboardInteractivityOnDemand);
     surface->setScope(QStringLiteral("afterglow-quick-terminal"));
     surface->setExclusiveZone(0);
     surface->setDesiredSize(QSize(0, m_quickHeight));
@@ -7990,6 +7996,29 @@ void TerminalWindow::setUpQuickTerminal()
     if (screen)
         m_quickScreenWatch =
             connect(screen, &QScreen::availableGeometryChanged, this, &TerminalWindow::setUpQuickTerminal);
+}
+
+void TerminalWindow::settleQuickTerminal()
+{
+    // It closed and opened again since this call was queued.
+    if (m_quickSettleFrames > 0)
+        return;
+    // "On demand" leaves it to the compositor if a surface gets the keyboard when it shows, and some give it only after
+    // a click. A surface that asks for it from the start would lose it again on a compositor that gives it only to a
+    // surface that opens "on demand".
+    if (m_quickClaim.isActive() && !isActive()) {
+        PhosphorWayland::LayerSurface::get(this)->setKeyboardInteractivity(
+            PhosphorWayland::LayerSurface::KeyboardInteractivityExclusive);
+        m_quickClaim.start(quickClaimLimit);
+    }
+    followQuickScreen();
+}
+
+void TerminalWindow::endQuickClaim()
+{
+    m_quickClaim.stop();
+    PhosphorWayland::LayerSurface::get(this)->setKeyboardInteractivity(
+        PhosphorWayland::LayerSurface::KeyboardInteractivityOnDemand);
 }
 
 void TerminalWindow::followQuickScreen()
@@ -8110,14 +8139,19 @@ void TerminalWindow::toggleQuick()
     const auto spec =
         motionSpec(quick.curve, quick.duration, m_quickCurve, "QuickTerminal.curve", QuickTerminalSettings{}.curve);
     m_quickShown = !m_quickShown;
-    if (m_quickShown && !isVisible()) {
+    const bool opens = m_quickShown && !isVisible();
+    if (opens) {
         // The output named while it showed, and that output's size.
         setUpQuickTerminal();
+    }
+    endQuickClaim();
+    // Just after a hide, Qt can still name it as the active window.
+    if (m_quickShown && (opens || !isActive()))
+        m_quickClaim.start(quickClaimWait);
+    m_quickSettleFrames = m_quickShown ? quickSettleFrames : 0;
+    if (opens) {
         setQuickOffset(animate ? -m_quickHeight : 0);
         show();
-        // A quick terminal on a fixed output follows none, so it draws no frames for that.
-        m_quickFollowFrames =
-            PhosphorWayland::LayerSurface::get(this)->isScreenChosenByCompositor() ? quickFollowFrames : 0;
     }
     // In heights of the quick terminal, which can change while it slides.
     constexpr qreal hidden = -1;
