@@ -723,6 +723,7 @@ Its global shortcut shows and hides it. `afterglow --quick-terminal` does the sa
 | `QuickTerminal.screen` | empty | Output name, such as `DP-1`. With `current`, the compositor chooses the screen, which usually is the one that you use. Empty uses the primary screen. |
 | `QuickTerminal.animate` | `true` | Slides the window in and out |
 
+The quick terminal takes the keyboard when it opens, but not from the lock screen. A click on another window gives the keyboard to that window.
 A quick terminal that shows stays on its output.
 A change to `QuickTerminal.screen` applies after the quick terminal hides and shows again.
 
