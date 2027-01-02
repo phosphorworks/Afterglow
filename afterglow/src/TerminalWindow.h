@@ -1565,6 +1565,13 @@ private:
     void settleQuickTerminal();
     /// Gives up the claim to the keyboard, or the time to make one.
     void endQuickClaim();
+    /// The window that gets the keyboard of a quick terminal that closes now, or null when the compositor chooses it.
+    TerminalWindow* quickReturnWindow() const;
+    /// Gives the keyboard back to quickReturnWindow().
+    void returnQuickKeyboard();
+    /// The end of a slide out, or a close with no slide. It can wait for the end of the global shortcut.
+    void hideQuick();
+    void finishQuickHide();
     /// Takes the size of the output that the compositor chose for the quick terminal.
     void followQuickScreen();
     QMetaObject::Connection m_quickScreenWatch; ///< the quick terminal's screen changing size
@@ -1579,6 +1586,16 @@ private:
     /// Runs while the quick terminal waits for the keyboard: first until it may claim it, then while it claims it. A
     /// surface that no one sees gets no frames, so the time and not a frame is the limit.
     QTimer m_quickClaim;
+    /// The window that had the keyboard when the quick terminal opened. It is null when that was no terminal window of
+    /// this process, or when another window took the keyboard since.
+    QPointer<TerminalWindow> m_quickReturn;
+    QElapsedTimer m_quickInput; ///< since the last key or button, valid when one came since the last toggle
+    /// A close of the quick terminal by an older input gives the keyboard back to no window.
+    static constexpr std::chrono::milliseconds quickInputLimit{1000};
+    /// Runs while the quick terminal waits for the release of the keys of the global shortcut before it hides.
+    QTimer m_quickHide;
+    /// A user who still holds the keys then gets the keyboard back with the next click or shortcut of the compositor.
+    static constexpr std::chrono::milliseconds quickHideLimit{1000};
     /// The quick terminal claims no keyboard later than this after it opened: the user can be in another window.
     static constexpr std::chrono::milliseconds quickClaimWait{1000};
     /// The lock screen or a surface of a higher layer can keep the keyboard. The claim then ends without it.
